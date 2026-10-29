@@ -1,0 +1,6 @@
+node_modules/
+.output/
+.wxt/
+.git/
+coverage/
+pnpm-lock.yaml
