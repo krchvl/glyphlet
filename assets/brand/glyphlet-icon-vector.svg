@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Glyphlet</title>
+  <desc id="desc">A translation mark: A, a right-pointing mint arrow, and the Chinese character 文 on a dark navy rounded square.</desc>
+  <rect width="1024" height="1024" rx="218" fill="#08183B"/>
+  <!-- A is a single filled compound path; the counter is a true cut-out. -->
+  <path fill="#F8FAFF" fill-rule="evenodd" d="M82 604 183 365H239L340 604H284L260 548H162L138 604Z M175 510 211 421 247 510Z"/>
+  <!-- Solid, sharp-cornered arrow: no stroked joins or rounded caps. -->
+  <path fill="#5DE5BF" d="M380 490H583L540 447 560 426 646 512 560 598 540 577 583 535H380Z"/>
+  <!-- 文 is an embedded vector outline, not live text. -->
+  <path fill="#F8FAFF" d="M806 350H844V406H806Z M700 402H958V440H700Z M738 430H776L817 504 835 524 854 504 892 430H930L917 477 888 516 859 541 961 590 943 625 835 573 727 625 709 590 811 541 782 516 753 477Z"/>
+</svg>

@@ -1,8 +1,8 @@
 {
-	"name": "wxt-react-starter",
-	"description": "manifest.json description",
+	"name": "glyphlet",
+	"description": "A lightweight browser extension for private, local webpage translation.",
 	"private": true,
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"type": "module",
 	"packageManager": "pnpm@12.16.1",
 	"scripts": {
