@@ -13,9 +13,61 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: googleapis/release-please-action@v4
+      - name: Release Please
+        id: release
+        uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout repository
+        if: ${{ steps.release.outputs.release_created }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag_name }}
+
+      - name: Setup pnpm
+        if: ${{ steps.release.outputs.release_created }}
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+
+      - name: Setup Node.js
+        if: ${{ steps.release.outputs.release_created }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: ${{ steps.release.outputs.release_created }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Chrome extension
+        if: ${{ steps.release.outputs.release_created }}
+        run: pnpm zip
+
+      - name: Build Firefox extension
+        if: ${{ steps.release.outputs.release_created }}
+        run: pnpm zip:firefox
+
+      - name: Upload ZIP files to GitHub Release
+        if: ${{ steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          mapfile -d '' ZIP_FILES < <(
+            find .output -type f -name '*.zip' \
+              ! -name '*-sources.zip' -print0
+          )
+
+          if [ ${#ZIP_FILES[@]} -eq 0 ]; then
+            echo "No extension ZIP files found"
+            exit 1
+          fi
+
+          gh release upload "$TAG_NAME" "${ZIP_FILES[@]}" --clobber
