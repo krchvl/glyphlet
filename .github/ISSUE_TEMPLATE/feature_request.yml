@@ -1,0 +1,41 @@
+name: Feature request
+description: Suggest a new feature or improvement for Glyphlet.
+title: '[Feature]: '
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem or limitation would this feature address?
+      placeholder: Describe the problem you encountered.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected outcome
+      description: What would you like to be able to do?
+      placeholder: Describe the desired result from a user's perspective.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Do you have an idea of how this feature should work?
+      placeholder: Describe your proposed solution, if you have one.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Add relevant links, references, or technical details.
+      placeholder: Add any useful information.
+    validations:
+      required: false

@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Glyphlet.
+title: '[Bug]: '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, check whether this bug has already been reported.
+        Provide enough detail to reproduce the problem.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug description
+      description: Describe what happened.
+      placeholder: What went wrong?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Provide clear steps to reproduce the issue.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Provide details about your setup.
+      placeholder: |
+        - Glyphlet version:
+        - Browser and version:
+        - Operating system:
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Screenshots, logs, or other information that may help.
+    validations:
+      required: false
