@@ -1,0 +1,597 @@
+# Technical Risk Register
+
+## 1. Purpose
+
+This document identifies technical risks that may affect Glyphlet's reliability, performance, browser compatibility, security, and maintainability.
+
+It also tracks unresolved architectural questions, proposed mitigation strategies, and validation requirements.
+
+Architecture decisions are documented in the corresponding technical specifications rather than in separate ADR files. This document references those specifications and focuses on the risks and assumptions that require attention.
+
+## 2. Risk Assessment
+
+Each risk is evaluated using two criteria:
+
+**Likelihood**
+- Low — unlikely under normal operating conditions.
+- Medium — may occur under certain conditions or configurations.
+- High — expected to occur regularly or difficult to avoid.
+
+**Impact**
+- Low — limited inconvenience or minor degradation.
+- Medium — noticeable loss of functionality or performance.
+- High — major feature failure, significant data loss, or serious reliability issue.
+- Critical — security vulnerability, persistent data corruption, or failure of a core system component.
+
+**Priority**
+- High — requires mitigation or validation before a stable release.
+- Medium — should be addressed during implementation or testing.
+- Low — acceptable for the MVP, but should be monitored.
+
+Risk assessments are qualitative and should be updated as implementation and testing provide more evidence.
+
+## 3. Risk Register
+
+| ID | Risk | Likelihood | Impact | Priority | Status |
+|---|---|---|---|---|---|
+| R-01 | Browser runtime lifecycle differences | High | High | High | Open |
+| R-02 | Bergamot WASM integration incompatibilities | Medium | High | High | Open |
+| R-03 | High memory consumption during model loading and translation | High | High | High | Open |
+| R-04 | Browser storage quota limitations | Medium | High | High | Open |
+| R-05 | Interrupted model downloads | High | Medium | Medium | Accepted for MVP |
+| R-06 | Model artifact integrity and provenance | Medium | High | High | Open |
+| R-07 | Stale translation results caused by DOM mutations | High | Medium | High | Mitigation designed |
+| R-08 | Incorrect restoration of original page content | Medium | High | High | Mitigation designed |
+| R-09 | Unsafe translated HTML and XSS vulnerabilities | Medium | Critical | High | Open |
+| R-10 | Translation queue performance bottlenecks | High | Medium | Medium | Accepted for MVP |
+| R-11 | Unsupported or unavailable translation routes | Medium | High | High | Open |
+| R-12 | Incorrect text segmentation and language detection | Medium | Medium | Medium | Open |
+| R-13 | Lost asynchronous operation events | Medium | High | High | Mitigation designed |
+| R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
+| R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
+
+## 4. Risk Details and Mitigation
+
+### R-01: Browser Runtime Lifecycle Differences
+
+**Description**
+
+Chrome and Firefox have different background execution models and extension API behavior. The translation engine must operate reliably despite background context suspension, termination, and recreation.
+
+Chrome uses an architecture where the Background Service Worker coordinates operations and an Offscreen Document hosts the translation engine. Firefox requires a different background execution strategy.
+
+**Potential impact**
+- Interrupted translation operations.
+- Lost communication between the background context and EngineHost.
+- Unexpected worker termination.
+- Inconsistent behavior between browsers.
+
+**Mitigation**
+- Keep browser-specific runtime initialization behind a common abstraction.
+- Treat background contexts as disposable.
+- Avoid relying on in-memory state as the only source of truth for long-running operations.
+- Implement EngineHost lifecycle management and recovery.
+- Validate the architecture independently in Chrome and Firefox.
+
+**Validation**
+- Test background context termination and recreation.
+- Test EngineHost disconnection during translation.
+- Verify recovery of pending model operations.
+- Test browser startup and extension reload scenarios.
+
+**Related documents:** `compatibility.md`, `protocol.md`, `bergamot.md`, `models.md`.
+
+### R-02: Bergamot WASM Integration Incompatibilities
+
+**Description**
+
+Bergamot integration depends on the compatibility of JavaScript bindings, WebAssembly artifacts, model files, and the runtime environment.
+
+A mismatch between the JS glue code, WASM binary, and model format may cause initialization failures or incorrect memory handling.
+
+**Potential impact**
+- Engine initialization failure.
+- Runtime crashes.
+- Incorrect translation results.
+- Memory corruption or resource leaks.
+- Browser-specific failures.
+
+**Mitigation**
+- Pin compatible Bergamot JS and WASM versions.
+- Distribute artifacts from the same verified build.
+- Validate the actual APIs exposed by the selected bindings.
+- Keep WASM initialization and resource ownership inside the Worker.
+- Avoid relying on undocumented runtime behavior.
+
+**Validation**
+- Test engine initialization and disposal.
+- Verify model loading with the selected artifact versions.
+- Test supported browser environments.
+- Check failure handling when initialization or model loading fails.
+
+**Related documents:** `bergamot.md`, `license.md`, `compatibility.md`.
+
+### R-03: High Memory Consumption
+
+**Description**
+
+Translation models and WASM runtime structures can consume substantial memory. Memory usage increases during model loading, translation, and model updates.
+
+Pivot translation may require two models to be loaded simultaneously, further increasing memory pressure.
+
+**Potential impact**
+- Browser tab or extension crashes.
+- WASM allocation failures.
+- Slow model initialization.
+- Memory exhaustion on devices with limited resources.
+
+**Mitigation**
+- Avoid loading models that are not required by the current translation route.
+- Unload unused models when safe.
+- Avoid unnecessary copies of model files and translation buffers.
+- Monitor memory usage during model loading and translation.
+- Keep pivot translation limited to supported scenarios.
+- Account for temporary storage and old model revisions during updates.
+
+**Validation**
+- Measure peak memory consumption during model installation.
+- Measure memory usage for direct and pivot translation.
+- Test repeated model loading and unloading.
+- Test on devices with limited available memory.
+
+**Related documents:** `bergamot.md`, `models.md`.
+
+### R-04: Browser Storage Quota Limitations
+
+**Description**
+
+IndexedDB storage is subject to browser-specific quotas and storage policies. Available storage may be insufficient for large model files or temporary update data.
+
+Persistent storage requests are not guaranteed to be granted.
+
+**Potential impact**
+- Failed model downloads.
+- Incomplete model installations.
+- Failed model updates.
+- Insufficient space for temporary files during staging.
+
+**Mitigation**
+- Check available storage using `navigator.storage.estimate()`.
+- Request persistent storage where appropriate without assuming approval.
+- Handle quota errors explicitly.
+- Use staging-and-commit installation to avoid exposing incomplete models.
+- Preserve the previous model revision until the new revision is successfully installed.
+- Provide clear information when storage space is insufficient.
+
+**Validation**
+- Test installation with limited available storage.
+- Test quota errors during download and installation.
+- Verify that failed updates do not corrupt existing model files.
+
+**Related documents:** `models.md`.
+
+### R-05: Interrupted Model Downloads
+
+**Description**
+
+Background execution may be interrupted while downloading model files. Browser termination, extension reloads, network failures, or service worker suspension may prevent downloads from completing.
+
+The MVP does not guarantee resumable downloads.
+
+**Potential impact**
+- Incomplete model downloads.
+- Interrupted installation operations.
+- Additional network usage when downloads restart.
+- Inconsistent operation state after browser restart.
+
+**Mitigation**
+- Persist model operation metadata and state in IndexedDB.
+- Reconcile stored operation state with actual downloaded files after restart.
+- Mark unrecoverable operations as `interrupted`.
+- Ensure incomplete downloads are never treated as installed models.
+- Support explicit retry and cancellation.
+
+**MVP limitation**
+
+Resumable downloads are not required for the initial release. Interrupted downloads may need to restart from the beginning.
+
+**Future consideration**
+
+Evaluate resumable downloads or chunk-based downloading if model sizes and usage patterns justify the added complexity.
+
+**Related documents:** `protocol.md`, `models.md`.
+
+### R-06: Model Artifact Integrity and Provenance
+
+**Description**
+
+Model files are executable input to the translation runtime and must come from trusted sources. Incorrect, corrupted, or unexpectedly modified artifacts may cause runtime failures or introduce security risks.
+
+**Potential impact**
+- Loading corrupted models.
+- Inconsistent translation results.
+- Supply-chain vulnerabilities.
+- Distribution of artifacts with unclear licensing or provenance.
+
+**Mitigation**
+- Maintain a versioned model catalog.
+- Use trusted and explicitly configured model sources.
+- Verify downloaded file sizes and SHA-256 hashes.
+- Keep model revisions immutable.
+- Validate model metadata before installation.
+- Record model source, revision, and license information.
+
+**Validation**
+- Test checksum verification failures.
+- Test corrupted and incomplete model files.
+- Verify that catalog metadata matches the distributed artifacts.
+- Review model licenses and distribution terms.
+
+**Related documents:** `models.md`, `license.md`, `security.md`.
+
+### R-07: Stale Translation Results Caused by DOM Mutations
+
+**Description**
+
+Web pages frequently update their content through JavaScript, dynamic rendering, and SPA navigation.
+
+A translation request may finish after the source content has changed, causing an outdated result to be inserted into the page.
+
+**Potential impact**
+- Incorrect translations displayed for updated content.
+- Translation of removed or replaced elements.
+- Inconsistent page state.
+- Unnecessary translation work.
+
+**Mitigation**
+- Capture the source text snapshot when creating a translation request.
+- Associate translation work with a generation or version identifier.
+- Revalidate the DOM element and source text before applying results.
+- Discard stale translation results.
+- Observe relevant DOM changes using MutationObserver.
+- Cancel obsolete requests where possible.
+
+**Validation**
+- Test dynamic content updates during translation.
+- Test SPA navigation.
+- Test removal and replacement of source nodes.
+- Verify that stale results are never applied.
+
+**Related documents:** `page-translation.md`, `protocol.md`.
+
+### R-08: Incorrect Restoration of Original Page Content
+
+**Description**
+
+Replacement mode modifies original text content. If the website or user changes the same content while translation is active, restoration may overwrite those changes.
+
+**Potential impact**
+- Loss of user edits.
+- Loss of website-generated updates.
+- Broken page content.
+- Unexpected DOM behavior.
+
+**Mitigation**
+- Keep bilingual mode as the default translation mode.
+- Restrict replacement mode to standalone Text nodes without nested elements or interactive content.
+- Store the original text value and the last value applied by the extension.
+- Restore the original value only if the current node value still matches the extension-applied value.
+- Remove only extension-owned translation elements.
+- Avoid replacing the entire page HTML or using `innerHTML` snapshots.
+
+**Validation**
+- Test restoration after website content changes.
+- Test restoration after user modifications.
+- Test repeated translation and restoration cycles.
+- Verify that unrelated DOM changes remain untouched.
+
+**Related documents:** `page-translation.md`.
+
+### R-09: Unsafe Translated HTML and XSS Vulnerabilities
+
+**Description**
+
+Translation output must be treated as untrusted data. If translated content is inserted into the page as HTML without strict sanitization, malicious or malformed markup could introduce cross-site scripting vulnerabilities.
+
+**Potential impact**
+- Script execution in the context of the visited website.
+- Unauthorized DOM manipulation.
+- Exposure of page data.
+- Compromise of user privacy.
+
+**Mitigation**
+- Prefer rendering translation output as text.
+- If HTML output is required, use a dedicated sanitizer with a strict allowlist.
+- Remove scripts, event handler attributes, dangerous URLs, and unsupported elements.
+- Avoid direct use of `innerHTML`.
+- Validate translation output before insertion.
+- Keep extension-owned UI isolated from page-provided content.
+
+**Open question**
+
+The final sanitizer library and exact allowlist policy must be selected and documented in `security.md`.
+
+**Validation**
+- Test malicious HTML payloads.
+- Test event handler attributes and dangerous URL schemes.
+- Test malformed and deeply nested markup.
+- Verify that sanitized output cannot execute scripts or modify extension-owned UI.
+
+**Related documents:** `security.md`, `page-translation.md`.
+
+### R-10: Translation Queue Performance Bottlenecks
+
+**Description**
+
+The MVP uses a sequential translation queue inside the Bergamot Worker. This simplifies resource management but limits throughput when translating large pages or processing multiple requests.
+
+**Potential impact**
+- Long translation delays.
+- Backlog growth on large pages.
+- Delayed handling of user-initiated translations.
+- Poor responsiveness when multiple tabs request translation.
+
+**Mitigation**
+- Use bounded batches.
+- Prioritize visible content over content outside the viewport.
+- Apply backpressure when the queue grows.
+- Support cancellation of obsolete requests.
+- Avoid loading unnecessary content into the translation queue.
+
+**MVP decision**
+
+Keep a single sequential queue until the actual Bergamot binding and runtime behavior are validated.
+
+Parallel execution should not be introduced without evidence that the selected runtime supports it safely.
+
+**Validation**
+- Measure translation throughput on representative pages.
+- Test multiple simultaneous translation requests.
+- Measure queue growth and cancellation latency.
+- Evaluate whether prioritization provides sufficient responsiveness.
+
+**Related documents:** `bergamot.md`, `page-translation.md`, `protocol.md`.
+
+### R-11: Unsupported or Unavailable Translation Routes
+
+**Description**
+
+Not every source and target language combination may be available as a direct translation model.
+
+Pivot translation may provide an alternative route, but it requires multiple models and may introduce additional latency and quality degradation.
+
+**Potential impact**
+- Translation unavailable for selected language pairs.
+- Increased memory consumption.
+- Longer translation time.
+- Lower translation quality due to multiple translation stages.
+
+**Mitigation**
+- Maintain an explicit model catalog.
+- Use RoutePlanner to determine available direct and pivot routes.
+- Limit pivot routing to at most one intermediate language in the MVP.
+- Verify that every selected route is supported by the actual Bergamot runtime.
+- Inform the user when no supported route exists.
+
+**Open question**
+
+The actual availability and compatibility of pivot translation must be verified against the selected Bergamot bindings and model artifacts.
+
+**Validation**
+- Test direct translation routes.
+- Test supported pivot routes.
+- Verify behavior when required models are missing.
+- Compare pivot translation quality and latency with direct translation.
+
+**Related documents:** `models.md`, `bergamot.md`.
+
+### R-12: Incorrect Text Segmentation and Language Detection
+
+**Description**
+
+Web pages contain mixed languages, nested inline elements, dynamically generated content, and non-translatable regions.
+
+Incorrect segmentation may produce incomplete or contextually incorrect translations.
+
+Automatic language detection may also select an incorrect source language, especially for short or ambiguous text fragments.
+
+**Potential impact**
+- Incorrect translation context.
+- Broken inline formatting.
+- Untranslated content.
+- Unnecessary translation requests.
+- Poor translation quality.
+
+**Mitigation**
+- Group related inline text nodes into logical segments.
+- Respect explicit language attributes and inherited language settings.
+- Exclude unsupported and non-translatable elements.
+- Allow explicit user language settings to override automatic detection.
+- Avoid translating segments that cannot be classified reliably.
+- Keep segmentation and language detection separate from rendering.
+
+**Validation**
+- Test mixed-language pages.
+- Test nested inline elements.
+- Test short and ambiguous text fragments.
+- Test pages with nested `lang` attributes.
+- Test dynamically inserted content.
+
+**Related documents:** `page-translation.md`, `dictionaries.md`.
+
+### R-13: Lost Asynchronous Operation Events
+
+**Description**
+
+Long-running model operations may outlive the background context or the original communication channel. Progress events may be missed after a background restart or temporary disconnection.
+
+**Potential impact**
+- Incorrect progress display.
+- Inconsistent operation state.
+- Operations appearing stuck.
+- Duplicate or conflicting operation handling.
+
+**Mitigation**
+- Assign a persistent `operationId` to each accepted long-running operation.
+- Store operation metadata and state in IndexedDB.
+- Treat events as notifications rather than the only source of truth.
+- Provide an operation status query.
+- Reconcile operation state after background restart.
+- Update persistent state before emitting terminal events.
+
+**Validation**
+- Test background restart during model download.
+- Test missed progress and completion events.
+- Verify that the popup can recover current operation status.
+- Test duplicate cancellation and status requests.
+
+**Related documents:** `protocol.md`, `models.md`.
+
+### R-14: Excessive Extension Permissions and Privacy Exposure
+
+**Description**
+
+A page translation extension may require access to website content. Broad permissions increase the potential impact of implementation vulnerabilities and reduce user trust.
+
+Although translation is intended to run locally, model downloads and other external requests still involve network communication.
+
+**Potential impact**
+- Unnecessary access to page content.
+- Reduced user trust.
+- Increased attack surface.
+- Accidental transmission of page content outside the browser.
+
+**Mitigation**
+- Request only permissions required by implemented functionality.
+- Prefer optional permissions where practical.
+- Keep translation processing local.
+- Do not transmit page content to external translation services.
+- Restrict external requests to documented model sources and necessary update resources.
+- Document all permissions and their purposes.
+- Validate that telemetry or diagnostics do not collect page content.
+
+**Validation**
+- Review the manifest permissions.
+- Inspect outbound network requests during translation.
+- Verify that page text is not sent to external services.
+- Test extension behavior when optional permissions are denied.
+
+**Related documents:** `compatibility.md`, `security.md`, `models.md`.
+
+### R-15: Browser API and Content Script Limitations
+
+**Description**
+
+Browser extensions operate under restrictions that may prevent scripts from accessing certain pages, frames, browser-controlled interfaces, or document contexts.
+
+Some websites also use Shadow DOM, complex iframe structures, or isolated rendering mechanisms that may not be fully supported by the MVP translation pipeline.
+
+**Potential impact**
+- Translation unavailable on certain pages.
+- Incomplete translation of embedded content.
+- Browser-specific implementation differences.
+- Unexpected failures on websites with complex DOM structures.
+
+**Mitigation**
+- Define explicit browser support and permission requirements.
+- Document unsupported page types and URL schemes.
+- Handle injection failures gracefully.
+- Avoid assuming that all page content is accessible through a single document tree.
+- Keep browser-specific behavior isolated.
+- Treat Shadow DOM and cross-origin iframe support as explicit compatibility decisions rather than implicit requirements.
+
+**Validation**
+- Test supported and restricted page types.
+- Test pages containing iframes.
+- Test representative Shadow DOM implementations.
+- Verify behavior when content script injection is unavailable.
+
+**Related documents:** `compatibility.md`, `page-translation.md`.
+
+## 5. Unresolved Architectural Questions
+
+The following questions require additional investigation or implementation-level validation.
+
+| ID | Question | Related documents | Priority |
+|---|---|---|---|
+| Q-01 | Which minimum Chrome and Firefox versions will be officially supported? | `compatibility.md` | High |
+| Q-02 | Which exact Bergamot JS/WASM build and API revision will be used? | `bergamot.md`, `license.md` | High |
+| Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
+| Q-04 | Which sanitizer library and HTML allowlist will be used? | `security.md` | High |
+| Q-05 | Which model sources, revisions, and integrity verification rules will be included in the initial catalog? | `models.md`, `license.md` | High |
+| Q-06 | What is the exact lifecycle strategy for EngineHost in Firefox? | `compatibility.md`, `bergamot.md` | High |
+| Q-07 | Will Shadow DOM and iframe translation be supported, and under which restrictions? | `compatibility.md`, `page-translation.md` | Medium |
+| Q-08 | What batch size and queue limits provide acceptable performance? | `bergamot.md`, `page-translation.md` | Medium |
+| Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
+| Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
+
+An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
+
+## 6. Existing Architectural Decisions and Trade-offs
+
+The following decisions are already reflected in the technical specifications. They should be treated as current design constraints unless new evidence justifies reconsideration.
+
+| Area | Current decision | Main trade-off | Reference |
+|---|---|---|---|
+| Page translation | Bilingual mode is the default | Requires additional page space but avoids destructive DOM replacement | `page-translation.md` |
+| Replacement mode | Restricted to standalone Text nodes | Limits coverage but makes restoration safer | `page-translation.md` |
+| Translation execution | Bergamot runs in a Worker | Adds messaging and lifecycle complexity but isolates WASM from DOM operations | `bergamot.md` |
+| Translation concurrency | One sequential queue in the MVP | Limits throughput but simplifies runtime safety | `bergamot.md` |
+| Model storage | IndexedDB for binary files | Requires quota and transaction handling but supports persistent storage | `models.md` |
+| Model updates | Staging-and-commit | Requires temporary storage but protects existing model revisions | `models.md` |
+| Long-running operations | Persistent operation metadata with `operationId` | Adds state management complexity but supports recovery after context restart | `protocol.md` |
+| Model downloads | Resumability is not guaranteed in the MVP | Simpler implementation but interrupted downloads may need to restart | `models.md` |
+| Translation results | Revalidate source state before applying results | Adds validation work but prevents stale updates | `page-translation.md` |
+
+## 7. Validation Strategy
+
+Risks should be validated through implementation tests and representative browser scenarios rather than documentation review alone.
+
+The following validation areas are particularly important before a stable release:
+
+**Runtime and browser compatibility**
+- Chrome and Firefox initialization.
+- Background context termination and recovery.
+- Worker crashes and recreation.
+- Browser-specific permission behavior.
+
+**Memory and performance**
+- Model loading and unloading.
+- Peak memory during direct and pivot translation.
+- Large-page translation.
+- Multiple tabs and concurrent requests.
+- Queue cancellation and backpressure.
+
+**DOM reliability**
+- Dynamic content updates.
+- SPA navigation.
+- Translation and restoration cycles.
+- User modifications during replacement mode.
+- Mixed-language content and nested inline elements.
+
+**Model lifecycle**
+- Download interruption.
+- Checksum verification.
+- Storage quota failures.
+- Update rollback.
+- Operation recovery after restart.
+
+**Security**
+- Malformed translation output.
+- XSS payloads.
+- Dangerous HTML attributes and URL schemes.
+- Verification of outbound network requests.
+- Manifest permission review.
+
+## 8. Review and Maintenance
+
+This document should be updated when:
+- A previously unresolved architectural question is answered.
+- A risk is identified during implementation or testing.
+- A mitigation strategy is implemented or found insufficient.
+- Browser support requirements change.
+- A dependency, runtime, or model distribution strategy changes.
+
+Risk status should reflect implementation evidence, not merely the existence of a proposed mitigation.
+
+A risk may be marked as mitigated only after the relevant behavior has been implemented and validated. Accepted MVP limitations must remain visible until they are resolved or explicitly carried into a later release.
