@@ -777,6 +777,6 @@ The following details should be specified in separate documents:
 | Dictionary schema and matching rules | `dictionaries.md` |
 | Security decisions and sanitizer selection | `security.md` |
 | Dependencies, licenses and model distribution | `license.md` |
-| Significant technical trade-offs | ADR documents |
+| Significant technical trade-offs | `technical-risks.md` |
 
 Implementation-specific details should not be fixed prematurely in this document. In particular, exact storage schemas, sanitizer libraries, synchronization primitives, and DOM restoration algorithms should be selected through focused technical decisions and validated against the target browsers.
