@@ -1,0 +1,191 @@
+# Project State
+
+> Last updated: 2026-10-30
+> Status: Based on established project context. Implementation status must be verified against the current repository.
+
+## 1. Project Overview
+
+**Glyphlet** is a browser extension for translating web pages and selected text locally using lightweight machine translation models powered by Bergamot.
+
+The primary goal is to provide convenient translation without sending page content to external translation services.
+
+### Core Principles
+
+- Local-first translation and user privacy.
+- Minimal and unobtrusive user interface.
+- Automatic management of translation models.
+- Clear separation between browser integration, translation logic, and UI.
+- Maintainable architecture with support for Chrome and Firefox.
+- Avoid exposing internal technical complexity to the user.
+
+## 2. Current Development Phase
+
+The project has an established product concept, architectural specifications, technical constraints, and initial UI documentation.
+
+The current known focus is transitioning from architectural specification and design into implementation and validation of the MVP.
+
+Do not assume that a documented feature is already implemented. Verify the current source code before reporting implementation status.
+
+## 3. Documented Architecture
+
+The following architectural areas have been specified in the project documentation:
+
+| Area | Documentation |
+|---|---|
+| Requirements | `docs/requirements.md` |
+| Browser compatibility | `docs/compatibility.md` |
+| Internal messaging protocol | `docs/protocol.md` |
+| Bergamot integration | `docs/bergamot.md` |
+| Translation models | `docs/models.md` |
+| Page translation | `docs/page-translation.md` |
+| Dictionaries | `docs/dictionaries.md` |
+| Security and privacy | `docs/security.md` |
+| Licensing | `docs/license.md` |
+| Technical risks | `docs/technical-risks.md` |
+
+### Main Architectural Decisions
+
+- Chrome uses a Manifest V3 background service worker as the coordinator.
+- Chrome hosts the translation engine through an Offscreen Document.
+- Bergamot runs inside a Web Worker.
+- Firefox uses background scripts or an Event Page, with its own runtime-specific integration.
+- Content scripts handle page DOM access, text segmentation, rendering, scheduling, and translation output caching.
+- Translation logic is separated from browser-specific integration.
+- Model lifecycle management is separated from translation execution.
+- IndexedDB stores model files; browser local storage stores user preferences.
+- Translation requests are processed sequentially by a single Bergamot Worker in the MVP.
+
+These decisions are documented specifications, not independent confirmation of the current implementation.
+
+## 4. Product and UI State
+
+The agreed UI direction is a minimal browser-extension interface.
+
+### Popup
+
+The popup is the primary control interface.
+
+Its main responsibilities are:
+
+- Select source and target languages.
+- Start page translation.
+- Restore the original page when translation is active.
+- Display relevant errors and actionable states.
+
+### Translation Modes
+
+Two translation modes are defined:
+
+- **Translated** — translated text replaces the visible original text. Original content must remain recoverable.
+- **Bilingual** — original and translated text are displayed together.
+
+Translated is the default mode.
+
+Replacement mode is restricted to standalone text nodes without nested elements or interactive content.
+
+### UI Constraints
+
+- Do not expose model names, WASM details, or internal implementation states.
+- Do not require users to manually download or manage translation models.
+- Load required resources when translation is requested.
+- Do not expose technical model-download progress.
+- Keep the popup compact and avoid unnecessary interface elements.
+- Use System theme by default, with Light and Dark options.
+
+UI documentation:
+
+- `docs/ui/README.md`
+- `docs/ui/design-system.md`
+- `docs/ui/mockup-spec.md`
+
+## 5. Implementation Status
+
+The following table describes the status established by project documentation. It must not be interpreted as a code-level implementation audit.
+
+| Component | Specification status | Implementation status |
+|---|---|---|
+| Browser integration | Documented | To be verified |
+| Messaging protocol | Documented | To be verified |
+| Bergamot integration | Documented | To be verified |
+| Page translation | Documented | To be verified |
+| Translation model management | Documented | To be verified |
+| Security mechanisms | Documented | To be verified |
+| Popup and settings UI | Documented | To be verified |
+| Chrome support | Requirements documented | To be verified |
+| Firefox support | Requirements documented | To be verified |
+| Automated tests | Requirements documented | To be verified |
+
+Always inspect the repository before moving components from planned or documented status to implemented status.
+
+## 6. Known Technical Constraints
+
+The following constraints must be preserved during development:
+
+- Do not use `innerHTML` for page translation.
+- Do not distribute translated text across source DOM nodes using heuristic matching.
+- Preserve original content so it can be restored.
+- Reject stale asynchronous translation results using the documented validation mechanisms.
+- Treat translation HTML as untrusted input and apply strict sanitization.
+- Keep browser-specific behavior isolated where practical.
+- Do not automatically download models merely because a user selects a language.
+- Use staging-and-commit for model updates.
+- Do not assume that model downloads can be resumed.
+- Preserve applicable third-party license notices and source-code obligations.
+
+Refer to the relevant documentation for full requirements and edge cases.
+
+## 7. Open Decisions and Unresolved Questions
+
+Some product and technical details remain subject to validation or further agreement.
+
+In particular:
+
+- The activation mechanism for selected-text translation.
+- Whether page-level translation controls are necessary for the MVP.
+- Whether automatic translation of newly opened pages should be supported.
+- Browser-specific runtime and lifecycle edge cases.
+- Practical performance and memory characteristics of the selected models.
+
+Before implementing any unresolved behavior, check the relevant documentation and existing code. Do not silently turn an open question into an architectural decision.
+
+## 8. Development Priorities
+
+Use the following priorities as a general direction, not as a substitute for checking the current task backlog.
+
+1. Verify the existing repository structure and implementation status.
+2. Complete the MVP translation pipeline.
+3. Integrate and validate Bergamot in the target browser environments.
+4. Implement reliable model loading and lifecycle management.
+5. Implement page translation, restoration, and the agreed translation modes.
+6. Complete the popup and essential settings.
+7. Validate security, browser compatibility, and translation correctness.
+8. Add automated tests for critical functionality.
+
+Priorities may change as implementation reveals technical constraints.
+
+## 9. Documentation Maintenance
+
+This file is a high-level snapshot, not a replacement for technical documentation.
+
+- Keep it concise and focused on the current project state.
+- Update it after significant implementation milestones.
+- Distinguish implemented, in-progress, planned, and blocked functionality.
+- Do not duplicate detailed architectural explanations from `docs/`.
+- Do not record temporary debugging notes or individual task logs here.
+- Verify claims against the source code before updating implementation status.
+- Keep unresolved decisions explicit until they are formally resolved.
+- Update the last-updated date whenever the file is revised.
+
+## 10. Instructions for AI Agents
+
+Before starting work:
+
+1. Read the root `AGENTS.md`.
+2. Read this file to understand the current project context.
+3. Inspect the relevant source code and existing implementation.
+4. Read the applicable documents in `docs/`.
+5. Check for conflicts between the implementation, documentation, and stated project decisions.
+
+Never treat this file as proof that a feature exists in the code.
+
+When completing a task, report relevant changes to the project state and indicate whether this file or any technical documentation requires an update.
