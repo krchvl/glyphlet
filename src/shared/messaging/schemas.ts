@@ -4,19 +4,32 @@ import {
 	ENGINE_DISPOSE_REASONS,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
+	OPERATION_STATUSES,
 	REQUEST_TYPES,
 	TRANSLATION_CANCEL_REASONS,
 } from './messages';
 import type {
 	EngineDisposePayload,
+	EngineDisposeResult,
 	EngineInitializePayload,
+	EngineInitializeResult,
 	EngineStatusPayload,
-	TranslationCancelPayload,
-	TranslationRestorePayload,
-	TranslationRoute,
-	TranslationStartPayload,
+	EngineStatusResult,
+	ModelCancelDownloadResult,
+	ModelCheckResult,
+	ModelDeleteResult,
+	ModelDownloadResult,
+	ModelOperationStatusResult,
 	RequestPayload,
 	RequestType,
+	ResponseData,
+	TranslationCancelPayload,
+	TranslationCancelResult,
+	TranslationRestorePayload,
+	TranslationRestoreResult,
+	TranslationRoute,
+	TranslationStartPayload,
+	TranslationResult,
 } from './messages';
 import { DOWNLOAD_STAGES, EVENT_TYPES, TRANSLATION_STAGES } from './events';
 import type {
@@ -822,6 +835,261 @@ export function validateEventMessage(value: unknown): Result<ValidatedEventMessa
 			});
 		}
 	}
+}
+
+function validateTranslationResult(value: unknown): Result<TranslationResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.translatedText)) {
+		return invalidPayload('translatedText must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (!isTranslationRoute(value.route)) {
+		return invalidPayload('route must contain languages and modelIds string arrays.');
+	}
+
+	const result: TranslationResult = {
+		translatedText: value.translatedText,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		route: value.route,
+	};
+
+	return createSuccessResult(result);
+}
+
+function validateTranslationCancelResult(value: unknown): Result<TranslationCancelResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.cancelled)) {
+		return invalidPayload('cancelled must be a boolean.');
+	}
+
+	return createSuccessResult({ cancelled: value.cancelled });
+}
+
+function validateTranslationRestoreResult(value: unknown): Result<TranslationRestoreResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.restored)) {
+		return invalidPayload('restored must be a boolean.');
+	}
+
+	return createSuccessResult({ restored: value.restored });
+}
+
+function validateModelCheckResult(value: unknown): Result<ModelCheckResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isBoolean(value.available)) {
+		return invalidPayload('available must be a boolean.');
+	}
+
+	if (!isOneOf(value.status, MODEL_STATUSES)) {
+		return invalidPayload('status must be a known model status.');
+	}
+
+	return createSuccessResult({
+		modelId: value.modelId,
+		available: value.available,
+		status: value.status,
+	});
+}
+
+function validateModelDownloadResult(value: unknown): Result<ModelDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	if (value.status !== 'accepted') {
+		return invalidPayload('status must be "accepted".');
+	}
+
+	const result: ModelDownloadResult = {
+		operationId: value.operationId,
+		status: 'accepted',
+	};
+
+	return createSuccessResult(result);
+}
+
+function validateModelCancelDownloadResult(value: unknown): Result<ModelCancelDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.cancelled)) {
+		return invalidPayload('cancelled must be a boolean.');
+	}
+
+	return createSuccessResult({ cancelled: value.cancelled });
+}
+
+function validateModelDeleteResult(value: unknown): Result<ModelDeleteResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isBoolean(value.deleted)) {
+		return invalidPayload('deleted must be a boolean.');
+	}
+
+	return createSuccessResult({
+		modelId: value.modelId,
+		deleted: value.deleted,
+	});
+}
+
+function validateModelOperationStatusResult(value: unknown): Result<ModelOperationStatusResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isOneOf(value.status, OPERATION_STATUSES)) {
+		return invalidPayload('status must be a known operation status.');
+	}
+
+	if (!isNonNegativeInteger(value.downloadedBytes)) {
+		return invalidPayload('downloadedBytes must be a non-negative integer.');
+	}
+
+	if (value.totalBytes !== undefined && !isNonNegativeInteger(value.totalBytes)) {
+		return invalidPayload('totalBytes must be a non-negative integer.');
+	}
+
+	const result: ModelOperationStatusResult = {
+		operationId: value.operationId,
+		modelId: value.modelId,
+		status: value.status,
+		downloadedBytes: value.downloadedBytes,
+	};
+
+	if (value.totalBytes !== undefined) {
+		result.totalBytes = value.totalBytes;
+	}
+
+	if (value.error !== undefined) {
+		const error = validateProtocolError(value.error);
+
+		if (!error.success) {
+			return error;
+		}
+
+		result.error = error.data;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateEngineInitializeResult(value: unknown): Result<EngineInitializeResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.initialized)) {
+		return invalidPayload('initialized must be a boolean.');
+	}
+
+	if (!isNonEmptyStringArray(value.loadedModelIds)) {
+		return invalidPayload('loadedModelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		initialized: value.initialized,
+		loadedModelIds: value.loadedModelIds,
+	});
+}
+
+function validateEngineDisposeResult(value: unknown): Result<EngineDisposeResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.disposed)) {
+		return invalidPayload('disposed must be a boolean.');
+	}
+
+	return createSuccessResult({ disposed: value.disposed });
+}
+
+function validateEngineStatusResult(value: unknown): Result<EngineStatusResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isOneOf(value.status, ENGINE_STATUSES)) {
+		return invalidPayload('status must be a known engine status.');
+	}
+
+	if (!isNonEmptyStringArray(value.loadedModelIds)) {
+		return invalidPayload('loadedModelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		status: value.status,
+		loadedModelIds: value.loadedModelIds,
+	});
+}
+
+const RESPONSE_DATA_VALIDATORS: {
+	[T in RequestType]: (value: unknown) => Result<ResponseData<T>>;
+} = {
+	'translation.start': validateTranslationResult,
+	'translation.cancel': validateTranslationCancelResult,
+	'translation.restore': validateTranslationRestoreResult,
+	'model.check': validateModelCheckResult,
+	'model.download': validateModelDownloadResult,
+	'model.cancelDownload': validateModelCancelDownloadResult,
+	'model.delete': validateModelDeleteResult,
+	'model.operation.status': validateModelOperationStatusResult,
+	'engine.initialize': validateEngineInitializeResult,
+	'engine.dispose': validateEngineDisposeResult,
+	'engine.status': validateEngineStatusResult,
+};
+
+export function validateResponseData<T extends RequestType>(
+	type: T,
+	value: unknown,
+): Result<ResponseData<T>> {
+	const validator = RESPONSE_DATA_VALIDATORS[type];
+
+	return validator(value);
 }
 
 function validateResponseResult(value: unknown): Result<Result<unknown>> {
