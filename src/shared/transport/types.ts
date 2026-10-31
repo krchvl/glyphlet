@@ -27,6 +27,7 @@ export type TransportSendOptions = {
 	signal?: AbortSignal;
 };
 
-export type DeliveryFailureKind = 'context-unavailable' | 'context-invalidated' | 'unknown';
+export type DeliveryFailureKind =
+	'context-unavailable' | 'response-channel-closed' | 'context-invalidated' | 'unknown';
 
 export type MessagingAdapterId = 'chrome' | 'firefox';

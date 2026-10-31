@@ -22,7 +22,7 @@ import type {
 	ValidatedEventMessage,
 	ValidatedRequestMessage,
 } from '@/shared/messaging';
-import { toTransportError } from './errors';
+import { createRequestCancelledError, toTransportError } from './errors';
 import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
 import type {
 	EventListener,
@@ -380,13 +380,6 @@ function toHandlerError(error: unknown): ProtocolError {
 
 function createTransportDestroyedError(): ProtocolError {
 	return createProtocolError('TRANSPORT_ERROR', 'Transport has been destroyed.');
-}
-
-function createRequestCancelledError(): ProtocolError {
-	return createProtocolError(
-		'REQUEST_CANCELLED',
-		'Request was cancelled before a response was received.',
-	);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

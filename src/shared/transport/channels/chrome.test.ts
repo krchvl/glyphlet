@@ -16,7 +16,7 @@ describe('createChromeAdapter', () => {
 			['Extension   context INVALIDATED during send', 'context-invalidated'],
 			['Could not establish connection. Receiving end does not exist.', 'context-unavailable'],
 			['receiving end does not exist', 'context-unavailable'],
-			['The message port closed before a response was received.', 'unknown'],
+			['The message port closed before a response was received.', 'response-channel-closed'],
 			['Something else went wrong', 'unknown'],
 		])('classifies %j as %s', (message, expected) => {
 			expect(adapter.classifyDeliveryError(new Error(message))).toBe(expected);
