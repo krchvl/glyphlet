@@ -1,0 +1,65 @@
+# Content Script Runtime
+
+This document describes the implementation of the content script runtime: the ContentController and its interaction with the transport layer. The component boundaries follow `architecture.md` §2.2 and §3.2.
+
+## 1. Components
+
+| Component | Location | Responsibility |
+|---|---|---|
+| Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
+| ContentController | `src/content/content-controller.ts` | Owns the content script transport instance, exposes typed requests to Background, incoming handler registration, and event subscription. |
+| Content entrypoint | `src/entrypoints/content.ts` | Starts the controller when the browser injects the content script into a page. |
+
+The ContentController adds ownership and a single registration point. Sending, correlation, validation, dispatching, and error mapping stay at the transport boundary (`transport.md` §5); the controller must not duplicate transport behavior.
+
+## 2. Initialization and Lifecycle
+
+The entrypoint creates the controller and calls `start()` synchronously inside `defineContentScript`. The transport and its channel listener are therefore registered synchronously during content script evaluation, so the context can answer requests as soon as it exists.
+
+The controller lifecycle contract:
+
+- `start()` creates the transport synchronously. A second `start()` without a preceding `destroy()` throws.
+- `start()` is atomic: if handler registration fails, the created transport is destroyed, partial registrations are dropped, and the error propagates; the controller remains restartable.
+- `destroy()` is idempotent and safe to call before `start()`. Pending requests are rejected with `REQUEST_CANCELLED`.
+- After `destroy()`, `start()` is allowed again and creates a fresh transport. Registrations do not survive destroy; the restarted context re-registers everything.
+
+Public methods while the controller is not running (before `start()` or after `destroy()`):
+
+- `send()` rejects with a retryable `TRANSPORT_ERROR`.
+- `registerHandler()` and `onEvent()` throw.
+
+The content script context lives with the page and holds no state that must survive a restart. The runtime does not destroy the transport on `pagehide` automatically: `pagehide` also fires when a page enters the back-forward cache, and the same JavaScript context resumes afterwards, which would leave a destroyed transport behind on restore. Cleanup is therefore the responsibility of the host code that owns the controller.
+
+## 3. Communication with Background
+
+`send()` performs typed request-response exchange with Background. Payload and response types are inferred from `RequestMap` (`protocol.md` §13); per-type default timeouts follow `protocol.md` §10.
+
+Failures surface as rejected promises with `ProtocolError` (`transport.md` §5):
+
+- An unavailable background context ("Receiving end does not exist") maps to a retryable `TRANSPORT_ERROR`. Firefox may unload and recreate the background context (`compatibility.md` §4.2), so content-side callers must treat this error as recoverable.
+- An invalidated extension context ("Extension context invalidated") maps to a non-retryable `TRANSPORT_ERROR`; the content script's own extension context is gone.
+- Timeout maps to `REQUEST_TIMEOUT`. A timeout stops only the wait; it does not cancel the remote operation, which requires an explicit cancel request.
+
+The controller does not implement retry logic; recovery decisions belong to the content-side features that use it.
+
+## 4. Incoming Requests and Events
+
+Handler registration is the extension point: `createContentController({ registerHandlers })` receives a reference narrowed to `registerHandler` and `onEvent`. The narrowed type prevents initialization code from sending requests or destroying the controller during registration.
+
+Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script and must be answered by a content-side handler once page translation exists. No domain handlers are registered yet.
+
+`onEvent()` is implemented at the transport level, but this does not mean events reach content scripts today: `runtime.sendMessage` broadcasts do not deliver to content scripts (`transport.md` §1), so no Background events arrive until tab/frame-addressed delivery exists. The same applies to incoming requests from Background: routing requests to a specific tab or frame (`tabs.sendMessage`) is part of the future routing layer (`background.md` §5).
+
+## 5. Security Boundaries
+
+- The content script is less trusted than Background (`security.md` §13); messages it sends are validated at the Background boundary, and responses it receives are validated at the transport boundary.
+- Only text and necessary metadata cross the messaging boundary; DOM objects stay inside the content script (`page-translation.md` §5.4).
+- The content runtime must not access the Engine Layer, manage models, or initialize WASM (`architecture.md` §14). All translation execution stays behind Background.
+- Errors surfaced to content-side callers must not reveal internal paths, secrets, or unnecessary extension state (`security.md` §11).
+
+## 6. Deferred
+
+- Routing layer: delivery of requests and events from Background to specific tabs and frames (`transport.md` §1).
+- Registration of domain handlers (`translation.restore`) together with the page translation components.
+- Sender metadata propagation and authorization for content-routed operations (`background.md` §3).
+- Content script lifecycle cleanup on navigation and document unload, including `pageshow` handling for restored pages.

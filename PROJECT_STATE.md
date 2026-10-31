@@ -105,7 +105,7 @@ The following table describes the status established by project documentation. I
 | Component | Specification status | Implementation status |
 |---|---|---|
 | Browser integration | Documented | To be verified |
-| Messaging protocol | Documented | Shared contracts implemented in `src/shared/messaging/` (typed envelopes, `RequestMap`/`EventMap`, errors, runtime validation including response payloads, protocol versioning; unit-tested). Transport layer implemented in `src/shared/transport/` (channel abstraction, Chrome/Firefox messaging adapters with delivery-failure classification, runtime + test channels, correlation, timeouts, cancellation, cleanup; unit-tested, see `docs/transport.md`). Background runtime implemented in `src/background/` (BackgroundController lifecycle, MessageRouter owning the background transport and handler registration; unit-tested, see `docs/background.md`). EngineHost context lifecycle management (compatibility.md §4.3), sender metadata propagation, tab/frame event addressing, and operation persistence not implemented. |
+| Messaging protocol | Documented | Shared contracts implemented in `src/shared/messaging/` (typed envelopes, `RequestMap`/`EventMap`, errors, runtime validation including response payloads, protocol versioning; unit-tested). Transport layer implemented in `src/shared/transport/` (channel abstraction, Chrome/Firefox messaging adapters with delivery-failure classification, runtime + test channels, correlation, timeouts, cancellation, cleanup; unit-tested, see `docs/transport.md`). Background runtime implemented in `src/background/` (BackgroundController lifecycle, MessageRouter owning the background transport and handler registration; unit-tested, see `docs/background.md`). Content script runtime implemented in `src/content/` (ContentController owning the content transport, typed requests to Background, incoming handler registration, event subscription; unit-tested, see `docs/content.md`). EngineHost context lifecycle management (compatibility.md §4.3), sender metadata propagation, Background→Content delivery (tab/frame addressing), and operation persistence not implemented. |
 | Bergamot integration | Documented | To be verified |
 | Page translation | Documented | To be verified |
 | Translation model management | Documented | To be verified |
@@ -113,7 +113,7 @@ The following table describes the status established by project documentation. I
 | Popup and settings UI | Documented | To be verified |
 | Chrome support | Requirements documented | To be verified |
 | Firefox support | Requirements documented | To be verified |
-| Automated tests | Requirements documented | Vitest configured; unit tests cover the shared messaging contracts, the transport layer, and the background runtime. |
+| Automated tests | Requirements documented | Vitest configured; unit tests cover the shared messaging contracts, the transport layer, the background runtime, and the content script runtime. |
 
 Always inspect the repository before moving components from planned or documented status to implemented status.
 
