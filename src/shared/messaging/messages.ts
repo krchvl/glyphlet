@@ -1,0 +1,225 @@
+import type { ProtocolError } from './errors';
+
+export const MODEL_STATUSES = ['not_installed', 'downloading', 'installed', 'corrupted'] as const;
+
+export type ModelStatus = (typeof MODEL_STATUSES)[number];
+
+export const OPERATION_STATUSES = [
+	'accepted',
+	'downloading',
+	'verifying',
+	'installing',
+	'completed',
+	'failed',
+	'cancelled',
+	'interrupted',
+] as const;
+
+export type OperationStatus = (typeof OPERATION_STATUSES)[number];
+
+export const ENGINE_STATUSES = [
+	'uninitialized',
+	'initializing',
+	'ready',
+	'disposing',
+	'error',
+] as const;
+
+export type EngineStatus = (typeof ENGINE_STATUSES)[number];
+
+export const TRANSLATION_CANCEL_REASONS = ['user', 'navigation', 'superseded'] as const;
+
+export type TranslationCancelReason = (typeof TRANSLATION_CANCEL_REASONS)[number];
+
+export const ENGINE_DISPOSE_REASONS = ['idle', 'shutdown', 'reconfiguration'] as const;
+
+export type EngineDisposeReason = (typeof ENGINE_DISPOSE_REASONS)[number];
+
+export type TranslationRoute = {
+	languages: string[];
+	modelIds: string[];
+};
+
+export type TranslationStartPayload = {
+	tabId: number;
+	frameId?: number;
+	sourceLanguage: string;
+	targetLanguage: string;
+	text: string;
+	route?: TranslationRoute;
+};
+
+export type TranslationResult = {
+	translatedText: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	route: TranslationRoute;
+};
+
+export type TranslationCancelPayload = {
+	targetRequestId: string;
+	reason?: TranslationCancelReason;
+};
+
+export type TranslationCancelResult = {
+	cancelled: boolean;
+};
+
+export type TranslationRestorePayload = {
+	tabId: number;
+	frameId?: number;
+};
+
+export type TranslationRestoreResult = {
+	restored: boolean;
+};
+
+export type ModelCheckPayload = {
+	modelId: string;
+};
+
+export type ModelCheckResult = {
+	modelId: string;
+	available: boolean;
+	status: ModelStatus;
+};
+
+export type ModelDownloadPayload = {
+	modelId: string;
+};
+
+export type ModelDownloadResult = {
+	operationId: string;
+	status: 'accepted';
+};
+
+export type ModelCancelDownloadPayload = {
+	operationId: string;
+};
+
+export type ModelCancelDownloadResult = {
+	cancelled: boolean;
+};
+
+export type ModelDeletePayload = {
+	modelId: string;
+};
+
+export type ModelDeleteResult = {
+	modelId: string;
+	deleted: boolean;
+};
+
+export type ModelOperationStatusPayload = {
+	operationId: string;
+};
+
+export type ModelOperationStatusResult = {
+	operationId: string;
+	modelId: string;
+	status: OperationStatus;
+	downloadedBytes: number;
+	totalBytes?: number;
+	error?: ProtocolError;
+};
+
+export type EngineInitializePayload = {
+	modelIds: string[];
+};
+
+export type EngineInitializeResult = {
+	initialized: boolean;
+	loadedModelIds: string[];
+};
+
+export type EngineDisposePayload = {
+	reason?: EngineDisposeReason;
+};
+
+export type EngineDisposeResult = {
+	disposed: boolean;
+};
+
+export type EngineStatusPayload = Record<string, never>;
+
+export type EngineStatusResult = {
+	status: EngineStatus;
+	loadedModelIds: string[];
+};
+
+export const REQUEST_TYPES = [
+	'translation.start',
+	'translation.cancel',
+	'translation.restore',
+	'model.check',
+	'model.download',
+	'model.cancelDownload',
+	'model.delete',
+	'model.operation.status',
+	'engine.initialize',
+	'engine.dispose',
+	'engine.status',
+] as const;
+
+export type RequestType = (typeof REQUEST_TYPES)[number];
+
+export type RequestMap = {
+	'translation.start': {
+		request: TranslationStartPayload;
+		response: TranslationResult;
+	};
+
+	'translation.cancel': {
+		request: TranslationCancelPayload;
+		response: TranslationCancelResult;
+	};
+
+	'translation.restore': {
+		request: TranslationRestorePayload;
+		response: TranslationRestoreResult;
+	};
+
+	'model.check': {
+		request: ModelCheckPayload;
+		response: ModelCheckResult;
+	};
+
+	'model.download': {
+		request: ModelDownloadPayload;
+		response: ModelDownloadResult;
+	};
+
+	'model.cancelDownload': {
+		request: ModelCancelDownloadPayload;
+		response: ModelCancelDownloadResult;
+	};
+
+	'model.delete': {
+		request: ModelDeletePayload;
+		response: ModelDeleteResult;
+	};
+
+	'model.operation.status': {
+		request: ModelOperationStatusPayload;
+		response: ModelOperationStatusResult;
+	};
+
+	'engine.initialize': {
+		request: EngineInitializePayload;
+		response: EngineInitializeResult;
+	};
+
+	'engine.dispose': {
+		request: EngineDisposePayload;
+		response: EngineDisposeResult;
+	};
+
+	'engine.status': {
+		request: EngineStatusPayload;
+		response: EngineStatusResult;
+	};
+};
+
+export type RequestPayload<T extends RequestType> = RequestMap[T]['request'];
+
+export type ResponseData<T extends RequestType> = RequestMap[T]['response'];

@@ -1,6 +1,6 @@
 # Project State
 
-> Last updated: 2026-10-30
+> Last updated: 2026-10-31
 > Status: Based on established project context. Implementation status must be verified against the current repository.
 
 ## 1. Project Overview
@@ -105,7 +105,7 @@ The following table describes the status established by project documentation. I
 | Component | Specification status | Implementation status |
 |---|---|---|
 | Browser integration | Documented | To be verified |
-| Messaging protocol | Documented | To be verified |
+| Messaging protocol | Documented | Shared contracts implemented in `src/shared/messaging/` (typed envelopes, `RequestMap`/`EventMap`, errors, runtime validation, protocol versioning; unit-tested). Transport layer, routing, and operation persistence not implemented. |
 | Bergamot integration | Documented | To be verified |
 | Page translation | Documented | To be verified |
 | Translation model management | Documented | To be verified |
@@ -113,7 +113,7 @@ The following table describes the status established by project documentation. I
 | Popup and settings UI | Documented | To be verified |
 | Chrome support | Requirements documented | To be verified |
 | Firefox support | Requirements documented | To be verified |
-| Automated tests | Requirements documented | To be verified |
+| Automated tests | Requirements documented | Vitest configured; unit tests cover the shared messaging contracts only. |
 
 Always inspect the repository before moving components from planned or documented status to implemented status.
 

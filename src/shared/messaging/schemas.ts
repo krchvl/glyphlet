@@ -1,0 +1,882 @@
+import { createProtocolError, ERROR_CODES } from './errors';
+import type { ProtocolError } from './errors';
+import {
+	ENGINE_DISPOSE_REASONS,
+	ENGINE_STATUSES,
+	MODEL_STATUSES,
+	REQUEST_TYPES,
+	TRANSLATION_CANCEL_REASONS,
+} from './messages';
+import type {
+	EngineDisposePayload,
+	EngineInitializePayload,
+	EngineStatusPayload,
+	TranslationCancelPayload,
+	TranslationRestorePayload,
+	TranslationRoute,
+	TranslationStartPayload,
+	RequestPayload,
+	RequestType,
+} from './messages';
+import { DOWNLOAD_STAGES, EVENT_TYPES, TRANSLATION_STAGES } from './events';
+import type {
+	EventPayload,
+	EventType,
+	EngineStatusChangedEvent,
+	ModelDownloadCompletedEvent,
+	ModelDownloadFailedEvent,
+	ModelDownloadProgressEvent,
+	ModelStatusChangedEvent,
+	TranslationProgressEvent,
+} from './events';
+import {
+	createErrorResult,
+	createSuccessResult,
+	isSupportedProtocolVersion,
+	PROTOCOL_VERSION,
+} from './protocol';
+import type { ResponseMessage, Result } from './protocol';
+
+export type ValidatedRequestMessage = {
+	[T in RequestType]: {
+		type: T;
+		payload: RequestPayload<T>;
+		requestId: string;
+	};
+}[RequestType];
+
+export type ValidatedEventMessage = {
+	[T in EventType]: {
+		type: T;
+		payload: EventPayload<T>;
+		eventId: string;
+		timestamp: number;
+	};
+}[EventType];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+	return typeof value === 'string';
+}
+
+function isNonEmptyString(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0;
+}
+
+function isNonEmptyStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every(isNonEmptyString);
+}
+
+function isNumber(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isSafeInteger(value: unknown): value is number {
+	return typeof value === 'number' && Number.isSafeInteger(value);
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+	return isSafeInteger(value) && value >= 0;
+}
+
+function isPercentage(value: unknown): value is number {
+	return isNumber(value) && value >= 0 && value <= 100;
+}
+
+function isBoolean(value: unknown): value is boolean {
+	return typeof value === 'boolean';
+}
+
+function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+	const candidates: readonly string[] = allowed;
+
+	return isString(value) && candidates.includes(value);
+}
+
+function invalidMessage(message: string): Result<never> {
+	return createErrorResult(createProtocolError('INVALID_MESSAGE', message));
+}
+
+function invalidPayload(message: string): Result<never> {
+	return createErrorResult(createProtocolError('INVALID_PAYLOAD', message));
+}
+
+function unsupportedProtocolVersion(): Result<never> {
+	return createErrorResult(
+		createProtocolError(
+			'UNSUPPORTED_PROTOCOL_VERSION',
+			'Message protocol version is not supported.',
+			{
+				details: { supportedVersion: PROTOCOL_VERSION },
+			},
+		),
+	);
+}
+
+function unknownMessageType(): Result<never> {
+	return createErrorResult(
+		createProtocolError('UNKNOWN_MESSAGE_TYPE', 'Message type is not known.'),
+	);
+}
+
+export function validateProtocolError(value: unknown): Result<ProtocolError> {
+	if (!isRecord(value)) {
+		return invalidPayload('Protocol error must be an object.');
+	}
+
+	if (!isOneOf(value.code, ERROR_CODES)) {
+		return invalidPayload('code must be a known error code.');
+	}
+
+	if (!isNonEmptyString(value.message)) {
+		return invalidPayload('message must be a non-empty string.');
+	}
+
+	if (!isBoolean(value.retryable)) {
+		return invalidPayload('retryable must be a boolean.');
+	}
+
+	const error: ProtocolError = {
+		code: value.code,
+		message: value.message,
+		retryable: value.retryable,
+	};
+
+	if (value.details !== undefined) {
+		error.details = value.details;
+	}
+
+	return createSuccessResult(error);
+}
+
+function validateTabFrameFields(
+	value: Record<string, unknown>,
+): Result<{ tabId: number; frameId?: number }> {
+	if (!isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	if (value.frameId !== undefined && !isNonNegativeInteger(value.frameId)) {
+		return invalidPayload('frameId must be a non-negative integer.');
+	}
+
+	const fields: { tabId: number; frameId?: number } = {
+		tabId: value.tabId,
+	};
+
+	if (value.frameId !== undefined) {
+		fields.frameId = value.frameId;
+	}
+
+	return createSuccessResult(fields);
+}
+
+function isTranslationRoute(value: unknown): value is TranslationRoute {
+	if (!isRecord(value)) {
+		return false;
+	}
+
+	return isNonEmptyStringArray(value.languages) && isNonEmptyStringArray(value.modelIds);
+}
+
+function validateModelIdPayload(value: unknown): Result<{ modelId: string }> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ modelId: value.modelId });
+}
+
+function validateOperationIdPayload(value: unknown): Result<{ operationId: string }> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ operationId: value.operationId });
+}
+
+function validateTranslationStartPayload(value: unknown): Result<TranslationStartPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (!isString(value.text)) {
+		return invalidPayload('text must be a string.');
+	}
+
+	if (value.route !== undefined && !isTranslationRoute(value.route)) {
+		return invalidPayload('route must contain languages and modelIds string arrays.');
+	}
+
+	const payload: TranslationStartPayload = {
+		tabId: tabFrame.data.tabId,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		text: value.text,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	if (value.route !== undefined) {
+		payload.route = value.route;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationCancelPayload(value: unknown): Result<TranslationCancelPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.targetRequestId)) {
+		return invalidPayload('targetRequestId must be a non-empty string.');
+	}
+
+	if (value.reason !== undefined && !isOneOf(value.reason, TRANSLATION_CANCEL_REASONS)) {
+		return invalidPayload('reason must be a known cancellation reason.');
+	}
+
+	const payload: TranslationCancelPayload = {
+		targetRequestId: value.targetRequestId,
+	};
+
+	if (value.reason !== undefined) {
+		payload.reason = value.reason;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationRestorePayload(value: unknown): Result<TranslationRestorePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	const payload: TranslationRestorePayload = {
+		tabId: tabFrame.data.tabId,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateEngineInitializePayload(value: unknown): Result<EngineInitializePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyStringArray(value.modelIds)) {
+		return invalidPayload('modelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({ modelIds: value.modelIds });
+}
+
+function validateEngineDisposePayload(value: unknown): Result<EngineDisposePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (value.reason !== undefined && !isOneOf(value.reason, ENGINE_DISPOSE_REASONS)) {
+		return invalidPayload('reason must be a known dispose reason.');
+	}
+
+	const payload: EngineDisposePayload = {};
+
+	if (value.reason !== undefined) {
+		payload.reason = value.reason;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateEngineStatusPayload(value: unknown): Result<EngineStatusPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+function validateTranslationProgressPayload(value: unknown): Result<TranslationProgressEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.requestId)) {
+		return invalidPayload('requestId must be a non-empty string.');
+	}
+
+	if (!isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	if (value.frameId !== undefined && !isNonNegativeInteger(value.frameId)) {
+		return invalidPayload('frameId must be a non-negative integer.');
+	}
+
+	if (!isNonNegativeInteger(value.completed)) {
+		return invalidPayload('completed must be a non-negative integer.');
+	}
+
+	if (!isSafeInteger(value.total) || value.total <= 0) {
+		return invalidPayload('total must be an integer greater than zero.');
+	}
+
+	if (!isPercentage(value.percentage)) {
+		return invalidPayload('percentage must be a number between 0 and 100.');
+	}
+
+	if (!isOneOf(value.stage, TRANSLATION_STAGES)) {
+		return invalidPayload('stage must be a known translation stage.');
+	}
+
+	const payload: TranslationProgressEvent = {
+		requestId: value.requestId,
+		tabId: value.tabId,
+		completed: value.completed,
+		total: value.total,
+		percentage: value.percentage,
+		stage: value.stage,
+	};
+
+	if (value.frameId !== undefined) {
+		payload.frameId = value.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateModelDownloadProgressPayload(value: unknown): Result<ModelDownloadProgressEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isNonNegativeInteger(value.downloadedBytes)) {
+		return invalidPayload('downloadedBytes must be a non-negative integer.');
+	}
+
+	if (value.totalBytes !== undefined && !isNonNegativeInteger(value.totalBytes)) {
+		return invalidPayload('totalBytes must be a non-negative integer.');
+	}
+
+	if (value.percentage !== undefined && !isPercentage(value.percentage)) {
+		return invalidPayload('percentage must be a number between 0 and 100.');
+	}
+
+	if (!isOneOf(value.stage, DOWNLOAD_STAGES)) {
+		return invalidPayload('stage must be a known download stage.');
+	}
+
+	const payload: ModelDownloadProgressEvent = {
+		operationId: value.operationId,
+		modelId: value.modelId,
+		downloadedBytes: value.downloadedBytes,
+		stage: value.stage,
+	};
+
+	if (value.totalBytes !== undefined) {
+		payload.totalBytes = value.totalBytes;
+	}
+
+	if (value.percentage !== undefined) {
+		payload.percentage = value.percentage;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateModelDownloadCompletedPayload(
+	value: unknown,
+): Result<ModelDownloadCompletedEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	const payload: ModelDownloadCompletedEvent = {
+		operationId: value.operationId,
+		modelId: value.modelId,
+	};
+
+	return createSuccessResult(payload);
+}
+
+function validateModelDownloadFailedPayload(value: unknown): Result<ModelDownloadFailedEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	const error = validateProtocolError(value.error);
+
+	if (!error.success) {
+		return error;
+	}
+
+	const payload: ModelDownloadFailedEvent = {
+		operationId: value.operationId,
+		modelId: value.modelId,
+		error: error.data,
+	};
+
+	return createSuccessResult(payload);
+}
+
+function validateModelStatusChangedPayload(value: unknown): Result<ModelStatusChangedEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isOneOf(value.status, MODEL_STATUSES)) {
+		return invalidPayload('status must be a known model status.');
+	}
+
+	if (value.previousStatus !== undefined && !isOneOf(value.previousStatus, MODEL_STATUSES)) {
+		return invalidPayload('previousStatus must be a known model status.');
+	}
+
+	const payload: ModelStatusChangedEvent = {
+		modelId: value.modelId,
+		status: value.status,
+	};
+
+	if (value.previousStatus !== undefined) {
+		payload.previousStatus = value.previousStatus;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateEngineStatusChangedPayload(value: unknown): Result<EngineStatusChangedEvent> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isOneOf(value.status, ENGINE_STATUSES)) {
+		return invalidPayload('status must be a known engine status.');
+	}
+
+	if (!isNonEmptyStringArray(value.loadedModelIds)) {
+		return invalidPayload('loadedModelIds must be an array of non-empty strings.');
+	}
+
+	const payload: EngineStatusChangedEvent = {
+		status: value.status,
+		loadedModelIds: value.loadedModelIds,
+	};
+
+	return createSuccessResult(payload);
+}
+
+export function validateRequestMessage(value: unknown): Result<ValidatedRequestMessage> {
+	if (!isRecord(value)) {
+		return invalidMessage('Message must be an object.');
+	}
+
+	if (!isSupportedProtocolVersion(value.protocolVersion)) {
+		return unsupportedProtocolVersion();
+	}
+
+	if (!isOneOf(value.type, REQUEST_TYPES)) {
+		return unknownMessageType();
+	}
+
+	if (!isNonEmptyString(value.requestId)) {
+		return invalidMessage('requestId must be a non-empty string.');
+	}
+
+	switch (value.type) {
+		case 'translation.start': {
+			const payload = validateTranslationStartPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.start',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.cancel': {
+			const payload = validateTranslationCancelPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.cancel',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.restore': {
+			const payload = validateTranslationRestorePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.restore',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.check': {
+			const payload = validateModelIdPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.check',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.download': {
+			const payload = validateModelIdPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.download',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.cancelDownload': {
+			const payload = validateOperationIdPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.cancelDownload',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.delete': {
+			const payload = validateModelIdPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.delete',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.operation.status': {
+			const payload = validateOperationIdPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.operation.status',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.initialize': {
+			const payload = validateEngineInitializePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.initialize',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.dispose': {
+			const payload = validateEngineDisposePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.dispose',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.status': {
+			const payload = validateEngineStatusPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.status',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+	}
+}
+
+export function validateEventMessage(value: unknown): Result<ValidatedEventMessage> {
+	if (!isRecord(value)) {
+		return invalidMessage('Message must be an object.');
+	}
+
+	if (!isSupportedProtocolVersion(value.protocolVersion)) {
+		return unsupportedProtocolVersion();
+	}
+
+	if (!isOneOf(value.type, EVENT_TYPES)) {
+		return unknownMessageType();
+	}
+
+	if (!isNonEmptyString(value.eventId)) {
+		return invalidMessage('eventId must be a non-empty string.');
+	}
+
+	if (!isNumber(value.timestamp)) {
+		return invalidMessage('timestamp must be a number.');
+	}
+
+	switch (value.type) {
+		case 'translation.progress': {
+			const payload = validateTranslationProgressPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.progress',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+
+		case 'model.download.progress': {
+			const payload = validateModelDownloadProgressPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.download.progress',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+
+		case 'model.download.completed': {
+			const payload = validateModelDownloadCompletedPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.download.completed',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+
+		case 'model.download.failed': {
+			const payload = validateModelDownloadFailedPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.download.failed',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+
+		case 'model.status.changed': {
+			const payload = validateModelStatusChangedPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.status.changed',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+
+		case 'engine.status.changed': {
+			const payload = validateEngineStatusChangedPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.status.changed',
+				payload: payload.data,
+				eventId: value.eventId,
+				timestamp: value.timestamp,
+			});
+		}
+	}
+}
+
+function validateResponseResult(value: unknown): Result<Result<unknown>> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result must be an object.');
+	}
+
+	if (!isBoolean(value.success)) {
+		return invalidPayload('success must be a boolean.');
+	}
+
+	if (value.success) {
+		if (!('data' in value)) {
+			return invalidPayload('Successful result must contain data.');
+		}
+
+		return createSuccessResult({ success: true, data: value.data });
+	}
+
+	const error = validateProtocolError(value.error);
+
+	if (!error.success) {
+		return error;
+	}
+
+	return createSuccessResult(createErrorResult(error.data));
+}
+
+export function validateResponseMessage(value: unknown): Result<ResponseMessage<unknown>> {
+	if (!isRecord(value)) {
+		return invalidMessage('Message must be an object.');
+	}
+
+	if (!isSupportedProtocolVersion(value.protocolVersion)) {
+		return unsupportedProtocolVersion();
+	}
+
+	if (value.type !== 'response') {
+		return invalidMessage('type must be "response".');
+	}
+
+	if (!isNonEmptyString(value.requestId)) {
+		return invalidMessage('requestId must be a non-empty string.');
+	}
+
+	const payload = validateResponseResult(value.payload);
+
+	if (!payload.success) {
+		return payload;
+	}
+
+	return createSuccessResult({
+		protocolVersion: value.protocolVersion,
+		type: 'response',
+		requestId: value.requestId,
+		payload: payload.data,
+	});
+}
