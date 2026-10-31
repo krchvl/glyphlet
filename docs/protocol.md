@@ -903,6 +903,8 @@ At every transport boundary, validation must check:
 
 An invalid envelope must be rejected with `INVALID_MESSAGE`. An invalid payload must be rejected with `INVALID_PAYLOAD`.
 
+A validation failure is answered with the corresponding error only if the transport allows a response, as defined in §12.1, and the message can be correlated with a request. A message without a usable request identifier must be ignored because a correlated response is not possible.
+
 ### 12.3. Failed Operations
 
 When an operation fails, the responsible component must:

@@ -1,3 +1,5 @@
+import { createBackgroundController } from '@/background/background-controller';
+
 export default defineBackground(() => {
-	console.log('Hello background!', { id: browser.runtime.id });
+	createBackgroundController().start();
 });

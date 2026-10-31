@@ -769,6 +769,7 @@ The following details should be specified in separate documents:
 | Topic | Document |
 |---|---|
 | MVP scope and functional requirements | `requirements.md` |
+| Background runtime and message routing | `background.md` |
 | Browser versions, permissions, and API limitations | `compatibility.md` |
 | Message types and TypeScript contracts | `protocol.md` |
 | Bergamot integration and runtime details | `bergamot.md` |
