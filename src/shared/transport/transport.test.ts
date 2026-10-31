@@ -4,6 +4,7 @@ import { createProtocolError } from '@/shared/messaging';
 import type { EngineStatusChangedEvent, EngineStatusResult } from '@/shared/messaging';
 
 import { createMemoryBus, createMemoryChannelPair } from './channels/memory';
+import { TransportDeliveryError } from './errors';
 import { createTransport } from './transport';
 import type { TransportChannel, TransportChannelListener } from './types';
 
@@ -160,6 +161,29 @@ describe('createTransport', () => {
 
 			client.destroy();
 		});
+
+		it.each([
+			['context-unavailable', true],
+			['context-invalidated', false],
+			['unknown', true],
+		] as const)(
+			'maps a %s delivery failure to a TRANSPORT_ERROR with retryable %s',
+			async (kind, retryable) => {
+				const fake = createFakeChannel({
+					sendResult: Promise.reject(
+						new TransportDeliveryError('chrome', kind, new Error('delivery failed')),
+					),
+				});
+				const client = createTransport(fake.channel);
+
+				await expect(client.send('engine.status', {})).rejects.toMatchObject({
+					code: 'TRANSPORT_ERROR',
+					retryable,
+				});
+
+				client.destroy();
+			},
+		);
 	});
 
 	describe('timeouts', () => {

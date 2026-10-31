@@ -1,0 +1,199 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { TransportDeliveryError } from '../errors';
+import type { DeliveryFailureKind } from '../types';
+import { createAdapterChannel } from './adapter';
+import type { MessagingAdapter, RawRuntimeListener } from './adapter';
+
+type StubAdapter = {
+	adapter: MessagingAdapter;
+	state: { removedCount: number };
+	deliver: (message: unknown, sendResponse: (response: unknown) => void) => boolean;
+};
+
+function createStubAdapter(
+	options: { deliveryFailure?: unknown; deliveryFailureKind?: DeliveryFailureKind } = {},
+): StubAdapter {
+	let runtimeListener: RawRuntimeListener | undefined;
+	const state = { removedCount: 0 };
+
+	const adapter: MessagingAdapter = {
+		id: 'chrome',
+		sendMessage() {
+			if (options.deliveryFailure !== undefined) {
+				return Promise.reject(options.deliveryFailure);
+			}
+
+			return Promise.resolve(undefined);
+		},
+		addMessageListener(listener) {
+			runtimeListener = listener;
+
+			return () => {
+				state.removedCount += 1;
+			};
+		},
+		classifyDeliveryError() {
+			return options.deliveryFailureKind ?? 'unknown';
+		},
+	};
+
+	return {
+		adapter,
+		state,
+		deliver(message, sendResponse) {
+			if (!runtimeListener) {
+				return false;
+			}
+
+			return runtimeListener(message, undefined, sendResponse) === true;
+		},
+	};
+}
+
+describe('createAdapterChannel', () => {
+	describe('send', () => {
+		it('resolves with the value resolved by the adapter', async () => {
+			const { adapter } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+
+			await expect(channel.send({ type: 'request' })).resolves.toBeUndefined();
+		});
+
+		it('wraps a delivery failure into a TransportDeliveryError', async () => {
+			const { adapter } = createStubAdapter({
+				deliveryFailure: new Error('boom'),
+				deliveryFailureKind: 'context-unavailable',
+			});
+			const channel = createAdapterChannel(adapter);
+
+			const cause: unknown = await channel.send({}).then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+			expect(cause).toBeInstanceOf(TransportDeliveryError);
+			expect(cause).toMatchObject({
+				kind: 'context-unavailable',
+				browser: 'chrome',
+				message: expect.stringContaining('boom'),
+			});
+		});
+	});
+
+	describe('onMessage', () => {
+		it('sends the response exactly once when respond is called repeatedly', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage((_message, respond) => {
+				respond('first');
+				respond('second');
+
+				return false;
+			});
+
+			const claimed = deliver('request', sendResponse);
+
+			expect(claimed).toBe(true);
+			expect(sendResponse).toHaveBeenCalledTimes(1);
+			expect(sendResponse).toHaveBeenCalledWith('first');
+		});
+
+		it('claims the response channel only when the listener returns true', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage(() => true);
+
+			expect(deliver('request', sendResponse)).toBe(true);
+			expect(sendResponse).not.toHaveBeenCalled();
+		});
+
+		it('does not claim the response channel for an unanswered message', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage(() => undefined);
+
+			expect(deliver('request', sendResponse)).toBe(false);
+			expect(sendResponse).not.toHaveBeenCalled();
+		});
+
+		it('claims the response channel when respond was called synchronously', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage((_message, respond) => {
+				respond('done');
+
+				return false;
+			});
+
+			expect(deliver('request', sendResponse)).toBe(true);
+			expect(sendResponse).toHaveBeenCalledWith('done');
+		});
+
+		it('delivers a response sent asynchronously after claiming the channel', async () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage((_message, respond) => {
+				setTimeout(() => respond('later'), 0);
+
+				return true;
+			});
+
+			expect(deliver('request', sendResponse)).toBe(true);
+
+			await new Promise((resolve) => setTimeout(resolve, 10));
+
+			expect(sendResponse).toHaveBeenCalledWith('later');
+		});
+
+		it('does not claim the response channel when the listener throws before responding', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage(() => {
+				throw new Error('listener failed');
+			});
+
+			expect(deliver('request', sendResponse)).toBe(false);
+			expect(sendResponse).not.toHaveBeenCalled();
+		});
+
+		it('keeps the claimed response channel when the listener throws after responding', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+			const sendResponse = vi.fn();
+
+			channel.onMessage((_message, respond) => {
+				respond('done');
+				throw new Error('listener failed');
+			});
+
+			expect(deliver('request', sendResponse)).toBe(true);
+			expect(sendResponse).toHaveBeenCalledTimes(1);
+		});
+
+		it('removes the runtime listener on unsubscribe', () => {
+			const { adapter, state } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+
+			const unsubscribe = channel.onMessage(() => true);
+
+			expect(state.removedCount).toBe(0);
+
+			unsubscribe();
+
+			expect(state.removedCount).toBe(1);
+		});
+	});
+});

@@ -42,10 +42,35 @@ type TransportChannel = {
 
 Adapters:
 
-- `channels/runtime.ts` — `createRuntimeChannel()` over WXT's cross-browser `browser.runtime`. Works for a Chrome MV3 service worker and a Firefox background script.
+- `channels/chrome.ts` — `createChromeAdapter()` over the native `browser.runtime` messaging APIs in Chromium builds.
+- `channels/firefox.ts` — `createFirefoxAdapter()` over the native `browser.runtime` messaging APIs in Firefox builds.
+- `channels/runtime.ts` — `createRuntimeChannel()` selects the adapter for the WXT build target (`import.meta.env.BROWSER`). An unknown build target throws instead of silently falling back to another adapter.
 - `channels/memory.ts` — `createMemoryBus()` / `createMemoryChannelPair()` for tests. Not exported from the module barrel.
 
-Async responses over `runtime.onMessage` use the callback contract (`return true` plus the `sendResponse` argument). Chrome's native `runtime.onMessage` does not resolve listener promises, and WXT's `browser` export is the native API, not the polyfill. This contract is also what the WXT test fake (`fakeBrowser`) implements. The runtime channel returns `true` only for messages it will answer, so it never claims the response channel of other listeners registered in the same context.
+### 2.2. MessagingAdapter
+
+Browser-specific messaging behavior is isolated behind the `MessagingAdapter` interface (`channels/adapter.ts`):
+
+```ts
+type MessagingAdapter = {
+	readonly id: 'chrome' | 'firefox';
+	sendMessage(message: unknown): Promise<unknown>;
+	addMessageListener(listener: RawRuntimeListener): () => void;
+	classifyDeliveryError(cause: unknown): DeliveryFailureKind;
+};
+```
+
+`sendMessage` rejects on a delivery failure. On success it resolves with whatever the browser returned, which can be `undefined` when no receiver answered; the resolution value is opaque, and response validation stays in the transport core.
+
+`classifyDeliveryError` normalizes the cause (message text, lower case, collapsed whitespace) and matches characteristic fragments, not full strings. Unrecognized causes — including a closed message port, which does not prove that a context was destroyed — fall back to `unknown`. Classification never throws.
+
+`createAdapterChannel(adapter)` builds the `TransportChannel` on top of an adapter and owns the shared response mechanics:
+
+- Async responses use the callback contract (`return true` plus the `sendResponse` argument). Chrome's native `runtime.onMessage` does not resolve listener promises, and WXT's `browser` export is the native API, not the polyfill. Firefox natively supports promise-returning listeners, but the portable callback contract is used so both adapters share the same response mechanics; this contract is also what the WXT test fake (`fakeBrowser`) implements.
+- `respond` fires exactly once; repeated calls are ignored.
+- The channel returns `true` only for messages it will answer (listener returned `true` or already responded), so it never claims the response channel of other listeners in the same context.
+- A listener that throws synchronously without having responded does not claim the response channel; the sender observes the missing response instead of a hanging request.
+- A failed `send` rejects with a `TransportDeliveryError` carrying the classified `kind` and the adapter `id`.
 
 ## 3. Interface
 
@@ -99,7 +124,9 @@ Exceptions are converted to `ProtocolError` before crossing the transport bounda
 
 | Failure | Mapped error |
 |---|---|
-| Channel `send` rejection (including "receiving end does not exist", "Extension context invalidated", "message port closed") | `TRANSPORT_ERROR`, retryable by default |
+| Channel `send` rejection classified as `context-unavailable` (for example "Receiving end does not exist") | `TRANSPORT_ERROR`, retryable by default |
+| Channel `send` rejection classified as `context-invalidated` ("Extension context invalidated") | `TRANSPORT_ERROR`, **not retryable**: the sending context is destroyed |
+| Any other channel `send` rejection (unknown classification, including "message port closed" — the receiver may simply not have answered) | `TRANSPORT_ERROR`, retryable by default |
 | Channel resolves without a response object, or with a mismatched `requestId` | `TRANSPORT_ERROR` |
 | Timeout | `REQUEST_TIMEOUT` |
 | Abort or `destroy()` during a pending request | `REQUEST_CANCELLED` |
@@ -115,7 +142,8 @@ Exceptions are converted to `ProtocolError` before crossing the transport bounda
 ## 7. Chrome and Firefox Notes
 
 - The transport must be created, and its channel listener registered, synchronously during background context initialization (compatibility.md §4.1).
-- Both browsers are served by the single runtime channel; the browser-specific lifecycle concerns from compatibility.md §4.3 (context discovery, Offscreen Document management, reinitialization) belong to the future browser adapter, not to the transport.
+- Each build target uses its own messaging adapter (`chrome` / `firefox`) behind the shared `MessagingAdapter` interface; application code only ever sees the `TransportChannel`.
+- The adapters cover platform messaging and delivery-failure classification. The remaining browser-adapter responsibilities from compatibility.md §4.3 (EngineHost context discovery, Offscreen Document management, reinitialization) are a separate future task; `MessagingAdapter` is the extension point for them.
 
 ## 8. Test Coverage
 
@@ -131,6 +159,10 @@ Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 - Handler error propagation: `ProtocolError` unchanged, unexpected errors as `INTERNAL_ERROR` without leaking messages.
 - Event delivery, unsubscription, suppression of delivery failures, invalid/unknown events ignored.
 - `destroy()` semantics: pending rejection, idempotency, post-destroy behavior.
+- Delivery-failure classification: Chrome and Firefox classifier normalization, fragment matching, string and non-`Error` causes, `unknown` fallback.
+- Adapter channel: respond-once guard, response-channel claiming rules, unanswered messages not claiming the channel, synchronous listener failures, `TransportDeliveryError` wrapping.
+- Adapter selection: per build target, unsupported target rejected.
+- Retryable mapping of `context-unavailable` / `context-invalidated` / `unknown` delivery failures.
 - Runtime channel roundtrip and event delivery against the WXT test fake.
 
 Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), background restart recovery and operation status reconciliation (operation persistence layer), event routing to a specific tab and frame (routing layer).
