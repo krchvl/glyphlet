@@ -1,0 +1,54 @@
+# Background Runtime
+
+This document describes the implementation of the background runtime: the BackgroundController, the MessageRouter, and their interaction with the transport layer. The component boundaries follow `architecture.md` §2.3 and §3.1.
+
+## 1. Components
+
+| Component | Location | Responsibility |
+|---|---|---|
+| Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
+| MessageRouter | `src/background/message-router.ts` | Owns the background transport instance, exposes the handler registration API, owns the transport lifetime. |
+| BackgroundController | `src/background/background-controller.ts` | Lifecycle of the background infrastructure: start and destroy. |
+| Background entrypoint | `src/entrypoints/background.ts` | Starts the controller when the browser creates the background context. |
+
+The MessageRouter does not process incoming messages. Validation, dispatching to registered handlers, and error mapping stay at the transport boundary (`transport.md` §5). The router adds ownership and a single registration point; it must not duplicate transport behavior such as a second dispatch mechanism, re-validation, or its own error mapping.
+
+## 2. Initialization and Lifecycle
+
+The entrypoint creates the controller and calls `start()` synchronously inside `defineBackground`. The transport and its channel listener are therefore registered synchronously during background context initialization (`compatibility.md` §4.1, `transport.md` §7), which keeps the context reachable after service worker suspension and wake-up.
+
+The controller lifecycle contract:
+
+- `start()` creates the MessageRouter synchronously. A second `start()` without a preceding `destroy()` throws.
+- `start()` is atomic: if handler registration fails, the created router is destroyed and the error propagates; the controller remains restartable.
+- `destroy()` is idempotent and safe to call before `start()`.
+- After `destroy()`, `start()` is allowed again and creates a fresh router.
+
+The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
+
+Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. Domain services (TranslationService, SettingsService, DictionaryService) will register their handlers through this point when implemented.
+
+## 3. Sender Metadata and Authorization
+
+The current implementation does not provide sender-aware authorization. Sender metadata provided by the browser is not propagated to handlers.
+
+Consequences for current and future handlers:
+
+- Handlers must not treat incoming messages as trusted only because they passed protocol validation (`security.md` §3.2).
+- Until sender verification exists, no operations whose access depends on the initiating context (popup, content script, internal context) may be implemented behind the router.
+
+## 4. Unknown Messages
+
+Unknown requests are rejected and invalid messages are handled at the transport boundary according to `protocol.md` §12 and `transport.md` §5:
+
+- A request type outside the contract is answered with `UNKNOWN_MESSAGE_TYPE`.
+- A message without a usable `requestId` is ignored; no response is sent.
+- An unsupported protocol version is answered with `UNSUPPORTED_PROTOCOL_VERSION`.
+- A known type with a broken payload is answered with `INVALID_PAYLOAD`.
+- A known type without a registered handler is answered with silence.
+
+## 5. Deferred
+
+- Sender metadata propagation and per-sender authorization (`security.md` §3.2).
+- Addressing events to specific tabs and frames (`transport.md` §1).
+- Registration of domain services and operation recovery (`protocol.md` §11.3).
