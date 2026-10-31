@@ -59,6 +59,7 @@ Use the following documents as the primary architectural references:
 - `docs/security.md` — security requirements.
 - `docs/license.md` — licensing and distribution requirements.
 - `docs/technical-risks.md` — known risks, trade-offs, and unresolved questions.
+- `docs/transport.md` — transport layer implementation.
 - `docs/ui/README.md` — UI documentation entry point.
 - `docs/ui/design-system.md` — visual design rules.
 - `docs/ui/mockup-spec.md` — interface structure and behavior.
@@ -128,6 +129,8 @@ Preserve the distinction between:
 - `eventId` — asynchronous events.
 
 Long-running operations must follow the documented acceptance, event, and status-recovery flow.
+
+Message delivery uses the transport layer in `src/shared/transport/` (see `docs/transport.md`). Do not use browser messaging APIs directly in application code, and keep the messaging contracts in `src/shared/messaging/` free of browser API imports.
 
 Do not introduce ad hoc message formats or bypass the established message router.
 

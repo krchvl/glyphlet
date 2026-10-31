@@ -105,7 +105,7 @@ The following table describes the status established by project documentation. I
 | Component | Specification status | Implementation status |
 |---|---|---|
 | Browser integration | Documented | To be verified |
-| Messaging protocol | Documented | Shared contracts implemented in `src/shared/messaging/` (typed envelopes, `RequestMap`/`EventMap`, errors, runtime validation, protocol versioning; unit-tested). Transport layer, routing, and operation persistence not implemented. |
+| Messaging protocol | Documented | Shared contracts implemented in `src/shared/messaging/` (typed envelopes, `RequestMap`/`EventMap`, errors, runtime validation including response payloads, protocol versioning; unit-tested). Transport layer implemented in `src/shared/transport/` (channel abstraction, runtime + test channels, correlation, timeouts, cancellation, cleanup; unit-tested, see `docs/transport.md`). Routing and operation persistence not implemented. |
 | Bergamot integration | Documented | To be verified |
 | Page translation | Documented | To be verified |
 | Translation model management | Documented | To be verified |

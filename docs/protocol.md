@@ -60,6 +60,8 @@ Depending on the platform, the following APIs may be used:
 
 Transferable Objects, such as `ArrayBuffer`, may be used for large binary payloads. Such payloads must be explicitly documented in their respective contracts.
 
+The concrete transport implementation is documented in `docs/transport.md`.
+
 ## 3. Message Envelope
 
 All protocol messages use a common envelope structure.
