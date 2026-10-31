@@ -1,0 +1,428 @@
+import { describe, expect, it } from 'vitest';
+
+import { createProtocolError } from './errors';
+import { EVENT_TYPES, type EventPayload, type EventType } from './events';
+import { REQUEST_TYPES, type RequestPayload, type RequestType } from './messages';
+import {
+	createErrorResult,
+	createEventMessage,
+	createRequestMessage,
+	createResponseMessage,
+	createSuccessResult,
+} from './protocol';
+import {
+	validateEventMessage,
+	validateProtocolError,
+	validateRequestMessage,
+	validateResponseMessage,
+} from './schemas';
+
+const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
+	'translation.start': {
+		tabId: 1,
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		text: 'Hello',
+	},
+	'translation.cancel': {
+		targetRequestId: 'req-1',
+		reason: 'user',
+	},
+	'translation.restore': {
+		tabId: 1,
+		frameId: 0,
+	},
+	'model.check': {
+		modelId: 'deen',
+	},
+	'model.download': {
+		modelId: 'deen',
+	},
+	'model.cancelDownload': {
+		operationId: 'op-1',
+	},
+	'model.delete': {
+		modelId: 'deen',
+	},
+	'model.operation.status': {
+		operationId: 'op-1',
+	},
+	'engine.initialize': {
+		modelIds: ['deen'],
+	},
+	'engine.dispose': {
+		reason: 'idle',
+	},
+	'engine.status': {},
+};
+
+const validEventPayloads: { [T in EventType]: EventPayload<T> } = {
+	'translation.progress': {
+		requestId: 'req-1',
+		tabId: 1,
+		completed: 1,
+		total: 2,
+		percentage: 50,
+		stage: 'translating',
+	},
+	'model.download.progress': {
+		operationId: 'op-1',
+		modelId: 'deen',
+		downloadedBytes: 1024,
+		totalBytes: 4096,
+		percentage: 25,
+		stage: 'downloading',
+	},
+	'model.download.completed': {
+		operationId: 'op-1',
+		modelId: 'deen',
+	},
+	'model.download.failed': {
+		operationId: 'op-1',
+		modelId: 'deen',
+		error: createProtocolError('MODEL_DOWNLOAD_FAILED', 'Download failed.'),
+	},
+	'model.status.changed': {
+		modelId: 'deen',
+		previousStatus: 'downloading',
+		status: 'installed',
+	},
+	'engine.status.changed': {
+		status: 'ready',
+		loadedModelIds: ['deen'],
+	},
+};
+
+describe('validateRequestMessage', () => {
+	it('accepts a valid message for every request type', () => {
+		for (const type of REQUEST_TYPES) {
+			const request = createRequestMessage(type, validRequestPayloads[type]);
+			const result = validateRequestMessage(request);
+
+			expect(result.success, `Expected ${type} to be valid`).toBe(true);
+
+			if (result.success) {
+				expect(result.data.type).toBe(type);
+				expect(result.data.payload).toEqual(validRequestPayloads[type]);
+				expect(result.data.requestId).toBe(request.requestId);
+			}
+		}
+	});
+
+	it('rejects non-object input with INVALID_MESSAGE', () => {
+		const result = validateRequestMessage(null);
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_MESSAGE');
+		}
+	});
+
+	it('rejects an unsupported protocol version', () => {
+		const request = createRequestMessage('model.check', { modelId: 'deen' });
+		const result = validateRequestMessage({ ...request, protocolVersion: 2 });
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('UNSUPPORTED_PROTOCOL_VERSION');
+		}
+	});
+
+	it('rejects an unknown message type', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'translation.unknown',
+			payload: {},
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('UNKNOWN_MESSAGE_TYPE');
+		}
+	});
+
+	it('rejects a missing requestId', () => {
+		const request = createRequestMessage('model.check', { modelId: 'deen' });
+		const result = validateRequestMessage({ ...request, requestId: undefined });
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_MESSAGE');
+		}
+	});
+
+	it('rejects an invalid payload with INVALID_PAYLOAD', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'model.check',
+			payload: { modelId: '' },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a translation.start payload with missing required fields', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'translation.start',
+			payload: { tabId: 1, sourceLanguage: 'en', text: 'Hello' },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a translation.start payload with an invalid route', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'translation.start',
+			payload: {
+				tabId: 1,
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				text: 'Hello',
+				route: { languages: 'en>de', modelIds: [] },
+			},
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.status payload that is not empty', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.status',
+			payload: { unexpected: true },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('strips unknown payload fields', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'model.check',
+			payload: { modelId: 'deen', injected: 'value' },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data.payload).toEqual({ modelId: 'deen' });
+		}
+	});
+});
+
+describe('validateEventMessage', () => {
+	it('accepts a valid message for every event type', () => {
+		for (const type of EVENT_TYPES) {
+			const event = createEventMessage(type, validEventPayloads[type]);
+			const result = validateEventMessage(event);
+
+			expect(result.success, `Expected ${type} to be valid`).toBe(true);
+
+			if (result.success) {
+				expect(result.data.type).toBe(type);
+				expect(result.data.payload).toEqual(validEventPayloads[type]);
+				expect(result.data.eventId).toBe(event.eventId);
+				expect(result.data.timestamp).toBe(event.timestamp);
+			}
+		}
+	});
+
+	it('rejects an unknown event type', () => {
+		const result = validateEventMessage({
+			protocolVersion: 1,
+			type: 'model.download.resumed',
+			payload: {},
+			eventId: 'evt-1',
+			timestamp: Date.now(),
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('UNKNOWN_MESSAGE_TYPE');
+		}
+	});
+
+	it('rejects a missing eventId or timestamp', () => {
+		const base = {
+			protocolVersion: 1,
+			type: 'model.download.completed',
+			payload: { operationId: 'op-1', modelId: 'deen' },
+		};
+
+		const missingEventId = validateEventMessage({ ...base, timestamp: Date.now() });
+		const missingTimestamp = validateEventMessage({ ...base, eventId: 'evt-1' });
+
+		expect(missingEventId.success).toBe(false);
+		expect(missingTimestamp.success).toBe(false);
+	});
+
+	it('rejects a translation.progress payload with out-of-range values', () => {
+		const result = validateEventMessage({
+			protocolVersion: 1,
+			type: 'translation.progress',
+			payload: {
+				requestId: 'req-1',
+				tabId: 1,
+				completed: 1,
+				total: 2,
+				percentage: 150,
+				stage: 'translating',
+			},
+			eventId: 'evt-1',
+			timestamp: Date.now(),
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a model.download.failed payload with an invalid error', () => {
+		const result = validateEventMessage({
+			protocolVersion: 1,
+			type: 'model.download.failed',
+			payload: {
+				operationId: 'op-1',
+				modelId: 'deen',
+				error: { code: 'NOT_A_CODE', message: 'Broken.', retryable: false },
+			},
+			eventId: 'evt-1',
+			timestamp: Date.now(),
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+});
+
+describe('validateResponseMessage', () => {
+	it('accepts a valid successful response', () => {
+		const response = createResponseMessage('req-1', createSuccessResult({ cancelled: true }));
+		const result = validateResponseMessage(response);
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data.requestId).toBe('req-1');
+			expect(result.data.payload).toEqual({ success: true, data: { cancelled: true } });
+		}
+	});
+
+	it('accepts a valid error response', () => {
+		const response = createResponseMessage(
+			'req-1',
+			createErrorResult(
+				createProtocolError('INTERNAL_ERROR', 'Unexpected failure.', { retryable: false }),
+			),
+		);
+		const result = validateResponseMessage(response);
+
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects a message whose type is not "response"', () => {
+		const result = validateResponseMessage({
+			protocolVersion: 1,
+			type: 'model.check',
+			requestId: 'req-1',
+			payload: { success: true, data: {} },
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_MESSAGE');
+		}
+	});
+
+	it('rejects a successful result without data', () => {
+		const result = validateResponseMessage({
+			protocolVersion: 1,
+			type: 'response',
+			requestId: 'req-1',
+			payload: { success: true },
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a failed result with an invalid error', () => {
+		const result = validateResponseMessage({
+			protocolVersion: 1,
+			type: 'response',
+			requestId: 'req-1',
+			payload: { success: false, error: { code: 'INVALID_MESSAGE' } },
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+});
+
+describe('validateProtocolError', () => {
+	it('accepts a valid protocol error and preserves details', () => {
+		const result = validateProtocolError({
+			code: 'MODEL_DOWNLOAD_FAILED',
+			message: 'Network error.',
+			retryable: true,
+			details: { attempt: 2 },
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data.details).toEqual({ attempt: 2 });
+		}
+	});
+
+	it('rejects an unknown error code, empty message, or missing retryable flag', () => {
+		expect(validateProtocolError({ code: 'MYSTERY', message: 'x', retryable: true }).success).toBe(
+			false,
+		);
+		expect(
+			validateProtocolError({ code: 'INTERNAL_ERROR', message: '', retryable: true }).success,
+		).toBe(false);
+		expect(validateProtocolError({ code: 'INTERNAL_ERROR', message: 'x' }).success).toBe(false);
+	});
+});
