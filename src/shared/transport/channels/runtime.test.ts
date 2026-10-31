@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTransport } from '../transport';
 import { createRuntimeChannel } from './runtime';
@@ -65,5 +65,41 @@ describe('createRuntimeChannel', () => {
 		expect(handler).not.toHaveBeenCalled();
 
 		client.destroy();
+	});
+});
+
+describe('createRuntimeChannel adapter selection', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('selects the adapter matching the chrome build target', async () => {
+		vi.stubEnv('BROWSER', 'chrome');
+		const sendMessage = vi
+			.spyOn(browser.runtime, 'sendMessage')
+			.mockRejectedValue(new Error('delivery failed'));
+		const channel = createRuntimeChannel();
+
+		await expect(channel.send({})).rejects.toMatchObject({ browser: 'chrome' });
+
+		sendMessage.mockRestore();
+	});
+
+	it('selects the adapter matching the firefox build target', async () => {
+		vi.stubEnv('BROWSER', 'firefox');
+		const sendMessage = vi
+			.spyOn(browser.runtime, 'sendMessage')
+			.mockRejectedValue(new Error('delivery failed'));
+		const channel = createRuntimeChannel();
+
+		await expect(channel.send({})).rejects.toMatchObject({ browser: 'firefox' });
+
+		sendMessage.mockRestore();
+	});
+
+	it('rejects an unsupported build target', () => {
+		vi.stubEnv('BROWSER', 'safari');
+
+		expect(() => createRuntimeChannel()).toThrow('Unsupported browser build target: safari');
 	});
 });
