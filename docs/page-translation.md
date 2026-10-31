@@ -17,8 +17,9 @@ Core principles:
 - Website mutations must not be lost during restoration.
 - Stale translation results must not be applied to updated content.
 - All translation is performed locally through Bergamot.
-- Bilingual rendering is the primary and safest rendering strategy.
-- Replacement rendering is restricted to segments that can be safely replaced without reconstructing HTML.
+- Translated is the default user-facing rendering mode.
+- Bilingual is the non-destructive alternative and the fallback for segments that cannot be safely replaced.
+- Translated rendering is restricted to segments that can be safely replaced without reconstructing HTML.
 
 ### 1.1. Component Responsibilities
 
@@ -141,7 +142,7 @@ These references are required for:
 - checking whether the source content is still current;
 - detecting page mutations;
 - safe restoration;
-- determining whether replacement rendering is allowed.
+- determining whether Translated rendering is allowed.
 
 A stored text snapshot alone is insufficient because the DOM may change before translation completes.
 
@@ -203,7 +204,7 @@ Interactive elements require special handling.
 
 Anchor text (`a`) may be included in a logical segment in bilingual mode: the original link remains in place and retains its behavior, while the translation is displayed separately.
 
-In replacement mode, a segment containing links, formatting, nested elements, or interactive components is not considered safe to replace. Glyphlet uses bilingual fallback or leaves the segment unchanged, depending on user settings.
+In Translated mode, a segment containing links, formatting, nested elements, or interactive components is not considered safe to replace. Glyphlet uses Bilingual fallback for that segment.
 
 Interactive elements must not be removed, cloned, or rebuilt to render translated text.
 
@@ -430,15 +431,13 @@ If IntersectionObserver is unavailable or cannot be used for a particular elemen
 Glyphlet supports two rendering modes:
 
 - **Bilingual mode:** preserves the original content and displays the translation separately.
-- **Replacement mode:** replaces eligible source text with its translation.
+- **Translated mode:** replaces eligible source text with its translation.
 
-Bilingual mode is the primary MVP rendering strategy and the reference implementation for the translation pipeline.
+Translated is the default mode presented to users and the default preference for page translation. It displays translated text in place of eligible original text while retaining enough source state to restore the page safely.
 
-It should be implemented and stabilized first because it does not require modifying original Text nodes. This isolates the core translation problems — traversal, segmentation, scheduling, dynamic content handling, and restoration — from the additional risks of replacing source content.
+Bilingual is the alternative mode. It preserves the original DOM and displays translations in separate extension-owned elements. It is also the default fallback for segments that cannot safely use Translated mode.
 
-Replacement mode is a restricted MVP feature. It must not be treated as a general-purpose HTML replacement mechanism.
-
-The implementation must prioritize preserving website functionality over applying the selected rendering mode to every segment.
+Translated mode is deliberately restricted; it is not a general-purpose HTML replacement mechanism. The implementation must prioritize preserving website functionality over applying the selected mode to every segment. A segment that cannot be safely translated in the selected mode must use the documented fallback or remain unchanged.
 
 ### 8.2. General Rendering Rules
 
@@ -457,7 +456,7 @@ Translation output uses Glyphlet-prefixed CSS classes to reduce the likelihood o
 
 ### 8.3. Bilingual Rendering
 
-Bilingual mode is the default and safest mode for arbitrary webpages.
+Bilingual mode is the non-destructive alternative and safest rendering mode for arbitrary webpage segments. It is not the default user preference.
 
 Process:
 
@@ -485,13 +484,13 @@ Bilingual mode may change the vertical geometry of the page because it adds extr
 
 The translation container must be associated with its source segment so that it can be updated, removed, or restored independently.
 
-### 8.4. Replacement Rendering
+### 8.4. Translated Rendering
 
-Replacement mode substitutes the displayed source text with its translation.
+Translated mode substitutes the displayed source text with its translation. In implementation terms, this is restricted replacement rendering.
 
 However, an arbitrary translated string cannot be reliably distributed back across the original Text nodes while preserving inline formatting. Translation may change word order, phrase length, and sentence structure.
 
-Therefore, the MVP only applies replacement rendering to simple segments containing exactly one standalone Text node with no descendant elements or interactive content.
+Therefore, the MVP only applies Translated rendering to simple segments containing exactly one standalone Text node with no descendant elements or interactive content.
 
 For eligible segments:
 
@@ -500,17 +499,15 @@ For eligible segments:
 3. The Text node content is replaced with the translated string.
 4. The exact value applied by Glyphlet is saved for later restoration.
 
-If a segment contains links, formatting, nested elements, or interactive components, replacement mode is not applied.
+If a segment contains links, formatting, nested elements, or interactive components, Translated mode is not applied.
 
-The segment uses bilingual fallback by default. If bilingual fallback is disabled, the original segment remains unchanged.
-
-The fallback behavior must be consistent and must not silently remove source content.
+The segment uses Bilingual fallback. The original segment must never be silently removed or hidden.
 
 ### 8.5. Inline HTML Preservation
 
 Bilingual mode preserves original inline HTML because it does not modify source Text nodes or elements.
 
-Replacement mode supports only simple text-only segments. Inline HTML is not reconstructed from a translated string.
+Translated mode supports only simple text-only segments. Inline HTML is not reconstructed from a translated string.
 
 Full replacement of arbitrary formatted HTML is explicitly outside the MVP scope.
 
@@ -639,9 +636,9 @@ Restoration only requires removing extension-owned translation elements and clea
 
 Removal is restricted to elements with a verified Glyphlet ownership marker.
 
-### 10.3. Replacement Restoration
+### 10.3. Translated Mode Restoration
 
-For each modified Text node, replacement mode stores:
+For each modified Text node, Translated mode stores:
 
 - the Text node reference;
 - the original value;
@@ -668,7 +665,7 @@ Such operations can remove event handlers, invalidate DOM references, lose user 
 
 ### 10.5. Mode Switching
 
-When switching between bilingual and replacement modes:
+When switching between Bilingual and Translated modes:
 
 1. Stop applying new results.
 2. Invalidate active segment generations.
@@ -853,10 +850,11 @@ Page state does not replace individual segment statuses or long-running model do
 | Batching | Same language pair and compatible route |
 | Worker concurrency | Sequential translation queue |
 | Visibility | IntersectionObserver-based prioritization |
-| Primary rendering mode | Bilingual |
+| Default user-facing mode | Translated |
+| Alternative rendering mode | Bilingual |
 | Bilingual rendering | Adjacent extension-owned text container; source DOM remains unchanged |
-| Replacement rendering | Restricted to a single standalone Text node |
-| Complex replacement fallback | Bilingual by default; unchanged if fallback is disabled |
+| Translated rendering | Restricted to a single standalone Text node |
+| Complex-segment fallback in Translated mode | Bilingual |
 | Full formatted HTML replacement | Out of MVP scope |
 | HTML handling | Plain text insertion; never interpret translation as HTML |
 | Dynamic content | MutationObserver for childList and characterData |

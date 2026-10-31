@@ -263,7 +263,7 @@ A translation request may finish after the source content has changed, causing a
 
 **Description**
 
-Replacement mode modifies original text content. If the website or user changes the same content while translation is active, restoration may overwrite those changes.
+Translated mode modifies the content of eligible original Text nodes. If the website or user changes the same content while translation is active, restoration may overwrite those changes.
 
 **Potential impact**
 - Loss of user edits.
@@ -272,8 +272,9 @@ Replacement mode modifies original text content. If the website or user changes 
 - Unexpected DOM behavior.
 
 **Mitigation**
-- Keep bilingual mode as the default translation mode.
-- Restrict replacement mode to standalone Text nodes without nested elements or interactive content.
+- Keep Translated as the default user-facing mode.
+- Restrict Translated rendering to standalone Text nodes without nested elements or interactive content.
+- Use Bilingual rendering as the default fallback for segments that are not eligible for Translated mode.
 - Store the original text value and the last value applied by the extension.
 - Restore the original value only if the current node value still matches the extension-applied value.
 - Remove only extension-owned translation elements.
@@ -533,8 +534,8 @@ The following decisions are already reflected in the technical specifications. T
 
 | Area | Current decision | Main trade-off | Reference |
 |---|---|---|---|
-| Page translation | Bilingual mode is the default | Requires additional page space but avoids destructive DOM replacement | `page-translation.md` |
-| Replacement mode | Restricted to standalone Text nodes | Limits coverage but makes restoration safer | `page-translation.md` |
+| Page translation | Translated is the default user-facing mode; Bilingual is the alternative and the default fallback for ineligible segments | Translated provides the expected translated-page experience but is restricted to safe standalone Text nodes; Bilingual preserves arbitrary source markup | `page-translation.md` |
+| Translated mode | Restricted to standalone Text nodes | Limits coverage but makes restoration safer | `page-translation.md` |
 | Translation execution | Bergamot runs in a Worker | Adds messaging and lifecycle complexity but isolates WASM from DOM operations | `bergamot.md` |
 | Translation concurrency | One sequential queue in the MVP | Limits throughput but simplifies runtime safety | `bergamot.md` |
 | Model storage | IndexedDB for binary files | Requires quota and transaction handling but supports persistent storage | `models.md` |
@@ -566,7 +567,7 @@ The following validation areas are particularly important before a stable releas
 - Dynamic content updates.
 - SPA navigation.
 - Translation and restoration cycles.
-- User modifications during replacement mode.
+- User modifications during Translated mode.
 - Mixed-language content and nested inline elements.
 
 **Model lifecycle**
