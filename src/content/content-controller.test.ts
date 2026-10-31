@@ -67,6 +67,28 @@ describe('createContentController', () => {
 			controller.destroy();
 		});
 
+		it('keeps a clean state when transport creation fails and allows a retry', () => {
+			let onMessageCalls = 0;
+			const flakyChannel: TransportChannel = {
+				send: () => new Promise(() => {}),
+				onMessage: () => {
+					onMessageCalls += 1;
+
+					if (onMessageCalls === 1) {
+						throw new Error('listener registration failed');
+					}
+
+					return () => {};
+				},
+			};
+			const controller = createContentController({ channel: flakyChannel });
+
+			expect(() => controller.start()).toThrowError('listener registration failed');
+			expect(() => controller.start()).not.toThrow();
+
+			controller.destroy();
+		});
+
 		it('drops partial registrations when registration fails and stays restartable', async () => {
 			const bus = createMemoryBus();
 			const peer = createTransport(bus.connect());
