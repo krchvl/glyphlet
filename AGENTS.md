@@ -50,7 +50,6 @@ Do not assume that documentation and implementation are always synchronized. Whe
 Use the following documents as the primary architectural references:
 
 - `docs/requirements.md` — product requirements and functional scope.
-- `docs/architecture.md` — system architecture, layers, and entrypoint responsibilities.
 - `docs/compatibility.md` — browser compatibility constraints.
 - `docs/protocol.md` — internal message contracts.
 - `docs/bergamot.md` — translation engine integration.
@@ -61,7 +60,6 @@ Use the following documents as the primary architectural references:
 - `docs/license.md` — licensing and distribution requirements.
 - `docs/technical-risks.md` — known risks, trade-offs, and unresolved questions.
 - `docs/transport.md` — transport layer implementation.
-- `docs/background.md` — background runtime and message routing.
 - `docs/content.md` — content script runtime and content messaging.
 - `docs/ui/README.md` — UI documentation entry point.
 - `docs/ui/design-system.md` — visual design rules.
