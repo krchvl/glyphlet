@@ -43,5 +43,8 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Build
+      - name: Build (Chromium / Chrome)
         run: pnpm build
+
+      - name: Build (Gecko / Firefox)
+        run: pnpm build:firefox
