@@ -1,0 +1,398 @@
+import {
+	createErrorResult,
+	createEventMessage,
+	createProtocolError,
+	createRequestMessage,
+	createResponseMessage,
+	createSuccessResult,
+	validateEventMessage,
+	validateProtocolError,
+	validateRequestMessage,
+	validateResponseData,
+	validateResponseMessage,
+} from '@/shared/messaging';
+import type {
+	EventPayload,
+	EventType,
+	ProtocolError,
+	RequestPayload,
+	RequestType,
+	ResponseData,
+	Result,
+	ValidatedEventMessage,
+	ValidatedRequestMessage,
+} from '@/shared/messaging';
+import { toTransportError } from './errors';
+import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
+import type {
+	EventListener,
+	RequestHandler,
+	TransportChannel,
+	TransportSendOptions,
+} from './types';
+
+export type Transport = {
+	send: <T extends RequestType>(
+		type: T,
+		payload: RequestPayload<T>,
+		options?: TransportSendOptions,
+	) => Promise<ResponseData<T>>;
+	publish: <T extends EventType>(type: T, payload: EventPayload<T>) => Promise<void>;
+	onRequest: <T extends RequestType>(type: T, handler: RequestHandler<T>) => () => void;
+	onEvent: <T extends EventType>(type: T, listener: EventListener<T>) => () => void;
+	destroy: () => void;
+};
+
+type PendingRequest = {
+	type: RequestType;
+	signal: AbortSignal | null;
+	timeoutId: ReturnType<typeof setTimeout> | null;
+	abortListener: (() => void) | null;
+	settle: (result: Result<unknown>) => void;
+};
+
+export function createTransport(channel: TransportChannel): Transport {
+	const requestHandlers = new Map<RequestType, unknown>();
+	const eventListeners = new Map<EventType, Set<EventListener<EventType>>>();
+	const pendingRequests = new Map<string, PendingRequest>();
+	let destroyed = false;
+
+	const removeChannelListener = channel.onMessage(dispatchMessage);
+
+	function send<T extends RequestType>(
+		type: T,
+		payload: RequestPayload<T>,
+		options: TransportSendOptions = {},
+	): Promise<ResponseData<T>> {
+		if (destroyed) {
+			return Promise.reject(createTransportDestroyedError());
+		}
+
+		if (options.signal?.aborted) {
+			return Promise.reject(createRequestCancelledError());
+		}
+
+		const requestMessage = createRequestMessage(type, payload);
+
+		return new Promise<ResponseData<T>>((resolve, reject) => {
+			const settle = (result: Result<unknown>): void => {
+				if (result.success) {
+					resolve(result.data as ResponseData<T>);
+				} else {
+					reject(result.error);
+				}
+			};
+
+			registerPendingRequest(type, requestMessage.requestId, settle, options);
+
+			channel.send(requestMessage).then(
+				(response) => handleChannelResponse(requestMessage.requestId, response),
+				(cause) => {
+					completePendingRequest(
+						requestMessage.requestId,
+						createErrorResult(toTransportError(cause)),
+					);
+				},
+			);
+		});
+	}
+
+	function publish<T extends EventType>(type: T, payload: EventPayload<T>): Promise<void> {
+		if (destroyed) {
+			return Promise.reject(createTransportDestroyedError());
+		}
+
+		const eventMessage = createEventMessage(type, payload);
+
+		return channel.send(eventMessage).then(
+			() => undefined,
+			() => undefined,
+		);
+	}
+
+	function onRequest<T extends RequestType>(type: T, handler: RequestHandler<T>): () => void {
+		assertNotDestroyed();
+
+		if (requestHandlers.has(type)) {
+			throw new Error(`A request handler for "${type}" is already registered.`);
+		}
+
+		requestHandlers.set(type, handler);
+
+		return () => {
+			if (requestHandlers.get(type) === handler) {
+				requestHandlers.delete(type);
+			}
+		};
+	}
+
+	function onEvent<T extends EventType>(type: T, listener: EventListener<T>): () => void {
+		assertNotDestroyed();
+
+		const listeners = eventListeners.get(type) ?? new Set<EventListener<EventType>>();
+		const storedListener = listener as EventListener<EventType>;
+		listeners.add(storedListener);
+		eventListeners.set(type, listeners);
+
+		return () => {
+			listeners.delete(storedListener);
+
+			if (listeners.size === 0) {
+				eventListeners.delete(type);
+			}
+		};
+	}
+
+	function destroy(): void {
+		if (destroyed) {
+			return;
+		}
+
+		destroyed = true;
+		removeChannelListener();
+
+		for (const requestId of [...pendingRequests.keys()]) {
+			completePendingRequest(
+				requestId,
+				createErrorResult(createProtocolError('REQUEST_CANCELLED', 'Transport was destroyed.')),
+			);
+		}
+
+		requestHandlers.clear();
+		eventListeners.clear();
+	}
+
+	function assertNotDestroyed(): void {
+		if (destroyed) {
+			throw new Error('Transport has been destroyed.');
+		}
+	}
+
+	function registerPendingRequest(
+		type: RequestType,
+		requestId: string,
+		settle: (result: Result<unknown>) => void,
+		options: TransportSendOptions,
+	): void {
+		const timeoutMs =
+			options.timeoutMs !== undefined ? options.timeoutMs : DEFAULT_REQUEST_TIMEOUTS_MS[type];
+
+		const pending: PendingRequest = {
+			type,
+			signal: options.signal ?? null,
+			timeoutId: null,
+			abortListener: null,
+			settle,
+		};
+
+		if (timeoutMs !== null) {
+			pending.timeoutId = setTimeout(() => {
+				completePendingRequest(
+					requestId,
+					createErrorResult(
+						createProtocolError(
+							'REQUEST_TIMEOUT',
+							`Request "${type}" timed out after ${timeoutMs} ms.`,
+						),
+					),
+				);
+			}, timeoutMs);
+		}
+
+		if (pending.signal) {
+			pending.abortListener = () => {
+				completePendingRequest(requestId, createErrorResult(createRequestCancelledError()));
+			};
+
+			pending.signal.addEventListener('abort', pending.abortListener, { once: true });
+		}
+
+		pendingRequests.set(requestId, pending);
+	}
+
+	function completePendingRequest(requestId: string, result: Result<unknown>): void {
+		const pending = pendingRequests.get(requestId);
+
+		if (!pending) {
+			return;
+		}
+
+		pendingRequests.delete(requestId);
+
+		if (pending.timeoutId !== null) {
+			clearTimeout(pending.timeoutId);
+		}
+
+		if (pending.signal && pending.abortListener) {
+			pending.signal.removeEventListener('abort', pending.abortListener);
+		}
+
+		pending.settle(result);
+	}
+
+	function handleChannelResponse(requestId: string, response: unknown): void {
+		if (!isRecord(response) || response.requestId !== requestId) {
+			completePendingRequest(
+				requestId,
+				createErrorResult(
+					createProtocolError('TRANSPORT_ERROR', 'Received no response for the request.'),
+				),
+			);
+			return;
+		}
+
+		handleResponseMessage(response);
+	}
+
+	function dispatchMessage(message: unknown, respond: (response: unknown) => void): boolean | void {
+		if (!isRecord(message)) {
+			return false;
+		}
+
+		if (message.type === 'response') {
+			handleResponseMessage(message);
+			return false;
+		}
+
+		if (isNonEmptyString(message.eventId)) {
+			handleEventMessage(message);
+			return false;
+		}
+
+		return handleRequestMessage(message, respond);
+	}
+
+	function handleResponseMessage(rawResponse: Record<string, unknown>): void {
+		if (!isNonEmptyString(rawResponse.requestId)) {
+			return;
+		}
+
+		const pending = pendingRequests.get(rawResponse.requestId);
+
+		if (!pending) {
+			return;
+		}
+
+		const validated = validateResponseMessage(rawResponse);
+
+		if (!validated.success) {
+			completePendingRequest(rawResponse.requestId, createErrorResult(validated.error));
+			return;
+		}
+
+		if (validated.data.payload.success) {
+			completePendingRequest(
+				rawResponse.requestId,
+				validateResponseData(pending.type, validated.data.payload.data),
+			);
+		} else {
+			completePendingRequest(rawResponse.requestId, validated.data.payload);
+		}
+	}
+
+	function handleEventMessage(rawMessage: Record<string, unknown>): void {
+		const validated = validateEventMessage(rawMessage);
+
+		if (!validated.success) {
+			return;
+		}
+
+		dispatchEventMessage(validated.data);
+	}
+
+	function dispatchEventMessage(validated: ValidatedEventMessage): void {
+		const listeners = eventListeners.get(validated.type);
+
+		if (!listeners) {
+			return;
+		}
+
+		for (const listener of [...listeners]) {
+			try {
+				listener(validated.payload);
+			} catch {
+				// A failing consumer must not break event delivery to other listeners.
+			}
+		}
+	}
+
+	function handleRequestMessage(
+		rawMessage: Record<string, unknown>,
+		respond: (response: unknown) => void,
+	): boolean | void {
+		const validated = validateRequestMessage(rawMessage);
+
+		if (!validated.success) {
+			if (!isNonEmptyString(rawMessage.requestId)) {
+				return false;
+			}
+
+			respond(createResponseMessage(rawMessage.requestId, createErrorResult(validated.error)));
+			return true;
+		}
+
+		// The handler is stored under the validated request type, so the payload
+		// accepted by the handler is exactly the validated payload. TypeScript
+		// cannot verify this correlation through the Map lookup.
+		const handler = requestHandlers.get(validated.data.type) as
+			RequestHandler<RequestType> | undefined;
+
+		if (!handler) {
+			return false;
+		}
+
+		void invokeRequestHandler(validated.data, handler, respond);
+		return true;
+	}
+
+	async function invokeRequestHandler(
+		message: ValidatedRequestMessage,
+		handler: RequestHandler<RequestType>,
+		respond: (response: unknown) => void,
+	): Promise<void> {
+		try {
+			const data = await handler(message.payload);
+
+			respond(createResponseMessage(message.requestId, createSuccessResult(data)));
+		} catch (error) {
+			respond(createResponseMessage(message.requestId, createErrorResult(toHandlerError(error))));
+		}
+	}
+
+	return {
+		send,
+		publish,
+		onRequest,
+		onEvent,
+		destroy,
+	};
+}
+
+function toHandlerError(error: unknown): ProtocolError {
+	const validated = validateProtocolError(error);
+
+	if (validated.success) {
+		return validated.data;
+	}
+
+	return createProtocolError('INTERNAL_ERROR', 'Request handling failed with an unexpected error.');
+}
+
+function createTransportDestroyedError(): ProtocolError {
+	return createProtocolError('TRANSPORT_ERROR', 'Transport has been destroyed.');
+}
+
+function createRequestCancelledError(): ProtocolError {
+	return createProtocolError(
+		'REQUEST_CANCELLED',
+		'Request was cancelled before a response was received.',
+	);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0;
+}

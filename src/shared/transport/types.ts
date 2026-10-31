@@ -1,0 +1,28 @@
+import type {
+	EventPayload,
+	EventType,
+	RequestPayload,
+	RequestType,
+	ResponseData,
+} from '@/shared/messaging';
+
+export type TransportChannelListener = (
+	message: unknown,
+	respond: (response: unknown) => void,
+) => boolean | void;
+
+export type TransportChannel = {
+	send(message: unknown): Promise<unknown>;
+	onMessage(listener: TransportChannelListener): () => void;
+};
+
+export type RequestHandler<T extends RequestType> = (
+	payload: RequestPayload<T>,
+) => Promise<ResponseData<T>> | ResponseData<T>;
+
+export type EventListener<T extends EventType> = (payload: EventPayload<T>) => void;
+
+export type TransportSendOptions = {
+	timeoutMs?: number | null;
+	signal?: AbortSignal;
+};

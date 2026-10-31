@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { createProtocolError } from './errors';
 import { EVENT_TYPES, type EventPayload, type EventType } from './events';
-import { REQUEST_TYPES, type RequestPayload, type RequestType } from './messages';
+import {
+	REQUEST_TYPES,
+	type RequestPayload,
+	type RequestType,
+	type ResponseData,
+} from './messages';
 import {
 	createErrorResult,
 	createEventMessage,
@@ -14,6 +19,7 @@ import {
 	validateEventMessage,
 	validateProtocolError,
 	validateRequestMessage,
+	validateResponseData,
 	validateResponseMessage,
 } from './schemas';
 
@@ -424,5 +430,121 @@ describe('validateProtocolError', () => {
 			validateProtocolError({ code: 'INTERNAL_ERROR', message: '', retryable: true }).success,
 		).toBe(false);
 		expect(validateProtocolError({ code: 'INTERNAL_ERROR', message: 'x' }).success).toBe(false);
+	});
+});
+
+const validResponseData: { [T in RequestType]: ResponseData<T> } = {
+	'translation.start': {
+		translatedText: 'Hallo',
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		route: { languages: ['en', 'de'], modelIds: ['deen'] },
+	},
+	'translation.cancel': { cancelled: true },
+	'translation.restore': { restored: true },
+	'model.check': { modelId: 'deen', available: true, status: 'installed' },
+	'model.download': { operationId: 'op-1', status: 'accepted' },
+	'model.cancelDownload': { cancelled: false },
+	'model.delete': { modelId: 'deen', deleted: true },
+	'model.operation.status': {
+		operationId: 'op-1',
+		modelId: 'deen',
+		status: 'downloading',
+		downloadedBytes: 1024,
+		totalBytes: 4096,
+	},
+	'engine.initialize': { initialized: true, loadedModelIds: ['deen'] },
+	'engine.dispose': { disposed: true },
+	'engine.status': { status: 'ready', loadedModelIds: ['deen'] },
+};
+
+describe('validateResponseData', () => {
+	it('accepts valid result data for every request type', () => {
+		for (const type of REQUEST_TYPES) {
+			const result = validateResponseData(type, validResponseData[type]);
+
+			expect(result.success, `Expected ${type} result data to be valid`).toBe(true);
+
+			if (result.success) {
+				expect(result.data).toEqual(validResponseData[type]);
+			}
+		}
+	});
+
+	it('strips unknown fields from result data', () => {
+		const result = validateResponseData('translation.cancel', {
+			cancelled: true,
+			unexpected: 'value',
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data).toEqual({ cancelled: true });
+		}
+	});
+
+	it('rejects non-object result data with INVALID_PAYLOAD', () => {
+		const result = validateResponseData('translation.cancel', null);
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a missing required field', () => {
+		const result = validateResponseData('translation.cancel', {});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an unknown enum value', () => {
+		const result = validateResponseData('model.check', {
+			modelId: 'deen',
+			available: true,
+			status: 'unknown_status',
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects a wrong field type', () => {
+		const result = validateResponseData('translation.cancel', { cancelled: 'yes' });
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an unexpected acceptance status for model.download', () => {
+		const result = validateResponseData('model.download', {
+			operationId: 'op-1',
+			status: 'completed',
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an invalid embedded error in model.operation.status', () => {
+		const result = validateResponseData('model.operation.status', {
+			operationId: 'op-1',
+			modelId: 'deen',
+			status: 'failed',
+			downloadedBytes: 0,
+			error: { code: 'MADE_UP', message: 'Broken.' },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects a negative downloadedBytes value', () => {
+		const result = validateResponseData('model.operation.status', {
+			operationId: 'op-1',
+			modelId: 'deen',
+			status: 'downloading',
+			downloadedBytes: -1,
+		});
+
+		expect(result.success).toBe(false);
 	});
 });
