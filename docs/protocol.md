@@ -713,6 +713,17 @@ Background must not unnecessarily replace a specific engine or model error with 
 
 For long-running operations, the error is persisted in the operation record and communicated through the corresponding `*.failed` event. Subsequent operation status requests must return the same error information.
 
+### 8.3. Delivery Failures and Retry Semantics
+
+A failed message delivery is reported as `TRANSPORT_ERROR`. When the failure was classified by the sending adapter, the error carries the classification in `details.failureKind` (see `transport.md` §5 for the kind taxonomy):
+
+- `context-unavailable` — the receiver did not accept the message; retryable.
+- `response-channel-closed` — the response channel closed before a response arrived (for example, the receiver was terminated mid-request); retryable.
+- `context-invalidated` — the sending context is destroyed; not retryable.
+- `unknown` — the failure could not be classified; not retryable.
+
+A retryable delivery error does **not** prove that the receiver did not execute the operation: the receiver may have completed it and been terminated before responding. Senders that retry delivery failures automatically must therefore restrict retries to requests with retry-safe semantics. Side-effectful operations require an idempotency key that survives attempts plus receiver-side deduplication before they may be retried automatically.
+
 ## 9. Cancellation and Concurrency
 
 ### 9.1. Cancellation Model

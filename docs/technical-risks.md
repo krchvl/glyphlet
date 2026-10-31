@@ -72,6 +72,7 @@ Chrome uses an architecture where the Background Service Worker coordinates oper
 - Avoid relying on in-memory state as the only source of truth for long-running operations.
 - Implement EngineHost lifecycle management and recovery.
 - Validate the architecture independently in Chrome and Firefox.
+- Recover message delivery after background restarts with a bounded retry policy restricted to retry-safe request types (`transport.md` §6); partially implemented for Background ↔ Content Script communication.
 
 **Validation**
 - Test background context termination and recreation.
@@ -80,6 +81,8 @@ Chrome uses an architecture where the Background Service Worker coordinates oper
 - Test browser startup and extension reload scenarios.
 
 **Related documents:** `compatibility.md`, `protocol.md`, `bergamot.md`, `models.md`.
+
+**Status note:** Content Script recovery after a background restart (delivery retry for read-only request types, idempotent runtime initialization, structured delivery-failure errors) is implemented at the messaging layer (`transport.md` §6, `content.md` §3.1). EngineHost lifecycle management and operation state recovery after a background restart remain open (see Q-06 and `protocol.md` §11).
 
 ### R-02: Bergamot WASM Integration Incompatibilities
 
