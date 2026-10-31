@@ -8,13 +8,6 @@ export type MemoryBus = {
 	connect: () => TransportChannel;
 };
 
-/**
- * In-memory message bus for tests. A channel connected to the bus receives
- * messages sent by every other connected channel, mirroring the broadcast
- * behavior of runtime messaging. The first response wins. When no listener
- * claims the response channel, the sending promise resolves with undefined,
- * matching the one-shot runtime messaging semantics.
- */
 export function createMemoryBus(): MemoryBus {
 	const connections: BusConnection[] = [];
 

@@ -104,8 +104,6 @@ export function createTransport(channel: TransportChannel): Transport {
 
 		const eventMessage = createEventMessage(type, payload);
 
-		// Best-effort delivery (docs/protocol.md §7.7): resolution means the delivery
-		// attempt finished, not that any subscriber received or processed the event.
 		return channel.send(eventMessage).then(
 			() => undefined,
 			() => undefined,

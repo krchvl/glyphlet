@@ -1,13 +1,5 @@
 import type { RequestType } from '@/shared/messaging';
 
-/**
- * Default send timeouts per request type, in milliseconds.
- *
- * Values follow docs/protocol.md §10. Assumptions not covered by the table:
- * `translation.restore` reuses the translation timeout, `engine.dispose` is set
- * to 10 seconds. `model.download` has no fixed timeout: only the acceptance
- * response is awaited and delivery failures reject the request anyway.
- */
 export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } = {
 	'translation.start': 30_000,
 	'translation.cancel': 5_000,
