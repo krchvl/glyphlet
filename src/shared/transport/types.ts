@@ -26,3 +26,7 @@ export type TransportSendOptions = {
 	timeoutMs?: number | null;
 	signal?: AbortSignal;
 };
+
+export type DeliveryFailureKind = 'context-unavailable' | 'context-invalidated' | 'unknown';
+
+export type MessagingAdapterId = 'chrome' | 'firefox';

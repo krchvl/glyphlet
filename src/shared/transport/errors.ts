@@ -1,8 +1,27 @@
 import { createProtocolError } from '@/shared/messaging';
 import type { ProtocolError } from '@/shared/messaging';
+import type { DeliveryFailureKind, MessagingAdapterId } from './types';
+
+export class TransportDeliveryError extends Error {
+	readonly kind: DeliveryFailureKind;
+	readonly browser: MessagingAdapterId;
+
+	constructor(browser: MessagingAdapterId, kind: DeliveryFailureKind, cause: unknown) {
+		super(describeTransportFailure(cause));
+		this.name = 'TransportDeliveryError';
+		this.kind = kind;
+		this.browser = browser;
+	}
+}
 
 export function toTransportError(cause: unknown): ProtocolError {
-	return createProtocolError('TRANSPORT_ERROR', describeTransportFailure(cause));
+	const message = describeTransportFailure(cause);
+
+	if (cause instanceof TransportDeliveryError && cause.kind === 'context-invalidated') {
+		return createProtocolError('TRANSPORT_ERROR', message, { retryable: false });
+	}
+
+	return createProtocolError('TRANSPORT_ERROR', message);
 }
 
 function describeTransportFailure(cause: unknown): string {
