@@ -20,19 +20,19 @@ export function createBackgroundController(
 
 	function start(): void {
 		if (router) {
-			throw new Error('Background controller has already been started.');
+			return;
 		}
 
 		const nextRouter = createMessageRouter({ channel: options.channel });
+		router = nextRouter;
 
 		try {
 			options.registerHandlers?.(nextRouter);
 		} catch (error) {
+			router = null;
 			nextRouter.destroy();
 			throw error;
 		}
-
-		router = nextRouter;
 	}
 
 	function destroy(): void {

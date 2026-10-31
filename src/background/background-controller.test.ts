@@ -70,12 +70,57 @@ describe('createBackgroundController', () => {
 			controller.destroy();
 		});
 
-		it('throws when started twice without destroy', () => {
-			const controller = createBackgroundController();
+		it('is idempotent when started twice without destroy', () => {
+			let onMessageCalls = 0;
+			const countingChannel: TransportChannel = {
+				send: () => new Promise(() => {}),
+				onMessage: () => {
+					onMessageCalls += 1;
+
+					return () => {};
+				},
+			};
+			const controller = createBackgroundController({
+				channel: countingChannel,
+				registerHandlers: (router) => {
+					router.registerHandler('engine.status', () => ({
+						status: 'ready',
+						loadedModelIds: [],
+					}));
+				},
+			});
 
 			controller.start();
+			controller.start();
 
-			expect(() => controller.start()).toThrowError(/already been started/);
+			expect(onMessageCalls).toBe(1);
+
+			controller.destroy();
+		});
+
+		it('does not create a second router when start is called reentrantly during registration', () => {
+			let onMessageCalls = 0;
+			const countingChannel: TransportChannel = {
+				send: () => new Promise(() => {}),
+				onMessage: () => {
+					onMessageCalls += 1;
+
+					return () => {};
+				},
+			};
+			const controller = createBackgroundController({
+				channel: countingChannel,
+				registerHandlers: (router) => {
+					router.registerHandler('engine.status', () => ({
+						status: 'ready',
+						loadedModelIds: [],
+					}));
+					controller.start();
+				},
+			});
+
+			expect(() => controller.start()).not.toThrow();
+			expect(onMessageCalls).toBe(1);
 
 			controller.destroy();
 		});
