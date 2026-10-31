@@ -17,6 +17,11 @@ describe('createChromeAdapter', () => {
 			['Could not establish connection. Receiving end does not exist.', 'context-unavailable'],
 			['receiving end does not exist', 'context-unavailable'],
 			['The message port closed before a response was received.', 'response-channel-closed'],
+			[
+				'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received.',
+				'response-channel-closed',
+			],
+			['The message channel closed before a response was received.', 'response-channel-closed'],
 			['Something else went wrong', 'unknown'],
 		])('classifies %j as %s', (message, expected) => {
 			expect(adapter.classifyDeliveryError(new Error(message))).toBe(expected);

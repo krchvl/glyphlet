@@ -62,7 +62,7 @@ type MessagingAdapter = {
 
 `sendMessage` rejects on a delivery failure. On success it resolves with whatever the browser returned, which can be `undefined` when no receiver answered; the resolution value is opaque, and response validation stays in the transport core.
 
-`classifyDeliveryError` normalizes the cause (message text, lower case, collapsed whitespace) and matches characteristic fragments, not full strings. A closed message port or a disconnected message manager — the receiver may have processed the request, but the response was lost — is classified as `response-channel-closed`. Unrecognized causes fall back to `unknown`. Classification never throws.
+`classifyDeliveryError` normalizes the cause (message text, lower case, collapsed whitespace) and matches characteristic fragments, not full strings. A closed message port or channel, or a disconnected message manager — the receiver may have processed the request, but the response was lost — is classified as `response-channel-closed`. Chrome reports this situation as "The message port closed before a response was received." or, in newer builds, "The message channel closed before a response was received."; Firefox reports it as "Message manager disconnected". Unrecognized causes fall back to `unknown`. Classification never throws.
 
 `createAdapterChannel(adapter)` builds the `TransportChannel` on top of an adapter and owns the shared response mechanics:
 
@@ -125,7 +125,7 @@ Exceptions are converted to `ProtocolError` before crossing the transport bounda
 | Failure | Mapped error |
 |---|---|
 | Channel `send` rejection classified as `context-unavailable` (for example "Receiving end does not exist") | `TRANSPORT_ERROR`, retryable, `details.failureKind: "context-unavailable"` |
-| Channel `send` rejection classified as `response-channel-closed` ("The message port closed before a response was received", Firefox "Message manager disconnected") | `TRANSPORT_ERROR`, retryable, `details.failureKind: "response-channel-closed"`: delivery may have reached the receiver, but the response was lost |
+| Channel `send` rejection classified as `response-channel-closed` ("The message port closed before a response was received", Chrome "The message channel closed before a response was received", Firefox "Message manager disconnected") | `TRANSPORT_ERROR`, retryable, `details.failureKind: "response-channel-closed"`: delivery may have reached the receiver, but the response was lost |
 | Channel `send` rejection classified as `context-invalidated` ("Extension context invalidated") | `TRANSPORT_ERROR`, **not retryable**: the sending context is destroyed, `details.failureKind: "context-invalidated"` |
 | Any other channel `send` rejection (`unknown` classification) | `TRANSPORT_ERROR`, **not retryable**: an unclassified failure is not evidence of a transient condition, `details.failureKind: "unknown"` |
 | Channel resolves without a response object, or with a mismatched `requestId` | `TRANSPORT_ERROR` (not a delivery failure; no `failureKind`) |
@@ -163,6 +163,7 @@ Deadline and timing:
 - Because `REQUEST_TIMEOUT` is never retried, an attempt that consumes its whole budget ends the logical request immediately.
 - Delays between attempts grow exponentially from `initialDelayMs`, capped at `maxDelayMs`, and are reduced by up to `jitterRatio`; `maxAttempts` bounds the total number of attempts.
 - Cancellation (`AbortSignal` passed to `run`, or `cancelAll()`) is checked before every attempt and during backoff waits; cancellation overrides the last failure. An in-flight attempt that completes after cancellation is discarded and the run rejects with `REQUEST_CANCELLED`.
+- Cancellation does not interrupt an in-flight attempt: the attempt promise is opaque to the recovery layer and settles on its own — via its timeout, its channel failure, or `destroy()` of the underlying transport. In the `ContentController` flow, `destroy()` combines `cancelAll()` with `transport.destroy()`, so pending attempts settle immediately. A run only remains unsettled when the attempt itself never settles, which requires the caller to have opted out of timeouts (`timeoutMs: null`) on a channel that never settles — the same semantics as a plain `transport.send` without recovery.
 - Each attempt is an independent request with its own `requestId`; a late response from an earlier attempt is ignored by the transport's settle-once correlation.
 
 ## 7. Cleanup
