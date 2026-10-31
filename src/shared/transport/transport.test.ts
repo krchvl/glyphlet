@@ -164,8 +164,9 @@ describe('createTransport', () => {
 
 		it.each([
 			['context-unavailable', true],
+			['response-channel-closed', true],
 			['context-invalidated', false],
-			['unknown', true],
+			['unknown', false],
 		] as const)(
 			'maps a %s delivery failure to a TRANSPORT_ERROR with retryable %s',
 			async (kind, retryable) => {
@@ -179,6 +180,7 @@ describe('createTransport', () => {
 				await expect(client.send('engine.status', {})).rejects.toMatchObject({
 					code: 'TRANSPORT_ERROR',
 					retryable,
+					details: { failureKind: kind },
 				});
 
 				client.destroy();

@@ -1,7 +1,13 @@
 import { createProtocolError } from '@/shared/messaging';
 import type { EventType, RequestPayload, RequestType, ResponseData } from '@/shared/messaging';
-import { createRuntimeChannel, createTransport } from '@/shared/transport';
+import {
+	createDeliveryRecovery,
+	DEFAULT_REQUEST_TIMEOUTS_MS,
+	createRuntimeChannel,
+	createTransport,
+} from '@/shared/transport';
 import type {
+	DeliveryRetryPolicy,
 	EventListener,
 	RequestHandler,
 	Transport,
@@ -21,17 +27,38 @@ export type ContentController = {
 	onEvent: <T extends EventType>(type: T, listener: EventListener<T>) => () => void;
 };
 
+export type ContentRecoveryOptions = {
+	policy?: DeliveryRetryPolicy;
+	retryableTypes?: ReadonlySet<RequestType>;
+};
+
 export type ContentControllerOptions = {
 	channel?: TransportChannel;
 	registerHandlers?: (controller: Pick<ContentController, 'registerHandler' | 'onEvent'>) => void;
+	recovery?: ContentRecoveryOptions;
 };
+
+const DEFAULT_RETRY_POLICY: DeliveryRetryPolicy = {
+	maxAttempts: 3,
+	initialDelayMs: 250,
+	maxDelayMs: 2000,
+};
+
+const DEFAULT_RETRYABLE_REQUEST_TYPES: ReadonlySet<RequestType> = new Set<RequestType>([
+	'model.check',
+	'model.operation.status',
+	'engine.status',
+]);
 
 export function createContentController(options: ContentControllerOptions = {}): ContentController {
 	let transport: Transport | null = null;
 
+	const recovery = createDeliveryRecovery(options.recovery?.policy ?? DEFAULT_RETRY_POLICY);
+	const retryableTypes = options.recovery?.retryableTypes ?? DEFAULT_RETRYABLE_REQUEST_TYPES;
+
 	function start(): void {
 		if (transport) {
-			throw new Error('Content controller has already been started.');
+			return;
 		}
 
 		const nextTransport = createTransport(options.channel ?? createRuntimeChannel());
@@ -47,6 +74,7 @@ export function createContentController(options: ContentControllerOptions = {}):
 	}
 
 	function destroy(): void {
+		recovery.cancelAll();
 		transport?.destroy();
 		transport = null;
 	}
@@ -56,13 +84,28 @@ export function createContentController(options: ContentControllerOptions = {}):
 		payload: RequestPayload<T>,
 		sendOptions?: TransportSendOptions,
 	): Promise<ResponseData<T>> {
-		if (!transport) {
+		const currentTransport = transport;
+
+		if (!currentTransport) {
 			return Promise.reject(
 				createProtocolError('TRANSPORT_ERROR', 'Content controller is not running.'),
 			);
 		}
 
-		return transport.send(type, payload, sendOptions);
+		if (!retryableTypes.has(type)) {
+			return currentTransport.send(type, payload, sendOptions);
+		}
+
+		const timeoutMs =
+			sendOptions?.timeoutMs !== undefined
+				? sendOptions.timeoutMs
+				: DEFAULT_REQUEST_TIMEOUTS_MS[type];
+
+		return recovery.run(
+			(attemptTimeoutMs) =>
+				currentTransport.send(type, payload, { ...sendOptions, timeoutMs: attemptTimeoutMs }),
+			{ timeoutMs, signal: sendOptions?.signal },
+		);
 	}
 
 	function registerHandler<T extends RequestType>(type: T, handler: RequestHandler<T>): () => void {

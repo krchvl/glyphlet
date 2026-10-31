@@ -57,12 +57,60 @@ describe('createContentController', () => {
 			controller.destroy();
 		});
 
-		it('throws when started twice without destroy', () => {
-			const controller = createContentController();
+		it('is idempotent when started twice without destroy', async () => {
+			const bus = createMemoryBus();
+			const peer = createTransport(bus.connect());
+			const baseChannel = bus.connect();
+			let onMessageCalls = 0;
+			const countingChannel: TransportChannel = {
+				send: (message) => baseChannel.send(message),
+				onMessage: (listener) => {
+					onMessageCalls += 1;
+
+					return baseChannel.onMessage(listener);
+				},
+			};
+			const handler = vi.fn((): TranslationRestoreResult => ({ restored: true }));
+			const controller = createContentController({
+				channel: countingChannel,
+				registerHandlers: (registration) => {
+					registration.registerHandler('translation.restore', handler);
+				},
+			});
 
 			controller.start();
+			controller.start();
 
-			expect(() => controller.start()).toThrowError(/already been started/);
+			expect(onMessageCalls).toBe(1);
+
+			await expect(peer.send('translation.restore', { tabId: 1 })).resolves.toEqual({
+				restored: true,
+			});
+			expect(handler).toHaveBeenCalledTimes(1);
+
+			peer.destroy();
+			controller.destroy();
+		});
+
+		it('does not create a second transport when start is called reentrantly during registration', () => {
+			let onMessageCalls = 0;
+			const countingChannel: TransportChannel = {
+				send: () => new Promise(() => {}),
+				onMessage: () => {
+					onMessageCalls += 1;
+
+					return () => {};
+				},
+			};
+			const controller = createContentController({
+				channel: countingChannel,
+				registerHandlers: () => {
+					controller.start();
+				},
+			});
+
+			expect(() => controller.start()).not.toThrow();
+			expect(onMessageCalls).toBe(1);
 
 			controller.destroy();
 		});
@@ -319,6 +367,239 @@ describe('createContentController', () => {
 
 			peer.destroy();
 			controller.destroy();
+		});
+	});
+
+	describe('delivery recovery', () => {
+		function createFlakyChannel(
+			channel: TransportChannel,
+			failures: number,
+			kind: DeliveryFailureKind = 'context-unavailable',
+		) {
+			let sendCount = 0;
+
+			const flakyChannel: TransportChannel = {
+				send: (message) => {
+					sendCount += 1;
+
+					if (sendCount <= failures) {
+						return Promise.reject(
+							new TransportDeliveryError('chrome', kind, new Error('Delivery failed.')),
+						);
+					}
+
+					return channel.send(message);
+				},
+				onMessage: (listener) => channel.onMessage(listener),
+			};
+
+			return { channel: flakyChannel, getSendCount: () => sendCount };
+		}
+
+		it('retries a retryable request type until delivery recovers', async () => {
+			vi.useFakeTimers();
+			const bus = createMemoryBus();
+			const peer = createTransport(bus.connect());
+			const flaky = createFlakyChannel(bus.connect(), 2);
+			const controller = createContentController({ channel: flaky.channel });
+
+			controller.start();
+
+			peer.onRequest('model.operation.status', () => ({
+				operationId: 'op-1',
+				modelId: 'deen',
+				status: 'downloading',
+				downloadedBytes: 128,
+			}));
+
+			const pending = controller.send('model.operation.status', { operationId: 'op-1' });
+
+			await vi.advanceTimersByTimeAsync(250);
+			await vi.advanceTimersByTimeAsync(500);
+
+			await expect(pending).resolves.toEqual({
+				operationId: 'op-1',
+				modelId: 'deen',
+				status: 'downloading',
+				downloadedBytes: 128,
+			});
+			expect(flaky.getSendCount()).toBe(3);
+
+			peer.destroy();
+			controller.destroy();
+			vi.useRealTimers();
+		});
+
+		it('recovers after the response channel closes mid-request', async () => {
+			vi.useFakeTimers();
+			const bus = createMemoryBus();
+			const peer = createTransport(bus.connect());
+			const flaky = createFlakyChannel(bus.connect(), 1, 'response-channel-closed');
+			const controller = createContentController({ channel: flaky.channel });
+
+			controller.start();
+
+			peer.onRequest('model.operation.status', () => ({
+				operationId: 'op-1',
+				modelId: 'deen',
+				status: 'completed',
+				downloadedBytes: 256,
+			}));
+
+			const pending = controller.send('model.operation.status', { operationId: 'op-1' });
+
+			await vi.advanceTimersByTimeAsync(250);
+
+			await expect(pending).resolves.toMatchObject({ status: 'completed' });
+			expect(flaky.getSendCount()).toBe(2);
+
+			peer.destroy();
+			controller.destroy();
+			vi.useRealTimers();
+		});
+
+		it('does not retry a request type outside the default allowlist', async () => {
+			const bus = createMemoryBus();
+			const flaky = createFlakyChannel(bus.connect(), 1);
+			const controller = createContentController({ channel: flaky.channel });
+
+			controller.start();
+
+			await expect(controller.send('model.download', { modelId: 'deen' })).rejects.toMatchObject({
+				code: 'TRANSPORT_ERROR',
+				retryable: true,
+			});
+			expect(flaky.getSendCount()).toBe(1);
+
+			controller.destroy();
+		});
+
+		it('honors a retryableTypes override', async () => {
+			const bus = createMemoryBus();
+			const peer = createTransport(bus.connect());
+			const flaky = createFlakyChannel(bus.connect(), 1);
+			const controller = createContentController({
+				channel: flaky.channel,
+				recovery: { retryableTypes: new Set(['engine.status']) },
+			});
+
+			controller.start();
+
+			peer.onRequest('engine.status', () => ({ status: 'ready', loadedModelIds: [] }));
+
+			await expect(
+				controller.send('model.operation.status', { operationId: 'op-1' }),
+			).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+			expect(flaky.getSendCount()).toBe(1);
+
+			await expect(controller.send('engine.status', {})).resolves.toEqual({
+				status: 'ready',
+				loadedModelIds: [],
+			});
+			expect(flaky.getSendCount()).toBe(2);
+
+			peer.destroy();
+			controller.destroy();
+		});
+
+		it('fails with a structured retryable error when the response channel keeps closing', async () => {
+			vi.useFakeTimers();
+			const bus = createMemoryBus();
+			const flaky = createFlakyChannel(
+				bus.connect(),
+				Number.POSITIVE_INFINITY,
+				'response-channel-closed',
+			);
+			const controller = createContentController({ channel: flaky.channel });
+
+			controller.start();
+
+			const pending = controller.send('model.operation.status', { operationId: 'op-1' });
+			const expectation = expect(pending).rejects.toMatchObject({
+				code: 'TRANSPORT_ERROR',
+				retryable: true,
+				details: { failureKind: 'response-channel-closed' },
+			});
+
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			await expectation;
+			expect(flaky.getSendCount()).toBe(3);
+
+			controller.destroy();
+			vi.useRealTimers();
+		});
+
+		it('sends through the same controller after the background restarts', async () => {
+			const bus = createMemoryBus();
+			const controller = createContentController({ channel: bus.connect() });
+
+			controller.start();
+
+			const firstBackground = createTransport(bus.connect());
+			firstBackground.onRequest('model.operation.status', () => ({
+				operationId: 'op-1',
+				modelId: 'deen',
+				status: 'downloading',
+				downloadedBytes: 128,
+			}));
+
+			await expect(
+				controller.send('model.operation.status', { operationId: 'op-1' }),
+			).resolves.toMatchObject({ status: 'downloading' });
+
+			firstBackground.destroy();
+
+			const secondBackground = createTransport(bus.connect());
+			secondBackground.onRequest('model.operation.status', () => ({
+				operationId: 'op-1',
+				modelId: 'deen',
+				status: 'completed',
+				downloadedBytes: 256,
+			}));
+
+			await expect(
+				controller.send('model.operation.status', { operationId: 'op-1' }),
+			).resolves.toMatchObject({ status: 'completed' });
+
+			controller.destroy();
+			secondBackground.destroy();
+		});
+
+		it('cancels recovery in progress when the controller is destroyed', async () => {
+			vi.useFakeTimers();
+			const bus = createMemoryBus();
+			const flaky = createFlakyChannel(bus.connect(), Number.POSITIVE_INFINITY);
+			const controller = createContentController({ channel: flaky.channel });
+
+			controller.start();
+
+			const pending = controller.send('model.operation.status', { operationId: 'op-1' });
+			const expectation = expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+
+			await vi.advanceTimersByTimeAsync(100);
+
+			controller.destroy();
+
+			await expectation;
+
+			vi.useRealTimers();
+		});
+
+		it('rejects with REQUEST_CANCELLED on destroy while an attempt is in flight', async () => {
+			const hangingChannel: TransportChannel = {
+				send: () => new Promise(() => {}),
+				onMessage: () => () => {},
+			};
+			const controller = createContentController({ channel: hangingChannel });
+
+			controller.start();
+
+			const pending = controller.send('model.operation.status', { operationId: 'op-1' });
+
+			controller.destroy();
+
+			await expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
 		});
 	});
 

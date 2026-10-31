@@ -1,3 +1,4 @@
+export * from './delivery-recovery';
 export * from './errors';
 export * from './timeouts';
 export * from './types';

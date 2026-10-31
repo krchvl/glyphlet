@@ -2,6 +2,11 @@ import { createProtocolError } from '@/shared/messaging';
 import type { ProtocolError } from '@/shared/messaging';
 import type { DeliveryFailureKind, MessagingAdapterId } from './types';
 
+const RETRYABLE_DELIVERY_FAILURE_KINDS: ReadonlySet<DeliveryFailureKind> = new Set([
+	'context-unavailable',
+	'response-channel-closed',
+]);
+
 export class TransportDeliveryError extends Error {
 	readonly kind: DeliveryFailureKind;
 	readonly browser: MessagingAdapterId;
@@ -17,11 +22,21 @@ export class TransportDeliveryError extends Error {
 export function toTransportError(cause: unknown): ProtocolError {
 	const message = describeTransportFailure(cause);
 
-	if (cause instanceof TransportDeliveryError && cause.kind === 'context-invalidated') {
-		return createProtocolError('TRANSPORT_ERROR', message, { retryable: false });
+	if (!(cause instanceof TransportDeliveryError)) {
+		return createProtocolError('TRANSPORT_ERROR', message);
 	}
 
-	return createProtocolError('TRANSPORT_ERROR', message);
+	return createProtocolError('TRANSPORT_ERROR', message, {
+		retryable: RETRYABLE_DELIVERY_FAILURE_KINDS.has(cause.kind),
+		details: { failureKind: cause.kind },
+	});
+}
+
+export function createRequestCancelledError(): ProtocolError {
+	return createProtocolError(
+		'REQUEST_CANCELLED',
+		'Request was cancelled before a response was received.',
+	);
 }
 
 function describeTransportFailure(cause: unknown): string {

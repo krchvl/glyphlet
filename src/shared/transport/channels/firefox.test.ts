@@ -14,8 +14,8 @@ describe('createFirefoxAdapter', () => {
 			['Extension context invalidated', 'context-invalidated'],
 			['EXTENSION CONTEXT   invalidated while sending', 'context-invalidated'],
 			['Could not establish connection. Receiving end does not exist.', 'context-unavailable'],
-			['The message port closed before a response was received.', 'unknown'],
-			['Message manager disconnected', 'unknown'],
+			['The message port closed before a response was received.', 'response-channel-closed'],
+			['Message manager disconnected', 'response-channel-closed'],
 			['Something else went wrong', 'unknown'],
 		])('classifies %j as %s', (message, expected) => {
 			expect(adapter.classifyDeliveryError(new Error(message))).toBe(expected);

@@ -18,7 +18,7 @@ The entrypoint creates the controller and calls `start()` synchronously inside `
 
 The controller lifecycle contract:
 
-- `start()` creates the transport synchronously. A second `start()` without a preceding `destroy()` throws.
+- `start()` creates the transport synchronously and is idempotent: calling it while running is a no-op — the transport, its channel listener, and the registrations made through `registerHandlers` are not duplicated.
 - `start()` is atomic: if handler registration fails, the created transport is destroyed, partial registrations are dropped, and the error propagates; the controller remains restartable.
 - `destroy()` is idempotent and safe to call before `start()`. Pending requests are rejected with `REQUEST_CANCELLED`.
 - After `destroy()`, `start()` is allowed again and creates a fresh transport. Registrations do not survive destroy; the restarted context re-registers everything.
@@ -37,10 +37,19 @@ The content script context lives with the page and holds no state that must surv
 Failures surface as rejected promises with `ProtocolError` (`transport.md` §5):
 
 - An unavailable background context ("Receiving end does not exist") maps to a retryable `TRANSPORT_ERROR`. Firefox may unload and recreate the background context (`compatibility.md` §4.2), so content-side callers must treat this error as recoverable.
-- An invalidated extension context ("Extension context invalidated") maps to a non-retryable `TRANSPORT_ERROR`; the content script's own extension context is gone.
+- A closed response channel ("The message port closed before a response was received") maps to a retryable `TRANSPORT_ERROR` with `details.failureKind: "response-channel-closed"`. This is the observable symptom of the background context being terminated while a request is in flight.
+- An invalidated extension context ("Extension context invalidated") and unclassified (`unknown`) delivery failures map to non-retryable `TRANSPORT_ERROR`s; retrying them automatically is not safe.
 - Timeout maps to `REQUEST_TIMEOUT`. A timeout stops only the wait; it does not cancel the remote operation, which requires an explicit cancel request.
 
-The controller does not implement retry logic; recovery decisions belong to the content-side features that use it.
+### 3.1. Delivery Recovery
+
+The controller owns a delivery recovery layer (`transport.md` §6) and applies it automatically to a restricted set of request types:
+
+- Default retryable types (read-only, retry-safe): `model.check`, `model.operation.status`, `engine.status`. Every other type — including `model.download`, `model.delete`, and the `translation.*` operations — is sent exactly once.
+- Default policy: up to 3 attempts, exponential backoff starting at 250 ms capped at 2000 ms with jitter. These are initial implementation defaults, not guarantees.
+- The caller's `timeoutMs` (or the per-type default) is the budget for the whole logical request; each attempt receives the remaining budget. `REQUEST_TIMEOUT` is never retried (`protocol.md` §10.1).
+- `destroy()` cancels recovery in progress; affected requests reject with `REQUEST_CANCELLED`.
+- The allowlist and the policy can be overridden through `recovery.retryableTypes` and `recovery.policy` in `ContentControllerOptions`. Extending the allowlist is a deliberate decision: a retryable delivery error does not prove that the previous attempt did not execute, so only operations with retry-safe semantics may be retried automatically (`transport.md` §6.1).
 
 ## 4. Incoming Requests and Events
 

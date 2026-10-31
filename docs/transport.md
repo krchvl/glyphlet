@@ -62,7 +62,7 @@ type MessagingAdapter = {
 
 `sendMessage` rejects on a delivery failure. On success it resolves with whatever the browser returned, which can be `undefined` when no receiver answered; the resolution value is opaque, and response validation stays in the transport core.
 
-`classifyDeliveryError` normalizes the cause (message text, lower case, collapsed whitespace) and matches characteristic fragments, not full strings. Unrecognized causes — including a closed message port, which does not prove that a context was destroyed — fall back to `unknown`. Classification never throws.
+`classifyDeliveryError` normalizes the cause (message text, lower case, collapsed whitespace) and matches characteristic fragments, not full strings. A closed message port or channel, or a disconnected message manager — the receiver may have processed the request, but the response was lost — is classified as `response-channel-closed`. Chrome reports this situation as "The message port closed before a response was received." or, in newer builds, "The message channel closed before a response was received."; Firefox reports it as "Message manager disconnected". Unrecognized causes fall back to `unknown`. Classification never throws.
 
 `createAdapterChannel(adapter)` builds the `TransportChannel` on top of an adapter and owns the shared response mechanics:
 
@@ -124,28 +124,61 @@ Exceptions are converted to `ProtocolError` before crossing the transport bounda
 
 | Failure | Mapped error |
 |---|---|
-| Channel `send` rejection classified as `context-unavailable` (for example "Receiving end does not exist") | `TRANSPORT_ERROR`, retryable by default |
-| Channel `send` rejection classified as `context-invalidated` ("Extension context invalidated") | `TRANSPORT_ERROR`, **not retryable**: the sending context is destroyed |
-| Any other channel `send` rejection (unknown classification, including "message port closed" — the receiver may simply not have answered) | `TRANSPORT_ERROR`, retryable by default |
-| Channel resolves without a response object, or with a mismatched `requestId` | `TRANSPORT_ERROR` |
+| Channel `send` rejection classified as `context-unavailable` (for example "Receiving end does not exist") | `TRANSPORT_ERROR`, retryable, `details.failureKind: "context-unavailable"` |
+| Channel `send` rejection classified as `response-channel-closed` ("The message port closed before a response was received", Chrome "The message channel closed before a response was received", Firefox "Message manager disconnected") | `TRANSPORT_ERROR`, retryable, `details.failureKind: "response-channel-closed"`: delivery may have reached the receiver, but the response was lost |
+| Channel `send` rejection classified as `context-invalidated` ("Extension context invalidated") | `TRANSPORT_ERROR`, **not retryable**: the sending context is destroyed, `details.failureKind: "context-invalidated"` |
+| Any other channel `send` rejection (`unknown` classification) | `TRANSPORT_ERROR`, **not retryable**: an unclassified failure is not evidence of a transient condition, `details.failureKind: "unknown"` |
+| Channel resolves without a response object, or with a mismatched `requestId` | `TRANSPORT_ERROR` (not a delivery failure; no `failureKind`) |
 | Timeout | `REQUEST_TIMEOUT` |
 | Abort or `destroy()` during a pending request | `REQUEST_CANCELLED` |
 | Handler throws a `ProtocolError` | Passed through unchanged |
 | Handler throws anything else | `INTERNAL_ERROR` with a generic message; internal details are not transmitted |
 
-## 6. Cleanup
+## 6. Delivery Recovery
+
+Recovery terminology, scoped to this architecture:
+
+- **Message delivery recovery** — retrying a request whose delivery attempt failed. Implemented as a policy layer on top of the transport (§6.1).
+- **Connection recovery** — not applicable: the transport uses stateless one-shot `runtime.sendMessage` (§2). There is no persistent connection to re-establish; every request re-enters the runtime messaging API, and Chrome wakes a suspended service worker when a message arrives. "Reconnection" therefore means restoring the ability to exchange messages, not restoring a channel.
+- **Operation state recovery** — restoring the state of long-running operations after a background restart. Requires the operation persistence layer (`docs/protocol.md` §11) and remains deferred.
+
+### 6.1. delivery-recovery.ts
+
+`createDeliveryRecovery(policy, dependencies?)` (`delivery-recovery.ts`) returns a `DeliveryRecoveryController`:
+
+- `run(attempt, options)` — runs `attempt(timeoutMs)` and retries it while the failure is a retryable delivery failure, the time budget allows a further attempt, and the run is not cancelled.
+- `cancelAll()` — aborts all in-flight runs; they reject with `REQUEST_CANCELLED`.
+
+The transport core stays policy-free: recovery is a separate layer that callers opt into; `Transport` itself never retries.
+
+Retry contract:
+
+- **Retried**: `TRANSPORT_ERROR` with `retryable: true` — delivery failures classified as `context-unavailable` or `response-channel-closed`.
+- **Never retried**: non-retryable `TRANSPORT_ERROR` (including the `unknown` classification), `REQUEST_TIMEOUT`, `REQUEST_CANCELLED`, and all domain errors.
+- A retryable delivery error does **not** prove that the previous attempt did not execute: the receiver may have completed the operation and died before responding — the closed response channel is exactly this symptom. Automatic retry is therefore only safe for requests with retry-safe semantics; the ContentController restricts it with a request-type allowlist (`content.md` §3). Side-effectful operations require an idempotency key and receiver-side deduplication, which are deferred.
+
+Deadline and timing:
+
+- The caller's `timeoutMs` (or the per-type default chosen by the caller) is the budget for the whole logical request, including backoff waits; each attempt receives the remaining budget as its own `timeoutMs`. If the budget cannot fit the next backoff wait, the last error is surfaced.
+- Because `REQUEST_TIMEOUT` is never retried, an attempt that consumes its whole budget ends the logical request immediately.
+- Delays between attempts grow exponentially from `initialDelayMs`, capped at `maxDelayMs`, and are reduced by up to `jitterRatio`; `maxAttempts` bounds the total number of attempts.
+- Cancellation (`AbortSignal` passed to `run`, or `cancelAll()`) is checked before every attempt and during backoff waits; cancellation overrides the last failure. An in-flight attempt that completes after cancellation is discarded and the run rejects with `REQUEST_CANCELLED`.
+- Cancellation does not interrupt an in-flight attempt: the attempt promise is opaque to the recovery layer and settles on its own — via its timeout, its channel failure, or `destroy()` of the underlying transport. In the `ContentController` flow, `destroy()` combines `cancelAll()` with `transport.destroy()`, so pending attempts settle immediately. A run only remains unsettled when the attempt itself never settles, which requires the caller to have opted out of timeouts (`timeoutMs: null`) on a channel that never settles — the same semantics as a plain `transport.send` without recovery.
+- Each attempt is an independent request with its own `requestId`; a late response from an earlier attempt is ignored by the transport's settle-once correlation.
+
+## 7. Cleanup
 
 - `destroy()` is idempotent and safe to call at any point.
 - Every settlement path (response, error, timeout, abort, destroy) clears the pending entry, the timeout timer, and the abort listener before settling the promise; a request cannot be settled twice.
 - `send` and `publish` after `destroy()` reject with `TRANSPORT_ERROR`; `onRequest` and `onEvent` after `destroy()` throw.
 
-## 7. Chrome and Firefox Notes
+## 8. Chrome and Firefox Notes
 
 - The transport must be created, and its channel listener registered, synchronously during background context initialization (compatibility.md §4.1).
 - Each build target uses its own messaging adapter (`chrome` / `firefox`) behind the shared `MessagingAdapter` interface; application code only ever sees the `TransportChannel`.
 - The adapters cover platform messaging and delivery-failure classification. The remaining browser-adapter responsibilities from compatibility.md §4.3 (EngineHost context discovery, Offscreen Document management, reinitialization) are a separate future task; `MessagingAdapter` is the extension point for them.
 
-## 8. Test Coverage
+## 9. Test Coverage
 
 Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 
@@ -162,7 +195,10 @@ Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 - Delivery-failure classification: Chrome and Firefox classifier normalization, fragment matching, string and non-`Error` causes, `unknown` fallback.
 - Adapter channel: respond-once guard, response-channel claiming rules, unanswered messages not claiming the channel, synchronous listener failures, `TransportDeliveryError` wrapping.
 - Adapter selection: per build target, unsupported target rejected.
-- Retryable mapping of `context-unavailable` / `context-invalidated` / `unknown` delivery failures.
 - Runtime channel roundtrip and event delivery against the WXT test fake.
+- Retryable mapping and `details.failureKind` of `context-unavailable` / `response-channel-closed` / `context-invalidated` / `unknown` delivery failures.
+- Delivery recovery (`delivery-recovery.test.ts`): retry until success, attempt exhaustion, non-retryable errors (including `REQUEST_TIMEOUT` and domain errors) never retried, per-attempt remaining budget, deadline exhaustion, cancellation via signal and `cancelAll()`, exponential backoff with jitter bounds, policy validation.
 
-Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), background restart recovery and operation status reconciliation (operation persistence layer), event routing to a specific tab and frame (routing layer).
+Content-side recovery and idempotent controller `start()` are covered in the controller test suites (`content.md`, `background.md`).
+
+Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), operation status reconciliation after a background restart (operation persistence layer), event routing to a specific tab and frame (routing layer).

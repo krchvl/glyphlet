@@ -5,6 +5,8 @@ import type { MessagingAdapter } from './adapter';
 const DELIVERY_FAILURE_PATTERNS: ReadonlyArray<readonly [RegExp, DeliveryFailureKind]> = [
 	[/extension context invalidated/, 'context-invalidated'],
 	[/receiving end does not exist/, 'context-unavailable'],
+	[/message port closed/, 'response-channel-closed'],
+	[/message channel closed/, 'response-channel-closed'],
 ];
 
 export function createChromeAdapter(): MessagingAdapter {

@@ -15,11 +15,11 @@ The MessageRouter does not process incoming messages. Validation, dispatching to
 
 ## 2. Initialization and Lifecycle
 
-The entrypoint creates the controller and calls `start()` synchronously inside `defineBackground`. The transport and its channel listener are therefore registered synchronously during background context initialization (`compatibility.md` §4.1, `transport.md` §7), which keeps the context reachable after service worker suspension and wake-up.
+The entrypoint creates the controller and calls `start()` synchronously inside `defineBackground`. The transport and its channel listener are therefore registered synchronously during background context initialization (`compatibility.md` §4.1, `transport.md` §8), which keeps the context reachable after service worker suspension and wake-up.
 
 The controller lifecycle contract:
 
-- `start()` creates the MessageRouter synchronously. A second `start()` without a preceding `destroy()` throws.
+- `start()` creates the MessageRouter synchronously and is idempotent: calling it while running is a no-op — the router, its channel listener, and registered handlers are not duplicated.
 - `start()` is atomic: if handler registration fails, the created router is destroyed and the error propagates; the controller remains restartable.
 - `destroy()` is idempotent and safe to call before `start()`.
 - After `destroy()`, `start()` is allowed again and creates a fresh router.
