@@ -1,4 +1,4 @@
-import { createWorkerError } from '@/engine/errors';
+import { createWorkerError, isProtocolError } from '@/engine/errors';
 import type { ProtocolError } from '@/shared/messaging/errors';
 import type { EngineStatus } from '@/shared/messaging/messages';
 import {
@@ -72,17 +72,6 @@ function createDefaultDeps(): EngineRuntimeDeps {
 		},
 		webAssembly: globalThis.WebAssembly,
 	};
-}
-
-function isProtocolError(value: unknown): value is ProtocolError {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'code' in value &&
-		'message' in value &&
-		typeof (value as ProtocolError).code === 'string' &&
-		typeof (value as ProtocolError).message === 'string'
-	);
 }
 
 export class EngineRuntime {
