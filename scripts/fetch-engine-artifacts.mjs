@@ -100,8 +100,15 @@ requireSupportedNodeVersion();
 
 const lock = JSON.parse(await readFile(lockFilePath, 'utf8'));
 assert(lock.schemaVersion === 1, `Unsupported lock file schema version: ${lock.schemaVersion}`);
+assert(
+	lock.testModels && typeof lock.testModels === 'object',
+	'Lock file is missing the testModels section.',
+);
 
-const entries = [...Object.entries(lock.artifacts), ...Object.entries(lock.testModel.files)];
+const testModelEntries = Object.values(lock.testModels).flatMap((model) =>
+	Object.entries(model.files),
+);
+const entries = [...Object.entries(lock.artifacts), ...testModelEntries];
 
 const pending = [];
 for (const [name, entry] of entries) {
