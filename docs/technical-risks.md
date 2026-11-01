@@ -112,6 +112,14 @@ A mismatch between the JS glue code, WASM binary, and model format may cause ini
 - Test supported browser environments.
 - Check failure handling when initialization or model loading fails.
 
+**Status note (2026-11-01):** The engine is pinned to Bergamot Translator v0.6.0 with a verified
+glue/WASM pair (Remote Settings `translations-wasm-v2` + mozilla-central glue; see `bergamot.md`
+§14). The pinned pair initializes, loads the real en→es model, and translates correctly in the
+automated runtime integration suite and in a Chromium browser probe. The residual part of this
+risk is browser-lifecycle verification in the actual extension contexts (Chrome offscreen
+hosting, Firefox event page), which belongs to the EngineHost issue; the browser smoke checklist
+covers it in the meantime.
+
 **Related documents:** `bergamot.md`, `license.md`, `compatibility.md`.
 
 ### R-03: High Memory Consumption
@@ -519,7 +527,7 @@ The following questions require additional investigation or implementation-level
 | ID | Question | Related documents | Priority |
 |---|---|---|---|
 | Q-01 | Which minimum Chrome and Firefox versions will be officially supported? | `compatibility.md` | High |
-| Q-02 | Which exact Bergamot JS/WASM build and API revision will be used? | `bergamot.md`, `license.md` | High |
+| Q-02 | ~~Which exact Bergamot JS/WASM build and API revision will be used?~~ Resolved (2026-11-01): Bergamot Translator v0.6.0 from Remote Settings `translations-wasm-v2` paired with the mozilla-central glue; see `bergamot.md` §14. | `bergamot.md`, `license.md` | High |
 | Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
 | Q-04 | Which sanitizer library and HTML allowlist will be used? | `security.md` | High |
 | Q-05 | Which model sources, revisions, and integrity verification rules will be included in the initial catalog? | `models.md`, `license.md` | High |

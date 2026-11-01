@@ -9,7 +9,14 @@ import wxtAutoImports from './.wxt/eslint-auto-imports.mjs';
 
 export default defineConfig([
 	{
-		ignores: ['node_modules/**', '.output/**', '.wxt/**', 'coverage/**'],
+		ignores: [
+			'node_modules/**',
+			'.output/**',
+			'.wxt/**',
+			'coverage/**',
+			// Fetched third-party engine artifacts, verified by scripts/fetch-engine-artifacts.mjs.
+			'public/engine/**',
+		],
 	},
 
 	wxtAutoImports,
@@ -17,6 +24,15 @@ export default defineConfig([
 	{
 		files: ['**/*.{js,mjs,cjs,jsx,ts,tsx}'],
 		extends: [js.configs.recommended],
+	},
+
+	{
+		files: ['scripts/**/*.mjs'],
+		languageOptions: {
+			globals: {
+				...globals.node,
+			},
+		},
 	},
 
 	{

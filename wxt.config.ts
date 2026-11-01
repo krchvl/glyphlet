@@ -8,6 +8,9 @@ export default defineConfig({
 	manifest: {
 		name: 'Glyphlet',
 		description: 'A lightweight browser extension for private, local webpage translation.',
+		content_security_policy: {
+			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+		},
 	},
 
 	webExt: {
