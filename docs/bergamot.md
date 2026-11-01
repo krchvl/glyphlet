@@ -680,6 +680,7 @@ Verified against the pinned glue at runtime and against its official bindings
 | Translation | `service.translate(model, VectorString, VectorResponseOptions)` → `VectorResponse`; pivot: `service.translateViaPivoting(first, second, ...)` |
 | Response options | Plain objects `{ qualityScores, alignment, html }` pushed into `VectorResponseOptions`; one entry per input segment |
 | Response | `getOriginalText()`, `getTranslatedText()`, `size()`, `getSourceSentence(i)` / `getTranslatedSentence(i)` returning `{ begin, end }` byte ranges into the original/translated text |
+| Sentence ranges | Produced by text segmentation and available regardless of the `alignment` response option (verified against the pinned build); the `alignment` option governs word-level alignment data, which the bindings of this build do not expose |
 | Cleanup | Embind objects expose `delete()`; temporary vectors and responses are released in `try/finally` blocks |
 
 Word-level alignments are not exposed by the bindings of this build; the per-sentence byte ranges
