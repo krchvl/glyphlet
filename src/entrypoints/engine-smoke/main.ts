@@ -193,5 +193,72 @@ disposeButton.addEventListener('click', async () => {
 	}
 });
 
+async function runAutostart(modelBaseUrl: string, reportUrl: string | null): Promise<void> {
+	try {
+		expectSuccess(await sendRequest('init', 'auto-init', {}), 'init');
+		log('engine initialized');
+
+		const modelFiles = [];
+		for (const [name, role] of [
+			['model.enes.intgemm.alphas.bin', 'model'],
+			['vocab.enes.spm', 'vocab'],
+			['lex.50.50.enes.s2t.bin', 'lex'],
+		] as Array<[string, ModelFileRole]>) {
+			const response = await fetch(`${modelBaseUrl}/${name}`);
+			if (!response.ok) {
+				throw new Error(`Failed to fetch ${name}: status ${response.status}`);
+			}
+
+			modelFiles.push({
+				role,
+				alignment: MODEL_FILE_ALIGNMENTS[role],
+				data: await response.arrayBuffer(),
+			});
+		}
+
+		expectSuccess(
+			await sendRequest(
+				'loadModel',
+				'auto-load',
+				{
+					modelId: 'smoke-en-es',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					files: modelFiles,
+				},
+				modelFiles.map((file) => file.data),
+			),
+			'loadModel',
+		);
+		log('model loaded');
+
+		const data = expectSuccess(
+			await sendRequest('translate', 'auto-translate', {
+				modelIds: ['smoke-en-es'],
+				segments: ['Hello, world!'],
+				options: { html: true, alignment: true },
+			}),
+			'translate',
+		) as { segments: Array<{ index: number; text: string; sentences: unknown[] }> };
+		log(`translated: ${data.segments[0]?.text ?? '(empty)'}`);
+		log(`sentences: ${JSON.stringify(data.segments[0]?.sentences ?? [])}`);
+
+		expectSuccess(await sendRequest('dispose', 'auto-dispose', { reason: 'shutdown' }), 'dispose');
+		log('engine disposed');
+	} catch (error) {
+		log(`autostart error: ${error instanceof Error ? error.message : String(error)}`);
+	} finally {
+		if (reportUrl) {
+			await fetch(reportUrl, { method: 'POST', body: logElement.textContent }).catch(() => {});
+		}
+	}
+}
+
 enable(initButton);
 log('smoke page ready');
+
+const autostartModelUrl = new URLSearchParams(window.location.search).get('autostart');
+const autostartReportUrl = new URLSearchParams(window.location.search).get('report');
+if (autostartModelUrl) {
+	void runAutostart(autostartModelUrl, autostartReportUrl);
+}
