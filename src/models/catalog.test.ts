@@ -43,6 +43,17 @@ describe('createModelCatalog', () => {
 		expect(api.listSupportedPairs()).toEqual([{ sourceLanguage: 'en', targetLanguage: 'es' }]);
 	});
 
+	it('includes pivot-supported pairs in listSupportedPairs', () => {
+		const api = createApi([
+			createTestModelRaw({ id: 'en-es' }),
+			createTestModelRaw({ id: 'de-en' }),
+			createTestModelRaw({ id: 'en-de' }),
+		]);
+
+		expect(api.listSupportedPairs()).toContainEqual({ sourceLanguage: 'de', targetLanguage: 'es' });
+		expect(api.listSupportedPairs()).toContainEqual({ sourceLanguage: 'en', targetLanguage: 'es' });
+	});
+
 	it('uses the default supported format versions', () => {
 		expect(DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS).toEqual(['3.0']);
 	});

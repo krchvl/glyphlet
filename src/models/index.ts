@@ -75,23 +75,29 @@ export function createModelCatalog(
 		listSupportedPairs: () => {
 			const pairs: LanguagePair[] = [];
 
-			for (const model of catalog.models) {
-				const resolution = resolveRouteCandidates(
-					catalog.models,
-					model.sourceLanguage,
-					model.targetLanguage,
-					{ supportedModelFormatVersions },
-				);
+			// Every ordered pair of catalog languages is resolved, not just the direct
+			// entries, so pivot-supported pairs are listed consistently with the
+			// resolver's 'supported' status.
+			for (const sourceLanguage of catalogLanguages) {
+				for (const targetLanguage of catalogLanguages) {
+					if (sourceLanguage === targetLanguage) {
+						continue;
+					}
 
-				if (resolution.status === 'supported') {
-					pairs.push({
-						sourceLanguage: model.sourceLanguage,
-						targetLanguage: model.targetLanguage,
-					});
+					const resolution = resolveRouteCandidates(
+						catalog.models,
+						sourceLanguage,
+						targetLanguage,
+						{ supportedModelFormatVersions },
+					);
+
+					if (resolution.status === 'supported') {
+						pairs.push({ sourceLanguage, targetLanguage });
+					}
 				}
 			}
 
-			return Object.freeze(pairs);
+			return deepFreeze(pairs);
 		},
 		resolveRouteCandidates: (sourceTag, targetTag) =>
 			resolveRouteCandidates(catalog.models, sourceTag, targetTag, {
