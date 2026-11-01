@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<title>Glyphlet Engine Smoke</title>
+	</head>
+	<body>
+		<h1>Glyphlet engine smoke page</h1>
+		<p>
+			Dev-only page. Verifies the Bergamot worker: runtime init, model loading, translation and
+			cleanup.
+		</p>
+		<ol>
+			<li>
+				Run <code>pnpm artifacts:fetch</code> to download the engine artifacts and the test model.
+			</li>
+			<li>
+				Initialize the engine and pick the three model files (model.enes…bin, vocab.enes.spm,
+				lex…bin) from <code>.cache/bergamot-test-models/en-es/</code>.
+			</li>
+			<li>Enter text and translate.</li>
+		</ol>
+		<section>
+			<button id="init" disabled>Initialize engine</button>
+			<input id="model-files" type="file" multiple disabled accept=".bin,.spm" />
+			<input id="source-text" type="text" value="Hello, world!" disabled />
+			<button id="translate" disabled>Translate</button>
+			<button id="dispose" disabled>Dispose</button>
+		</section>
+		<pre id="log" role="log"></pre>
+		<script type="module" src="./main.ts"></script>
+	</body>
+</html>
