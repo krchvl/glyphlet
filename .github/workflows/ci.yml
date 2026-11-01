@@ -58,7 +58,12 @@ jobs:
   integration:
     name: Bergamot runtime integration
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # Runs on pull requests so that runtime integration tests never silently skip:
+    # they gate the model catalog compatibility policy against the pinned engine.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'pull_request'
 
     steps:
       - name: Checkout repository
