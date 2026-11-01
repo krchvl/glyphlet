@@ -146,12 +146,12 @@ Responsible for:
 
 EngineHost runs in a browser-specific execution context.
 
-The preferred arrangement is:
+The implemented arrangement is:
 
-- **Chrome:** an Offscreen Document hosts EngineHost and the Web Worker.
-- **Firefox:** EngineHost runs in the background extension context, subject to the browser's supported APIs and lifecycle behavior.
+- **Chrome:** an Offscreen Document (`src/entrypoints/offscreen/`, built as `/offscreen.html`) hosts EngineHost and the Web Worker. It is created lazily by the browser adapter (`src/background/engine/offscreen-engine-host-adapter.ts`) on the first `engine.initialize` and closed after a confirmed dispose response. Lifecycle contracts are documented in `bergamot.md` §15.
+- **Firefox:** EngineHost runs in the background extension context (`src/background/engine/in-process-engine-host-adapter.ts`), subject to the browser's supported APIs and lifecycle behavior.
 
-This difference should be isolated behind a browser adapter rather than spread throughout the engine implementation.
+This difference is isolated behind the browser adapter (`src/background/engine/engine-host-adapter.ts`); no browser conditionals appear in the engine implementation.
 
 ## 4. Runtime and Context Architecture
 

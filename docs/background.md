@@ -21,12 +21,14 @@ The controller lifecycle contract:
 
 - `start()` creates the MessageRouter synchronously and is idempotent: calling it while running is a no-op — the router, its channel listener, and registered handlers are not duplicated.
 - `start()` is atomic: if handler registration fails, the created router is destroyed and the error propagates; the controller remains restartable.
-- `destroy()` is idempotent and safe to call before `start()`.
+- `destroy()` is asynchronous, idempotent and safe to call before `start()`. It destroys the router and then awaits the `onDestroy` hook once; a second call performs no further work. A hook error propagates to the caller.
 - After `destroy()`, `start()` is allowed again and creates a fresh router.
 
 The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
 
 Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. Domain services (TranslationService, SettingsService, DictionaryService) will register their handlers through this point when implemented.
+
+`onDestroy` is the teardown counterpart: `createBackgroundController({ onDestroy })` registers cleanup that runs when a started controller is destroyed. The engine host adapter uses it to release the hosting context wiring (see `bergamot.md` §15).
 
 ## 3. Sender Metadata and Authorization
 
