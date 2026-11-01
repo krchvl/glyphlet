@@ -1,4 +1,4 @@
-import BergamotWorker from '@/engine/worker/bergamot-worker?worker&inline';
+import BergamotWorker from '@/engine/worker/bergamot-worker?worker';
 import { MODEL_FILE_ALIGNMENTS } from '@/engine/protocol';
 import type { ModelFileRole, WorkerOutboundMessage } from '@/engine/protocol';
 
@@ -30,6 +30,13 @@ const pending = new Map<string, PendingRequest>();
 function getWorker(): Worker {
 	if (!worker) {
 		worker = new BergamotWorker();
+		worker.onerror = (event) => {
+			log(`worker error: ${event.message}`);
+			for (const [, pendingRequest] of pending) {
+				pendingRequest.reject(new Error(`worker error: ${event.message}`));
+			}
+			pending.clear();
+		};
 		worker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
 			const message = event.data;
 			if (message.type === 'response') {
