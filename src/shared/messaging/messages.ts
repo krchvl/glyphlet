@@ -123,9 +123,7 @@ export type ModelOperationStatusResult = {
 	error?: ProtocolError;
 };
 
-export type EngineInitializePayload = {
-	modelIds: string[];
-};
+export type EngineInitializePayload = Record<string, never>;
 
 export type EngineInitializeResult = {
 	initialized: boolean;

@@ -315,11 +315,11 @@ function validateEngineInitializePayload(value: unknown): Result<EngineInitializ
 		return invalidPayload('Payload must be an object.');
 	}
 
-	if (!isNonEmptyStringArray(value.modelIds)) {
-		return invalidPayload('modelIds must be an array of non-empty strings.');
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
 	}
 
-	return createSuccessResult({ modelIds: value.modelIds });
+	return createSuccessResult({});
 }
 
 function validateEngineDisposePayload(value: unknown): Result<EngineDisposePayload> {
