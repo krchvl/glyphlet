@@ -168,7 +168,9 @@ Policies applied before grouping:
 - Upstream versions — `record.version` is Mozilla's publication version and must not be implicitly equated with the Bergamot model format. The explicit `MODEL_FORMAT_POLICY` maps accepted publication versions to `runtimeCompatibility.modelFormatVersion`; currently `3.0 → 3.0`, with the verification basis recorded in the builder (the pinned Bergamot v0.6.0 runtime was verified by real loading of upstream version 3.0 models in both bundled architectures). Other versions are excluded with a warning until verified.
 - GEMM compatibility — model weights must match `*.intgemm.alphas.bin`, which corresponds to the pinned worker configuration (`gemm-precision: int8shiftAlphaAll`). `intgemm8` weights require `int8shiftAll` and are a generation error; otherwise a formally valid catalog entry would fail at load time.
 - Roles — `qualityModel` records are known but not supported by the worker contract and are skipped with a warning; an unknown role is a generation error. Nothing enters the catalog silently.
-- Architecture selection — `MODEL_SELECTION` explicitly lists the allowed architecture(s) per direction (`en↔es`, `en↔de`, `en↔fr`, `en↔uk` in `base-memory`; `uk-en` in `tiny`, matching upstream). Zero candidates or more than one candidate group for a configured direction is a generation error, never an arbitrary pick. The matrix must be verified against the live collection (`fetch-model-catalog.mjs --list`) before generating.
+- Auto-discovery — there is no fixed language list. Every direction whose group passes all compatibility gates above becomes a catalog entry, so the available languages are determined by the catalog contents, not by application code. When a direction offers several accepted architectures, exactly one entry per directional pair is kept (`models.md` §3.1), preferring `base-memory` quality; the skipped groups are logged. Directions offered only in architectures without a verification basis (currently anything other than `base-memory` and `tiny`, both executed against the pinned runtime in the integration suite) are excluded with a warning until verified. `--list` remains the pre-generation audit of the live collection.
+
+Catalog contents policy: the source of models is Mozilla Remote Settings; the catalog is an automatically generated snapshot of all compatible models; selection is by technical compatibility with the pinned Bergamot build, not by a predefined language set; weights load directly from the Mozilla sources; the set of available languages is bounded by the catalog, not by code. Two consequences are accepted for the MVP: pivot routes are planned but not executable until the worker accepts multiple models (§4.4), and a newly published upstream model reaches users only after a catalog regeneration shipped with an extension update — remote catalog refresh is future work (§2.1).
 
 Determinism: output is canonically serialized (sorted keys, fixed ordering), so regenerating from the same snapshot and policy is byte-identical; `catalogDigest` covers both the models and the policy version. The Node builder and the TypeScript runtime digest implementations are cross-checked by tests.
 
@@ -669,6 +671,7 @@ These states belong to EngineHost and Bergamot Worker and must not replace the i
 |---|---|
 | Catalog format | Versioned JSON |
 | Catalog location | Bundled with extension |
+| Catalog contents | Auto-generated snapshot of every direction compatible with the pinned runtime; no fixed language list |
 | Upstream | Mozilla Firefox Translations |
 | Primary download storage | Official Mozilla-hosted GCS |
 | Secondary mirror | Optional Glyphlet-managed mirror; not required for MVP |
