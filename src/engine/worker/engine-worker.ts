@@ -155,13 +155,13 @@ export class BergamotWorkerController {
 		}
 	}
 
-	#handleLoadModel(request: Extract<WorkerRequest, { type: 'loadModel' }>): void {
+	async #handleLoadModel(request: Extract<WorkerRequest, { type: 'loadModel' }>): Promise<void> {
 		if (!this.#assertReady('loadModel', request.requestId)) {
 			return;
 		}
 
 		try {
-			const outcome = this.#registry!.load(request.payload);
+			const outcome = await this.#registry!.load(request.payload);
 			const result: WorkerModelLoadResult = { modelId: outcome.modelId, reused: outcome.reused };
 			postResult(this.#host, 'loadModel', request.requestId, { success: true, data: result });
 		} catch (error) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BergamotWorkerController } from './engine-worker';
 import type { EngineRuntimeDeps } from './engine-runtime';
 import type { WorkerOutboundMessage } from '@/engine/protocol';
@@ -233,6 +233,15 @@ function createHarness() {
 	};
 }
 
+async function waitForResponse(messages: RecordedMessage[], requestId: string) {
+	await vi.waitFor(() => {
+		const message = responseOf(messages, requestId);
+		if (!message) {
+			throw new Error(`No response for "${requestId}" yet.`);
+		}
+	});
+}
+
 function responseOf(messages: RecordedMessage[], requestId: string) {
 	const message = messages.find(
 		(candidate) => candidate.type === 'response' && candidate.requestId === requestId,
@@ -269,7 +278,7 @@ describe('BergamotWorkerController', () => {
 		expect(initResponse?.result).toMatchObject({ success: true, data: { status: 'ready' } });
 
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		const loadResponse = responseOf(messages, 'load-1');
 		expect(loadResponse?.result).toMatchObject({
@@ -326,7 +335,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		controller.handleMessage({
 			type: 'translate',
@@ -347,7 +356,7 @@ describe('BergamotWorkerController', () => {
 		const { controller, messages } = createHarness();
 
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		expect(responseOf(messages, 'load-1')?.result).toMatchObject({
 			success: false,
@@ -397,7 +406,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		controller.handleMessage({
 			type: 'translate',
@@ -443,7 +452,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		controller.handleMessage({
 			type: 'translate',
@@ -486,7 +495,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		harness.failServiceDelete();
 		controller.handleMessage({
@@ -522,7 +531,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		abortRuntime('wasm trap');
 		await flushAsync();
@@ -571,7 +580,7 @@ describe('BergamotWorkerController', () => {
 		await flushAsync();
 		await flushAsync();
 		controller.handleMessage(makeLoadModelRequest());
-		await flushAsync();
+		await waitForResponse(messages, 'load-1');
 
 		controller.handleMessage({
 			type: 'translate',
