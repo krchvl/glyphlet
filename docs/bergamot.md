@@ -712,8 +712,13 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
   worker at arbitrary remote resources.
 - `loadModel` transfers model file bytes as transferable `ArrayBuffer`s. Ownership moves to the
   worker: the sender's buffers become detached and must not be resent. A repeated `loadModel`
-  with a registered `modelId` reuses the model without allocating. On failure the worker releases
-  everything it allocated for that request.
+  with a registered `modelId` reuses the model without allocating; the caller contract is that a
+  `modelId` identifies one immutable model revision. The worker verifies the language pair, the
+  model configuration, and the file roles and sizes on reuse, but not the file contents —
+  content identity is guaranteed by revision-specific ids from the model catalog. A mismatch
+  rejects the request with `INVALID_PAYLOAD`. Model files larger than 256 MB are rejected at
+  validation; authoritative per-model limits belong to the model catalog and the future
+  ModelManager. On failure the worker releases everything it allocated for that request.
 - `translate` result: one entry per input segment with an explicit `index` correlation —
   `{ segments: [{ index, text, sentences: [{ source: { begin, end }, target: { begin, end } }] }] }`.
   Input/output correspondence must not rely on array order alone.
