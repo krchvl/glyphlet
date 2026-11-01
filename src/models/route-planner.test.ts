@@ -17,7 +17,7 @@ function createEntry(id: string, overrides: Partial<ModelCatalogEntry> = {}): Mo
 		targetLanguage,
 		architecture: 'base-memory',
 		upstreamVersion: '3.0',
-		runtimeCompatibility: { modelFormatVersion: '3.0' },
+		runtimeCompatibility: { modelFormatVersion: '3.0', gemmPrecision: 'int8shiftAlphaAll' },
 		files: [],
 		license: { spdxId: 'MPL-2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
 		...overrides,
@@ -136,7 +136,7 @@ describe('resolveRouteCandidates', () => {
 
 	it('filters models by the supported format versions', () => {
 		const outdated = createEntry('en-es', {
-			runtimeCompatibility: { modelFormatVersion: '2.0' },
+			runtimeCompatibility: { modelFormatVersion: '2.0', gemmPrecision: 'int8shiftAlphaAll' },
 		});
 
 		expect(resolveRouteCandidates([outdated], 'en', 'es', OPTIONS)).toEqual({
@@ -151,7 +151,9 @@ describe('resolveRouteCandidates', () => {
 	it('excludes pivot routes with an incompatible leg', () => {
 		const models = [
 			createEntry('de-en'),
-			createEntry('en-es', { runtimeCompatibility: { modelFormatVersion: '2.0' } }),
+			createEntry('en-es', {
+				runtimeCompatibility: { modelFormatVersion: '2.0', gemmPrecision: 'int8shiftAlphaAll' },
+			}),
 		];
 
 		const resolution = resolveRouteCandidates(models, 'de', 'es', OPTIONS);

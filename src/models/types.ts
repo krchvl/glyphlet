@@ -32,8 +32,13 @@ export type ModelFileEntry = {
 	provenance: ModelFileProvenance;
 };
 
+export const GEMM_PRECISIONS = ['int8shiftAlphaAll', 'int8shiftAll'] as const;
+
+export type GemmPrecision = (typeof GEMM_PRECISIONS)[number];
+
 export type ModelRuntimeCompatibility = {
 	modelFormatVersion: string;
+	gemmPrecision: GemmPrecision;
 };
 
 export type ModelLicense = {
@@ -78,6 +83,7 @@ export type ModelRevisionManifest = {
 	targetLanguage: string;
 	architecture: string;
 	modelFormatVersion: string;
+	gemmPrecision: GemmPrecision;
 	files: readonly { role: ModelFileRole; sha256: string }[];
 };
 
@@ -87,6 +93,7 @@ export function buildRevisionManifest(entry: {
 	targetLanguage: string;
 	architecture: string;
 	modelFormatVersion: string;
+	gemmPrecision: GemmPrecision;
 	files: readonly { role: ModelFileRole; sha256: string }[];
 }): ModelRevisionManifest {
 	// Hashed input must not depend on the locale environment, so the fixed role set is
@@ -101,6 +108,7 @@ export function buildRevisionManifest(entry: {
 		targetLanguage: entry.targetLanguage,
 		architecture: entry.architecture,
 		modelFormatVersion: entry.modelFormatVersion,
+		gemmPrecision: entry.gemmPrecision,
 		files,
 	};
 }

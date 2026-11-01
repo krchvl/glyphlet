@@ -8,9 +8,10 @@ import type { RouteCandidate, RouteResolution, IsModelInstalled } from './route-
 import { DOWNLOAD_SOURCE_PROVIDERS, MODEL_CATALOG_SCHEMA_VERSION } from './types';
 import type { ModelCatalogEntry, DownloadSource } from './types';
 
-// Mirrors MODEL_FORMAT_POLICY in scripts/model-catalog/builder.mjs; the pinned v0.6.0
-// runtime is verified with upstream version 3.0 models in both bundled architectures.
-export const DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS: readonly string[] = ['3.0'];
+// Mirrors ENGINE_COMPATIBILITY.verifiedModelFormatVersions in
+// scripts/model-catalog/builder.mjs: publication versions executed against the pinned
+// v0.6.0 runtime by profile fixtures in the engine-worker integration suite.
+export const DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS: readonly string[] = ['3.0', '3.1'];
 
 export type LanguagePair = {
 	sourceLanguage: string;

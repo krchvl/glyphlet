@@ -46,6 +46,7 @@ export function createTestModelRaw(
 		targetLanguage?: string;
 		architecture?: string;
 		modelFormatVersion?: string;
+		gemmPrecision?: 'int8shiftAlphaAll' | 'int8shiftAll';
 		revision?: string;
 		files?: unknown[];
 		overrides?: Record<string, unknown>;
@@ -55,6 +56,7 @@ export function createTestModelRaw(
 	const [sourceLanguage, targetLanguage] = id.split('-');
 	const architecture = options.architecture ?? 'base-memory';
 	const modelFormatVersion = options.modelFormatVersion ?? '3.0';
+	const gemmPrecision = options.gemmPrecision ?? 'int8shiftAlphaAll';
 
 	const files = options.files ?? [
 		createTestFileRaw(id, 'model'),
@@ -68,6 +70,7 @@ export function createTestModelRaw(
 		targetLanguage: targetLanguage ?? id,
 		architecture,
 		modelFormatVersion,
+		gemmPrecision,
 		files: (files as { role: ModelFileRole; sha256: string }[]).map((file) => ({
 			role: file.role,
 			sha256: file.sha256,
@@ -82,7 +85,7 @@ export function createTestModelRaw(
 		targetLanguage: targetLanguage ?? id,
 		architecture,
 		upstreamVersion: '3.0',
-		runtimeCompatibility: { modelFormatVersion },
+		runtimeCompatibility: { modelFormatVersion, gemmPrecision },
 		files,
 		license: { spdxId: 'MPL-2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
 		...options.overrides,

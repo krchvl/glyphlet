@@ -55,7 +55,7 @@ describe('createModelCatalog', () => {
 	});
 
 	it('uses the default supported format versions', () => {
-		expect(DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS).toEqual(['3.0']);
+		expect(DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS).toEqual(['3.0', '3.1']);
 	});
 
 	it('resolves routes and normalizes languages through the facade', () => {

@@ -7,9 +7,16 @@ import { sha256HexOfJson } from './canonical-json';
 import {
 	DOWNLOAD_SOURCE_ENCODINGS,
 	DOWNLOAD_SOURCE_PROVIDERS,
+	GEMM_PRECISIONS,
 	buildRevisionManifest,
 } from './types';
-import type { ModelCatalog, ModelCatalogEntry, DownloadSource, ModelFileEntry } from './types';
+import type {
+	GemmPrecision,
+	ModelCatalog,
+	ModelCatalogEntry,
+	DownloadSource,
+	ModelFileEntry,
+} from './types';
 
 // Empty on purpose: the MVP ships no mirror, so any mirror source is rejected until a
 // reviewed mirror exists (models.md §5.3).
@@ -224,6 +231,16 @@ function validateModelEntry(value: unknown, mozillaSourceHost: string): Result<M
 		);
 	}
 
+	const gemmPrecision = isRecord(runtimeCompatibility)
+		? runtimeCompatibility['gemmPrecision']
+		: undefined;
+	if (!isOneOf(gemmPrecision, GEMM_PRECISIONS)) {
+		return fail(
+			`Model '${id}' runtimeCompatibility.gemmPrecision must be one of: ` +
+				`${GEMM_PRECISIONS.join(', ')}.`,
+		);
+	}
+
 	const license = value['license'];
 	if (!isRecord(license) || license['spdxId'] !== 'MPL-2.0') {
 		return fail(`Model '${id}' license.spdxId must be 'MPL-2.0'.`);
@@ -272,6 +289,7 @@ function validateModelEntry(value: unknown, mozillaSourceHost: string): Result<M
 		targetLanguage,
 		architecture,
 		modelFormatVersion,
+		gemmPrecision,
 		revision,
 		files: validatedFiles,
 	});
@@ -287,7 +305,7 @@ function validateModelEntry(value: unknown, mozillaSourceHost: string): Result<M
 		targetLanguage,
 		architecture,
 		upstreamVersion,
-		runtimeCompatibility: { modelFormatVersion },
+		runtimeCompatibility: { modelFormatVersion, gemmPrecision },
 		files: validatedFiles,
 		license: { spdxId: 'MPL-2.0', url: licenseUrl },
 	});
@@ -317,6 +335,7 @@ function validateModelRevision(
 		targetLanguage: string;
 		architecture: string;
 		modelFormatVersion: string;
+		gemmPrecision: GemmPrecision;
 		revision: string;
 		files: readonly ModelFileEntry[];
 	},
@@ -327,6 +346,7 @@ function validateModelRevision(
 		targetLanguage: input.targetLanguage,
 		architecture: input.architecture,
 		modelFormatVersion: input.modelFormatVersion,
+		gemmPrecision: input.gemmPrecision,
 		files: input.files.map((file) => ({ role: file.role, sha256: file.sha256 })),
 	});
 	const expectedRevision = sha256HexOfJson(manifest);
