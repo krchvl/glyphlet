@@ -1,5 +1,5 @@
 import { createWorkerError } from './errors';
-import { MODEL_FILE_ROLES, WORKER_REQUEST_TYPES } from './protocol';
+import { MODEL_FILE_ROLES, WORKER_ENGINE_CONFIG_LIMITS, WORKER_REQUEST_TYPES } from './protocol';
 import { TRANSLATION_CANCEL_REASONS } from '@/shared/messaging/messages';
 import type {
 	ModelFilePayload,
@@ -51,6 +51,13 @@ function invalidPayload(message: string): Result<never> {
 	return createErrorResult(createWorkerError('INVALID_PAYLOAD', message));
 }
 
+function isConfigValueWithinLimits(
+	field: keyof typeof WORKER_ENGINE_CONFIG_LIMITS,
+	value: unknown,
+): value is number {
+	return isPositiveInteger(value) && value <= WORKER_ENGINE_CONFIG_LIMITS[field];
+}
+
 export function validateWorkerEngineConfig(value: unknown): Result<WorkerEngineConfig | undefined> {
 	if (value === undefined) {
 		return createSuccessResult(undefined);
@@ -62,20 +69,34 @@ export function validateWorkerEngineConfig(value: unknown): Result<WorkerEngineC
 
 	const { queueCapacity, batchSize, maxSegmentsPerRequest, maxTotalTextLength } = value;
 
-	if (queueCapacity !== undefined && !isPositiveInteger(queueCapacity)) {
-		return invalidPayload('config.queueCapacity must be a positive integer.');
+	if (queueCapacity !== undefined && !isConfigValueWithinLimits('queueCapacity', queueCapacity)) {
+		return invalidPayload(
+			`config.queueCapacity must be a positive integer not exceeding ${WORKER_ENGINE_CONFIG_LIMITS.queueCapacity}.`,
+		);
 	}
 
-	if (batchSize !== undefined && !isPositiveInteger(batchSize)) {
-		return invalidPayload('config.batchSize must be a positive integer.');
+	if (batchSize !== undefined && !isConfigValueWithinLimits('batchSize', batchSize)) {
+		return invalidPayload(
+			`config.batchSize must be a positive integer not exceeding ${WORKER_ENGINE_CONFIG_LIMITS.batchSize}.`,
+		);
 	}
 
-	if (maxSegmentsPerRequest !== undefined && !isPositiveInteger(maxSegmentsPerRequest)) {
-		return invalidPayload('config.maxSegmentsPerRequest must be a positive integer.');
+	if (
+		maxSegmentsPerRequest !== undefined &&
+		!isConfigValueWithinLimits('maxSegmentsPerRequest', maxSegmentsPerRequest)
+	) {
+		return invalidPayload(
+			`config.maxSegmentsPerRequest must be a positive integer not exceeding ${WORKER_ENGINE_CONFIG_LIMITS.maxSegmentsPerRequest}.`,
+		);
 	}
 
-	if (maxTotalTextLength !== undefined && !isPositiveInteger(maxTotalTextLength)) {
-		return invalidPayload('config.maxTotalTextLength must be a positive integer.');
+	if (
+		maxTotalTextLength !== undefined &&
+		!isConfigValueWithinLimits('maxTotalTextLength', maxTotalTextLength)
+	) {
+		return invalidPayload(
+			`config.maxTotalTextLength must be a positive integer not exceeding ${WORKER_ENGINE_CONFIG_LIMITS.maxTotalTextLength}.`,
+		);
 	}
 
 	const config: WorkerEngineConfig = {};

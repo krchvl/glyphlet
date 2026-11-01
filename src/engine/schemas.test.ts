@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveWorkerEngineConfig } from './protocol';
+import { resolveWorkerEngineConfig, WORKER_ENGINE_CONFIG_LIMITS } from './protocol';
 import {
 	validateWorkerCancelPayload,
 	validateWorkerDisposePayload,
@@ -36,6 +36,30 @@ describe('validateWorkerEngineConfig', () => {
 
 	it('rejects non-object config', () => {
 		expect(validateWorkerEngineConfig('fast').success).toBe(false);
+	});
+
+	it('rejects values above the configured upper limits', () => {
+		expect(
+			validateWorkerEngineConfig({ queueCapacity: WORKER_ENGINE_CONFIG_LIMITS.queueCapacity + 1 })
+				.success,
+		).toBe(false);
+		expect(
+			validateWorkerEngineConfig({ batchSize: WORKER_ENGINE_CONFIG_LIMITS.batchSize + 1 }).success,
+		).toBe(false);
+		expect(
+			validateWorkerEngineConfig({
+				maxSegmentsPerRequest: WORKER_ENGINE_CONFIG_LIMITS.maxSegmentsPerRequest + 1,
+			}).success,
+		).toBe(false);
+		expect(
+			validateWorkerEngineConfig({
+				maxTotalTextLength: WORKER_ENGINE_CONFIG_LIMITS.maxTotalTextLength + 1,
+			}).success,
+		).toBe(false);
+		expect(
+			validateWorkerEngineConfig({ queueCapacity: WORKER_ENGINE_CONFIG_LIMITS.queueCapacity })
+				.success,
+		).toBe(true);
 	});
 
 	it('rejects non-positive integers', () => {

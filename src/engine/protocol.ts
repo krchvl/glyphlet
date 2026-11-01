@@ -34,6 +34,15 @@ export const DEFAULT_WORKER_ENGINE_CONFIG = {
 	maxTotalTextLength: 1_000_000,
 } as const;
 
+// Provisional upper bounds (bergamot.md §3.3): the messages are untrusted input, so the
+// caller-provided tuning must not be able to push the worker into unbounded resource use.
+export const WORKER_ENGINE_CONFIG_LIMITS = {
+	queueCapacity: 1000,
+	batchSize: 256,
+	maxSegmentsPerRequest: 10_000,
+	maxTotalTextLength: 5_000_000,
+} as const;
+
 export type WorkerEngineConfig = {
 	queueCapacity?: number;
 	batchSize?: number;
