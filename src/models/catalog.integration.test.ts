@@ -7,14 +7,24 @@ import { describe, expect, it } from 'vitest';
 import catalogJson from './catalog.json';
 import { createModelCatalog } from './index';
 
-const TEST_ARTIFACT_PATHS: Record<string, string> = {
-	'en-es': '.cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin',
-	'uk-en': '.cache/bergamot-test-models/uk-en/model.uken.intgemm.alphas.bin',
+// Every file role of the pinned test models must match its catalog entry — the test
+// proves the bundled catalog describes the real artifacts, not just the weights.
+const TEST_ARTIFACT_PATHS: Record<string, Record<string, string>> = {
+	'en-es': {
+		model: '.cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin',
+		lex: '.cache/bergamot-test-models/en-es/lex.50.50.enes.s2t.bin',
+		vocab: '.cache/bergamot-test-models/en-es/vocab.enes.spm',
+	},
+	'uk-en': {
+		model: '.cache/bergamot-test-models/uk-en/model.uken.intgemm.alphas.bin',
+		lex: '.cache/bergamot-test-models/uk-en/lex.50.50.uken.s2t.bin',
+		vocab: '.cache/bergamot-test-models/uk-en/vocab.uken.spm',
+	},
 };
 
-const artifactsAvailable = Object.values(TEST_ARTIFACT_PATHS).every((path) =>
-	existsSync(join(process.cwd(), path)),
-);
+const artifactsAvailable = Object.values(TEST_ARTIFACT_PATHS)
+	.flatMap((paths) => Object.values(paths))
+	.every((path) => existsSync(join(process.cwd(), path)));
 
 describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => {
 	it('validates and exposes the bundled catalog', () => {
@@ -41,7 +51,7 @@ describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => 
 
 	it.each(Object.entries(TEST_ARTIFACT_PATHS))(
 		'references the real %s artifacts on disk',
-		async (modelId, modelPath) => {
+		async (modelId, artifactPaths) => {
 			const result = createModelCatalog(catalogJson);
 			if (!result.success) {
 				throw new Error(result.error.message);
@@ -50,12 +60,14 @@ describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => 
 			const model = result.data.findModel(modelId);
 			expect(model).toBeDefined();
 
-			const weightsFile = model?.files.find((file) => file.role === 'model');
-			expect(weightsFile).toBeDefined();
+			for (const [role, path] of Object.entries(artifactPaths)) {
+				const file = model?.files.find((entry) => entry.role === role);
+				expect(file, `${modelId} must have a '${role}' file entry`).toBeDefined();
 
-			const bytes = await readFile(join(process.cwd(), modelPath));
-			expect(bytes.byteLength).toBe(weightsFile?.sizeBytes);
-			expect(createHash('sha256').update(bytes).digest('hex')).toBe(weightsFile?.sha256);
+				const bytes = await readFile(join(process.cwd(), path));
+				expect(bytes.byteLength).toBe(file?.sizeBytes);
+				expect(createHash('sha256').update(bytes).digest('hex')).toBe(file?.sha256);
+			}
 		},
 	);
 
