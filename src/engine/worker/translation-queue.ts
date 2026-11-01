@@ -243,7 +243,7 @@ export class TranslationQueue {
 			});
 
 			batchResults.forEach((segmentResult, batchIndex) => {
-				results[offset + batchIndex] = { index: offset + batchIndex, ...segmentResult };
+				results[offset + batchIndex] = { ...segmentResult, index: offset + batchIndex };
 			});
 
 			completed += batchSegments.length;
