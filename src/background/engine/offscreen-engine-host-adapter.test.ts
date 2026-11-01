@@ -26,6 +26,7 @@ type OffscreenSimulation = {
 	channel: TransportChannel;
 	setDocumentPresent: (present: boolean) => void;
 	isDocumentPresent: () => boolean;
+	hasBackgroundListener: () => boolean;
 	requestLog: string[];
 	failNextDeliveryWith: (message: string) => void;
 	hangNextRequest: () => void;
@@ -168,6 +169,7 @@ function createOffscreenSimulation(): OffscreenSimulation {
 			endpointAlive = present;
 		},
 		isDocumentPresent: () => endpointAlive,
+		hasBackgroundListener: () => backgroundListener !== null,
 		requestLog,
 		failNextDeliveryWith: (message) => {
 			forcedDeliveryError = message;
@@ -472,6 +474,41 @@ describe('createOffscreenEngineHostAdapter', () => {
 			expect(calls).toEqual(['create']);
 			expect(simulation.requestLog).toEqual(['initialize']);
 		});
+
+		it('aborts an initialize waiting in context discovery', async () => {
+			let releaseDiscovery: (() => void) | null = null;
+			const discoveryGate = new Promise<unknown[]>((resolve) => {
+				releaseDiscovery = () => resolve([]);
+			});
+
+			const { adapter, calls, simulation } = createAdapterHarness({
+				discovery: {
+					getContexts: () => discoveryGate,
+				},
+			});
+
+			const initializePromise = adapter.initialize();
+			await Promise.resolve();
+			await Promise.resolve();
+
+			const destroyed = adapter.destroy();
+			releaseDiscovery!();
+
+			await expect(initializePromise).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+			await destroyed;
+
+			expect(calls).toEqual([]);
+			expect(simulation.requestLog).toEqual([]);
+		});
+
+		it('unsubscribes the channel listener on destroy', async () => {
+			const { adapter, simulation } = createAdapterHarness();
+			expect(simulation.hasBackgroundListener()).toBe(true);
+
+			await adapter.destroy();
+
+			expect(simulation.hasBackgroundListener()).toBe(false);
+		});
 	});
 
 	describe('context discovery', () => {
@@ -541,6 +578,61 @@ describe('createOffscreenEngineHostAdapter', () => {
 						getContexts: () => new Promise(() => {}),
 					},
 				});
+
+				const statusPromise = adapter.getStatus();
+				const rejection = expect(statusPromise).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+
+				await vi.advanceTimersByTimeAsync(5_000);
+				await rejection;
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('bounds dispose discovery by the dispose budget', async () => {
+			vi.useFakeTimers();
+			try {
+				const { adapter, calls } = createAdapterHarness({
+					discovery: {
+						getContexts: () => new Promise(() => {}),
+					},
+				});
+
+				const disposePromise = adapter.dispose({ reason: 'idle' });
+				const rejection = expect(disposePromise).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+
+				await vi.advanceTimersByTimeAsync(10_000);
+				await rejection;
+
+				expect(calls).toEqual([]);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('bounds the repeated status discovery after a retryable failure', async () => {
+			vi.useFakeTimers();
+			try {
+				let discoveryCalls = 0;
+				const { adapter, simulation } = createAdapterHarness({
+					discovery: {
+						getContexts: () => {
+							discoveryCalls += 1;
+
+							if (discoveryCalls === 1) {
+								return Promise.resolve([{ url: OFFSCREEN_URL }]);
+							}
+
+							return new Promise(() => {});
+						},
+					},
+				});
+
+				simulation.failNextDeliveryWith(RECEIVING_END_ERROR);
 
 				const statusPromise = adapter.getStatus();
 				const rejection = expect(statusPromise).rejects.toMatchObject({

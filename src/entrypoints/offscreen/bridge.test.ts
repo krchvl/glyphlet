@@ -76,7 +76,7 @@ function extensionOrigin(): string {
 }
 
 describe('isInternalExtensionSender', () => {
-	it('accepts extension-internal senders by origin or URL', () => {
+	it('accepts extension-internal senders by matching origin', () => {
 		expect(
 			isInternalExtensionSender({
 				id: browser.runtime.id,
@@ -84,14 +84,25 @@ describe('isInternalExtensionSender', () => {
 				url: `${extensionOrigin()}/background.js`,
 			}),
 		).toBe(true);
+	});
 
+	it('falls back to the URL only when the sender provides no origin', () => {
+		expect(
+			isInternalExtensionSender({
+				id: browser.runtime.id,
+				url: `${extensionOrigin()}/popup.html`,
+			}),
+		).toBe(true);
+	});
+
+	it('rejects contradictory senders with a trusted URL but a foreign origin', () => {
 		expect(
 			isInternalExtensionSender({
 				id: browser.runtime.id,
 				origin: 'https://unrelated.example',
 				url: `${extensionOrigin()}/popup.html`,
 			}),
-		).toBe(true);
+		).toBe(false);
 	});
 
 	it('rejects content-script senders that share the extension id', () => {

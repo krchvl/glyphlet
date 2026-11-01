@@ -851,10 +851,19 @@ reason `WORKERS`; `engine.status` and `engine.dispose` never create it.
   adapter re-discovers it instead of caching its existence.
 
 The offscreen bridge accepts runtime messages only from extension-internal senders: the
-browser-provided `sender.id` must match the extension and `sender.origin`/`sender.url` must
-belong to the extension's own origin. Content scripts and other extensions observe a missing
-response. This closes the broadcast-messaging side door into EngineHost; per-command
-authorization policy stays with the sender verification issue.
+browser-provided `sender.id` must match the extension, and a present `sender.origin` must equal
+the extension's own origin. `origin` is authoritative when present because it may legitimately
+differ from `url` (`about:blank`, sandboxed frames); the URL check is a fallback only for
+senders that provide no origin. Content scripts and other extensions observe a missing response.
+This closes the direct broadcast path to the offscreen bridge; requests can still reach
+EngineHost through the background router until per-command sender authorization exists (issue
+#57).
+
+Adapter `destroy()` aborts in-flight operations — including a context preparation that is still
+waiting for discovery — stops queued operations, and closes the adapter transport, so no document
+creation or engine request happens after destroy. Every discovery call (initial, dispose, and
+the repeated status check after a retryable delivery failure) runs under the remaining budget of
+its operation.
 
 ### 15.6. Firefox Hosting
 
