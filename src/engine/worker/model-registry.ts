@@ -9,15 +9,26 @@ import type {
 	BergamotTranslationModel,
 } from './bergamot-module';
 
+export type ModelFileRecord = {
+	role: string;
+	byteLength: number;
+	sha256: string;
+};
+
 export type LoadedModel = {
 	modelId: string;
 	sourceLanguage: string;
 	targetLanguage: string;
 	config: string;
-	files: Array<{ role: string; byteLength: number }>;
+	files: ModelFileRecord[];
 	translationModel: BergamotTranslationModel;
 	alignedMemories: BergamotAlignedMemory[];
 	vocabList: BergamotAlignedMemoryList;
+	cleanup: {
+		modelDeleted: boolean;
+		vocabListDeleted: boolean;
+		deletedMemories: Set<BergamotAlignedMemory>;
+	};
 };
 
 export type ModelLoadOutcome = {
@@ -27,6 +38,11 @@ export type ModelLoadOutcome = {
 
 function describeError(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+	const digest = await crypto.subtle.digest('SHA-256', bytes);
+	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export class ModelRegistry {
@@ -53,10 +69,18 @@ export class ModelRegistry {
 		return this.#models.get(modelId)?.translationModel;
 	}
 
-	load(payload: WorkerModelLoadPayload): ModelLoadOutcome {
+	async load(payload: WorkerModelLoadPayload): Promise<ModelLoadOutcome> {
+		const fileFingerprints = await Promise.all(
+			payload.files.map(async (file) => ({
+				role: file.role,
+				byteLength: file.data.byteLength,
+				sha256: await sha256Hex(file.data),
+			})),
+		);
+
 		const existing = this.#models.get(payload.modelId);
 		if (existing) {
-			this.#assertSameIdentity(existing, payload);
+			this.#assertSameIdentity(existing, fileFingerprints, payload);
 			return { modelId: payload.modelId, reused: true };
 		}
 
@@ -89,26 +113,58 @@ export class ModelRegistry {
 				sourceLanguage: payload.sourceLanguage,
 				targetLanguage: payload.targetLanguage,
 				config,
-				files: payload.files.map((file) => ({ role: file.role, byteLength: file.data.byteLength })),
+				files: fileFingerprints,
 				translationModel: model,
 				alignedMemories: allocated,
 				vocabList,
+				cleanup: {
+					modelDeleted: false,
+					vocabListDeleted: false,
+					deletedMemories: new Set(),
+				},
 			};
 			this.#models.set(payload.modelId, loaded);
 
 			return { modelId: payload.modelId, reused: false };
 		} catch (error) {
-			model?.delete();
-			vocabList?.delete();
-			this.#deleteMemories(allocated);
+			// Best-effort rollback: release every allocated resource even when a previous
+			// delete() failed, and keep the original load error as the primary cause.
+			const cleanupFailures: string[] = [];
+
+			try {
+				model?.delete();
+			} catch (cleanupError) {
+				cleanupFailures.push(`model: ${describeError(cleanupError)}`);
+			}
+
+			try {
+				vocabList?.delete();
+			} catch (cleanupError) {
+				cleanupFailures.push(`vocab list: ${describeError(cleanupError)}`);
+			}
+
+			for (const memory of allocated) {
+				try {
+					memory.delete();
+				} catch (cleanupError) {
+					cleanupFailures.push(`buffer: ${describeError(cleanupError)}`);
+				}
+			}
+
+			const cleanupNote =
+				cleanupFailures.length > 0 ? ` (cleanup also failed: ${cleanupFailures.join('; ')})` : '';
 			throw createWorkerError(
 				'MODEL_LOAD_FAILED',
-				`Failed to load model "${payload.modelId}": ${describeError(error)}`,
+				`Failed to load model "${payload.modelId}": ${describeError(error)}${cleanupNote}`,
 			);
 		}
 	}
 
-	#assertSameIdentity(existing: LoadedModel, payload: WorkerModelLoadPayload): void {
+	#assertSameIdentity(
+		existing: LoadedModel,
+		fileFingerprints: ModelFileRecord[],
+		payload: WorkerModelLoadPayload,
+	): void {
 		const describeModel = `${existing.sourceLanguage}-${existing.targetLanguage}`;
 
 		if (
@@ -121,25 +177,28 @@ export class ModelRegistry {
 			);
 		}
 
-		const existingConfig = existing.config;
 		const requestedConfig = payload.config ?? createModelConfigString();
-		if (existingConfig !== requestedConfig) {
+		if (existing.config !== requestedConfig) {
 			throw createWorkerError(
 				'INVALID_PAYLOAD',
 				`Model "${payload.modelId}" is already loaded with a different configuration.`,
 			);
 		}
 
-		if (existing.files.length !== payload.files.length) {
+		if (existing.files.length !== fileFingerprints.length) {
 			throw createWorkerError(
 				'INVALID_PAYLOAD',
 				`Model "${payload.modelId}" is already loaded with a different set of model files.`,
 			);
 		}
 
-		for (const file of payload.files) {
+		for (const file of fileFingerprints) {
 			const loadedFile = existing.files.find((candidate) => candidate.role === file.role);
-			if (!loadedFile || loadedFile.byteLength !== file.data.byteLength) {
+			if (
+				!loadedFile ||
+				loadedFile.byteLength !== file.byteLength ||
+				loadedFile.sha256 !== file.sha256
+			) {
 				throw createWorkerError(
 					'INVALID_PAYLOAD',
 					`Model "${payload.modelId}" is already loaded with different "${file.role}" file contents.`,
@@ -176,28 +235,38 @@ export class ModelRegistry {
 		}
 	}
 
+	// Releases every resource best-effort. The registry entry is removed only after a fully
+	// successful pass; a failed release keeps the entry so a later unload or disposeAll can
+	// retry the resources that are still unreleased.
 	#release(loaded: LoadedModel): void {
-		this.#models.delete(loaded.modelId);
-
-		// Best-effort release: a failing delete() must not prevent the remaining
-		// resources from being released.
 		const failures: string[] = [];
 
-		try {
-			loaded.translationModel.delete();
-		} catch (error) {
-			failures.push(`model: ${describeError(error)}`);
+		if (!loaded.cleanup.modelDeleted) {
+			try {
+				loaded.translationModel.delete();
+				loaded.cleanup.modelDeleted = true;
+			} catch (error) {
+				failures.push(`model: ${describeError(error)}`);
+			}
 		}
 
-		try {
-			loaded.vocabList.delete();
-		} catch (error) {
-			failures.push(`vocab list: ${describeError(error)}`);
+		if (!loaded.cleanup.vocabListDeleted) {
+			try {
+				loaded.vocabList.delete();
+				loaded.cleanup.vocabListDeleted = true;
+			} catch (error) {
+				failures.push(`vocab list: ${describeError(error)}`);
+			}
 		}
 
 		for (const memory of loaded.alignedMemories) {
+			if (loaded.cleanup.deletedMemories.has(memory)) {
+				continue;
+			}
+
 			try {
 				memory.delete();
+				loaded.cleanup.deletedMemories.add(memory);
 			} catch (error) {
 				failures.push(`buffer: ${describeError(error)}`);
 			}
@@ -209,6 +278,8 @@ export class ModelRegistry {
 				`Incomplete cleanup of model "${loaded.modelId}": ${failures.join('; ')}.`,
 			);
 		}
+
+		this.#models.delete(loaded.modelId);
 	}
 
 	#allocateFiles(
@@ -265,11 +336,5 @@ export class ModelRegistry {
 		}
 
 		throw new Error('Vocabulary files are missing.');
-	}
-
-	#deleteMemories(memories: BergamotAlignedMemory[]): void {
-		for (const memory of memories) {
-			memory.delete();
-		}
 	}
 }

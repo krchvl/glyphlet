@@ -11,6 +11,7 @@ type FakeModuleHarness = {
 	creations: string[];
 	failNextModelConstruction: () => void;
 	failNextModelDeletion: () => void;
+	failNextMemoryDeletion: () => void;
 };
 
 function createFakeModule(): FakeModuleHarness {
@@ -18,6 +19,7 @@ function createFakeModule(): FakeModuleHarness {
 	const creations: string[] = [];
 	let failModelConstruction = false;
 	let failModelDeletion = false;
+	let failMemoryDeletion = false;
 
 	let memoryCounter = 0;
 
@@ -40,6 +42,10 @@ function createFakeModule(): FakeModuleHarness {
 		}
 
 		delete(): void {
+			if (failMemoryDeletion) {
+				failMemoryDeletion = false;
+				throw new Error('memory delete failed');
+			}
 			deletions.push(this.id);
 		}
 	}
@@ -104,6 +110,9 @@ function createFakeModule(): FakeModuleHarness {
 		failNextModelDeletion: () => {
 			failModelDeletion = true;
 		},
+		failNextMemoryDeletion: () => {
+			failMemoryDeletion = true;
+		},
 	};
 }
 
@@ -121,12 +130,18 @@ function makePayload(overrides: Partial<WorkerModelLoadPayload> = {}): WorkerMod
 	};
 }
 
+function modelFileWithContent(bytes: Array<number>): ArrayBuffer {
+	const buffer = new ArrayBuffer(bytes.length);
+	new Uint8Array(buffer).set(bytes);
+	return buffer;
+}
+
 describe('ModelRegistry', () => {
-	it('loads a model and registers it', () => {
+	it('loads a model and registers it', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		const outcome = registry.load(makePayload());
+		const outcome = await registry.load(makePayload());
 
 		expect(outcome).toEqual({ modelId: 'en-es', reused: false });
 		expect(registry.has('en-es')).toBe(true);
@@ -134,39 +149,67 @@ describe('ModelRegistry', () => {
 		expect(registry.loadedModelIds()).toEqual(['en-es']);
 	});
 
-	it('reuses an already loaded model without allocating again', () => {
+	it('reuses an already loaded model without allocating again', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(makePayload());
 		const creationsAfterFirstLoad = harness.creations.length;
 
-		const outcome = registry.load(makePayload());
+		const outcome = await registry.load(makePayload());
 
 		expect(outcome).toEqual({ modelId: 'en-es', reused: true });
 		expect(harness.creations.length).toBe(creationsAfterFirstLoad);
 		expect(registry.size).toBe(1);
 	});
 
-	it('rejects a duplicate load for a different language pair', () => {
+	it('rejects a duplicate load for a different language pair', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(makePayload());
 
-		expect(() =>
+		await expect(
 			registry.load(makePayload({ sourceLanguage: 'de', targetLanguage: 'en' })),
-		).toThrowError(/already loaded for en-es/);
+		).rejects.toThrowError(/already loaded for en-es/);
 		expect(registry.size).toBe(1);
 	});
 
-	it('rejects a duplicate load with different file contents', () => {
+	it('rejects a duplicate load with different file contents of the same size', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(
+			makePayload({
+				files: [
+					{ role: 'model', data: modelFileWithContent([1, 2, 3, 4]), alignment: 256 },
+					{ role: 'lex', data: new ArrayBuffer(8), alignment: 64 },
+					{ role: 'vocab', data: new ArrayBuffer(4), alignment: 64 },
+				],
+			}),
+		);
 
-		expect(() =>
+		await expect(
+			registry.load(
+				makePayload({
+					files: [
+						{ role: 'model', data: modelFileWithContent([5, 6, 7, 8]), alignment: 256 },
+						{ role: 'lex', data: new ArrayBuffer(8), alignment: 64 },
+						{ role: 'vocab', data: new ArrayBuffer(4), alignment: 64 },
+					],
+				}),
+			),
+		).rejects.toThrowError(/different "model" file contents/);
+		expect(registry.size).toBe(1);
+	});
+
+	it('rejects a duplicate load with different file sizes', async () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		await registry.load(makePayload());
+
+		await expect(
 			registry.load(
 				makePayload({
 					files: [
@@ -176,27 +219,27 @@ describe('ModelRegistry', () => {
 					],
 				}),
 			),
-		).toThrowError(/different "model" file contents/);
+		).rejects.toThrowError(/different "model" file contents/);
 		expect(registry.size).toBe(1);
 	});
 
-	it('rejects a duplicate load with a different model configuration', () => {
+	it('rejects a duplicate load with a different model configuration', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(makePayload());
 
-		expect(() => registry.load(makePayload({ config: 'beam-size: 2' }))).toThrowError(
+		await expect(registry.load(makePayload({ config: 'beam-size: 2' }))).rejects.toThrowError(
 			/already loaded with a different configuration/,
 		);
 		expect(registry.size).toBe(1);
 	});
 
-	it('unloads a model and releases the translation model before its buffers', () => {
+	it('unloads a model and releases the translation model before its buffers', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(makePayload());
 		expect(registry.unload('en-es')).toBe(true);
 
 		expect(registry.has('en-es')).toBe(false);
@@ -226,37 +269,50 @@ describe('ModelRegistry', () => {
 		expect(registry.unload('missing')).toBe(false);
 	});
 
-	it('cleans up allocated memory when model construction fails', () => {
+	it('cleans up allocated memory when model construction fails', async () => {
 		const harness = createFakeModule();
 		harness.failNextModelConstruction();
 		const registry = new ModelRegistry(harness.module);
 
-		expect(() => registry.load(makePayload())).toThrowError(/Failed to load model "en-es"/);
+		await expect(registry.load(makePayload())).rejects.toThrowError(/Failed to load model "en-es"/);
 
 		expect(registry.size).toBe(0);
 		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(3);
 		expect(harness.deletions.filter((id) => id === 'vocab-list').length).toBe(1);
 	});
 
-	it('rejects files with unexpected alignment for a known role', () => {
+	it('reports cleanup failures together with the original load error', async () => {
+		const harness = createFakeModule();
+		harness.failNextModelConstruction();
+		harness.failNextMemoryDeletion();
+		const registry = new ModelRegistry(harness.module);
+
+		await expect(registry.load(makePayload())).rejects.toThrowError(
+			/Failed to load model "en-es".*cleanup also failed: buffer: memory delete failed/,
+		);
+
+		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(2);
+	});
+
+	it('rejects files with unexpected alignment for a known role', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		expect(() =>
+		await expect(
 			registry.load(
 				makePayload({
 					files: [{ role: 'model', data: new ArrayBuffer(16), alignment: 64 }],
 				}),
 			),
-		).toThrowError(/requires alignment 256/);
+		).rejects.toThrowError(/requires alignment 256/);
 		expect(registry.size).toBe(0);
 	});
 
-	it('fills the vocab list from srcvocab and trgvocab when no shared vocab exists', () => {
+	it('fills the vocab list from srcvocab and trgvocab when no shared vocab exists', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		const outcome = registry.load(
+		const outcome = await registry.load(
 			makePayload({
 				modelId: 'de-en',
 				sourceLanguage: 'de',
@@ -274,12 +330,12 @@ describe('ModelRegistry', () => {
 		expect(registry.has('de-en')).toBe(true);
 	});
 
-	it('disposeAll releases every model', () => {
+	it('disposeAll releases every model', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload({ modelId: 'en-es' }));
-		registry.load(makePayload({ modelId: 'en-fr' }));
+		await registry.load(makePayload({ modelId: 'en-es' }));
+		await registry.load(makePayload({ modelId: 'en-fr' }));
 		registry.disposeAll();
 
 		expect(registry.size).toBe(0);
@@ -287,40 +343,45 @@ describe('ModelRegistry', () => {
 		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(6);
 	});
 
-	it('disposeAll releases remaining models when one model fails to delete', () => {
+	it('disposeAll releases remaining models when one model fails to delete', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload({ modelId: 'en-es' }));
-		registry.load(makePayload({ modelId: 'en-fr' }));
+		await registry.load(makePayload({ modelId: 'en-es' }));
+		await registry.load(makePayload({ modelId: 'en-fr' }));
 		harness.failNextModelDeletion();
 
 		expect(() => registry.disposeAll()).toThrowError(/Model cleanup failed for 1 model/);
 
-		expect(registry.size).toBe(0);
+		expect(registry.size).toBe(1);
 		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(6);
 	});
 
-	it('releases the remaining resources when the model delete fails', () => {
+	it('keeps a failed release retryable through the registry', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
-		registry.load(makePayload());
+		await registry.load(makePayload());
 		harness.failNextModelDeletion();
 
 		expect(() => registry.unload('en-es')).toThrowError(/Incomplete cleanup of model "en-es"/);
+		expect(registry.has('en-es')).toBe(true);
+		expect(harness.deletions.filter((id) => id === 'vocab-list').length).toBe(1);
+		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(3);
+
+		expect(registry.unload('en-es')).toBe(true);
 
 		expect(registry.has('en-es')).toBe(false);
 		expect(harness.deletions.filter((id) => id === 'vocab-list').length).toBe(1);
 		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(3);
 	});
 
-	it('keeps the buffer ownership contract on duplicate load: incoming buffers stay intact', () => {
+	it('keeps the buffer ownership contract on duplicate load: incoming buffers stay intact', async () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
 
 		const modelData = new ArrayBuffer(16);
-		registry.load(makePayload());
+		await registry.load(makePayload());
 
 		const duplicatePayload = makePayload({
 			files: [
@@ -329,7 +390,7 @@ describe('ModelRegistry', () => {
 				{ role: 'vocab', data: new ArrayBuffer(4), alignment: 64 },
 			],
 		});
-		registry.load(duplicatePayload);
+		await registry.load(duplicatePayload);
 
 		expect(modelData.byteLength).toBe(16);
 	});
