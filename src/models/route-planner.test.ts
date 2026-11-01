@@ -120,6 +120,12 @@ describe('resolveRouteCandidates', () => {
 
 		const resolution = resolveRouteCandidates([createEntry('en-es')], 'en-us', 'en', OPTIONS);
 		expect(resolution).toEqual({ status: 'identity' });
+
+		// Identity is decided on the normalized tags alone, even for languages the
+		// catalog does not know.
+		expect(resolveRouteCandidates([], 'pt-PT', 'pt-PT', OPTIONS)).toEqual({
+			status: 'identity',
+		});
 	});
 
 	it('reports unsupported for unresolvable tags', () => {

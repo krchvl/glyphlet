@@ -1,6 +1,6 @@
 import type { TranslationRoute } from '@/shared/messaging/messages';
 
-import { resolveCatalogLanguage } from './language';
+import { normalizeLanguageTag, resolveCatalogLanguage } from './language';
 import type { ModelCatalogEntry } from './types';
 
 export type RouteCandidate = {
@@ -39,6 +39,15 @@ export function resolveRouteCandidates(
 	targetTag: string,
 	options: RoutePlannerOptions,
 ): RouteResolution {
+	// Identity is decided on the normalized tags alone, without catalog matching: asking
+	// for the same language is a no-op even when the catalog does not know it.
+	const normalizedSource = normalizeLanguageTag(sourceTag);
+	const normalizedTarget = normalizeLanguageTag(targetTag);
+
+	if (normalizedSource !== undefined && normalizedSource === normalizedTarget) {
+		return { status: 'identity' };
+	}
+
 	const catalogLanguages = [
 		...new Set(models.flatMap((model) => [model.sourceLanguage, model.targetLanguage])),
 	];
