@@ -11,86 +11,84 @@ const repoRoot = join(scriptDir, '..');
 const lockFilePath = join(repoRoot, 'engine-artifacts.lock.json');
 
 function requireSupportedNodeVersion() {
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  const [requiredMajor, requiredMinor] = MINIMUM_NODE_VERSION.split('.').map(Number);
-  const isSupported =
-    major > requiredMajor || (major === requiredMajor && minor >= requiredMinor);
+	const [major, minor] = process.versions.node.split('.').map(Number);
+	const [requiredMajor, requiredMinor] = MINIMUM_NODE_VERSION.split('.').map(Number);
+	const isSupported = major > requiredMajor || (major === requiredMajor && minor >= requiredMinor);
 
-  if (!isSupported) {
-    throw new Error(
-      `Node.js >= ${MINIMUM_NODE_VERSION} is required: zlib zstd support was added in ` +
-        `v22.15.0. Current version: ${process.versions.node}.`,
-    );
-  }
+	if (!isSupported) {
+		throw new Error(
+			`Node.js >= ${MINIMUM_NODE_VERSION} is required: zlib zstd support was added in ` +
+				`v22.15.0. Current version: ${process.versions.node}.`,
+		);
+	}
 
-  if (typeof zlib.zstdDecompressSync !== 'function') {
-    throw new Error(
-      `node:zlib does not expose zstdDecompressSync on Node.js ${process.versions.node}. ` +
-        `Node.js >= ${MINIMUM_NODE_VERSION} is required.`,
-    );
-  }
+	if (typeof zlib.zstdDecompressSync !== 'function') {
+		throw new Error(
+			`node:zlib does not expose zstdDecompressSync on Node.js ${process.versions.node}. ` +
+				`Node.js >= ${MINIMUM_NODE_VERSION} is required.`,
+		);
+	}
 }
 
 function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
+	return createHash('sha256').update(bytes).digest('hex');
 }
 
 function assert(condition, message) {
-  if (!condition) {
-    throw new Error(message);
-  }
+	if (!condition) {
+		throw new Error(message);
+	}
 }
 
 async function fetchAndVerify(entry, label) {
-  const response = await fetch(entry.url);
-  assert(response.ok, `${label}: download failed with status ${response.status}`);
+	const response = await fetch(entry.url);
+	assert(response.ok, `${label}: download failed with status ${response.status}`);
 
-  const compressed = Buffer.from(await response.arrayBuffer());
-  assert(
-    compressed.length === entry.size,
-    `${label}: compressed size mismatch (expected ${entry.size}, got ${compressed.length})`,
-  );
-  assert(
-    sha256(compressed) === entry.sha256,
-    `${label}: compressed sha256 mismatch (expected ${entry.sha256})`,
-  );
+	const compressed = Buffer.from(await response.arrayBuffer());
+	assert(
+		compressed.length === entry.size,
+		`${label}: compressed size mismatch (expected ${entry.size}, got ${compressed.length})`,
+	);
+	assert(
+		sha256(compressed) === entry.sha256,
+		`${label}: compressed sha256 mismatch (expected ${entry.sha256})`,
+	);
 
-  if (entry.encoding === 'identity') {
-    return compressed;
-  }
+	if (entry.encoding === 'identity') {
+		return compressed;
+	}
 
-  const decompressed = zlib.zstdDecompressSync(compressed);
-  assert(
-    decompressed.length === entry.decompressed.size,
-    `${label}: decompressed size mismatch (expected ${entry.decompressed.size}, got ${decompressed.length})`,
-  );
-  assert(
-    sha256(decompressed) === entry.decompressed.sha256,
-    `${label}: decompressed sha256 mismatch (expected ${entry.decompressed.sha256})`,
-  );
-  return decompressed;
+	const decompressed = zlib.zstdDecompressSync(compressed);
+	assert(
+		decompressed.length === entry.decompressed.size,
+		`${label}: decompressed size mismatch (expected ${entry.decompressed.size}, got ${decompressed.length})`,
+	);
+	assert(
+		sha256(decompressed) === entry.decompressed.sha256,
+		`${label}: decompressed sha256 mismatch (expected ${entry.decompressed.sha256})`,
+	);
+	return decompressed;
 }
 
 async function writeAtomically(targetPath, bytes) {
-  const tempPath = `${targetPath}.tmp`;
-  await mkdir(dirname(targetPath), { recursive: true });
-  await writeFile(tempPath, bytes);
-  await rename(tempPath, targetPath);
+	const tempPath = `${targetPath}.tmp`;
+	await mkdir(dirname(targetPath), { recursive: true });
+	await writeFile(tempPath, bytes);
+	await rename(tempPath, targetPath);
 }
 
 async function fileMatches(targetPath, expectedSha256) {
-  try {
-    const existing = await readFile(targetPath);
-    return sha256(existing) === expectedSha256;
-  } catch {
-    return false;
-  }
+	try {
+		const existing = await readFile(targetPath);
+		return sha256(existing) === expectedSha256;
+	} catch {
+		return false;
+	}
 }
 
 async function isArtifactUpToDate(entry) {
-  const expectedSha256 =
-    entry.encoding === 'identity' ? entry.sha256 : entry.decompressed.sha256;
-  return fileMatches(join(repoRoot, entry.target), expectedSha256);
+	const expectedSha256 = entry.encoding === 'identity' ? entry.sha256 : entry.decompressed.sha256;
+	return fileMatches(join(repoRoot, entry.target), expectedSha256);
 }
 
 requireSupportedNodeVersion();
@@ -102,22 +100,24 @@ const entries = [...Object.entries(lock.artifacts), ...Object.entries(lock.testM
 
 const pending = [];
 for (const [name, entry] of entries) {
-  if (await isArtifactUpToDate(entry)) {
-    console.log(`up to date: ${name} -> ${entry.target}`);
-  } else {
-    pending.push([name, entry]);
-  }
+	if (await isArtifactUpToDate(entry)) {
+		console.log(`up to date: ${name} -> ${entry.target}`);
+	} else {
+		pending.push([name, entry]);
+	}
 }
 
 for (const [name, entry] of pending) {
-  const bytes = await fetchAndVerify(
-    entry.encoding === 'identity' ? entry : { ...entry.download, encoding: entry.encoding, decompressed: entry.decompressed },
-    name,
-  );
-  const targetPath = join(repoRoot, entry.target);
-  await rm(targetPath, { force: true });
-  await writeAtomically(targetPath, bytes);
-  console.log(`fetched: ${name} -> ${entry.target}`);
+	const bytes = await fetchAndVerify(
+		entry.encoding === 'identity'
+			? entry
+			: { ...entry.download, encoding: entry.encoding, decompressed: entry.decompressed },
+		name,
+	);
+	const targetPath = join(repoRoot, entry.target);
+	await rm(targetPath, { force: true });
+	await writeAtomically(targetPath, bytes);
+	console.log(`fetched: ${name} -> ${entry.target}`);
 }
 
 console.log(`Done. ${entries.length} artifacts verified.`);
