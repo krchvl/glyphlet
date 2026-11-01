@@ -82,7 +82,7 @@ Chrome uses an architecture where the Background Service Worker coordinates oper
 
 **Related documents:** `compatibility.md`, `protocol.md`, `bergamot.md`, `models.md`.
 
-**Status note:** Content Script recovery after a background restart (delivery retry for read-only request types, idempotent runtime initialization, structured delivery-failure errors) is implemented at the messaging layer (`transport.md` §6, `content.md` §3.1). EngineHost lifecycle management and operation state recovery after a background restart remain open (see Q-06 and `protocol.md` §11).
+**Status note:** Content Script recovery after a background restart (delivery retry for read-only request types, idempotent runtime initialization, structured delivery-failure errors) is implemented at the messaging layer (`transport.md` §6, `content.md` §3.1). EngineHost lifecycle management is implemented (`bergamot.md` §15): browser-specific hosting behind one adapter contract, offscreen document discovery/recreation on Chrome, in-process hosting on Firefox (resolving Q-06), idempotent and single-flight lifecycle operations, worker failure monitoring with fresh-worker recovery, and status re-discovery after a background restart. Remaining open: in-extension browser validation (Chrome offscreen path, Firefox event page — manual release checklist) and operation-state recovery for model operations (`protocol.md` §11), which arrive with the model management layer.
 
 ### R-02: Bergamot WASM Integration Incompatibilities
 
@@ -115,10 +115,11 @@ A mismatch between the JS glue code, WASM binary, and model format may cause ini
 **Status note (2026-11-01):** The engine is pinned to Bergamot Translator v0.6.0 with a verified
 glue/WASM pair (Remote Settings `translations-wasm-v2` + mozilla-central glue; see `bergamot.md`
 §14). The pinned pair initializes, loads the real en→es model, and translates correctly in the
-automated runtime integration suite and in a Chromium browser probe. The residual part of this
-risk is browser-lifecycle verification in the actual extension contexts (Chrome offscreen
-hosting, Firefox event page), which belongs to the EngineHost issue; the browser smoke checklist
-covers it in the meantime.
+automated runtime integration suite and in a Chromium browser probe. The engine-host integration
+suite additionally runs init → dispose → re-init against the real runtime. The residual part of
+this risk is browser-lifecycle verification in the actual extension contexts (Chrome offscreen
+hosting, Firefox event page); the hosting implementation exists (`bergamot.md` §15) and the
+browser smoke checklist covers verification until it is executed in the packed extensions.
 
 **Related documents:** `bergamot.md`, `license.md`, `compatibility.md`.
 
@@ -531,7 +532,7 @@ The following questions require additional investigation or implementation-level
 | Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
 | Q-04 | Which sanitizer library and HTML allowlist will be used? | `security.md` | High |
 | Q-05 | Which model sources, revisions, and integrity verification rules will be included in the initial catalog? | `models.md`, `license.md` | High |
-| Q-06 | What is the exact lifecycle strategy for EngineHost in Firefox? | `compatibility.md`, `bergamot.md` | High |
+| Q-06 | ~~What is the exact lifecycle strategy for EngineHost in Firefox?~~ Resolved (2026-11-01): EngineHost and the Worker run in-process in the background Event Page context, created lazily on the first engine operation; no state survives context termination and the next context start rebuilds everything (`bergamot.md` §15.6). | `compatibility.md`, `bergamot.md` | High |
 | Q-07 | Will Shadow DOM and iframe translation be supported, and under which restrictions? | `compatibility.md`, `page-translation.md` | Medium |
 | Q-08 | What batch size and queue limits provide acceptable performance? | `bergamot.md`, `page-translation.md` | Medium |
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |

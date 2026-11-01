@@ -53,9 +53,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'model.operation.status': {
 		operationId: 'op-1',
 	},
-	'engine.initialize': {
-		modelIds: ['deen'],
-	},
+	'engine.initialize': {},
 	'engine.dispose': {
 		reason: 'idle',
 	},
@@ -218,6 +216,21 @@ describe('validateRequestMessage', () => {
 			protocolVersion: 1,
 			type: 'engine.status',
 			payload: { unexpected: true },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.initialize payload that is not empty', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.initialize',
+			payload: { modelIds: ['deen'] },
 			requestId: 'req-1',
 		});
 

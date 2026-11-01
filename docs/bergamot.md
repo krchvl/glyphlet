@@ -216,6 +216,8 @@ The expected workflow is:
 
 A model that is already loaded and operational should be reused rather than loaded into WASM memory again.
 
+Model loading and unloading are dedicated EngineHost operations (§15.8) introduced with the model management layer; they are not part of `engine.initialize` (`protocol.md` §6.3).
+
 ### 5.2. File Preparation
 
 Before creating a model, the Worker must validate:
@@ -659,8 +661,15 @@ the real artifacts in Chromium and Firefox 159 (Gecko): engine initialization, r
 translation with HTML mode and per-sentence ranges, and cleanup. The full worker lifecycle
 (`init` → `loadModel` → `translate` → `dispose`) was additionally verified automatically inside
 the packed Firefox MV3 extension through the dev-only engine smoke page (temporary add-on via
-geckodriver). The Chrome extension-page smoke remains on the manual release checklist until the
-EngineHost issue lands.
+geckodriver). EngineHost is implemented (§15) and verified in the packed extensions (2026-11-01, same session
+as the EngineHost PR): the Chrome smoke (headless Chromium, CDP-driven) covered
+`engine.status` → `uninitialized` without creating the document, `engine.initialize` creating
+the Offscreen Document and reaching `ready`, a real service worker idle restart with the
+document alive and the status re-discovered as `ready`, and `engine.dispose` closing the
+document (13 checks). The Firefox smoke (temporary add-on via geckodriver) drove the full
+`engine.*` lifecycle inside the background event page, including worker creation with the real
+WASM runtime (5 checks). The Chrome smoke additionally caught and fixed a discovery bug: the
+client-side URL comparison must read `RuntimeContext.documentUrl`, not `url`.
 
 ### 14.2. JavaScript API Inventory
 
@@ -754,3 +763,125 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
 - Recovery afterwards requires a new Worker, which is EngineHost's responsibility (out of scope
   of the worker itself). Re-initialization is forbidden once the runtime reached `error` or
   `disposed` state; the worker rejects repeated `init` requests.
+
+## 15. EngineHost Lifecycle
+
+EngineHost is implemented in `src/engine/host/engine-host.ts` and runs inside its hosting
+context: the Chrome Offscreen Document or the Firefox background context. The browser adapters in
+`src/background/engine/` own the hosting-context lifecycle on the Background side, and the
+offscreen bridge in `src/entrypoints/offscreen/` exposes EngineHost over the transport. The
+boundaries are fixed: EngineHost owns the Worker lifecycle, the browser adapter owns the hosting
+context, Background only routes the public `engine.*` messages and holds no engine state.
+
+### 15.1. State Machine
+
+- Public statuses are `uninitialized | initializing | ready | disposing | error`; the worker
+  state `disposed` is reported as `uninitialized` because the public status type has no
+  `disposed` value (`protocol.md` §6.3).
+- Status change events are emitted after each committed transition, in transition order.
+- `getStatus` returns a snapshot of the observed state and is not linearizable with concurrent
+  lifecycle operations: an initialize still waiting in the queue is not reflected.
+
+### 15.2. Operation Ordering
+
+- `initialize` and `dispose` are serialized FIFO in submission order — inside EngineHost and,
+  for the full remote cycle including context preparation, in the Chrome adapter.
+- Single-flight: a concurrent `initialize` joins the pending one unless another lifecycle
+  operation was submitted after it. A submitted `dispose` is a barrier: a later `initialize`
+  forms its own queue entry. `initialize → dispose → initialize` therefore executes in exactly
+  that order, while two `initialize` calls without an intervening `dispose` share one worker and
+  one `init` request.
+- Idempotency: `initialize` in `ready` returns the current status without side effects;
+  `initialize` after `error` creates a fresh Worker (a worker from a failed run is never reused,
+  §8.3, §14.4); `dispose` in `uninitialized` returns `{ disposed: true }` without side effects;
+  teardown runs exactly once per Worker.
+
+The FIFO queue guarantees order, not completion within the external timeout. A `REQUEST_TIMEOUT`
+stops the caller's wait but does not cancel or dequeue an already accepted lifecycle operation.
+Internal deadlines start counting when the operation leaves the queue; the actual state after a
+timeout is determined by the next `engine.status`.
+
+### 15.3. Time Budgets
+
+External deadlines are unchanged (`protocol.md` §10): `engine.initialize` 60 s, `engine.dispose`
+10 s, `engine.status` 5 s. Internal worker-command deadlines (`ENGINE_HOST_WORKER_TIMEOUTS_MS`)
+are counted from dequeue: `init` 45 s, graceful `dispose` 8 s. Offscreen-document preparation is
+capped at 10 s and charged to the same external budget: the Chrome adapter measures the elapsed
+preparation and passes the remaining time to the request send, so context preparation plus the
+command always fit inside one external deadline. Discovery for `engine.status` runs under the
+same total budget. A background-side timeout therefore does not hide a still-initializing
+worker; the state it eventually reaches remains observable through `engine.status`.
+
+### 15.4. Failure Handling
+
+EngineHost monitors `Worker.onerror`, `Worker.onmessageerror`, fatal `stateChanged` events from
+the worker (§8.2), the init and graceful-dispose deadlines, synchronous `postMessage` failures,
+and worker factory failures.
+
+Final states:
+
+| Situation | Final state |
+|---|---|
+| init send failure | `error` |
+| worker failure during init | `error` |
+| init timeout | `error` |
+| dispose send failure | forced terminate, `uninitialized` |
+| worker failure during dispose | forced terminate, `uninitialized` |
+| graceful dispose timeout | forced terminate, `uninitialized` |
+| successful dispose | `uninitialized` |
+
+In every forced-termination case `{ disposed: true }` means that EngineHost no longer considers
+the Worker live, not that the Worker confirmed a successful runtime release.
+
+Pending worker requests are settled with structured errors: worker-reported codes are preserved
+(`protocol.md` §8.2), timeouts are reported as `REQUEST_TIMEOUT`, and worker factory failures as
+`ENGINE_INITIALIZATION_FAILED`. Events from a terminated or replaced worker are ignored through
+an identity check against the active worker and never change the state of a newer worker.
+
+### 15.5. Chrome Hosting
+
+The Chrome adapter creates the Offscreen Document lazily on the first `engine.initialize` with
+reason `WORKERS`; `engine.status` and `engine.dispose` never create it.
+
+- Discovery runs before every request: `runtime.getContexts()` on Chrome 116+ with
+  `contextTypes: ['OFFSCREEN_DOCUMENT']` and `documentUrls: [url]`, plus a client-side URL
+  comparison; the `clients.matchAll()` fallback on Chrome 109–115 compares the exact
+  `/offscreen.html` URL (`compatibility.md` §3.1). A foreign offscreen document is never
+  mistaken for the engine host.
+- Document creation is single-flight; a creation conflict ("already exists") is accepted only
+  after a successful re-discovery, and a failed creation attempt must not block later attempts.
+- Delivery recovery is restricted to retryable transport failures (`context-unavailable`,
+  `response-channel-closed`) and re-runs discovery and the request within the remaining request
+  budget; timeouts and unknown failures are never retried.
+- After a confirmed dispose response, Background closes the document with
+  `offscreen.closeDocument()`. The document outlives background service worker restarts, so the
+  adapter re-discovers it instead of caching its existence.
+
+The offscreen bridge accepts runtime messages only from extension-internal senders: the
+browser-provided `sender.id` must match the extension, and a present `sender.origin` must equal
+the extension's own origin. `origin` is authoritative when present because it may legitimately
+differ from `url` (`about:blank`, sandboxed frames); the URL check is a fallback only for
+senders that provide no origin. Content scripts and other extensions observe a missing response.
+This closes the direct broadcast path to the offscreen bridge; requests can still reach
+EngineHost through the background router until per-command sender authorization exists (issue
+#57).
+
+Adapter `destroy()` aborts in-flight operations — including a context preparation that is still
+waiting for discovery — stops queued operations, and closes the adapter transport, so no document
+creation or engine request happens after destroy. Every discovery call (initial, dispose, and
+the repeated status check after a retryable delivery failure) runs under the remaining budget of
+its operation.
+
+### 15.6. Firefox Hosting
+
+EngineHost runs in-process in the background context and creates the Worker directly
+(§1.2). Engine state does not survive context termination; the next context start rebuilds the
+router and creates EngineHost lazily on the first engine operation (`compatibility.md` §4.2).
+Adapter teardown disposes the local EngineHost with the `shutdown` reason and then destroys it.
+
+### 15.7. Model Operations
+
+Model loading and unloading are future dedicated EngineHost operations delivered by the model
+management layer (issues #44–46); `engine.initialize` only establishes the runtime. EngineHost
+remains the only component that talks to the Worker, and ModelManager must not receive a direct
+Worker reference (`protocol.md` §6.3). The idle unload timer (§10.2) is not implemented yet.

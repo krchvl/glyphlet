@@ -14,7 +14,17 @@ export type RawRuntimeListener = (
 	sendResponse: (response: unknown) => void,
 ) => boolean | void;
 
-export function createAdapterChannel(adapter: MessagingAdapter): TransportChannel {
+export type AdapterChannelOptions = {
+	// The browser-provided sender is unforgeable; private channels can use it to
+	// accept only known senders. Untrusted messages are not forwarded and stay
+	// unanswered, which the sender observes as a missing response.
+	isTrustedSender?: (sender: unknown) => boolean;
+};
+
+export function createAdapterChannel(
+	adapter: MessagingAdapter,
+	options: AdapterChannelOptions = {},
+): TransportChannel {
 	return {
 		send(message) {
 			return adapter.sendMessage(message).catch((cause: unknown) => {
@@ -24,9 +34,13 @@ export function createAdapterChannel(adapter: MessagingAdapter): TransportChanne
 		onMessage(listener) {
 			const runtimeListener: RawRuntimeListener = (
 				rawMessage: unknown,
-				_sender: unknown,
+				sender: unknown,
 				sendResponse: (response: unknown) => void,
 			): boolean => {
+				if (options.isTrustedSender && !options.isTrustedSender(sender)) {
+					return false;
+				}
+
 				let responded = false;
 
 				const respond = (responseMessage: unknown): void => {

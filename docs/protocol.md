@@ -483,14 +483,14 @@ Engine management messages are primarily exchanged between Background and Engine
 
 #### `engine.initialize`
 
-Initializes the translation engine.
+Initializes the translation engine runtime. Model loading is not part of this request: loading and unloading models are separate EngineHost operations introduced together with the model management layer (the Bergamot Worker already owns the `loadModel` and `unloadModel` worker commands).
+
+EngineHost is the only component that communicates with the Bergamot Worker. The model management layer must request model loading through EngineHost and must not receive a direct reference to the Worker.
 
 Request payload:
 
 ```ts
-type EngineInitializePayload = {
-  modelIds: string[];
-};
+type EngineInitializePayload = Record<string, never>;
 ```
 
 Successful response data:

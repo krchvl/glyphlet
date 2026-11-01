@@ -5,13 +5,19 @@ export default defineConfig({
 	srcDir: 'src',
 	modules: ['@wxt-dev/module-react'],
 
-	manifest: {
+	manifest: ({ browser }) => ({
 		name: 'Glyphlet',
 		description: 'A lightweight browser extension for private, local webpage translation.',
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
 		},
-	},
+		...(browser === 'chrome'
+			? {
+					permissions: ['offscreen'],
+					minimum_chrome_version: '109',
+				}
+			: {}),
+	}),
 
 	webExt: {
 		disabled: true,
