@@ -203,7 +203,9 @@ function createAdapterHarness(
 	};
 
 	const defaultDiscovery: EngineContextDiscovery = {
-		getContexts: async () => (simulation.isDocumentPresent() ? [{ url: OFFSCREEN_URL }] : []),
+		// RuntimeContext carries documentUrl; only matchAllClients entries use url.
+		getContexts: async () =>
+			simulation.isDocumentPresent() ? [{ documentUrl: OFFSCREEN_URL }] : [],
 		matchAllClients: async () => (simulation.isDocumentPresent() ? [{ url: OFFSCREEN_URL }] : []),
 	};
 
@@ -515,7 +517,7 @@ describe('createOffscreenEngineHostAdapter', () => {
 		it('ignores offscreen documents with a different URL', async () => {
 			const { adapter, calls } = createAdapterHarness({
 				discovery: {
-					getContexts: async () => [{ url: 'chrome-extension://test/other.html' }],
+					getContexts: async () => [{ documentUrl: 'chrome-extension://test/other.html' }],
 				},
 			});
 
@@ -530,7 +532,7 @@ describe('createOffscreenEngineHostAdapter', () => {
 		it('does not treat a foreign offscreen document as present for status', async () => {
 			const { adapter, calls } = createAdapterHarness({
 				discovery: {
-					getContexts: async () => [{ url: 'chrome-extension://test/other.html' }],
+					getContexts: async () => [{ documentUrl: 'chrome-extension://test/other.html' }],
 				},
 			});
 

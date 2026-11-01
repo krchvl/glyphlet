@@ -399,7 +399,13 @@ function describeContextUrl(context: unknown): string | null {
 		return null;
 	}
 
-	const candidate = context as { url?: unknown };
+	// runtime.RuntimeContext carries documentUrl; matchAllClients entries carry url.
+	const candidate = context as { documentUrl?: unknown; url?: unknown };
+
+	if (typeof candidate.documentUrl === 'string') {
+		return candidate.documentUrl;
+	}
+
 	return typeof candidate.url === 'string' ? candidate.url : null;
 }
 
