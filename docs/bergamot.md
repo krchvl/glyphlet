@@ -68,6 +68,8 @@ The JavaScript glue code and WASM binary must be treated as a single versioned u
 
 Both files must be bundled with the extension. Loading executable engine code from remote servers at runtime is not part of the design.
 
+The exact pinned build, artifact sources, and the fetch-and-verify process are defined in §14.
+
 ### 2.2. Initialization Sequence
 
 Runtime initialization occurs once during the lifetime of a Worker.
@@ -307,7 +309,7 @@ The number of `VectorResponseOptions` entries must match the number of input tex
 
 ### 6.3. Translation Execution
 
-The MVP uses `BlockingService.translateMultiple`.
+The MVP uses `BlockingService.translate`, the JavaScript binding of the C++ `translateMultiple` entry point in the pinned build. Pivot translation uses `BlockingService.translateViaPivoting` and is not part of this issue's scope.
 
 Results are extracted from the objects returned by Bergamot and converted into ordinary JavaScript data structures.
 
@@ -594,7 +596,7 @@ The following metrics must be collected:
 | WASM memory | Bergamot `AlignedMemory` and related APIs |
 | Alignment | Defined by model metadata and engine requirements |
 | Model registry | Inside the Worker |
-| Translation API | `translateMultiple` |
+| Translation API | `translate` / `translateViaPivoting` |
 | Batch processing | Sequential bounded batches |
 | HTML mode | Disabled by default |
 | Pivot translation | Two models available simultaneously |
@@ -609,7 +611,7 @@ The following metrics must be collected:
 
 The following points require validation during implementation and must not be treated as confirmed technical guarantees:
 
-1. Exact Bergamot version and build configuration, including compatibility between JavaScript bindings and the WASM binary.
+1. ~~Exact Bergamot version and build configuration, including compatibility between JavaScript bindings and the WASM binary.~~ Resolved: the engine is pinned to v0.6.0 with a verified glue/WASM pair; see §14.
 2. Actual SIMD availability in both target browsers and the selected execution contexts.
 3. Exact creation and disposal APIs for `TranslationModel`, `AlignedMemory`, and related objects.
 4. Alignment requirements for each file in the selected model packages.
@@ -621,3 +623,106 @@ The following points require validation during implementation and must not be tr
 10. The impact of the idle timeout on performance and memory consumption.
 
 These questions must be resolved through prototyping, testing, and measurement. Until then, the corresponding parameters remain provisional.
+
+## 14. Pinned Engine Artifacts, API Inventory, and Worker Contract
+
+### 14.1. Pinned Build
+
+The engine is pinned to **Bergamot Translator v0.6.0**, source revision
+`1de4a085d3a7afb625c51a60aabb5ad298e4059f` of `mozilla/translations`:
+
+- **WASM binary**: Mozilla Remote Settings, bucket `main`, collection `translations-wasm-v2`,
+  record `ce71828c-5e7a-4024-8f18-03064bf0b9f0` (record version `4.0`, `fx_release` 144.0a1).
+  The attachment is Zstandard-compressed (`bergamot-translator.wasm.zst`); both the compressed and
+  the decompressed size and SHA-256 are recorded and verified.
+- **JS glue**: mozilla-central revision `c7818d570e8e3a5d326483f62276b7b2494b72ed`
+  (`toolkit/components/translations/bergamot-translator/bergamot-translator.js`, Bug 1970390).
+  The glue self-reports `BERGAMOT_VERSION_FULL = "v0.6.0+1de4a085d"`, which matches the
+  `revision` field of the Remote Settings record.
+
+Version fields must not be conflated: `release` v0.6.0 identifies the Bergamot runtime, the
+record `version` 4.0 identifies the WASM record in Remote Settings, and model records carry a
+separate model format `version` (3.0). Compatibility is verified by running the pair, not by
+comparing numbers.
+
+Artifacts are recorded in `engine-artifacts.lock.json` (upstream repository, revision, URL,
+compressed and decompressed sizes and SHA-256 digests, license, provenance) and downloaded with
+checksum verification at build preparation time by `pnpm artifacts:fetch`
+(`scripts/fetch-engine-artifacts.mjs`). The fetched files live in `public/engine/` and are not
+committed to the repository. The extension never fetches executable engine code at runtime.
+The lock file also pins the en→es test model (three files from `translations-models-v2`) used by
+the runtime integration tests; it is fetched into `.cache/` and is never bundled with the extension.
+
+Verification status: the pinned pair initializes and translates correctly with the real model in
+the Node-based runtime integration suite and was smoke-verified in a Chromium browser. Browser
+smoke verification through the extension page in both Chrome and Firefox is part of the manual
+release checklist until the EngineHost issue lands.
+
+### 14.2. JavaScript API Inventory
+
+Verified against the pinned glue at runtime and against its official bindings
+(`mozilla/translations@1de4a085`, `inference/wasm/bindings/bergamot-translator.d.ts`):
+
+| Element | Actual API |
+|---|---|
+| Glue factory | `loadBergamot(ModuleConfig)` — the glue file defines this global and returns the module |
+| Module initialization | `wasmBinary` passed as an `ArrayBuffer`; `INITIAL_MEMORY: 234_291_200`; `onRuntimeInitialized` marks availability; `onAbort` marks fatal failure |
+| Model files memory | `new AlignedMemory(byteLength, alignment)`; bytes copied via `getByteArrayView().set(...)` |
+| Alignments | `model: 256`, `lex: 64`, `vocab: 64`, `srcvocab: 64`, `trgvocab: 64`, `qualityModel: 64` |
+| Vocabulary rules | Either one shared `vocab` entry, or both `srcvocab` and `trgvocab`; a single entry is shared internally by the binding |
+| `TranslationModel` | `new TranslationModel(sourceLanguage, targetLanguage, config, model, shortlist, vocabList, qualityEstimator \| null)` — seven parameters |
+| Model config | YAML string: `beam-size: 1`, `normalize: 1.0`, `word-penalty: 0`, `max-length-break: 128`, `mini-batch-words: 1024`, `workspace: 128`, `max-length-factor: 2.0`, `skip-cost: true`, `cpu-threads: 0`, `quiet: true`, `quiet-translation: true`, `gemm-precision: int8shiftAlphaAll`, `alignment: soft` |
+| `BlockingService` | `new BlockingService({ cacheSize: 0 })` |
+| Translation | `service.translate(model, VectorString, VectorResponseOptions)` → `VectorResponse`; pivot: `service.translateViaPivoting(first, second, ...)` |
+| Response options | Plain objects `{ qualityScores, alignment, html }` pushed into `VectorResponseOptions`; one entry per input segment |
+| Response | `getOriginalText()`, `getTranslatedText()`, `size()`, `getSourceSentence(i)` / `getTranslatedSentence(i)` returning `{ begin, end }` byte ranges into the original/translated text |
+| Cleanup | Embind objects expose `delete()`; temporary vectors and responses are released in `try/finally` blocks |
+
+Word-level alignments are not exposed by the bindings of this build; the per-sentence byte ranges
+are the alignment data available to the page translation pipeline. In runtimes without the
+`mozIntGemm` WebAssembly extension (Chrome, Node) the build falls back to the JS int8 GEMM
+implementation; Firefox provides the optimized path.
+
+### 14.3. Worker Message Contract
+
+The Bergamot Worker communicates with EngineHost through internal messages that are deliberately
+not part of the public protocol (`protocol.md` §16). The contracts below are implemented in
+`src/engine/`:
+
+- Requests: `{ type, requestId, payload }` with types `init`, `loadModel`, `unloadModel`,
+  `translate`, `cancel`, `dispose`.
+- Responses: `{ type: "response", requestId, requestType, result }` where `result` is the shared
+  `Result` shape with `ProtocolError` errors (single error taxonomy; the worker uses a subset of
+  the shared codes, including `UNSUPPORTED_RUNTIME`, `QUEUE_FULL`, and `ENGINE_DISPOSED`).
+- Events: `{ type: "event", event, payload }` with `progress`
+  (`{ requestId, completed, total }`) and `stateChanged` (`{ state, error? }`).
+- `init` carries no URLs: the worker derives the fixed artifact paths from its own origin and
+  loads only pinned local extension resources. This prevents the initializer from pointing the
+  worker at arbitrary remote resources.
+- `loadModel` transfers model file bytes as transferable `ArrayBuffer`s. Ownership moves to the
+  worker: the sender's buffers become detached and must not be resent. A repeated `loadModel`
+  with a registered `modelId` reuses the model without allocating. On failure the worker releases
+  everything it allocated for that request.
+- `translate` result: one entry per input segment with an explicit `index` correlation —
+  `{ segments: [{ index, text, sentences: [{ source: { begin, end }, target: { begin, end } }] }] }`.
+  Input/output correspondence must not rely on array order alone.
+- Model file roles are the model catalog's `fileType` values: `model`, `lex`, `vocab`, `srcvocab`,
+  `trgvocab`. The set must include `model` and `lex` plus either `vocab` or both `srcvocab` and
+  `trgvocab`. Quality estimation files are out of scope until the API for them is confirmed.
+
+### 14.4. Queue and Cancellation Semantics
+
+- The worker runs one active translation plus a bounded pending queue; overflow is rejected with
+  `QUEUE_FULL`. Capacity, batch size, and input limits are configurable constants with
+  provisional defaults (`bergamot.md` §3.3).
+- `BlockingService.translate` is synchronous and blocks the worker's event loop while it runs.
+  The queue therefore yields the event loop between batches; cancellation of the active request
+  is cooperative and takes effect between batches. An in-flight WASM call cannot be interrupted.
+- Cancelling a queued request removes it before execution starts and rejects it with
+  `REQUEST_CANCELLED`.
+- `dispose` rejects all queued and the active request with `ENGINE_DISPOSED`, releases models
+  (model first, then aligned buffers), deletes the `BlockingService`, and disposes the runtime.
+  Recovery afterwards requires a new Worker, which is EngineHost's responsibility (out of scope
+  of the worker itself).
+- Re-initialization is forbidden once the runtime reached `error` or `disposed` state; the worker
+  rejects repeated `init` requests.

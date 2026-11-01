@@ -680,15 +680,23 @@ type ErrorCode =
   | "TRANSPORT_ERROR"
   | "ENGINE_NOT_READY"
   | "ENGINE_INITIALIZATION_FAILED"
+  | "ENGINE_DISPOSED"
   | "MODEL_NOT_FOUND"
   | "MODEL_DOWNLOAD_FAILED"
   | "MODEL_VERIFICATION_FAILED"
   | "MODEL_LOAD_FAILED"
   | "UNSUPPORTED_LANGUAGE_PAIR"
   | "TRANSLATION_FAILED"
+  | "UNSUPPORTED_RUNTIME"
+  | "QUEUE_FULL"
   | "RESOURCE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 ```
+
+`ENGINE_DISPOSED` reports requests rejected because the engine is being or has been disposed.
+`UNSUPPORTED_RUNTIME` reports a missing WebAssembly capability (including SIMD) required by the
+pinned engine build. `QUEUE_FULL` reports a translation request rejected because the worker's
+pending request queue has reached its configured capacity.
 
 ### 8.2. Error Propagation
 
