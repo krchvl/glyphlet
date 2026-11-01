@@ -653,10 +653,14 @@ committed to the repository. The extension never fetches executable engine code 
 The lock file also pins the en→es test model (three files from `translations-models-v2`) used by
 the runtime integration tests; it is fetched into `.cache/` and is never bundled with the extension.
 
-Verification status: the pinned pair initializes and translates correctly with the real model in
-the Node-based runtime integration suite and was smoke-verified in a Chromium browser. Browser
-smoke verification through the extension page in both Chrome and Firefox is part of the manual
-release checklist until the EngineHost issue lands.
+Verification status (2026-11-01): the pinned pair initializes and translates correctly with the
+real en→es model in the Node-based runtime integration suite. Browser verification passed with
+the real artifacts in Chromium and Firefox 159 (Gecko): engine initialization, real-model
+translation with HTML mode and per-sentence ranges, and cleanup. The full worker lifecycle
+(`init` → `loadModel` → `translate` → `dispose`) was additionally verified automatically inside
+the packed Firefox MV3 extension through the dev-only engine smoke page (temporary add-on via
+geckodriver). The Chrome extension-page smoke remains on the manual release checklist until the
+EngineHost issue lands.
 
 ### 14.2. JavaScript API Inventory
 
