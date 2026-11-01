@@ -1,0 +1,192 @@
+import { createWorkerError } from '@/engine/errors';
+import { MODEL_FILE_ALIGNMENTS } from '@/engine/protocol';
+import type { WorkerModelLoadPayload } from '@/engine/protocol';
+import { createModelConfigString } from './bergamot-module';
+import type {
+	BergamotAlignedMemory,
+	BergamotAlignedMemoryList,
+	BergamotModule,
+	BergamotTranslationModel,
+} from './bergamot-module';
+
+export type LoadedModel = {
+	modelId: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	translationModel: BergamotTranslationModel;
+	alignedMemories: BergamotAlignedMemory[];
+	vocabList: BergamotAlignedMemoryList;
+};
+
+export type ModelLoadOutcome = {
+	modelId: string;
+	reused: boolean;
+};
+
+function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+export class ModelRegistry {
+	#module: BergamotModule;
+	#models = new Map<string, LoadedModel>();
+
+	constructor(module: BergamotModule) {
+		this.#module = module;
+	}
+
+	get size(): number {
+		return this.#models.size;
+	}
+
+	loadedModelIds(): string[] {
+		return [...this.#models.keys()];
+	}
+
+	has(modelId: string): boolean {
+		return this.#models.has(modelId);
+	}
+
+	getTranslationModel(modelId: string): BergamotTranslationModel | undefined {
+		return this.#models.get(modelId)?.translationModel;
+	}
+
+	load(payload: WorkerModelLoadPayload): ModelLoadOutcome {
+		const existing = this.#models.get(payload.modelId);
+		if (existing) {
+			return { modelId: payload.modelId, reused: true };
+		}
+
+		const allocated: BergamotAlignedMemory[] = [];
+		let vocabList: LoadedModel['vocabList'] | null = null;
+		let model: BergamotTranslationModel | null = null;
+
+		try {
+			const memoriesByRole = this.#allocateFiles(payload, allocated);
+
+			const modelMemory = this.#requireMemory(memoriesByRole, 'model');
+			const shortlistMemory = this.#requireMemory(memoriesByRole, 'lex');
+
+			vocabList = new this.#module.AlignedMemoryList();
+			this.#fillVocabList(vocabList, memoriesByRole);
+
+			const config = payload.config ?? createModelConfigString();
+			model = new this.#module.TranslationModel(
+				payload.sourceLanguage,
+				payload.targetLanguage,
+				config,
+				modelMemory,
+				shortlistMemory,
+				vocabList,
+				memoriesByRole.get('qualityModel') ?? null,
+			);
+
+			const loaded: LoadedModel = {
+				modelId: payload.modelId,
+				sourceLanguage: payload.sourceLanguage,
+				targetLanguage: payload.targetLanguage,
+				translationModel: model,
+				alignedMemories: allocated,
+				vocabList,
+			};
+			this.#models.set(payload.modelId, loaded);
+
+			return { modelId: payload.modelId, reused: false };
+		} catch (error) {
+			model?.delete();
+			vocabList?.delete();
+			this.#deleteMemories(allocated);
+			throw createWorkerError(
+				'MODEL_LOAD_FAILED',
+				`Failed to load model "${payload.modelId}": ${describeError(error)}`,
+			);
+		}
+	}
+
+	unload(modelId: string): boolean {
+		const loaded = this.#models.get(modelId);
+		if (!loaded) {
+			return false;
+		}
+
+		this.#release(loaded);
+		return true;
+	}
+
+	disposeAll(): void {
+		for (const loaded of this.#models.values()) {
+			this.#release(loaded);
+		}
+	}
+
+	#release(loaded: LoadedModel): void {
+		this.#models.delete(loaded.modelId);
+
+		loaded.translationModel.delete();
+
+		loaded.vocabList.delete();
+		this.#deleteMemories(loaded.alignedMemories);
+	}
+
+	#allocateFiles(
+		payload: WorkerModelLoadPayload,
+		allocated: BergamotAlignedMemory[],
+	): Map<string, BergamotAlignedMemory> {
+		const memoriesByRole = new Map<string, BergamotAlignedMemory>();
+
+		for (const file of payload.files) {
+			const expectedAlignment = MODEL_FILE_ALIGNMENTS[file.role];
+			if (expectedAlignment !== undefined && file.alignment !== expectedAlignment) {
+				throw new Error(
+					`File role "${file.role}" requires alignment ${expectedAlignment}, got ${file.alignment}.`,
+				);
+			}
+
+			const memory = new this.#module.AlignedMemory(file.data.byteLength, file.alignment);
+			allocated.push(memory);
+			memory.getByteArrayView().set(new Uint8Array(file.data));
+			memoriesByRole.set(file.role, memory);
+		}
+
+		return memoriesByRole;
+	}
+
+	#requireMemory(
+		memoriesByRole: Map<string, BergamotAlignedMemory>,
+		role: string,
+	): BergamotAlignedMemory {
+		const memory = memoriesByRole.get(role);
+		if (!memory) {
+			throw new Error(`Required model file role "${role}" is missing.`);
+		}
+
+		return memory;
+	}
+
+	#fillVocabList(
+		vocabList: BergamotAlignedMemoryList,
+		memoriesByRole: Map<string, BergamotAlignedMemory>,
+	): void {
+		const sharedVocab = memoriesByRole.get('vocab');
+		if (sharedVocab) {
+			vocabList.push_back(sharedVocab);
+			return;
+		}
+
+		const sourceVocab = memoriesByRole.get('srcvocab');
+		const targetVocab = memoriesByRole.get('trgvocab');
+		if (sourceVocab && targetVocab) {
+			vocabList.push_back(sourceVocab);
+			vocabList.push_back(targetVocab);
+			return;
+		}
+
+		throw new Error('Vocabulary files are missing.');
+	}
+
+	#deleteMemories(memories: BergamotAlignedMemory[]): void {
+		for (const memory of memories) {
+			memory.delete();
+		}
+	}
+}
