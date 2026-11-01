@@ -182,10 +182,11 @@ Deadline and timing:
 
 Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 
-- Request-response correlation, including out-of-order concurrent responses.
+- Request-response correlation, including out-of-order concurrent responses and a large batch of concurrent requests with deterministically reordered responses, unique `requestId`s, stale duplicate responses after completion, and a follow-up request confirming state cleanup.
 - Unknown-`requestId` and duplicate responses are ignored (settle-once).
 - Timeout, late responses after timeout, default per-type timeouts, no default timeout for `model.download`.
-- Cancellation via `AbortSignal`: after send, before send, shared signal.
+- Cancellation via `AbortSignal`: after send, before send, shared signal, after completion (the request stays resolved, the abort listener is removed, and aborting produces no side effects).
+- A late progress event after cancellation: an independent `onEvent` subscription survives request cancellation and keeps receiving events; the cancelled request is not affected by subsequent publishes.
 - Delivery failure and response-less resolution mapped to `TRANSPORT_ERROR`.
 - Boundary validation: exact protocol error codes, silence rules, unknown contract types.
 - Only the context with a matching handler answers a request (multi-context bus regression).

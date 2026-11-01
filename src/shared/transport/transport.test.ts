@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createProtocolError } from '@/shared/messaging';
-import type { EngineStatusChangedEvent, EngineStatusResult } from '@/shared/messaging';
+import type {
+	EngineStatusChangedEvent,
+	EngineStatusResult,
+	ModelCheckResult,
+	ModelDownloadProgressEvent,
+} from '@/shared/messaging';
 
 import { createMemoryBus, createMemoryChannelPair } from './channels/memory';
 import { TransportDeliveryError } from './errors';
@@ -97,6 +102,78 @@ describe('createTransport', () => {
 			const slowResult = await slowPromise;
 
 			expect(slowResult.modelId).toBe('slow-model');
+
+			client.destroy();
+			server.destroy();
+		});
+
+		it('correlates a large batch of concurrent requests and stays consistent afterwards', async () => {
+			const [rawClientChannel, serverChannel] = createMemoryChannelPair();
+			const sentRequests: { requestId: string }[] = [];
+			let clientListener: TransportChannelListener = () => false;
+
+			const clientChannel: TransportChannel = {
+				send(message) {
+					sentRequests.push(message as { requestId: string });
+
+					return rawClientChannel.send(message);
+				},
+				onMessage(listener) {
+					clientListener = listener;
+
+					return rawClientChannel.onMessage(listener);
+				},
+			};
+
+			const client = createTransport(clientChannel);
+			const server = createTransport(serverChannel);
+
+			const REQUEST_COUNT = 25;
+			const resolvers = new Map<string, (data: ModelCheckResult) => void>();
+
+			server.onRequest('model.check', (payload) => {
+				return new Promise<ModelCheckResult>((resolve) => {
+					resolvers.set(payload.modelId, resolve);
+				});
+			});
+			server.onRequest('engine.status', () => ({ status: 'ready', loadedModelIds: [] }));
+
+			const sendPromises = Array.from({ length: REQUEST_COUNT }, (_, index) =>
+				client.send('model.check', { modelId: `model-${index}` }),
+			);
+
+			const requestIds = sentRequests.map((message) => message.requestId);
+
+			expect(new Set(requestIds).size).toBe(REQUEST_COUNT);
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			for (let index = REQUEST_COUNT - 1; index >= 0; index -= 1) {
+				const resolve = resolvers.get(`model-${index}`);
+
+				resolve?.({ modelId: `model-${index}`, available: true, status: 'installed' });
+			}
+
+			const results = await Promise.all(sendPromises);
+
+			expect(results).toEqual(
+				Array.from({ length: REQUEST_COUNT }, (_, index) => ({
+					modelId: `model-${index}`,
+					available: true,
+					status: 'installed',
+				})),
+			);
+
+			for (const requestId of requestIds) {
+				clientListener(
+					createResponse(requestId, { modelId: 'stale', available: false, status: 'missing' }),
+					() => {},
+				);
+			}
+
+			const status = await client.send('engine.status', {});
+
+			expect(status.status).toBe('ready');
 
 			client.destroy();
 			server.destroy();
@@ -293,6 +370,90 @@ describe('createTransport', () => {
 			await expect(second).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
 
 			client.destroy();
+		});
+
+		it('keeps a completed request resolved and cleans up abort handling when the signal aborts afterwards', async () => {
+			vi.useFakeTimers();
+			const fake = createFakeChannel();
+			const client = createTransport(fake.channel);
+			const controller = new AbortController();
+			const removeAbortListener = vi.spyOn(controller.signal, 'removeEventListener');
+
+			const sendPromise = client.send('engine.status', {}, { signal: controller.signal });
+			const request = fake.sentMessages[0] as { requestId: string };
+
+			fake.deliver(createResponse(request.requestId, { status: 'ready', loadedModelIds: [] }));
+
+			await expect(sendPromise).resolves.toEqual({ status: 'ready', loadedModelIds: [] });
+			expect(removeAbortListener).toHaveBeenCalledWith('abort', expect.any(Function));
+			expect(vi.getTimerCount()).toBe(0);
+
+			controller.abort();
+
+			expect(fake.sentMessages).toHaveLength(1);
+
+			fake.deliver(
+				createResponse(request.requestId, { status: 'initializing', loadedModelIds: [] }),
+			);
+
+			client.destroy();
+			vi.useRealTimers();
+		});
+
+		it('keeps an independent event subscription alive after cancelling a request', async () => {
+			const [clientChannel, serverChannel] = createMemoryChannelPair();
+			const client = createTransport(clientChannel);
+			const server = createTransport(serverChannel);
+			const controller = new AbortController();
+
+			server.onRequest('model.download', () => new Promise(() => {}));
+			server.onRequest('engine.status', () => ({ status: 'ready', loadedModelIds: [] }));
+
+			const received: ModelDownloadProgressEvent[] = [];
+			client.onEvent('model.download.progress', (payload) => {
+				received.push(payload);
+			});
+
+			const sendPromise = client.send(
+				'model.download',
+				{ modelId: 'deen' },
+				{
+					signal: controller.signal,
+				},
+			);
+
+			await server.publish('model.download.progress', {
+				operationId: 'op-1',
+				modelId: 'deen',
+				downloadedBytes: 512,
+				stage: 'downloading',
+			});
+
+			expect(received).toEqual([
+				{ operationId: 'op-1', modelId: 'deen', downloadedBytes: 512, stage: 'downloading' },
+			]);
+
+			controller.abort();
+
+			await expect(sendPromise).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+
+			await server.publish('model.download.progress', {
+				operationId: 'op-1',
+				modelId: 'deen',
+				downloadedBytes: 1024,
+				stage: 'verifying',
+			});
+
+			expect(received).toHaveLength(2);
+			expect(received[1]?.downloadedBytes).toBe(1024);
+			expect(received[1]?.stage).toBe('verifying');
+
+			const status = await client.send('engine.status', {});
+
+			expect(status.status).toBe('ready');
+
+			client.destroy();
+			server.destroy();
 		});
 	});
 
