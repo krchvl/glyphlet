@@ -1,0 +1,613 @@
+{
+	"schemaVersion": 1,
+	"catalogPolicyVersion": "1",
+	"catalogVersion": "1791321468867",
+	"catalogDigest": "aabfe64698a0e7fc8c71ccd709f5c4dfc38fdd096941f1ece6a8d3cd9186daec",
+	"provenance": {
+		"bucket": "main",
+		"collection": "translations-models-v2",
+		"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+	},
+	"models": [
+		{
+			"id": "de-en",
+			"revision": "ef61b388c8e966c8de76b78424ddd6c61f57710cefb384a85fe0fd4945b3dfe0",
+			"name": "German to English",
+			"sourceLanguage": "de",
+			"targetLanguage": "en",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.deen.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4945796,
+					"sha256": "113b98460468360cca68c042e1cddf49c4e1931cbb975ed04349c9a3bd607010",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/87ba9213-f69e-4e31-9251-aa2e297d1f26.zst",
+							"sizeBytes": 1953706,
+							"sha256": "a308bd1cae2bf372a352d2e37b9ba286616d2cf386d14bdf848b54f8eb1d7408",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "c2498b4a-9cc8-4844-9874-e3cc0287854f",
+						"lastModified": 1758912286082
+					}
+				},
+				{
+					"id": "model.deen.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "3e6f7c2c2425d10824797270b382bee718ff34af2cab9308841c82ca46dc6f20",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/172680a0-ffd1-4c00-8b35-216898c4f462.zst",
+							"sizeBytes": 21611407,
+							"sha256": "1a1d3db174f2e555a2d5d11abc303cc839a84dace2de1dcc46d65e3a217d3a7c",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "24f4bfaf-07c3-4682-a2b6-27fefbd16f06",
+						"lastModified": 1758912286063
+					}
+				},
+				{
+					"id": "vocab.deen.spm",
+					"role": "vocab",
+					"sizeBytes": 810073,
+					"sha256": "69f730becafa48e3bb2c244eab66456877c08959a02f2bd5519b5a3088b62f9c",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/3187809f-ec68-4da1-8149-f9c4b0f36644.zst",
+							"sizeBytes": 352776,
+							"sha256": "688bd61fce9ff1a1f93b81f0f039f9a850a3f345b0a82e044a743ff48b71ffbc",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "d0addba1-1ea8-4b94-a0af-36b27f895e5a",
+						"lastModified": 1758912286103
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "en-de",
+			"revision": "f06252faf79d9089bff6d672e53542bce7632ce0af39c3ed87696c32c71120f8",
+			"name": "English to German",
+			"sourceLanguage": "en",
+			"targetLanguage": "de",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.ende.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4347672,
+					"sha256": "7ed39f1cffbd68a27ddf05bbfe068de2060f1d7e69f1a20e27ae923551dd7393",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/7b8929f7-c5c2-4869-9193-12821a86354d.zst",
+							"sizeBytes": 1696246,
+							"sha256": "a483b34d541dc8d4097cbfafbb188d68ee54d68368b96ed2e3d1e16bcfad40aa",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "68632714-2d2c-4f5e-82aa-ac11ec4077a7",
+						"lastModified": 1760725182877
+					}
+				},
+				{
+					"id": "model.ende.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "8df29d9494d19f47fd5d97c6a73474c6f657e9f81c1a607c431d02befdf3810f",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/210d5dea-12cc-4960-9f6a-aa21740c6735.zst",
+							"sizeBytes": 22461496,
+							"sha256": "db0fa25f3767efdf913ad7d213adf51702a87fb9b07f5e6c64fc4dc13c2eb2cf",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "1c50e0b4-2b75-45ce-aa9a-034943f1dcdb",
+						"lastModified": 1760725182881
+					}
+				},
+				{
+					"id": "vocab.ende.spm",
+					"role": "vocab",
+					"sizeBytes": 810073,
+					"sha256": "69f730becafa48e3bb2c244eab66456877c08959a02f2bd5519b5a3088b62f9c",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/a850d21e-c220-45ea-b978-a826a9248e64.zst",
+							"sizeBytes": 352776,
+							"sha256": "688bd61fce9ff1a1f93b81f0f039f9a850a3f345b0a82e044a743ff48b71ffbc",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "11d3da0e-d16c-455d-b2d2-3fad8c66b07f",
+						"lastModified": 1760725182892
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "en-es",
+			"revision": "c915a612e5c7c189ef4c64cdb73fdf8b2a5da9e8975008d5b6f8fde51607d894",
+			"name": "English to Spanish",
+			"sourceLanguage": "en",
+			"targetLanguage": "es",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.enes.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4198436,
+					"sha256": "7d51237c0a07027dcd61643cfbbb0f8c48597d19907ef53d2cae9d6bec2cf25c",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/51318160-1249-451f-80fb-12e61f8c1def.zst",
+							"sizeBytes": 1687731,
+							"sha256": "0dd2945dc8a5bbccad6fb1e1dfce137d363de839f4492cab717f60f1f38c09e6",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "fb49bf6d-4532-4717-a577-b1d1da2cff4b",
+						"lastModified": 1760725182900
+					}
+				},
+				{
+					"id": "model.enes.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "3b1c399511c01c84c36fae5c0524df44096288efdc8236e182b5c97d7ad2244c",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/1d705201-9be0-40c4-a0b4-18d1e3973777.zst",
+							"sizeBytes": 22085725,
+							"sha256": "ce7ba731d3352d7e595d96ed4fac513744568eaf9a271daf90b5fa8fa33b195d",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "4e0e076d-8784-4978-9d68-b3d8d8d4848c",
+						"lastModified": 1760725182907
+					}
+				},
+				{
+					"id": "vocab.enes.spm",
+					"role": "vocab",
+					"sizeBytes": 816054,
+					"sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/b2b5907b-8759-4cc8-a721-89c283e6e45b.zst",
+							"sizeBytes": 348996,
+							"sha256": "76b9ef220b22cec379f097852ca6312cabf065d5ddfb05149d5af31aa050ec22",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "478bd95a-e9f5-4b98-9c41-e2140bfb2beb",
+						"lastModified": 1760725182903
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "en-fr",
+			"revision": "0534db1cad46f8056fefd48d46fb1bf71f6dddf84daca1afba84a175ded1a22d",
+			"name": "English to French",
+			"sourceLanguage": "en",
+			"targetLanguage": "fr",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.enfr.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4372936,
+					"sha256": "2585ed98d3af0bc949865aedeb390493d591f56870814376e73e4144c41ed059",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/bff0d10a-d07a-4873-a5a7-a6b7af42bf86.zst",
+							"sizeBytes": 1703263,
+							"sha256": "371c84ca05d528013638c4c19c24fb12a15cbe9208239e599498539467a0436e",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "fbff4a38-2eb5-4c72-a422-a53bb82a4ab8",
+						"lastModified": 1759522640369
+					}
+				},
+				{
+					"id": "model.enfr.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "6322e296d4fecfe395a8d5723da4ec37ecbe6d7613bb1dfcf4b28e2a47498b68",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/570d07a3-d360-430f-bbb4-37d89715bcfb.zst",
+							"sizeBytes": 22542574,
+							"sha256": "98c229b4f356565fec4cd9ba9374b1fa0216965addeef7ca250d4a3ed4a396eb",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "72097f14-48e2-4031-b5a9-a2b7e325ff98",
+						"lastModified": 1759522640378
+					}
+				},
+				{
+					"id": "vocab.enfr.spm",
+					"role": "vocab",
+					"sizeBytes": 814404,
+					"sha256": "783abf3abe075afdf8d85d233994bef2c3a064e935ab1bed946820aff6ac002a",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/faa168f7-1b8d-4d29-9267-cc5e1bac3c73.zst",
+							"sizeBytes": 348946,
+							"sha256": "61c982758a3e7dc880a8dbc11aaf0fb04a1e4f5d2d7a36ee11bc419323f2ca80",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "a7aea13d-32ac-4f27-96b9-7c101f4eb302",
+						"lastModified": 1759522640342
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "en-uk",
+			"revision": "a43259f5b22f553348a01752c718cea4be3b09117ac98973a7a98d4b5ee25264",
+			"name": "English to Ukrainian",
+			"sourceLanguage": "en",
+			"targetLanguage": "uk",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.enuk.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 3054364,
+					"sha256": "dbfd4f8dc95da9c575164f7fc95ef00a2fb5f7d9f51b656559f99eeebdb57c87",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/dc8eb360-c8ce-48e0-adfa-76c3d202fe2b.zst",
+							"sizeBytes": 1140141,
+							"sha256": "0996c9dab7edb0ea89acd854dcc5346647945a220436b454c5cd477068ae7048",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "4afc90cd-b016-42de-a813-6d2a0f365ce9",
+						"lastModified": 1758912286692
+					}
+				},
+				{
+					"id": "model.enuk.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "ed8bb4a811e1c45a259e91052080d25e5c8b4e2df0e59cb1521c04a57855ef97",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/ef729bdb-748a-4a9a-9587-7d4209abf966.zst",
+							"sizeBytes": 22275099,
+							"sha256": "ff694d02907bdb7036b291d24e32600ee3c415aca70ffde5346bd6e130ba110b",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "bb8d1c35-2803-4a29-bb23-2d679e83a86a",
+						"lastModified": 1758912286612
+					}
+				},
+				{
+					"id": "vocab.enuk.spm",
+					"role": "vocab",
+					"sizeBytes": 922077,
+					"sha256": "4dd6a91feff71e745395dcc0d52f885848ca0d843d5f70628ca51b3be1b70b45",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/3220a17f-a05d-4a90-8b31-6be582725582.zst",
+							"sizeBytes": 363469,
+							"sha256": "888881477ce96954928a993c7df7d942a712b668a701dea01a0b5e76a46773f8",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "207f88f7-962a-47a8-9d50-dc232590aced",
+						"lastModified": 1758912286685
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "es-en",
+			"revision": "28d807852bcc17005d5b4f768cae1210b339edec73d86e33f6f573b86198fb6c",
+			"name": "Spanish to English",
+			"sourceLanguage": "es",
+			"targetLanguage": "en",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.esen.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4636248,
+					"sha256": "e2610211d3b9577d012638fe7e7e74ed7b4b708ce96b9e792e67c282a6492daa",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/64f16997-3cf3-4cc8-a069-b143760b1173.zst",
+							"sizeBytes": 1880457,
+							"sha256": "5c3aae52d8fddeb2e09098171cdecf059ea453474633edcebc77375b04cbcaee",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "9e21e8a2-d54a-4b60-a10a-8d8f32f4e879",
+						"lastModified": 1758912286589
+					}
+				},
+				{
+					"id": "model.esen.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "4aed7734152ae0045d1a69ae49c86cfda18f53c61f90e95e1d1de1c7c7c3b033",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/fccccf6a-6d29-407d-82a5-0cf73b23d892.zst",
+							"sizeBytes": 22849210,
+							"sha256": "7d1a512f3d3c420a0d87e52dccf6c83bf7eba7f4c54608824d3f86b757993a3e",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "88fb2619-114d-4d20-9166-8c5378c72518",
+						"lastModified": 1758912286582
+					}
+				},
+				{
+					"id": "vocab.esen.spm",
+					"role": "vocab",
+					"sizeBytes": 816054,
+					"sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/2239f64b-dfc4-41c1-9e06-d532dce7b246.zst",
+							"sizeBytes": 348996,
+							"sha256": "76b9ef220b22cec379f097852ca6312cabf065d5ddfb05149d5af31aa050ec22",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "7ce8d431-c8d8-4d9d-b3af-6e3aa48f8c1b",
+						"lastModified": 1758912286585
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "fr-en",
+			"revision": "c3605765ccee918683e72a16ce1a42406875aa0edf3ef976d00f915883df2a17",
+			"name": "French to English",
+			"sourceLanguage": "fr",
+			"targetLanguage": "en",
+			"architecture": "base-memory",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.fren.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 4824120,
+					"sha256": "87c6752ea908f5f0347c10ac0cf7d80d9c2f4f20c81c90168f3e8230b56d4440",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/7238348a-b118-40f8-9e17-327fb54b2dc8.zst",
+							"sizeBytes": 1959170,
+							"sha256": "97d54df5179b2c7909eb075367765829f6a17ac2304ba3dba28accff09fe26e2",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "c6522411-8269-4a81-8a04-05fccdfa1da3",
+						"lastModified": 1758912286088
+					}
+				},
+				{
+					"id": "model.fren.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 31561787,
+					"sha256": "15f997bc0d13808b0b0fbd0786e684a3c8a52adcd8071844b76123fdacbf2b90",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/3a84a714-bfc7-4e52-81a1-b08d5d9421d2.zst",
+							"sizeBytes": 22712124,
+							"sha256": "aba908645fa802706cf9ab0bcbf95a6b1ff1281e65402c9225893c923bd73f9a",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "1497f513-2b73-4c61-b38f-0e452d4a2a56",
+						"lastModified": 1758912286085
+					}
+				},
+				{
+					"id": "vocab.fren.spm",
+					"role": "vocab",
+					"sizeBytes": 814404,
+					"sha256": "783abf3abe075afdf8d85d233994bef2c3a064e935ab1bed946820aff6ac002a",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/671f09a0-12a2-436e-94d8-2575a4594c2a.zst",
+							"sizeBytes": 348946,
+							"sha256": "61c982758a3e7dc880a8dbc11aaf0fb04a1e4f5d2d7a36ee11bc419323f2ca80",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "604f287f-cdd7-4160-b18a-0d1c290dddca",
+						"lastModified": 1758912286076
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		},
+		{
+			"id": "uk-en",
+			"revision": "b3c9e24c7483c592270aadd2229991b780a73a84be97889842bcb64107d44f84",
+			"name": "Ukrainian to English",
+			"sourceLanguage": "uk",
+			"targetLanguage": "en",
+			"architecture": "tiny",
+			"upstreamVersion": "3.0",
+			"runtimeCompatibility": {
+				"modelFormatVersion": "3.0"
+			},
+			"files": [
+				{
+					"id": "lex.50.50.uken.s2t.bin",
+					"role": "lex",
+					"sizeBytes": 3914120,
+					"sha256": "32b5e0df493671a223cb5cb32430181cbb7fe6b5562c91dbc3d35410d37e5ff6",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/f2f178de-95be-447e-8c1c-18a8c52b7972.zst",
+							"sizeBytes": 1326961,
+							"sha256": "3e4c7f4c847aba15f6bf190eea994a02faabef63ff5bc46a860045d6bfebaa30",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "2901be3e-7b60-4ea2-b217-2b5fe262a3e6",
+						"lastModified": 1758912286676
+					}
+				},
+				{
+					"id": "model.uken.intgemm.alphas.bin",
+					"role": "model",
+					"sizeBytes": 17141051,
+					"sha256": "2e7b8bc9d2569d8b4ae244e964cdc343a0aa3735cc83ecb664be84a37cb45f48",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/9d2ac72f-05c7-4054-b960-ee1835831e6c.zst",
+							"sizeBytes": 12465964,
+							"sha256": "e396481ae9e04d359a46772ec222a164738dc2f5eac7cdb7df380940a2194df4",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "084a4b41-85cc-4af1-b644-d59190211066",
+						"lastModified": 1758912286672
+					}
+				},
+				{
+					"id": "vocab.uken.spm",
+					"role": "vocab",
+					"sizeBytes": 886410,
+					"sha256": "8b51480dfc4ca2d7a08d2bfdaa9e57353ca97e6cf3d5f9aba4c0179d3665bfc0",
+					"sources": [
+						{
+							"provider": "mozilla",
+							"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/38730585-56ad-4a6a-a1a0-f3bc638ab0a6.zst",
+							"sizeBytes": 344405,
+							"sha256": "4e901bd72e6b8ea9cb4d772bf599bb961cbb950458bd8db915f9a367c58db85b",
+							"encoding": "zstd"
+						}
+					],
+					"provenance": {
+						"recordId": "4d113e1f-9400-4aa4-a5ba-a1e6f730dfed",
+						"lastModified": 1758912286635
+					}
+				}
+			],
+			"license": {
+				"spdxId": "MPL-2.0",
+				"url": "https://www.mozilla.org/MPL/2.0/"
+			}
+		}
+	]
+}
