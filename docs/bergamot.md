@@ -661,8 +661,15 @@ the real artifacts in Chromium and Firefox 159 (Gecko): engine initialization, r
 translation with HTML mode and per-sentence ranges, and cleanup. The full worker lifecycle
 (`init` → `loadModel` → `translate` → `dispose`) was additionally verified automatically inside
 the packed Firefox MV3 extension through the dev-only engine smoke page (temporary add-on via
-geckodriver). EngineHost is implemented (§15); the Chrome offscreen hosting path and the Firefox
-event-page path remain on the manual release checklist until verified in the packed extensions.
+geckodriver). EngineHost is implemented (§15) and verified in the packed extensions (2026-11-01, same session
+as the EngineHost PR): the Chrome smoke (headless Chromium, CDP-driven) covered
+`engine.status` → `uninitialized` without creating the document, `engine.initialize` creating
+the Offscreen Document and reaching `ready`, a real service worker idle restart with the
+document alive and the status re-discovered as `ready`, and `engine.dispose` closing the
+document (13 checks). The Firefox smoke (temporary add-on via geckodriver) drove the full
+`engine.*` lifecycle inside the background event page, including worker creation with the real
+WASM runtime (5 checks). The Chrome smoke additionally caught and fixed a discovery bug: the
+client-side URL comparison must read `RuntimeContext.documentUrl`, not `url`.
 
 ### 14.2. JavaScript API Inventory
 
