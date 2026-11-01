@@ -8,26 +8,63 @@ import { createHash } from 'node:crypto';
 
 // Bump when the generation policy changes in a way that can alter the output even when
 // the upstream snapshot has not; part of catalogDigest.
-export const CATALOG_POLICY_VERSION = '1';
+export const CATALOG_POLICY_VERSION = '2';
 
-// record.version is Mozilla's publication version, not the Bergamot model format, so the
-// mapping to runtimeCompatibility.modelFormatVersion stays explicit. Verified basis:
-// the pinned v0.6.0 runtime loads upstream 3.0 models of both bundled architectures
-// (engine-worker integration suite). Other versions are excluded until verified.
-export const MODEL_FORMAT_POLICY = {
-	upstreamVersionToModelFormat: {
-		'3.0': '3.0',
-	},
+// Capabilities of the pinned Bergamot build, established by executing real models in the
+// engine-worker integration suite (bergamot.md §14). Compatibility of an upstream model
+// is decided against this descriptor — never against a list of languages, architectures,
+// or publication names. The target rule: Glyphlet includes every Remote Settings model
+// that is compatible with the current Bergamot build and the extension's target
+// environment; the supported directions, architectures, and versions are the *result* of
+// these checks, not a manually maintained set.
+//
+// Each capability lists what has actually been executed; extending a list requires a
+// real integration fixture for the new profile (model format version × weight format ×
+// file structure), not an edit alone.
+export const ENGINE_COMPATIBILITY = {
+	bergamotRelease: 'v0.6.0',
+	// Upstream publication versions executed against the pinned runtime.
+	verifiedModelFormatVersions: ['3.0', '3.1'],
+	// Weight formats by filename, mapped to the Bergamot gemm-precision the model
+	// config must use. `verified` marks formats executed against the pinned runtime via
+	// an integration fixture; unverified formats are excluded from the catalog until a
+	// fixture exists — never banned permanently.
+	weightFormats: [
+		{
+			pattern: /\.intgemm\.alphas\.bin$/,
+			gemmPrecision: 'int8shiftAlphaAll',
+			verified: true,
+		},
+		{
+			pattern: /\.intgemm8\.bin$/,
+			gemmPrecision: 'int8shiftAll',
+			// No upstream artifacts use intgemm8 weights today, so the profile has no
+			// executable fixture yet.
+			verified: false,
+		},
+	],
+	// Quality preference used only to pick one variant per directional pair — it is a
+	// selection order, never a compatibility gate.
+	architecturePreference: ['base-memory', 'base', 'tiny'],
 };
 
-// Verify against the live collection (`fetch-model-catalog.mjs --list`) before generating.
-// Architectures verified with the pinned v0.6.0 runtime (both are executed in the
-// engine-worker integration suite). Every compatible direction is discovered
-// automatically; no fixed language list exists. When a direction offers several accepted
-// architectures, one entry per directional pair is kept, preferring base-memory quality.
-// Directions offered only in unverified architectures are excluded with a warning until
-// verified, exactly like unverified upstream versions.
-export const ARCHITECTURE_PREFERENCE = ['base-memory', 'tiny'];
+// Glyphlet is a desktop extension, so it interprets Mozilla's publication filters for a
+// desktop environment instead of forwarding Firefox's JEXL environment. Only the filter
+// shapes observed upstream are recognized; anything else is reported as unknown and
+// excluded explicitly rather than silently included or dropped.
+export function evaluateFilterExpression(expression) {
+	if (expression === '') {
+		return 'applicable';
+	}
+
+	const osFilter = /^env\.appinfo\.OS\s*(==|!=)\s*'Android'$/.exec(expression);
+
+	if (osFilter !== null) {
+		return osFilter[1] === '!=' ? 'applicable' : 'not-applicable';
+	}
+
+	return 'unknown';
+}
 
 // Roles of the Bergamot worker contract (src/engine/protocol.ts MODEL_FILE_ROLES);
 // qualityModel exists upstream but the worker does not accept it.
@@ -35,11 +72,6 @@ export const SUPPORTED_MODEL_ROLES = ['model', 'lex', 'vocab', 'srcvocab', 'trgv
 export const SKIPPED_MODEL_ROLES = ['qualityModel'];
 
 export const REQUIRED_ATTACHMENT_MIME_TYPE = 'application/zstd';
-
-// The pinned worker config uses gemm-precision int8shiftAlphaAll, which matches
-// *.intgemm.alphas.bin weights; intgemm8 weights need int8shiftAll and fail at load time.
-export const GEMM_MODEL_FILENAME_PATTERN = /\.intgemm\.alphas\.bin$/;
-export const GEMM_INCOMPATIBLE_FILENAME_PATTERN = /\.intgemm8\.bin$/;
 
 // Remote Settings records carry no license metadata; the value is a policy constant
 // grounded in Mozilla's confirmation of MPL-2.0 for the gen 3.x weights (PR #1454).
@@ -204,23 +236,32 @@ function classifyRecordDisposition(record) {
 		return { action: 'skip', reason: 'filter_expression is missing and cannot be evaluated' };
 	}
 
-	if (record.filter_expression !== '') {
+	const filterDisposition = evaluateFilterExpression(record.filter_expression);
+
+	if (filterDisposition === 'not-applicable') {
 		return {
 			action: 'skip',
-			reason: `non-empty filter_expression '${record.filter_expression}' is not supported in the MVP policy`,
+			reason: `publication filter '${record.filter_expression}' does not apply to the desktop extension`,
 		};
 	}
 
-	const modelFormat = MODEL_FORMAT_POLICY.upstreamVersionToModelFormat[record.version];
-
-	if (modelFormat === undefined) {
+	if (filterDisposition === 'unknown') {
 		return {
 			action: 'skip',
-			reason: `upstream version '${record.version}' is not covered by MODEL_FORMAT_POLICY`,
+			reason: `publication filter '${record.filter_expression}' is not recognized by the desktop publication policy`,
 		};
 	}
 
-	return { action: 'use', modelFormat };
+	if (!ENGINE_COMPATIBILITY.verifiedModelFormatVersions.includes(record.version)) {
+		return {
+			action: 'skip',
+			reason:
+				`model format version '${record.version}' is not verified with the pinned ` +
+				`${ENGINE_COMPATIBILITY.bergamotRelease} runtime`,
+		};
+	}
+
+	return { action: 'use' };
 }
 
 function classifyRecord(record) {
@@ -342,7 +383,6 @@ function groupEligibleRecords(records) {
 				architecture: record.architecture,
 				version: record.version,
 				filterExpression: record.filter_expression,
-				modelFormat: MODEL_FORMAT_POLICY.upstreamVersionToModelFormat[record.version],
 				records: [],
 			});
 		}
@@ -374,7 +414,7 @@ function validateGroup(group) {
 	}
 
 	validateModelFileSet(group);
-	validateModelWeightsFilename(group);
+	group.weightFormat = resolveGroupWeightFormat(group);
 }
 
 function validateModelFileSet(group) {
@@ -395,22 +435,21 @@ function validateModelFileSet(group) {
 	}
 }
 
-function validateModelWeightsFilename(group) {
+// The weight format decides which Bergamot gemm-precision the model config must use;
+// both dimensions come from the engine capability descriptor, not from a name list.
+function resolveGroupWeightFormat(group) {
 	const modelRecord = group.records.find((record) => record.fileType === 'model');
 
-	if (GEMM_INCOMPATIBLE_FILENAME_PATTERN.test(modelRecord.name)) {
-		throw new CatalogGenerationError(
-			`Group '${group.key}': '${modelRecord.name}' requires gemm-precision int8shiftAll, which the ` +
-				`pinned worker configuration (int8shiftAlphaAll) does not provide.`,
-		);
+	for (const format of ENGINE_COMPATIBILITY.weightFormats) {
+		if (format.pattern.test(modelRecord.name)) {
+			return format;
+		}
 	}
 
-	if (!GEMM_MODEL_FILENAME_PATTERN.test(modelRecord.name)) {
-		throw new CatalogGenerationError(
-			`Group '${group.key}': model weights '${modelRecord.name}' do not match the supported ` +
-				`'*.intgemm.alphas.bin' pattern.`,
-		);
-	}
+	throw new CatalogGenerationError(
+		`Group '${group.key}': model weights '${modelRecord.name}' do not match any weight format ` +
+			`known to the pinned ${ENGINE_COMPATIBILITY.bergamotRelease} runtime.`,
+	);
 }
 
 function buildSelectedModels(groups, attachmentBase, log) {
@@ -427,38 +466,66 @@ function buildSelectedModels(groups, attachmentBase, log) {
 
 	const models = [];
 
-	// Auto-discovery: every direction with a group that passes all compatibility gates
-	// gets an entry. One entry per directional pair, preferring the highest-quality
-	// verified architecture.
+	// Auto-discovery: every direction whose groups pass all compatibility gates gets an
+	// entry. One entry per directional pair; the architecture preference is a selection
+	// order between compatible variants, never a compatibility gate. Within one
+	// architecture, the newest verified publication version wins.
 	for (const [direction, directionGroups] of groupsByDirection) {
-		const accepted = directionGroups
-			.filter((group) => ARCHITECTURE_PREFERENCE.includes(group.architecture))
-			.sort(
-				(left, right) =>
-					ARCHITECTURE_PREFERENCE.indexOf(left.architecture) -
-					ARCHITECTURE_PREFERENCE.indexOf(right.architecture),
+		const compatible = directionGroups.filter((group) => {
+			if (group.weightFormat.verified) {
+				return true;
+			}
+
+			log(
+				`excluded ${describeRecord(group.records[0])}: weight format ` +
+					`'${group.weightFormat.gemmPrecision}' has no executable fixture for the pinned runtime`,
 			);
 
-		for (const group of directionGroups) {
-			if (!ARCHITECTURE_PREFERENCE.includes(group.architecture)) {
+			return false;
+		});
+
+		const preference = ENGINE_COMPATIBILITY.architecturePreference;
+		const selected = [...compatible].sort((left, right) => {
+			const byArchitecture =
+				preference.indexOf(left.architecture) - preference.indexOf(right.architecture);
+
+			if (byArchitecture !== 0) {
+				return byArchitecture;
+			}
+
+			return compareVersions(right.version, left.version);
+		});
+
+		for (const group of compatible) {
+			if (group !== selected[0]) {
 				log(
-					`excluded ${describeRecord(group.records[0])}: architecture ` +
-						`'${group.architecture}' is not verified with the pinned runtime`,
-				);
-			} else if (group !== accepted[0]) {
-				log(
-					`skipped ${describeRecord(group.records[0])}: preferring ` +
-						`'${accepted[0].architecture}' for '${direction}'`,
+					`skipped ${describeRecord(group.records[0])}: keeping ` +
+						`'${selected[0].architecture}' v${selected[0].version} for '${direction}'`,
 				);
 			}
 		}
 
-		if (accepted.length > 0) {
-			models.push(buildModelEntry(accepted[0], attachmentBase));
+		if (selected.length > 0) {
+			models.push(buildModelEntry(selected[0], attachmentBase));
 		}
 	}
 
 	return models;
+}
+
+function compareVersions(left, right) {
+	const leftParts = left.split('.').map(Number);
+	const rightParts = right.split('.').map(Number);
+
+	for (let i = 0; i < Math.max(leftParts.length, rightParts.length); i++) {
+		const difference = (leftParts[i] ?? 0) - (rightParts[i] ?? 0);
+
+		if (difference !== 0) {
+			return difference;
+		}
+	}
+
+	return 0;
 }
 
 function buildModelEntry(group, attachmentBase) {
@@ -472,7 +539,8 @@ function buildModelEntry(group, attachmentBase) {
 		sourceLanguage: group.sourceLanguage,
 		targetLanguage: group.targetLanguage,
 		architecture: group.architecture,
-		modelFormatVersion: group.modelFormat,
+		modelFormatVersion: group.version,
+		gemmPrecision: group.weightFormat.gemmPrecision,
 		files: sortedRecords.map((record) => ({
 			role: record.fileType,
 			sha256: record.decompressedHash,
@@ -487,7 +555,10 @@ function buildModelEntry(group, attachmentBase) {
 		targetLanguage: group.targetLanguage,
 		architecture: group.architecture,
 		upstreamVersion: group.version,
-		runtimeCompatibility: { modelFormatVersion: group.modelFormat },
+		runtimeCompatibility: {
+			modelFormatVersion: group.version,
+			gemmPrecision: group.weightFormat.gemmPrecision,
+		},
 		files,
 		license: { ...MODEL_LICENSE },
 	};
@@ -532,7 +603,7 @@ function assembleCatalog(models, attachmentBase, snapshotTimestamp, exclusionRea
 	if (models.length === 0) {
 		throw new CatalogGenerationError(
 			'No compatible models were discovered; the upstream snapshot may have changed. ' +
-				'Check the exclusions against MODEL_FORMAT_POLICY and ARCHITECTURE_PREFERENCE.',
+				'Check the exclusions against ENGINE_COMPATIBILITY and the publication filters.',
 			exclusionReasons,
 		);
 	}

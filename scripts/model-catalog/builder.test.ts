@@ -82,7 +82,10 @@ describe('builder', () => {
 		expect(model['targetLanguage']).toBe('es');
 		expect(model['architecture']).toBe('base-memory');
 		expect(model['upstreamVersion']).toBe('3.0');
-		expect(model['runtimeCompatibility']).toEqual({ modelFormatVersion: '3.0' });
+		expect(model['runtimeCompatibility']).toEqual({
+			modelFormatVersion: '3.0',
+			gemmPrecision: 'int8shiftAlphaAll',
+		});
 		expect(model['name']).toBe('English to Spanish');
 
 		const files = model['files'] as Record<string, unknown>[];
@@ -200,13 +203,27 @@ describe('builder', () => {
 		expect(() => buildCatalog(records)).toThrow(CatalogGenerationError);
 	});
 
-	it('excludes upstream versions outside MODEL_FORMAT_POLICY', () => {
-		const records = createModelTrio().map((record) => ({ ...record, version: '3.1' }));
+	it('excludes publication versions without a verified profile', () => {
+		const records = createModelTrio().map((record) => ({ ...record, version: '4.0' }));
 
 		expect(() => buildCatalog(records)).toThrow(/No compatible models were discovered/);
 	});
 
-	it('keeps a pair with two upstream versions when only one is covered by the policy', () => {
+	it('includes publication versions with a verified profile', () => {
+		const records = createModelTrio().map((record) => ({ ...record, version: '3.1' }));
+
+		const catalog = buildCatalog(records);
+
+		const models = catalog['models'] as Record<string, unknown>[];
+		expect(models).toHaveLength(1);
+		expect(models[0]!['upstreamVersion']).toBe('3.1');
+		expect(models[0]!['runtimeCompatibility']).toEqual({
+			modelFormatVersion: '3.1',
+			gemmPrecision: 'int8shiftAlphaAll',
+		});
+	});
+
+	it('keeps the newest verified publication version when several exist', () => {
 		const records = [
 			...createModelTrio(),
 			...createModelTrio().map((record) => ({
@@ -215,12 +232,19 @@ describe('builder', () => {
 				id: `${record['id']}-v31`,
 			})),
 		];
+		const log: string[] = [];
 
-		const catalog = buildCatalog(records);
+		const catalog = buildModelCatalog({
+			records,
+			attachmentBaseUrl: ATTACHMENT_BASE_URL,
+			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
+			log: (message) => log.push(message),
+		});
 
-		expect((catalog['models'] as Record<string, unknown>[]).map((model) => model['id'])).toEqual([
-			'en-es',
-		]);
+		const models = catalog['models'] as Record<string, unknown>[];
+		expect(models).toHaveLength(1);
+		expect(models[0]!['upstreamVersion']).toBe('3.1');
+		expect(log.some((message) => message.includes("keeping 'base-memory' v3.1"))).toBe(true);
 	});
 
 	it('tolerates per-record schema values inside one group and does not copy them', () => {
@@ -281,12 +305,30 @@ describe('builder', () => {
 		expect(() => buildCatalog(records)).toThrow(/does not form a complete model/);
 	});
 
-	it('rejects intgemm8 weights that require a different GEMM precision', () => {
-		const records = createModelTrio().map((record) =>
-			record['fileType'] === 'model' ? { ...record, name: 'model.enes.intgemm8.bin' } : record,
-		);
+	it('excludes weight formats without an executable fixture instead of banning them', () => {
+		const records = [
+			...createModelTrio(),
+			...createModelTrio({ sourceLanguage: 'en', targetLanguage: 'de' }).map((record) => ({
+				...record,
+				name: String(record['name']).replace('enes', 'ende').replace('alphas.bin', 'intgemm8.bin'),
+			})),
+		];
+		const log: string[] = [];
 
-		expect(() => buildCatalog(records)).toThrow(/int8shiftAll/);
+		const catalog = buildModelCatalog({
+			records,
+			attachmentBaseUrl: ATTACHMENT_BASE_URL,
+			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
+			log: (message) => log.push(message),
+		});
+
+		const models = catalog['models'] as Record<string, unknown>[];
+		expect(models.map((model) => model['id'])).toEqual(['en-es']);
+		expect(
+			log.some(
+				(message) => message.includes('int8shiftAll') && message.includes('no executable fixture'),
+			),
+		).toBe(true);
 	});
 
 	it('rejects model weights with an unrecognized filename pattern', () => {
@@ -294,7 +336,7 @@ describe('builder', () => {
 			record['fileType'] === 'model' ? { ...record, name: 'model.enes.custom.bin' } : record,
 		);
 
-		expect(() => buildCatalog(records)).toThrow(/intgemm\.alphas\.bin/);
+		expect(() => buildCatalog(records)).toThrow(/do not match any weight format/);
 	});
 
 	it('fails on a wrong attachment mimetype', () => {
@@ -354,8 +396,15 @@ describe('builder', () => {
 		]);
 	});
 
-	it('keeps one entry per direction and prefers the higher-quality architecture', () => {
-		const records = [...createModelTrio(), ...createModelTrio({ architecture: 'tiny' })];
+	it('keeps one entry per direction and prefers the highest-quality architecture', () => {
+		const records = [
+			...createModelTrio({ architecture: 'tiny' }),
+			...createModelTrio({ architecture: 'base' }).map((record) => ({
+				...record,
+				id: `${record['id']}-base`,
+			})),
+			...createModelTrio().map((record) => ({ ...record, id: `${record['id']}-bm` })),
+		];
 		const log: string[] = [];
 
 		const catalog = buildModelCatalog({
@@ -368,30 +417,22 @@ describe('builder', () => {
 		const models = catalog['models'] as Record<string, unknown>[];
 		expect(models).toHaveLength(1);
 		expect(models[0]!['architecture']).toBe('base-memory');
-		expect(log.some((message) => message.includes("preferring 'base-memory'"))).toBe(true);
+		expect(log.filter((message) => message.includes("keeping 'base-memory' v3.0"))).toHaveLength(2);
 	});
 
-	it('excludes architectures without a verification basis', () => {
+	it('includes every architecture that passes the compatibility gates', () => {
 		const records = [
 			...createModelTrio(),
 			...createModelTrio({ sourceLanguage: 'en', targetLanguage: 'de', architecture: 'base' }).map(
 				(record) => ({ ...record, name: String(record['name']).replace('enes', 'ende') }),
 			),
 		];
-		const log: string[] = [];
 
-		const catalog = buildModelCatalog({
-			records,
-			attachmentBaseUrl: ATTACHMENT_BASE_URL,
-			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
-			log: (message) => log.push(message),
-		});
+		const catalog = buildCatalog(records);
 
 		const models = catalog['models'] as Record<string, unknown>[];
-		expect(models.map((model) => model['id'])).toEqual(['en-es']);
-		expect(log.some((message) => message.includes("architecture 'base' is not verified"))).toBe(
-			true,
-		);
+		expect(models.map((model) => model['id'])).toEqual(['en-de', 'en-es']);
+		expect(models[0]!['architecture']).toBe('base');
 	});
 
 	it('summarizes groups with their policy disposition', () => {
@@ -412,7 +453,7 @@ describe('builder', () => {
 			targetLanguage: 'es',
 			disposition: 'ok',
 		});
-		expect(summary[1]?.disposition).toContain('filter_expression');
+		expect(summary[1]?.disposition).toContain('not recognized');
 	});
 
 	it('reports classification errors instead of marking a group as ok', () => {

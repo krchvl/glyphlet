@@ -2,21 +2,22 @@
 
 export declare const CATALOG_POLICY_VERSION: string;
 
-export declare const MODEL_FORMAT_POLICY: {
-	upstreamVersionToModelFormat: Record<string, string>;
+export declare const ENGINE_COMPATIBILITY: {
+	bergamotRelease: string;
+	verifiedModelFormatVersions: string[];
+	verifiedWeightFormats: { pattern: RegExp; gemmPrecision: string }[];
+	architecturePreference: string[];
 };
 
-export declare const ARCHITECTURE_PREFERENCE: string[];
+export declare function evaluateFilterExpression(
+	expression: string,
+): 'applicable' | 'not-applicable' | 'unknown';
 
 export declare const SUPPORTED_MODEL_ROLES: string[];
 
 export declare const SKIPPED_MODEL_ROLES: string[];
 
 export declare const REQUIRED_ATTACHMENT_MIME_TYPE: string;
-
-export declare const GEMM_MODEL_FILENAME_PATTERN: RegExp;
-
-export declare const GEMM_INCOMPATIBLE_FILENAME_PATTERN: RegExp;
 
 export declare const MODEL_LICENSE: { spdxId: string; url: string };
 
