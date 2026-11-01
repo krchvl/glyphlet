@@ -63,6 +63,13 @@ export class TranslationQueue {
 		return this.#disposed;
 	}
 
+	isModelInUse(modelId: string): boolean {
+		return (
+			this.#active?.payload.modelIds.includes(modelId) === true ||
+			this.#pending.some((job) => job.payload.modelIds.includes(modelId))
+		);
+	}
+
 	submit(requestId: string, payload: WorkerTranslatePayload): Promise<WorkerTranslateResult> {
 		if (this.#disposed) {
 			return Promise.reject(
@@ -241,6 +248,13 @@ export class TranslationQueue {
 				segments: batchSegments,
 				options,
 			});
+
+			if (batchResults.length !== batchSegments.length) {
+				throw createWorkerError(
+					'TRANSLATION_FAILED',
+					`Translation "${job.requestId}" produced ${batchResults.length} results for ${batchSegments.length} segments.`,
+				);
+			}
 
 			batchResults.forEach((segmentResult, batchIndex) => {
 				results[offset + batchIndex] = { ...segmentResult, index: offset + batchIndex };

@@ -248,6 +248,51 @@ describe('TranslationQueue', () => {
 		});
 	});
 
+	it('fails a request whose executor returns a wrong number of results', async () => {
+		const deferred = createDeferredExecutor();
+		const queue = new TranslationQueue(resolveWorkerEngineConfig(), deferred.executor, {
+			onProgress: () => {},
+		});
+
+		const promise = queue.submit('req-1', makePayload(['first', 'second']));
+		await deferred.waitForCallCount(1);
+		deferred.next([makeResult('UNO')]);
+
+		await expect(promise).rejects.toMatchObject({
+			code: 'TRANSLATION_FAILED',
+			message: expect.stringContaining('1 results for 2 segments'),
+		});
+	});
+
+	it('reports model usage for active and queued translations', async () => {
+		const deferred = createDeferredExecutor();
+		const queue = new TranslationQueue(resolveWorkerEngineConfig(), deferred.executor, {
+			onProgress: () => {},
+		});
+
+		expect(queue.isModelInUse('en-es')).toBe(false);
+
+		const active = queue.submit('req-1', makePayload(['first'], ['en-es']));
+		const queued = queue.submit('req-2', makePayload(['second'], ['en-fr']));
+
+		expect(queue.isModelInUse('en-es')).toBe(true);
+		expect(queue.isModelInUse('en-fr')).toBe(true);
+		expect(queue.isModelInUse('missing')).toBe(false);
+
+		await deferred.waitForCallCount(1);
+		deferred.next([makeResult('uno')]);
+		await active;
+
+		expect(queue.isModelInUse('en-es')).toBe(false);
+		expect(queue.isModelInUse('en-fr')).toBe(true);
+
+		await deferred.waitForCallCount(2);
+		deferred.next([makeResult('dos')]);
+		await queued;
+
+		expect(queue.isModelInUse('en-fr')).toBe(false);
+	});
+
 	it('rejects submissions after dispose with ENGINE_DISPOSED and aborts queued work', async () => {
 		const deferred = createDeferredExecutor();
 		const queue = new TranslationQueue(
