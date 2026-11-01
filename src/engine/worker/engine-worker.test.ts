@@ -15,6 +15,7 @@ function createFakeModuleHarness() {
 		options: Array<{ qualityScores: boolean; alignment: boolean; html: boolean }>;
 	}[] = [];
 	let modelExists = false;
+	let failServiceDelete = false;
 
 	const vectorStringInstances: { items: string[]; deleted: boolean }[] = [];
 	const optionsInstances: { items: unknown[]; deleted: boolean }[] = [];
@@ -149,7 +150,11 @@ function createFakeModuleHarness() {
 			}
 		},
 		BlockingService: class {
-			delete() {}
+			delete() {
+				if (failServiceDelete) {
+					throw new Error('service delete failed');
+				}
+			}
 			translate(_model: unknown, messages: FakeVectorString, options: FakeVectorResponseOptions) {
 				calls.push({
 					segments: [...messages.items],
@@ -182,6 +187,9 @@ function createFakeModuleHarness() {
 		optionsInstances,
 		responseInstances,
 		isModelCreated: () => modelExists,
+		failServiceDelete: () => {
+			failServiceDelete = true;
+		},
 	};
 }
 
@@ -407,6 +415,89 @@ describe('BergamotWorkerController', () => {
 		expect(responseOf(messages, 'c-1')?.result).toMatchObject({
 			success: true,
 			data: { cancelled: false },
+		});
+	});
+
+	it('rejects unloading a model that an in-flight translation is using', async () => {
+		const { controller, messages } = createHarness();
+
+		controller.handleMessage({
+			type: 'init',
+			requestId: 'init-1',
+			payload: { config: { batchSize: 1 } },
+		});
+		await flushAsync();
+		await flushAsync();
+		controller.handleMessage(makeLoadModelRequest());
+		await flushAsync();
+
+		controller.handleMessage({
+			type: 'translate',
+			requestId: 't-1',
+			payload: { modelIds: ['en-es'], segments: ['first', 'second'] },
+		});
+		controller.handleMessage({
+			type: 'unloadModel',
+			requestId: 'u-1',
+			payload: { modelId: 'en-es' },
+		});
+		await flushAsync();
+		await flushAsync();
+		await flushAsync();
+
+		expect(responseOf(messages, 'u-1')?.result).toMatchObject({
+			success: false,
+			error: { code: 'RESOURCE_UNAVAILABLE' },
+		});
+
+		const translateResponse = responseOf(messages, 't-1');
+		expect(translateResponse?.result).toMatchObject({ success: true });
+
+		controller.handleMessage({
+			type: 'unloadModel',
+			requestId: 'u-2',
+			payload: { modelId: 'en-es' },
+		});
+		await flushAsync();
+		expect(responseOf(messages, 'u-2')?.result).toMatchObject({
+			success: true,
+			data: { unloaded: true },
+		});
+	});
+
+	it('reports a dispose failure instead of a false success when cleanup throws', async () => {
+		const { controller, messages, harness } = createHarness();
+
+		controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
+		await flushAsync();
+		await flushAsync();
+		controller.handleMessage(makeLoadModelRequest());
+		await flushAsync();
+
+		harness.failServiceDelete();
+		controller.handleMessage({
+			type: 'dispose',
+			requestId: 'd-1',
+			payload: { reason: 'shutdown' },
+		});
+		await flushAsync();
+		await flushAsync();
+
+		expect(responseOf(messages, 'd-1')?.result).toMatchObject({
+			success: false,
+			error: { code: 'INTERNAL_ERROR', message: expect.stringContaining('service cleanup failed') },
+		});
+
+		controller.handleMessage({
+			type: 'dispose',
+			requestId: 'd-2',
+			payload: { reason: 'shutdown' },
+		});
+		await flushAsync();
+		await flushAsync();
+		expect(responseOf(messages, 'd-2')?.result).toMatchObject({
+			success: true,
+			data: { disposed: true },
 		});
 	});
 

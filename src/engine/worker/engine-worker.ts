@@ -178,6 +178,17 @@ export class BergamotWorkerController {
 			return;
 		}
 
+		if (this.#queue?.isModelInUse(request.payload.modelId)) {
+			postResult(this.#host, 'unloadModel', request.requestId, {
+				success: false,
+				error: createWorkerError(
+					'RESOURCE_UNAVAILABLE',
+					`Model "${request.payload.modelId}" is used by an active or queued translation and cannot be unloaded right now.`,
+				),
+			});
+			return;
+		}
+
 		const unloaded = this.#registry!.unload(request.payload.modelId);
 		postResult(this.#host, 'unloadModel', request.requestId, {
 			success: true,
@@ -248,18 +259,61 @@ export class BergamotWorkerController {
 		}
 
 		try {
+			await this.#teardown();
+		} catch (error) {
+			postResult(this.#host, 'dispose', request.requestId, {
+				success: false,
+				error: isProtocolError(error)
+					? error
+					: createWorkerError('INTERNAL_ERROR', describeError(error)),
+			});
+			return;
+		}
+
+		postResult(this.#host, 'dispose', request.requestId, {
+			success: true,
+			data: { disposed: true },
+		});
+	}
+
+	async #teardown(): Promise<void> {
+		const failures: string[] = [];
+
+		try {
 			await this.#queue?.dispose();
-			this.#registry?.disposeAll();
-			this.#service?.delete();
-			await this.#runtime.dispose();
+		} catch (error) {
+			failures.push(`queue disposal failed: ${describeError(error)}`);
 		} finally {
 			this.#queue = null;
+		}
+
+		try {
+			this.#registry?.disposeAll();
+		} catch (error) {
+			failures.push(`model cleanup failed: ${describeError(error)}`);
+		} finally {
 			this.#registry = null;
+		}
+
+		try {
+			this.#service?.delete();
+		} catch (error) {
+			failures.push(`service cleanup failed: ${describeError(error)}`);
+		} finally {
 			this.#service = null;
-			postResult(this.#host, 'dispose', request.requestId, {
-				success: true,
-				data: { disposed: true },
-			});
+		}
+
+		try {
+			await this.#runtime.dispose();
+		} catch (error) {
+			failures.push(`runtime disposal failed: ${describeError(error)}`);
+		}
+
+		if (failures.length > 0) {
+			throw createWorkerError(
+				'INTERNAL_ERROR',
+				`Engine teardown incomplete: ${failures.join('; ')}.`,
+			);
 		}
 	}
 
@@ -281,11 +335,9 @@ export class BergamotWorkerController {
 	#handleFatalError(error: ProtocolError): void {
 		this.#post({ type: 'event', event: 'stateChanged', payload: { state: 'error', error } });
 
-		const queue = this.#queue;
-		if (queue) {
-			this.#queue = null;
-			void queue.dispose();
-		}
+		// The WASM runtime is corrupt after an abort; run the same ordered teardown as a
+		// graceful dispose, tolerating failures of individual cleanup steps.
+		void this.#teardown().catch(() => {});
 	}
 
 	#post(message: WorkerOutboundMessage): void {
