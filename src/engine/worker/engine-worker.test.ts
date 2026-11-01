@@ -146,7 +146,11 @@ function createFakeModuleHarness() {
 				return this;
 			}
 			delete() {
-				(this as unknown as FakeTranslationModel).deleted = true;
+				const model = this as unknown as FakeTranslationModel;
+				if (model.deleted) {
+					throw new Error('translation model deleted twice');
+				}
+				model.deleted = true;
 			}
 		},
 		BlockingService: class {
@@ -196,9 +200,14 @@ function createFakeModuleHarness() {
 function createHarness() {
 	const harness = createFakeModuleHarness();
 	const messages: RecordedMessage[] = [];
+	let runtimeConfig: {
+		onRuntimeInitialized?: () => void;
+		onAbort?: (what: unknown) => void;
+	} = {};
 
 	const deps: Partial<EngineRuntimeDeps> = {
 		loadGlue: async () => (config) => {
+			runtimeConfig = config;
 			setTimeout(() => config.onRuntimeInitialized?.(), 0);
 			return harness.module;
 		},
@@ -216,7 +225,12 @@ function createHarness() {
 		deps,
 	);
 
-	return { controller, messages, harness };
+	return {
+		controller,
+		messages,
+		harness,
+		abortRuntime: (what: unknown) => runtimeConfig.onAbort?.(what),
+	};
 }
 
 function responseOf(messages: RecordedMessage[], requestId: string) {
@@ -486,6 +500,51 @@ describe('BergamotWorkerController', () => {
 		expect(responseOf(messages, 'd-1')?.result).toMatchObject({
 			success: false,
 			error: { code: 'INTERNAL_ERROR', message: expect.stringContaining('service cleanup failed') },
+		});
+
+		controller.handleMessage({
+			type: 'dispose',
+			requestId: 'd-2',
+			payload: { reason: 'shutdown' },
+		});
+		await flushAsync();
+		await flushAsync();
+		expect(responseOf(messages, 'd-2')?.result).toMatchObject({
+			success: true,
+			data: { disposed: true },
+		});
+	});
+
+	it('runs a single teardown when dispose follows a fatal runtime failure', async () => {
+		const { controller, messages, abortRuntime } = createHarness();
+
+		controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
+		await flushAsync();
+		await flushAsync();
+		controller.handleMessage(makeLoadModelRequest());
+		await flushAsync();
+
+		abortRuntime('wasm trap');
+		await flushAsync();
+
+		const stateEvents = messages.filter(
+			(message) => message.type === 'event' && message.event === 'stateChanged',
+		);
+		expect(stateEvents.length).toBe(1);
+		expect(stateEvents[0]?.payload).toMatchObject({ state: 'error' });
+
+		controller.handleMessage({
+			type: 'dispose',
+			requestId: 'd-1',
+			payload: { reason: 'shutdown' },
+		});
+		await flushAsync();
+		await flushAsync();
+		await flushAsync();
+
+		expect(responseOf(messages, 'd-1')?.result).toMatchObject({
+			success: true,
+			data: { disposed: true },
 		});
 
 		controller.handleMessage({

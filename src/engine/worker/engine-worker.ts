@@ -50,6 +50,7 @@ export class BergamotWorkerController {
 	#queue: TranslationQueue | null = null;
 	#config: ResolvedWorkerEngineConfig | null = null;
 	#operations: Promise<void> = Promise.resolve();
+	#teardownPromise: Promise<void> | null = null;
 
 	constructor(host: EngineWorkerHost, runtimeDeps?: Partial<EngineRuntimeDeps>) {
 		this.#host = host;
@@ -189,11 +190,20 @@ export class BergamotWorkerController {
 			return;
 		}
 
-		const unloaded = this.#registry!.unload(request.payload.modelId);
-		postResult(this.#host, 'unloadModel', request.requestId, {
-			success: true,
-			data: { unloaded },
-		});
+		try {
+			const unloaded = this.#registry!.unload(request.payload.modelId);
+			postResult(this.#host, 'unloadModel', request.requestId, {
+				success: true,
+				data: { unloaded },
+			});
+		} catch (error) {
+			postResult(this.#host, 'unloadModel', request.requestId, {
+				success: false,
+				error: isProtocolError(error)
+					? error
+					: createWorkerError('INTERNAL_ERROR', describeError(error)),
+			});
+		}
 	}
 
 	async #handleTranslate(request: Extract<WorkerRequest, { type: 'translate' }>): Promise<void> {
@@ -276,7 +286,14 @@ export class BergamotWorkerController {
 		});
 	}
 
-	async #teardown(): Promise<void> {
+	#teardown(): Promise<void> {
+		// A single shared teardown: a dispose request arriving while a fatal-failure teardown
+		// is still running must await it instead of starting a second cleanup pass.
+		this.#teardownPromise ??= this.#runTeardown();
+		return this.#teardownPromise;
+	}
+
+	async #runTeardown(): Promise<void> {
 		const failures: string[] = [];
 
 		try {
