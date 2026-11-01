@@ -14,6 +14,12 @@ stats-*.json
 .wxt
 web-ext.config.ts
 
+# Bergamot engine runtime artifacts, fetched by scripts/fetch-engine-artifacts.mjs
+public/engine/
+
+# Locally fetched test fixtures (integration tests only, not bundled)
+.cache/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

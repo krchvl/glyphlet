@@ -1,0 +1,129 @@
+{
+	"schemaVersion": 1,
+	"engineRuntime": {
+		"bergamotRelease": "v0.6.0",
+		"bergamotRevision": "1de4a085d3a7afb625c51a60aabb5ad298e4059f",
+		"bergamotSourceRepository": "https://github.com/mozilla/translations",
+		"jsFactory": "loadBergamot",
+		"translationMethods": ["translate", "translateViaPivoting"],
+		"fileAlignments": {
+			"model": 256,
+			"lex": 64,
+			"vocab": 64,
+			"qualityModel": 64,
+			"srcvocab": 64,
+			"trgvocab": 64
+		},
+		"alignmentSource": "mozilla/translations@1de4a085d3a7afb625c51a60aabb5ad298e4059f inference/wasm/tests/engine/translations-engine.worker.mjs MODEL_FILE_ALIGNMENTS"
+	},
+	"artifacts": {
+		"bergamot-translator.js": {
+			"role": "engine-glue",
+			"url": "https://raw.githubusercontent.com/mozilla/gecko-dev/c7818d570e8e3a5d326483f62276b7b2494b72ed/toolkit/components/translations/bergamot-translator/bergamot-translator.js",
+			"encoding": "identity",
+			"size": 99827,
+			"sha256": "972fa0450146fe06f4006a2ba56e8c4834403e27873cfe47fb3ba85aa7b9b082",
+			"target": "public/engine/bergamot-translator.js",
+			"license": "MPL-2.0",
+			"provenance": {
+				"repository": "https://github.com/mozilla/gecko-dev",
+				"path": "toolkit/components/translations/bergamot-translator/bergamot-translator.js",
+				"revision": "c7818d570e8e3a5d326483f62276b7b2494b72ed",
+				"mozillaCentralBug": "1970390",
+				"vendoringManifest": "toolkit/components/translations/bergamot-translator/moz.yaml"
+			}
+		},
+		"bergamot-translator.wasm": {
+			"role": "engine-wasm",
+			"encoding": "zstd",
+			"download": {
+				"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-wasm-v2/a76f9efe-b185-4a7f-9c3b-5f5d216d12e6.zst",
+				"size": 1211955,
+				"sha256": "327fcfc7b7e9d95f6fa0844ebf899cfc05469872ef02d3aef5783182839a6255"
+			},
+			"decompressed": {
+				"size": 4960506,
+				"sha256": "f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926"
+			},
+			"target": "public/engine/bergamot-translator.wasm",
+			"license": "MPL-2.0",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-wasm-v2",
+					"recordId": "ce71828c-5e7a-4024-8f18-03064bf0b9f0",
+					"recordVersion": "4.0",
+					"release": "v0.6.0",
+					"fxRelease": "144.0a1"
+				},
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+			}
+		}
+	},
+	"testModel": {
+		"sourceLanguage": "en",
+		"targetLanguage": "es",
+		"architecture": "base-memory",
+		"modelFormatVersion": "3.0",
+		"usage": "Integration tests only. Not bundled with the extension.",
+		"provenance": {
+			"remoteSettings": {
+				"bucket": "main",
+				"collection": "translations-models-v2",
+				"recordIds": {
+					"model": "4e0e076d-8784-4978-9d68-b3d8d8d4848c",
+					"vocab": "478bd95a-e9f5-4b98-9c41-e2140bfb2beb",
+					"lex": "fb49bf6d-4532-4717-a577-b1d1da2cff4b"
+				}
+			},
+			"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+		},
+		"files": {
+			"model": {
+				"recordName": "model.enes.intgemm.alphas.bin",
+				"fileType": "model",
+				"encoding": "zstd",
+				"download": {
+					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/1d705201-9be0-40c4-a0b4-18d1e3973777.zst",
+					"size": 22085725,
+					"sha256": "ce7ba731d3352d7e595d96ed4fac513744568eaf9a271daf90b5fa8fa33b195d"
+				},
+				"decompressed": {
+					"size": 31561787,
+					"sha256": "3b1c399511c01c84c36fae5c0524df44096288efdc8236e182b5c97d7ad2244c"
+				},
+				"target": ".cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin"
+			},
+			"vocab": {
+				"recordName": "vocab.enes.spm",
+				"fileType": "vocab",
+				"encoding": "zstd",
+				"download": {
+					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/b2b5907b-8759-4cc8-a721-89c283e6e45b.zst",
+					"size": 348996,
+					"sha256": "76b9ef220b22cec379f097852ca6312cabf065d5ddfb05149d5af31aa050ec22"
+				},
+				"decompressed": {
+					"size": 816054,
+					"sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad"
+				},
+				"target": ".cache/bergamot-test-models/en-es/vocab.enes.spm"
+			},
+			"lex": {
+				"recordName": "lex.50.50.enes.s2t.bin",
+				"fileType": "lex",
+				"encoding": "zstd",
+				"download": {
+					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/51318160-1249-451f-80fb-12e61f8c1def.zst",
+					"size": 1687731,
+					"sha256": "0dd2945dc8a5bbccad6fb1e1dfce137d363de839f4492cab717f60f1f38c09e6"
+				},
+				"decompressed": {
+					"size": 4198436,
+					"sha256": "7d51237c0a07027dcd61643cfbbb0f8c48597d19907ef53d2cae9d6bec2cf25c"
+				},
+				"target": ".cache/bergamot-test-models/en-es/lex.50.50.enes.s2t.bin"
+			}
+		}
+	}
+}
