@@ -24,30 +24,45 @@ function enable(element: HTMLButtonElement | HTMLInputElement): void {
 	element.disabled = false;
 }
 
-const worker = new BergamotWorker();
+let worker: Worker | null = null;
 const pending = new Map<string, PendingRequest>();
 
-worker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
-	const message = event.data;
-	if (message.type === 'response') {
-		pending.get(message.requestId)?.resolve(message);
-		pending.delete(message.requestId);
-		return;
+function getWorker(): Worker {
+	if (!worker) {
+		worker = new BergamotWorker();
+		worker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
+			const message = event.data;
+			if (message.type === 'response') {
+				pending.get(message.requestId)?.resolve(message);
+				pending.delete(message.requestId);
+				return;
+			}
+
+			if (message.type === 'event') {
+				if (message.event === 'progress') {
+					log(
+						`progress: ${message.payload.completed}/${message.payload.total} (request ${message.payload.requestId})`,
+					);
+					return;
+				}
+
+				log(
+					`state changed: ${message.payload.state}${message.payload.error ? ` — ${message.payload.error.message}` : ''}`,
+				);
+			}
+		};
 	}
 
-	if (message.type === 'event') {
-		if (message.event === 'progress') {
-			log(
-				`progress: ${message.payload.completed}/${message.payload.total} (request ${message.payload.requestId})`,
-			);
-			return;
-		}
+	return worker;
+}
 
-		log(
-			`state changed: ${message.payload.state}${message.payload.error ? ` — ${message.payload.error.message}` : ''}`,
-		);
-	}
-};
+window.addEventListener('error', (event) => {
+	log(`page error: ${event.message}`);
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+	log(`page rejection: ${String(event.reason)}`);
+});
 
 function sendRequest(
 	type: string,
@@ -57,7 +72,7 @@ function sendRequest(
 ): Promise<Extract<WorkerOutboundMessage, { type: 'response' }>> {
 	return new Promise((resolve, reject) => {
 		pending.set(requestId, { resolve, reject });
-		worker.postMessage({ type, requestId, payload }, transfer);
+		getWorker().postMessage({ type, requestId, payload }, transfer);
 	});
 }
 
@@ -79,7 +94,8 @@ initButton.addEventListener('click', async () => {
 		expectSuccess(await sendRequest('init', 'smoke-init', {}), 'init');
 		log('engine initialized');
 		enable(modelFilesInput);
-	} catch {
+	} catch (error) {
+		log(`init error: ${error instanceof Error ? error.message : String(error)}`);
 		enable(initButton);
 	}
 });
