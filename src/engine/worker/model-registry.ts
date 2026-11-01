@@ -159,18 +159,56 @@ export class ModelRegistry {
 	}
 
 	disposeAll(): void {
-		for (const loaded of this.#models.values()) {
-			this.#release(loaded);
+		const failures: string[] = [];
+		for (const loaded of [...this.#models.values()]) {
+			try {
+				this.#release(loaded);
+			} catch (error) {
+				failures.push(`"${loaded.modelId}": ${describeError(error)}`);
+			}
+		}
+
+		if (failures.length > 0) {
+			throw createWorkerError(
+				'INTERNAL_ERROR',
+				`Model cleanup failed for ${failures.length} model(s): ${failures.join('; ')}.`,
+			);
 		}
 	}
 
 	#release(loaded: LoadedModel): void {
 		this.#models.delete(loaded.modelId);
 
-		loaded.translationModel.delete();
+		// Best-effort release: a failing delete() must not prevent the remaining
+		// resources from being released.
+		const failures: string[] = [];
 
-		loaded.vocabList.delete();
-		this.#deleteMemories(loaded.alignedMemories);
+		try {
+			loaded.translationModel.delete();
+		} catch (error) {
+			failures.push(`model: ${describeError(error)}`);
+		}
+
+		try {
+			loaded.vocabList.delete();
+		} catch (error) {
+			failures.push(`vocab list: ${describeError(error)}`);
+		}
+
+		for (const memory of loaded.alignedMemories) {
+			try {
+				memory.delete();
+			} catch (error) {
+				failures.push(`buffer: ${describeError(error)}`);
+			}
+		}
+
+		if (failures.length > 0) {
+			throw createWorkerError(
+				'INTERNAL_ERROR',
+				`Incomplete cleanup of model "${loaded.modelId}": ${failures.join('; ')}.`,
+			);
+		}
 	}
 
 	#allocateFiles(

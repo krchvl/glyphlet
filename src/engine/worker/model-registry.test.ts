@@ -10,12 +10,14 @@ type FakeModuleHarness = {
 	deletions: DeletionLog;
 	creations: string[];
 	failNextModelConstruction: () => void;
+	failNextModelDeletion: () => void;
 };
 
 function createFakeModule(): FakeModuleHarness {
 	const deletions: DeletionLog = [];
 	const creations: string[] = [];
 	let failModelConstruction = false;
+	let failModelDeletion = false;
 
 	let memoryCounter = 0;
 
@@ -80,6 +82,10 @@ function createFakeModule(): FakeModuleHarness {
 		}
 
 		delete(): void {
+			if (failModelDeletion) {
+				failModelDeletion = false;
+				throw new Error('model delete failed');
+			}
 			deletions.push(this.id);
 		}
 	}
@@ -94,6 +100,9 @@ function createFakeModule(): FakeModuleHarness {
 		creations,
 		failNextModelConstruction: () => {
 			failModelConstruction = true;
+		},
+		failNextModelDeletion: () => {
+			failModelDeletion = true;
 		},
 	};
 }
@@ -276,6 +285,34 @@ describe('ModelRegistry', () => {
 		expect(registry.size).toBe(0);
 		expect(harness.deletions.filter((id) => id.startsWith('model-')).length).toBe(2);
 		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(6);
+	});
+
+	it('disposeAll releases remaining models when one model fails to delete', () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		registry.load(makePayload({ modelId: 'en-es' }));
+		registry.load(makePayload({ modelId: 'en-fr' }));
+		harness.failNextModelDeletion();
+
+		expect(() => registry.disposeAll()).toThrowError(/Model cleanup failed for 1 model/);
+
+		expect(registry.size).toBe(0);
+		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(6);
+	});
+
+	it('releases the remaining resources when the model delete fails', () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		registry.load(makePayload());
+		harness.failNextModelDeletion();
+
+		expect(() => registry.unload('en-es')).toThrowError(/Incomplete cleanup of model "en-es"/);
+
+		expect(registry.has('en-es')).toBe(false);
+		expect(harness.deletions.filter((id) => id === 'vocab-list').length).toBe(1);
+		expect(harness.deletions.filter((id) => id.startsWith('memory-')).length).toBe(3);
 	});
 
 	it('keeps the buffer ownership contract on duplicate load: incoming buffers stay intact', () => {
