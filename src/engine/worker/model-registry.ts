@@ -13,6 +13,8 @@ export type LoadedModel = {
 	modelId: string;
 	sourceLanguage: string;
 	targetLanguage: string;
+	config: string;
+	files: Array<{ role: string; byteLength: number }>;
 	translationModel: BergamotTranslationModel;
 	alignedMemories: BergamotAlignedMemory[];
 	vocabList: BergamotAlignedMemoryList;
@@ -54,6 +56,7 @@ export class ModelRegistry {
 	load(payload: WorkerModelLoadPayload): ModelLoadOutcome {
 		const existing = this.#models.get(payload.modelId);
 		if (existing) {
+			this.#assertSameIdentity(existing, payload);
 			return { modelId: payload.modelId, reused: true };
 		}
 
@@ -85,6 +88,8 @@ export class ModelRegistry {
 				modelId: payload.modelId,
 				sourceLanguage: payload.sourceLanguage,
 				targetLanguage: payload.targetLanguage,
+				config,
+				files: payload.files.map((file) => ({ role: file.role, byteLength: file.data.byteLength })),
 				translationModel: model,
 				alignedMemories: allocated,
 				vocabList,
@@ -100,6 +105,46 @@ export class ModelRegistry {
 				'MODEL_LOAD_FAILED',
 				`Failed to load model "${payload.modelId}": ${describeError(error)}`,
 			);
+		}
+	}
+
+	#assertSameIdentity(existing: LoadedModel, payload: WorkerModelLoadPayload): void {
+		const describeModel = `${existing.sourceLanguage}-${existing.targetLanguage}`;
+
+		if (
+			existing.sourceLanguage !== payload.sourceLanguage ||
+			existing.targetLanguage !== payload.targetLanguage
+		) {
+			throw createWorkerError(
+				'INVALID_PAYLOAD',
+				`Model "${payload.modelId}" is already loaded for ${describeModel}, cannot reuse it for ${payload.sourceLanguage}-${payload.targetLanguage}.`,
+			);
+		}
+
+		const existingConfig = existing.config;
+		const requestedConfig = payload.config ?? createModelConfigString();
+		if (existingConfig !== requestedConfig) {
+			throw createWorkerError(
+				'INVALID_PAYLOAD',
+				`Model "${payload.modelId}" is already loaded with a different configuration.`,
+			);
+		}
+
+		if (existing.files.length !== payload.files.length) {
+			throw createWorkerError(
+				'INVALID_PAYLOAD',
+				`Model "${payload.modelId}" is already loaded with a different set of model files.`,
+			);
+		}
+
+		for (const file of payload.files) {
+			const loadedFile = existing.files.find((candidate) => candidate.role === file.role);
+			if (!loadedFile || loadedFile.byteLength !== file.data.byteLength) {
+				throw createWorkerError(
+					'INVALID_PAYLOAD',
+					`Model "${payload.modelId}" is already loaded with different "${file.role}" file contents.`,
+				);
+			}
 		}
 	}
 

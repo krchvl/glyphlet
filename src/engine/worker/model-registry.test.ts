@@ -139,6 +139,50 @@ describe('ModelRegistry', () => {
 		expect(registry.size).toBe(1);
 	});
 
+	it('rejects a duplicate load for a different language pair', () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		registry.load(makePayload());
+
+		expect(() =>
+			registry.load(makePayload({ sourceLanguage: 'de', targetLanguage: 'en' })),
+		).toThrowError(/already loaded for en-es/);
+		expect(registry.size).toBe(1);
+	});
+
+	it('rejects a duplicate load with different file contents', () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		registry.load(makePayload());
+
+		expect(() =>
+			registry.load(
+				makePayload({
+					files: [
+						{ role: 'model', data: new ArrayBuffer(32), alignment: 256 },
+						{ role: 'lex', data: new ArrayBuffer(8), alignment: 64 },
+						{ role: 'vocab', data: new ArrayBuffer(4), alignment: 64 },
+					],
+				}),
+			),
+		).toThrowError(/different "model" file contents/);
+		expect(registry.size).toBe(1);
+	});
+
+	it('rejects a duplicate load with a different model configuration', () => {
+		const harness = createFakeModule();
+		const registry = new ModelRegistry(harness.module);
+
+		registry.load(makePayload());
+
+		expect(() => registry.load(makePayload({ config: 'beam-size: 2' }))).toThrowError(
+			/already loaded with a different configuration/,
+		);
+		expect(registry.size).toBe(1);
+	});
+
 	it('unloads a model and releases the translation model before its buffers', () => {
 		const harness = createFakeModule();
 		const registry = new ModelRegistry(harness.module);
