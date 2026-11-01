@@ -1,5 +1,10 @@
 import { createWorkerError } from './errors';
-import { MODEL_FILE_ROLES, WORKER_ENGINE_CONFIG_LIMITS, WORKER_REQUEST_TYPES } from './protocol';
+import {
+	MAX_MODEL_FILE_BYTES,
+	MODEL_FILE_ROLES,
+	WORKER_ENGINE_CONFIG_LIMITS,
+	WORKER_REQUEST_TYPES,
+} from './protocol';
 import { TRANSLATION_CANCEL_REASONS } from '@/shared/messaging/messages';
 import type {
 	ModelFilePayload,
@@ -123,6 +128,10 @@ function validateModelFilePayload(value: unknown): Result<ModelFilePayload> {
 
 	if (!(value['data'] instanceof ArrayBuffer)) {
 		return invalidPayload('model file data must be an ArrayBuffer.');
+	}
+
+	if (value['data'].byteLength > MAX_MODEL_FILE_BYTES) {
+		return invalidPayload(`model file exceeds the limit of ${MAX_MODEL_FILE_BYTES} bytes.`);
 	}
 
 	if (!isPositiveInteger(value['alignment'])) {

@@ -43,6 +43,10 @@ export const WORKER_ENGINE_CONFIG_LIMITS = {
 	maxTotalTextLength: 5_000_000,
 } as const;
 
+// Guardrail for a single transferred model file; the authoritative per-model limits belong
+// to the model catalog and the future ModelManager.
+export const MAX_MODEL_FILE_BYTES = 256 * 1024 * 1024;
+
 export type WorkerEngineConfig = {
 	queueCapacity?: number;
 	batchSize?: number;

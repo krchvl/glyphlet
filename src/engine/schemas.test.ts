@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveWorkerEngineConfig, WORKER_ENGINE_CONFIG_LIMITS } from './protocol';
+import {
+	MAX_MODEL_FILE_BYTES,
+	resolveWorkerEngineConfig,
+	WORKER_ENGINE_CONFIG_LIMITS,
+} from './protocol';
 import {
 	validateWorkerCancelPayload,
 	validateWorkerDisposePayload,
@@ -100,6 +104,24 @@ describe('validateWorkerModelLoadPayload', () => {
 		});
 
 		expect(result.success).toBe(true);
+	});
+
+	it('rejects model files above the size limit', () => {
+		const oversized = new ArrayBuffer(1);
+		Object.defineProperty(oversized, 'byteLength', { value: MAX_MODEL_FILE_BYTES + 1 });
+
+		const result = validateWorkerModelLoadPayload({
+			modelId: 'en-es',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			files: [
+				{ role: 'model', data: oversized, alignment: 256 },
+				makeFile('lex', 64),
+				makeFile('vocab', 64),
+			],
+		});
+
+		expect(result.success).toBe(false);
 	});
 
 	it('rejects a payload without model, lex or vocabulary files', () => {
