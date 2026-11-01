@@ -71,10 +71,15 @@ async function fetchAndVerify(entry, label) {
 }
 
 async function writeAtomically(targetPath, bytes) {
-	const tempPath = `${targetPath}.tmp`;
+	const tempPath = `${targetPath}.${process.pid}.tmp`;
 	await mkdir(dirname(targetPath), { recursive: true });
-	await writeFile(tempPath, bytes);
-	await rename(tempPath, targetPath);
+	try {
+		await writeFile(tempPath, bytes);
+		await rename(tempPath, targetPath);
+	} catch (error) {
+		await rm(tempPath, { force: true });
+		throw error;
+	}
 }
 
 async function fileMatches(targetPath, expectedSha256) {
@@ -115,7 +120,6 @@ for (const [name, entry] of pending) {
 		name,
 	);
 	const targetPath = join(repoRoot, entry.target);
-	await rm(targetPath, { force: true });
 	await writeAtomically(targetPath, bytes);
 	console.log(`fetched: ${name} -> ${entry.target}`);
 }
