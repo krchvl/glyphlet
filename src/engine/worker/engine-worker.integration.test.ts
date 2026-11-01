@@ -11,8 +11,10 @@ const ARTIFACT_PATHS = {
 	wasm: 'public/engine/bergamot-translator.wasm',
 };
 
-// Both bundled architectures run against the real pinned runtime — the executed
-// verification basis for the catalog's MODEL_FORMAT_POLICY.
+// Each pinned fixture covers one compatibility profile of the catalog (publication
+// version × weight format × file structure × architecture), executed against the real
+// pinned runtime. These executions are the verification basis for the catalog's
+// ENGINE_COMPATIBILITY descriptor.
 const TEST_MODELS = {
 	'en-es': {
 		sourceLanguage: 'en',
@@ -25,11 +27,43 @@ const TEST_MODELS = {
 	},
 	'uk-en': {
 		sourceLanguage: 'uk',
+		sourceText: 'Привіт, світ!',
 		targetLanguage: 'en',
 		files: {
 			model: '.cache/bergamot-test-models/uk-en/model.uken.intgemm.alphas.bin',
 			vocab: '.cache/bergamot-test-models/uk-en/vocab.uken.spm',
 			lex: '.cache/bergamot-test-models/uk-en/lex.50.50.uken.s2t.bin',
+		},
+	},
+	'en-zh-hans': {
+		sourceLanguage: 'en',
+		sourceText: 'Hello, world!',
+		targetLanguage: 'zh-hans',
+		files: {
+			model: '.cache/bergamot-test-models/en-zh-hans/model.enzh.intgemm.alphas.bin',
+			lex: '.cache/bergamot-test-models/en-zh-hans/lex.50.50.enzh.s2t.bin',
+			srcvocab: '.cache/bergamot-test-models/en-zh-hans/srcvocab.enzh.spm',
+			trgvocab: '.cache/bergamot-test-models/en-zh-hans/trgvocab.enzh.spm',
+		},
+	},
+	'en-gl-3.1': {
+		sourceLanguage: 'en',
+		sourceText: 'Hello, world!',
+		targetLanguage: 'gl',
+		files: {
+			model: '.cache/bergamot-test-models/en-gl-3.1/model.engl.intgemm.alphas.bin',
+			vocab: '.cache/bergamot-test-models/en-gl-3.1/vocab.engl.spm',
+			lex: '.cache/bergamot-test-models/en-gl-3.1/lex.50.50.engl.s2t.bin',
+		},
+	},
+	'en-ru-base': {
+		sourceLanguage: 'en',
+		sourceText: 'Hello, world!',
+		targetLanguage: 'ru',
+		files: {
+			model: '.cache/bergamot-test-models/en-ru-base/model.enru.intgemm.alphas.bin',
+			vocab: '.cache/bergamot-test-models/en-ru-base/vocab.enru.spm',
+			lex: '.cache/bergamot-test-models/en-ru-base/lex.50.50.enru.s2t.bin',
 		},
 	},
 };
@@ -186,74 +220,76 @@ describe.skipIf(!artifactsAvailable)('Bergamot engine runtime integration', () =
 		});
 	}, 120_000);
 
-	it('loads the uk-en tiny architecture and translates real text', async () => {
-		const repoRoot = process.cwd();
-		const [glueSource, wasmBinary, modelBuffer, vocabBuffer, lexBuffer] = await Promise.all([
-			readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
-			readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
-			readFile(join(repoRoot, TEST_MODELS['uk-en'].files.model)),
-			readFile(join(repoRoot, TEST_MODELS['uk-en'].files.vocab)),
-			readFile(join(repoRoot, TEST_MODELS['uk-en'].files.lex)),
-		]);
+	it.each(['uk-en', 'en-zh-hans', 'en-gl-3.1', 'en-ru-base'] as const)(
+		'executes the %s compatibility profile against the pinned runtime',
+		async (modelId) => {
+			const fixture = TEST_MODELS[modelId];
+			const repoRoot = process.cwd();
+			const [glueSource, wasmBinary, ...fileBuffers] = await Promise.all([
+				readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
+				readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
+				...Object.values(fixture.files).map((path) => readFile(join(repoRoot, path))),
+			]);
 
-		const messages: WorkerOutboundMessage[] = [];
-		const controller = createController(glueSource, toArrayBuffer(wasmBinary), messages);
+			const messages: WorkerOutboundMessage[] = [];
+			const controller = createController(glueSource, toArrayBuffer(wasmBinary), messages);
 
-		controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
-		const initResponse = await waitForResponse(messages, 'init-1');
-		expect(initResponse.result).toMatchObject({ success: true, data: { status: 'ready' } });
+			controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
+			const initResponse = await waitForResponse(messages, 'init-1');
+			expect(initResponse.result).toMatchObject({ success: true, data: { status: 'ready' } });
 
-		controller.handleMessage({
-			type: 'loadModel',
-			requestId: 'load-1',
-			payload: {
-				modelId: 'uk-en',
-				sourceLanguage: 'uk',
-				targetLanguage: 'en',
-				files: [
-					{ role: 'model', data: toArrayBuffer(modelBuffer), alignment: 256 },
-					{ role: 'lex', data: toArrayBuffer(lexBuffer), alignment: 64 },
-					{ role: 'vocab', data: toArrayBuffer(vocabBuffer), alignment: 64 },
-				],
-			},
-		});
-		const loadResponse = await waitForResponse(messages, 'load-1');
-		expect(loadResponse.result, JSON.stringify(loadResponse.result)).toMatchObject({
-			success: true,
-			data: { modelId: 'uk-en', reused: false },
-		});
+			controller.handleMessage({
+				type: 'loadModel',
+				requestId: 'load-1',
+				payload: {
+					modelId,
+					sourceLanguage: fixture.sourceLanguage,
+					targetLanguage: fixture.targetLanguage,
+					files: Object.keys(fixture.files).map((role, index) => ({
+						role,
+						data: toArrayBuffer(fileBuffers[index]!),
+						alignment: role === 'model' ? 256 : 64,
+					})),
+				},
+			});
+			const loadResponse = await waitForResponse(messages, 'load-1');
+			expect(loadResponse.result, JSON.stringify(loadResponse.result)).toMatchObject({
+				success: true,
+				data: { modelId, reused: false },
+			});
 
-		const sourceText = 'Привіт, світ!';
-		controller.handleMessage({
-			type: 'translate',
-			requestId: 't-1',
-			payload: {
-				modelIds: ['uk-en'],
-				segments: [sourceText],
-			},
-		});
-		const translateResponse = await waitForResponse(messages, 't-1');
-		if (!translateResponse.result.success) {
-			throw new Error(translateResponse.result.error.message);
-		}
+			const sourceText = fixture.sourceText;
+			controller.handleMessage({
+				type: 'translate',
+				requestId: 't-1',
+				payload: {
+					modelIds: [modelId],
+					segments: [sourceText],
+				},
+			});
+			const translateResponse = await waitForResponse(messages, 't-1');
+			if (!translateResponse.result.success) {
+				throw new Error(translateResponse.result.error.message);
+			}
 
-		const translateData = translateResponse.result.data as WorkerTranslateResult;
-		expect(translateData.segments).toHaveLength(1);
+			const translateData = translateResponse.result.data as WorkerTranslateResult;
+			expect(translateData.segments).toHaveLength(1);
 
-		const translatedText = translateData.segments[0]?.text ?? '';
-		expect(translatedText.length).toBeGreaterThan(0);
-		expect(translatedText).not.toBe(sourceText);
+			const translatedText = translateData.segments[0]?.text ?? '';
+			expect(translatedText.length).toBeGreaterThan(0);
+			expect(translatedText).not.toBe(sourceText);
 
-		controller.handleMessage({
-			type: 'dispose',
-			requestId: 'd-1',
-			payload: { reason: 'shutdown' },
-		});
-		const disposeResponse = await waitForResponse(messages, 'd-1');
-		expect(disposeResponse.result).toMatchObject({ success: true, data: { disposed: true } });
-	}, 120_000);
+			controller.handleMessage({
+				type: 'dispose',
+				requestId: 'd-1',
+				payload: { reason: 'shutdown' },
+			});
+			const disposeResponse = await waitForResponse(messages, 'd-1');
+			expect(disposeResponse.result).toMatchObject({ success: true, data: { disposed: true } });
+		},
+		120_000,
+	);
 });
-
 function makeLoadModelAfterDispose() {
 	return {
 		type: 'loadModel' as const,
