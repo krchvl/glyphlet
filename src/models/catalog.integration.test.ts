@@ -27,6 +27,8 @@ const artifactsAvailable = Object.values(TEST_ARTIFACT_PATHS)
 	.every((path) => existsSync(join(process.cwd(), path)));
 
 describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => {
+	// The catalog is an auto-discovered snapshot of every compatible upstream direction,
+	// so assertions cover required directions instead of a fixed list.
 	it('validates and exposes the bundled catalog', () => {
 		const result = createModelCatalog(catalogJson);
 
@@ -92,6 +94,9 @@ describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => 
 			expect(pivot.candidates.some((candidate) => candidate.kind === 'pivot')).toBe(true);
 		}
 
-		expect(api.resolveRouteCandidates('en', 'zh-hans')).toEqual({ status: 'unsupported' });
+		const splitVocab = api.resolveRouteCandidates('en', 'zh-hans');
+		expect(splitVocab.status).toBe('supported');
+
+		expect(api.resolveRouteCandidates('en', 'zz')).toEqual({ status: 'unsupported' });
 	});
 });
