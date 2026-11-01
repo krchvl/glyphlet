@@ -37,6 +37,7 @@ export type EngineHostOptions = {
 };
 
 type PendingWorkerRequest = {
+	requestType: WorkerRequestType;
 	resolve: (data: unknown) => void;
 	reject: (error: ProtocolError) => void;
 };
@@ -296,7 +297,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 
 		const pending = active.pending.get(data.requestId);
-		if (!pending) {
+		if (!pending || pending.requestType !== data.requestType) {
 			return;
 		}
 
@@ -346,6 +347,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			}, timeoutMs);
 
 			active.pending.set(requestId, {
+				requestType: type,
 				resolve: (data: unknown) => {
 					clearTimeout(timeoutId);
 					resolve(data as WorkerRequestMap[T]['result']);
@@ -439,12 +441,42 @@ function isWorkerOutboundShape(data: unknown): data is WorkerOutboundMessage {
 		return false;
 	}
 
+	if (
+		typeof candidate.requestId !== 'string' ||
+		!isWorkerRequestType(candidate.requestType) ||
+		typeof candidate.result !== 'object' ||
+		candidate.result === null
+	) {
+		return false;
+	}
+
+	const result = candidate.result as Record<string, unknown>;
+
+	if (typeof result.success !== 'boolean') {
+		return false;
+	}
+
+	// Successful worker results are objects; failures carry a protocol error.
+	if (result.success) {
+		return typeof result.data === 'object' && result.data !== null;
+	}
+
 	return (
-		typeof candidate.requestId === 'string' &&
-		typeof candidate.requestType === 'string' &&
-		typeof candidate.result === 'object' &&
-		candidate.result !== null &&
-		typeof (candidate.result as Record<string, unknown>).success === 'boolean'
+		typeof result.error === 'object' &&
+		result.error !== null &&
+		typeof (result.error as Record<string, unknown>).code === 'string' &&
+		typeof (result.error as Record<string, unknown>).message === 'string'
+	);
+}
+
+function isWorkerRequestType(value: unknown): value is WorkerRequestType {
+	return (
+		value === 'init' ||
+		value === 'loadModel' ||
+		value === 'unloadModel' ||
+		value === 'translate' ||
+		value === 'cancel' ||
+		value === 'dispose'
 	);
 }
 

@@ -526,6 +526,33 @@ describe('createEngineHost', () => {
 				loadedModelIds: [],
 			});
 		});
+		it('ignores malformed and mismatched worker responses', async () => {
+			const { host, workers } = createHostHarness();
+
+			const initializePromise = host.initialize();
+			await flushAsync();
+
+			const requestId = workers[0]!.lastRequestIdOfType('init')!;
+
+			// A success result without data, a response without an error object, and a
+			// response of another request type must not settle the pending request.
+			workers[0]!.emitResponse('init', requestId, { success: true });
+			workers[0]!.emitResponse('init', requestId, {
+				success: false,
+				error: { wrong: 'shape' },
+			});
+			workers[0]!.emitResponse('dispose', requestId, {
+				success: true,
+				data: { disposed: true },
+			});
+
+			succeedInit(workers[0]!);
+			await expect(initializePromise).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+			expect(host.getStatus().status).toBe('ready');
+		});
 	});
 
 	describe('status listeners', () => {

@@ -59,7 +59,10 @@ export function createOffscreenEngineHostAdapter(
 	const contextUrl = options.contextUrl ?? browser.runtime.getURL(OFFSCREEN_DOCUMENT_PATH);
 	const offscreenApi = options.offscreenApi ?? resolveOffscreenApi();
 	const discovery = resolveDiscovery(options.discovery, contextUrl);
-	const transport = createTransport(options.channel ?? createRuntimeChannel());
+	// The adapter only sends requests; responses arrive through the send promise.
+	// A send-only wrapper keeps this transport from registering a second runtime
+	// listener next to the one the background MessageRouter already owns.
+	const transport = createTransport(sendOnlyChannel(options.channel ?? createRuntimeChannel()));
 	const recovery = createDeliveryRecovery(options.recoveryPolicy ?? DELIVERY_RETRY_POLICY);
 	const ensureContextBudgetMs = options.ensureContextBudgetMs ?? ENSURE_CONTEXT_BUDGET_MS;
 	const now = options.now ?? Date.now;
@@ -67,6 +70,7 @@ export function createOffscreenEngineHostAdapter(
 	let destroyed = false;
 	let queueTail: Promise<void> = Promise.resolve();
 	let creationPromise: Promise<void> | null = null;
+	let creationToken: object | null = null;
 	const inFlightOperations = new Set<AbortController>();
 
 	function initialize(): Promise<EngineInitializeResult> {
@@ -85,11 +89,7 @@ export function createOffscreenEngineHostAdapter(
 						remainingMs() ?? ensureContextBudgetMs,
 					);
 
-					return withDeadline(
-						ensureContext(controller.signal),
-						prepBudget,
-						'Offscreen document preparation',
-					)
+					return ensureContext(controller.signal, prepBudget)
 						.then(() => {
 							throwIfAborted(controller.signal);
 
@@ -140,7 +140,15 @@ export function createOffscreenEngineHostAdapter(
 							timeoutMs: remainingMs(),
 							signal: controller.signal,
 						});
-						await closeDocumentQuietly();
+
+						// The engine-side dispose has completed; a hanging close must not
+						// block the lifecycle queue past the operation budget. A document
+						// that survived the close is handled by the next discovery.
+						await withDeadline(
+							closeDocumentQuietly(),
+							remainingMs() ?? ENGINE_DISPOSE_BUDGET_MS,
+							'Offscreen document close',
+						).catch(() => {});
 
 						return result;
 					} finally {
@@ -183,6 +191,10 @@ export function createOffscreenEngineHostAdapter(
 				if (!stillLocated) {
 					return { status: 'uninitialized', loadedModelIds: [] };
 				}
+
+				// engine.status is a read-only request; the lost response is retried
+				// once within the remaining budget (bergamot.md §15.5).
+				return await transport.send('engine.status', {}, { timeoutMs: remainingMs() });
 			}
 
 			throw error;
@@ -225,33 +237,40 @@ export function createOffscreenEngineHostAdapter(
 		return result;
 	}
 
-	function ensureContext(signal: AbortSignal): Promise<void> {
+	function ensureContext(signal: AbortSignal, budgetMs: number): Promise<void> {
 		if (creationPromise) {
 			return creationPromise;
 		}
 
+		const token = {};
 		const promise = (async () => {
-			if (await locateExistingContext(signal)) {
-				return;
-			}
+			try {
+				if (
+					await withDeadline(
+						locateExistingContext(signal),
+						budgetMs,
+						'Offscreen document discovery',
+					)
+				) {
+					return;
+				}
 
-			await createDocument(signal);
+				throwIfAborted(signal);
+
+				await createDocument(signal);
+			} finally {
+				// The single-flight promise must never outlive its own attempt: a
+				// timed-out discovery or creation has to be superseded by the next
+				// call instead of blocking every later initialization.
+				if (creationToken === token) {
+					creationPromise = null;
+					creationToken = null;
+				}
+			}
 		})();
 
 		creationPromise = promise;
-
-		void promise.then(
-			() => {
-				if (creationPromise === promise) {
-					creationPromise = null;
-				}
-			},
-			() => {
-				if (creationPromise === promise) {
-					creationPromise = null;
-				}
-			},
-		);
+		creationToken = token;
 
 		return promise;
 	}
@@ -293,6 +312,14 @@ export function createOffscreenEngineHostAdapter(
 				`Failed to create the engine offscreen document: ${describeError(error)}`,
 				{ retryable: true },
 			);
+		}
+
+		// The document may have been created after the operation was cancelled. It
+		// belongs to this adapter (a concurrent creator would have failed ours), so
+		// an unused document must not be left open.
+		if (signal.aborted) {
+			await closeDocumentQuietly();
+			throw createRequestCancelledError();
 		}
 	}
 
@@ -440,6 +467,13 @@ function withDeadline<T>(operation: Promise<T>, budgetMs: number, label: string)
 
 function createDestroyedError(): ProtocolError {
 	return createProtocolError('ENGINE_DISPOSED', 'The engine host adapter has been destroyed.');
+}
+
+function sendOnlyChannel(channel: TransportChannel): TransportChannel {
+	return {
+		send: (message) => channel.send(message),
+		onMessage: () => () => {},
+	};
 }
 
 function describeError(error: unknown): string {

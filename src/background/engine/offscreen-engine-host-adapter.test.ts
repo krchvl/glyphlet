@@ -27,6 +27,7 @@ type OffscreenSimulation = {
 	setDocumentPresent: (present: boolean) => void;
 	isDocumentPresent: () => boolean;
 	hasBackgroundListener: () => boolean;
+	getChannelListenerRegistrations: () => number;
 	requestLog: string[];
 	failNextDeliveryWith: (message: string) => void;
 	hangNextRequest: () => void;
@@ -34,6 +35,7 @@ type OffscreenSimulation = {
 
 function createOffscreenSimulation(): OffscreenSimulation {
 	let backgroundListener: RawRuntimeListener | null = null;
+	let channelListenerRegistrations = 0;
 	let endpointListener: TransportChannelListener | null = null;
 	let endpointAlive = false;
 	let forcedDeliveryError: string | null = null;
@@ -164,12 +166,19 @@ function createOffscreenSimulation(): OffscreenSimulation {
 	});
 
 	return {
-		channel: createAdapterChannel(backgroundAdapter),
+		channel: {
+			...createAdapterChannel(backgroundAdapter),
+			onMessage: (listener) => {
+				channelListenerRegistrations += 1;
+				return createAdapterChannel(backgroundAdapter).onMessage(listener);
+			},
+		},
 		setDocumentPresent: (present) => {
 			endpointAlive = present;
 		},
 		isDocumentPresent: () => endpointAlive,
 		hasBackgroundListener: () => backgroundListener !== null,
+		getChannelListenerRegistrations: () => channelListenerRegistrations,
 		requestLog,
 		failNextDeliveryWith: (message) => {
 			forcedDeliveryError = message;
@@ -185,6 +194,7 @@ function createAdapterHarness(
 		discovery?: Partial<EngineContextDiscovery>;
 		onCreate?: () => void | Promise<void>;
 		onClose?: () => void | Promise<void>;
+		ensureContextBudgetMs?: number;
 		simulation?: OffscreenSimulation;
 	} = {},
 ) {
@@ -215,6 +225,7 @@ function createAdapterHarness(
 		discovery: overrides.discovery ?? defaultDiscovery,
 		contextUrl: OFFSCREEN_URL,
 		recoveryPolicy: { maxAttempts: 2, initialDelayMs: 1, maxDelayMs: 1 },
+		ensureContextBudgetMs: overrides.ensureContextBudgetMs,
 	});
 
 	return { adapter, simulation, calls };
@@ -503,13 +514,16 @@ describe('createOffscreenEngineHostAdapter', () => {
 			expect(simulation.requestLog).toEqual([]);
 		});
 
-		it('unsubscribes the channel listener on destroy', async () => {
+		it('registers no incoming channel listener (send-only transport)', async () => {
 			const { adapter, simulation } = createAdapterHarness();
-			expect(simulation.hasBackgroundListener()).toBe(true);
 
+			expect(simulation.getChannelListenerRegistrations()).toBe(0);
+			expect(simulation.hasBackgroundListener()).toBe(false);
+
+			await adapter.initialize();
 			await adapter.destroy();
 
-			expect(simulation.hasBackgroundListener()).toBe(false);
+			expect(simulation.getChannelListenerRegistrations()).toBe(0);
 		});
 	});
 
@@ -614,6 +628,111 @@ describe('createOffscreenEngineHostAdapter', () => {
 			} finally {
 				vi.useRealTimers();
 			}
+		});
+
+		it('supersedes a hung creation attempt after the preparation deadline', async () => {
+			vi.useFakeTimers();
+			try {
+				let discoveryCalls = 0;
+				let releaseSecondDiscovery: (() => void) | null = null;
+				const { adapter, calls } = createAdapterHarness({
+					discovery: {
+						getContexts: () => {
+							discoveryCalls += 1;
+
+							if (discoveryCalls === 1) {
+								return new Promise(() => {});
+							}
+
+							return new Promise((resolve) => {
+								releaseSecondDiscovery = () => resolve([]);
+							});
+						},
+					},
+					ensureContextBudgetMs: 1_000,
+				});
+
+				const first = adapter.initialize();
+				const firstRejection = expect(first).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+				await vi.advanceTimersByTimeAsync(1_000);
+				await firstRejection;
+				expect(discoveryCalls).toBe(1);
+				expect(calls).toEqual([]);
+
+				const second = adapter.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				releaseSecondDiscovery!();
+				await vi.advanceTimersByTimeAsync(0);
+				await vi.advanceTimersByTimeAsync(1_000);
+
+				await expect(second).resolves.toEqual({ initialized: true, loadedModelIds: [] });
+				expect(discoveryCalls).toBe(2);
+				expect(calls).toEqual(['create']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('closes a document that was created after the operation was cancelled', async () => {
+			let releaseCreate: (() => void) | null = null;
+			const createGate = new Promise<void>((resolve) => {
+				releaseCreate = resolve;
+			});
+
+			const { adapter, simulation, calls } = createAdapterHarness({
+				onCreate: () => createGate.then(() => simulation.setDocumentPresent(true)),
+			});
+
+			const initializePromise = adapter.initialize();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			const destroyed = adapter.destroy();
+			releaseCreate!();
+
+			await expect(initializePromise).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+			await destroyed;
+
+			expect(calls).toEqual(['create', 'close']);
+			expect(simulation.requestLog).toEqual([]);
+		});
+
+		it('bounds the document close after a successful dispose', async () => {
+			vi.useFakeTimers();
+			try {
+				const { adapter, simulation } = createAdapterHarness({
+					onClose: () => new Promise(() => {}),
+				});
+
+				await adapter.initialize();
+
+				const disposePromise = adapter.dispose({ reason: 'idle' });
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				await expect(disposePromise).resolves.toEqual({ disposed: true });
+				expect(simulation.requestLog).toEqual(['initialize', 'dispose']);
+
+				// The lifecycle queue must be unblocked after the bounded close.
+				const secondDispose = adapter.dispose({ reason: 'idle' });
+				await vi.advanceTimersByTimeAsync(10_000);
+				await expect(secondDispose).resolves.toEqual({ disposed: true });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('resends engine.status once when the document survives a lost response', async () => {
+			const { adapter, simulation } = createAdapterHarness();
+
+			await adapter.initialize();
+			simulation.failNextDeliveryWith(RECEIVING_END_ERROR);
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'ready',
+				loadedModelIds: [],
+			});
+			expect(simulation.requestLog).toEqual(['initialize', 'status']);
 		});
 
 		it('bounds the repeated status discovery after a retryable failure', async () => {
