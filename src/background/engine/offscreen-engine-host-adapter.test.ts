@@ -1,0 +1,457 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createTransport } from '@/shared/transport/transport';
+import {
+	createAdapterChannel,
+	matchDeliveryFailureKind,
+} from '@/shared/transport/channels/adapter';
+import type { MessagingAdapter, RawRuntimeListener } from '@/shared/transport/channels/adapter';
+import type {
+	DeliveryFailureKind,
+	TransportChannel,
+	TransportChannelListener,
+} from '@/shared/transport/types';
+import { createOffscreenEngineHostAdapter } from './offscreen-engine-host-adapter';
+import type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-engine-host-adapter';
+
+const CHROME_DELIVERY_PATTERNS: ReadonlyArray<readonly [RegExp, DeliveryFailureKind]> = [
+	[/extension context invalidated/, 'context-invalidated'],
+	[/receiving end does not exist/, 'context-unavailable'],
+	[/message port closed/, 'response-channel-closed'],
+	[/message channel closed/, 'response-channel-closed'],
+];
+
+const RECEIVING_END_ERROR = 'Could not establish connection. Receiving end does not exist.';
+
+type OffscreenSimulation = {
+	channel: TransportChannel;
+	setDocumentPresent: (present: boolean) => void;
+	isDocumentPresent: () => boolean;
+	requestLog: string[];
+	failNextDeliveryWith: (message: string) => void;
+	hangNextRequest: () => void;
+};
+
+function createOffscreenSimulation(): OffscreenSimulation {
+	let backgroundListener: RawRuntimeListener | null = null;
+	let endpointListener: TransportChannelListener | null = null;
+	let endpointAlive = false;
+	let forcedDeliveryError: string | null = null;
+	let hanging = false;
+	let offscreenState: 'uninitialized' | 'ready' = 'uninitialized';
+	const requestLog: string[] = [];
+
+	function deliverToEndpoint(
+		message: unknown,
+		resolve: (value: unknown) => void,
+		reject: (cause: unknown) => void,
+	): void {
+		if (forcedDeliveryError) {
+			const cause = new Error(forcedDeliveryError);
+			forcedDeliveryError = null;
+			reject(cause);
+			return;
+		}
+
+		if (!endpointAlive) {
+			reject(new Error(RECEIVING_END_ERROR));
+			return;
+		}
+
+		queueMicrotask(() => {
+			if (!endpointAlive) {
+				reject(new Error(RECEIVING_END_ERROR));
+				return;
+			}
+
+			let settled = false;
+			const willRespond = endpointListener?.(message, (response) => {
+				if (settled) {
+					return;
+				}
+
+				settled = true;
+				resolve(response);
+			});
+
+			if (!willRespond && !settled) {
+				resolve(undefined);
+			}
+		});
+	}
+
+	const backgroundAdapter: MessagingAdapter = {
+		id: 'chrome',
+		sendMessage: (message) =>
+			new Promise((resolve, reject) => {
+				deliverToEndpoint(message, resolve, reject);
+			}),
+		addMessageListener: (listener) => {
+			backgroundListener = listener;
+
+			return () => {
+				backgroundListener = null;
+			};
+		},
+		classifyDeliveryError: (cause) => matchDeliveryFailureKind(cause, CHROME_DELIVERY_PATTERNS),
+	};
+
+	const endpointChannel: TransportChannel = {
+		send: (message) =>
+			new Promise((resolve) => {
+				queueMicrotask(() => {
+					if (!backgroundListener) {
+						resolve(undefined);
+						return;
+					}
+
+					let settled = false;
+					const willRespond = backgroundListener(message, undefined, (response) => {
+						if (settled) {
+							return;
+						}
+
+						settled = true;
+						resolve(response);
+					});
+
+					if (!willRespond && !settled) {
+						resolve(undefined);
+					}
+				});
+			}),
+		onMessage: (listener) => {
+			endpointListener = listener;
+
+			return () => {
+				endpointListener = null;
+			};
+		},
+	};
+
+	const offscreenTransport = createTransport(endpointChannel);
+
+	offscreenTransport.onRequest('engine.initialize', async () => {
+		requestLog.push('initialize');
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		offscreenState = 'ready';
+		return { initialized: true, loadedModelIds: [] };
+	});
+
+	offscreenTransport.onRequest('engine.dispose', async () => {
+		requestLog.push('dispose');
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		offscreenState = 'uninitialized';
+		return { disposed: true };
+	});
+
+	offscreenTransport.onRequest('engine.status', async () => {
+		requestLog.push('status');
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		return { status: offscreenState, loadedModelIds: [] };
+	});
+
+	return {
+		channel: createAdapterChannel(backgroundAdapter),
+		setDocumentPresent: (present) => {
+			endpointAlive = present;
+		},
+		isDocumentPresent: () => endpointAlive,
+		requestLog,
+		failNextDeliveryWith: (message) => {
+			forcedDeliveryError = message;
+		},
+		hangNextRequest: () => {
+			hanging = true;
+		},
+	};
+}
+
+function createAdapterHarness(
+	overrides: {
+		discovery?: Partial<EngineContextDiscovery>;
+		onCreate?: () => void | Promise<void>;
+		onClose?: () => void | Promise<void>;
+		simulation?: OffscreenSimulation;
+	} = {},
+) {
+	const simulation = overrides.simulation ?? createOffscreenSimulation();
+	const calls: string[] = [];
+
+	const offscreenApi: OffscreenDocumentApi = {
+		createDocument: async () => {
+			calls.push('create');
+			await (overrides.onCreate ?? (() => simulation.setDocumentPresent(true)))();
+		},
+		closeDocument: async () => {
+			calls.push('close');
+			await (overrides.onClose ?? (() => simulation.setDocumentPresent(false)))();
+		},
+	};
+
+	const defaultDiscovery: EngineContextDiscovery = {
+		getContexts: async () => (simulation.isDocumentPresent() ? [{}] : []),
+		matchAllClients: async () => (simulation.isDocumentPresent() ? [{ url: OFFSCREEN_URL }] : []),
+	};
+
+	const adapter = createOffscreenEngineHostAdapter({
+		channel: simulation.channel,
+		offscreenApi,
+		discovery: overrides.discovery ?? defaultDiscovery,
+		contextUrl: OFFSCREEN_URL,
+		recoveryPolicy: { maxAttempts: 2, initialDelayMs: 1, maxDelayMs: 1 },
+	});
+
+	return { adapter, simulation, calls };
+}
+
+const OFFSCREEN_URL = 'chrome-extension://test/offscreen.html';
+
+describe('createOffscreenEngineHostAdapter', () => {
+	describe('initialize', () => {
+		it('creates the offscreen document and forwards the request', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+
+			expect(calls).toEqual(['create']);
+		});
+
+		it('shares one creation between concurrent initialize calls', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			const [first, second] = await Promise.all([adapter.initialize(), adapter.initialize()]);
+
+			expect(first).toEqual({ initialized: true, loadedModelIds: [] });
+			expect(second).toEqual({ initialized: true, loadedModelIds: [] });
+			expect(calls).toEqual(['create']);
+		});
+
+		it('does not create a document when discovery finds one', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			await adapter.initialize();
+
+			expect(calls).toEqual(['create']);
+		});
+
+		it('falls back to clients.matchAll with an exact URL comparison', async () => {
+			const foreignUrl = createAdapterHarness({
+				discovery: {
+					getContexts: null,
+					matchAllClients: async () => [{ url: 'chrome-extension://test/popup.html' }],
+				},
+			});
+
+			await foreignUrl.adapter.initialize();
+			expect(foreignUrl.calls).toEqual(['create']);
+
+			const matchingUrl = createAdapterHarness({
+				discovery: {
+					getContexts: null,
+					matchAllClients: async () => [{ url: OFFSCREEN_URL }],
+				},
+			});
+			matchingUrl.simulation.setDocumentPresent(true);
+
+			await matchingUrl.adapter.initialize();
+			expect(matchingUrl.calls).toEqual([]);
+		});
+
+		it('recovers when the document disappears between discovery and the request', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			simulation.setDocumentPresent(true);
+			simulation.setDocumentPresent(false);
+			simulation.failNextDeliveryWith(RECEIVING_END_ERROR);
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+
+			expect(calls).toEqual(['create']);
+			expect(simulation.requestLog).toEqual(['initialize']);
+		});
+
+		it('retries creation after a failed createDocument attempt', async () => {
+			let createAttempts = 0;
+			const { adapter, simulation } = createAdapterHarness({
+				onCreate: () => {
+					createAttempts += 1;
+
+					if (createAttempts === 1) {
+						throw new Error('create failed');
+					}
+
+					simulation.setDocumentPresent(true);
+				},
+			});
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+			expect(createAttempts).toBe(2);
+		});
+
+		it('treats an already-exists error as success only when the document is found', async () => {
+			const alreadyCreated = createAdapterHarness({
+				onCreate: () => {
+					throw new Error('Requested document already exists.');
+				},
+			});
+			alreadyCreated.simulation.setDocumentPresent(true);
+
+			await expect(alreadyCreated.adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+
+			const trulyMissing = createAdapterHarness({
+				onCreate: () => {
+					throw new Error('Requested document already exists.');
+				},
+			});
+
+			await expect(trulyMissing.adapter.initialize()).rejects.toMatchObject({
+				code: 'TRANSPORT_ERROR',
+				retryable: true,
+			});
+		});
+
+		it('does not retry after a request timeout', async () => {
+			vi.useFakeTimers();
+			try {
+				const { adapter, simulation, calls } = createAdapterHarness();
+				simulation.hangNextRequest();
+
+				const initializePromise = adapter.initialize();
+				const rejection = expect(initializePromise).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+
+				await vi.advanceTimersByTimeAsync(60_000);
+				await rejection;
+
+				expect(calls).toEqual(['create']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	describe('getStatus', () => {
+		it('reports uninitialized without creating a document when none exists', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'uninitialized',
+				loadedModelIds: [],
+			});
+			expect(calls).toEqual([]);
+		});
+
+		it('reports the actual offscreen state after a background restart', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			expect(calls).toEqual(['create']);
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'ready',
+				loadedModelIds: [],
+			});
+		});
+
+		it('reports uninitialized when the document disappears before the status request', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			simulation.setDocumentPresent(false);
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'uninitialized',
+				loadedModelIds: [],
+			});
+			expect(calls).toEqual(['create']);
+		});
+	});
+
+	describe('dispose', () => {
+		it('returns disposed:true without creating a document when none exists', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await expect(adapter.dispose({ reason: 'idle' })).resolves.toEqual({ disposed: true });
+			expect(calls).toEqual([]);
+		});
+
+		it('disposes remotely and closes the document after the response', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			await adapter.dispose({ reason: 'idle' });
+
+			expect(simulation.requestLog).toEqual(['initialize', 'dispose']);
+			expect(calls).toEqual(['create', 'close']);
+		});
+
+		it('does not create a document for a repeated dispose', async () => {
+			const { adapter, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			await adapter.dispose({ reason: 'idle' });
+
+			await expect(adapter.dispose({ reason: 'idle' })).resolves.toEqual({ disposed: true });
+			expect(calls).toEqual(['create', 'close']);
+		});
+	});
+
+	describe('lifecycle races', () => {
+		it('executes dispose after a pending initialize in submission order', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			const initializePromise = adapter.initialize();
+			const disposePromise = adapter.dispose({ reason: 'reconfiguration' });
+			const reinitialize = adapter.initialize();
+
+			await initializePromise;
+			await disposePromise;
+
+			expect(simulation.requestLog).toEqual(['initialize', 'dispose']);
+			expect(calls).toEqual(['create', 'close']);
+
+			await reinitialize;
+			expect(simulation.requestLog).toEqual(['initialize', 'dispose', 'initialize']);
+			expect(calls).toEqual(['create', 'close', 'create']);
+		});
+	});
+
+	describe('destroy', () => {
+		it('rejects subsequent operations with ENGINE_DISPOSED', async () => {
+			const { adapter } = createAdapterHarness();
+
+			await adapter.destroy();
+
+			await expect(adapter.initialize()).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
+			await expect(adapter.dispose({})).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
+			await expect(adapter.getStatus()).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
+			await expect(adapter.destroy()).resolves.toBeUndefined();
+		});
+	});
+});

@@ -5,12 +5,13 @@ import type { MessageRouter } from './message-router';
 
 export type BackgroundController = {
 	start: () => void;
-	destroy: () => void;
+	destroy: () => Promise<void>;
 };
 
 export type BackgroundControllerOptions = {
 	channel?: TransportChannel;
 	registerHandlers?: (router: MessageRouter) => void;
+	onDestroy?: () => void | Promise<void>;
 };
 
 export function createBackgroundController(
@@ -35,9 +36,17 @@ export function createBackgroundController(
 		}
 	}
 
-	function destroy(): void {
-		router?.destroy();
+	async function destroy(): Promise<void> {
+		const currentRouter = router;
+
+		if (!currentRouter) {
+			return;
+		}
+
 		router = null;
+		currentRouter.destroy();
+
+		await options.onDestroy?.();
 	}
 
 	return {
