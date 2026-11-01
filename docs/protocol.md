@@ -696,7 +696,8 @@ type ErrorCode =
 `ENGINE_DISPOSED` reports requests rejected because the engine is being or has been disposed.
 `UNSUPPORTED_RUNTIME` reports a missing WebAssembly capability (including SIMD) required by the
 pinned engine build. `QUEUE_FULL` reports a translation request rejected because the worker's
-pending request queue has reached its configured capacity.
+pending request queue has reached its configured capacity. `RESOURCE_UNAVAILABLE` additionally
+reports a rejected model unload while the model is still referenced by active or queued work.
 
 ### 8.2. Error Propagation
 

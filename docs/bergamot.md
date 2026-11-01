@@ -688,6 +688,12 @@ are the alignment data available to the page translation pipeline. In runtimes w
 `mozIntGemm` WebAssembly extension (Chrome, Node) the build falls back to the JS int8 GEMM
 implementation; Firefox provides the optimized path.
 
+`INITIAL_MEMORY` (234 MB, Mozilla's value) is allocated up front; devices that cannot provide it
+fail engine initialization, which the worker reports as `ENGINE_INITIALIZATION_FAILED`. The
+artifact fetch script buffers each artifact in memory (compressed and decompressed copies exist
+transiently); with the current artifact set (≤ 32 MB per file) this is acceptable, and streaming
+extraction should be revisited if much larger models are pinned.
+
 ### 14.3. Worker Message Contract
 
 The Bergamot Worker communicates with EngineHost through internal messages that are deliberately
@@ -715,19 +721,27 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
   `trgvocab`. The set must include `model` and `lex` plus either `vocab` or both `srcvocab` and
   `trgvocab`. Quality estimation files are out of scope until the API for them is confirmed.
 
-### 14.4. Queue and Cancellation Semantics
+### 14.4. Queue, Unload, and Cancellation Semantics
 
 - The worker runs one active translation plus a bounded pending queue; overflow is rejected with
   `QUEUE_FULL`. Capacity, batch size, and input limits are configurable constants with
-  provisional defaults (`bergamot.md` §3.3).
+  provisional defaults and enforced upper bounds (`bergamot.md` §3.3).
 - `BlockingService.translate` is synchronous and blocks the worker's event loop while it runs.
   The queue therefore yields the event loop between batches; cancellation of the active request
   is cooperative and takes effect between batches. An in-flight WASM call cannot be interrupted.
 - Cancelling a queued request removes it before execution starts and rejects it with
   `REQUEST_CANCELLED`.
-- `dispose` rejects all queued and the active request with `ENGINE_DISPOSED`, releases models
-  (model first, then aligned buffers), deletes the `BlockingService`, and disposes the runtime.
-  Recovery afterwards requires a new Worker, which is EngineHost's responsibility (out of scope
-  of the worker itself).
-- Re-initialization is forbidden once the runtime reached `error` or `disposed` state; the worker
-  rejects repeated `init` requests.
+- `unloadModel` is rejected with `RESOURCE_UNAVAILABLE` while the model is referenced by an
+  active or queued translation; the caller retries after those translations finish. Because the
+  queue re-resolves the model from the registry for every batch, an unload can never leave an
+  in-flight request using freed WASM objects: after an unload the lookup simply fails.
+- Each batch result must match the number of input segments exactly; a mismatch rejects the
+  request with `TRANSLATION_FAILED` instead of producing a corrupted result array.
+- `dispose` — and the teardown triggered by a fatal runtime failure — follows the ordered
+  procedure: stop accepting new requests, settle or cancel active and pending translations,
+  release models (model first, then aligned buffers), delete the `BlockingService`, dispose the
+  runtime. Every step is attempted even if a previous one failed. A `dispose` request reports
+  failure (`INTERNAL_ERROR`) instead of a false success when any cleanup step failed.
+- Recovery afterwards requires a new Worker, which is EngineHost's responsibility (out of scope
+  of the worker itself). Re-initialization is forbidden once the runtime reached `error` or
+  `disposed` state; the worker rejects repeated `init` requests.
