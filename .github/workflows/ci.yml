@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck
         run: pnpm compile
 
+      - name: Test
+        run: pnpm test
+
       - name: Check formatting
         run: pnpm format:check
 
