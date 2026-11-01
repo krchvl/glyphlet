@@ -176,6 +176,7 @@ Deadline and timing:
 
 - The transport must be created, and its channel listener registered, synchronously during background context initialization (compatibility.md §4.1).
 - Each build target uses its own messaging adapter (`chrome` / `firefox`) behind the shared `MessagingAdapter` interface; application code only ever sees the `TransportChannel`.
+- Adapter channels accept an optional `isTrustedSender` predicate that filters incoming messages by the browser-provided sender before they reach the transport. Private channels (for example, the engine host bridge in the offscreen document, see `bergamot.md` §15.5) use it to accept only known senders; per-request authorization policy remains a separate concern.
 - The adapters cover platform messaging and delivery-failure classification. The remaining browser-adapter responsibilities from compatibility.md §4.3 (EngineHost context discovery, Offscreen Document management, reinitialization) are implemented by the engine host adapters (`src/background/engine/`, see `bergamot.md` §15); `MessagingAdapter` remains the extension point for the platform messaging half.
 
 ## 9. Test Coverage

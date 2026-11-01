@@ -21,8 +21,8 @@ The controller lifecycle contract:
 
 - `start()` creates the MessageRouter synchronously and is idempotent: calling it while running is a no-op — the router, its channel listener, and registered handlers are not duplicated.
 - `start()` is atomic: if handler registration fails, the created router is destroyed and the error propagates; the controller remains restartable.
-- `destroy()` is asynchronous, idempotent and safe to call before `start()`. It destroys the router and then awaits the `onDestroy` hook once; a second call performs no further work. A hook error propagates to the caller.
-- After `destroy()`, `start()` is allowed again and creates a fresh router.
+- `destroy()` is asynchronous, idempotent and safe to call before `start()`. It destroys the router and then awaits the `onDestroy` hook once; concurrent callers await the same cleanup, a later call performs no further work, and a hook error propagates to every caller. The hook fires only for a controller that is currently started.
+- After `destroy()`, `start()` is allowed again and creates a fresh router; the hook is re-armed for the next destroy. Services whose `destroy()` is terminal must therefore be created inside the `registerHandlers` closure, so every start receives fresh instances.
 
 The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
 

@@ -201,7 +201,7 @@ function createAdapterHarness(
 	};
 
 	const defaultDiscovery: EngineContextDiscovery = {
-		getContexts: async () => (simulation.isDocumentPresent() ? [{}] : []),
+		getContexts: async () => (simulation.isDocumentPresent() ? [{ url: OFFSCREEN_URL }] : []),
 		matchAllClients: async () => (simulation.isDocumentPresent() ? [{ url: OFFSCREEN_URL }] : []),
 	};
 
@@ -452,6 +452,106 @@ describe('createOffscreenEngineHostAdapter', () => {
 			await expect(adapter.dispose({})).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
 			await expect(adapter.getStatus()).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
 			await expect(adapter.destroy()).resolves.toBeUndefined();
+		});
+
+		it('stops operations that were queued before destroy once they reach execution', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+			simulation.hangNextRequest();
+
+			const first = adapter.initialize();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(calls).toEqual(['create']);
+
+			const second = adapter.initialize();
+			const destroyed = adapter.destroy();
+
+			await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+			await destroyed;
+
+			await expect(second).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
+			expect(calls).toEqual(['create']);
+			expect(simulation.requestLog).toEqual(['initialize']);
+		});
+	});
+
+	describe('context discovery', () => {
+		it('ignores offscreen documents with a different URL', async () => {
+			const { adapter, calls } = createAdapterHarness({
+				discovery: {
+					getContexts: async () => [{ url: 'chrome-extension://test/other.html' }],
+				},
+			});
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+
+			expect(calls).toEqual(['create']);
+		});
+
+		it('does not treat a foreign offscreen document as present for status', async () => {
+			const { adapter, calls } = createAdapterHarness({
+				discovery: {
+					getContexts: async () => [{ url: 'chrome-extension://test/other.html' }],
+				},
+			});
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'uninitialized',
+				loadedModelIds: [],
+			});
+			expect(calls).toEqual([]);
+		});
+	});
+
+	describe('timeout budgets', () => {
+		it('charges context preparation to the request deadline', async () => {
+			vi.useFakeTimers();
+			try {
+				const { adapter, simulation, calls } = createAdapterHarness({
+					discovery: {
+						getContexts: () =>
+							new Promise((resolve) => {
+								setTimeout(() => resolve([]), 10_000);
+							}),
+					},
+				});
+				simulation.hangNextRequest();
+
+				const initializePromise = adapter.initialize();
+				const rejection = expect(initializePromise).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+
+				await vi.advanceTimersByTimeAsync(60_000);
+				await rejection;
+
+				expect(calls).toEqual(['create']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('bounds the total status budget including discovery', async () => {
+			vi.useFakeTimers();
+			try {
+				const { adapter } = createAdapterHarness({
+					discovery: {
+						getContexts: () => new Promise(() => {}),
+					},
+				});
+
+				const statusPromise = adapter.getStatus();
+				const rejection = expect(statusPromise).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+
+				await vi.advanceTimersByTimeAsync(5_000);
+				await rejection;
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 });

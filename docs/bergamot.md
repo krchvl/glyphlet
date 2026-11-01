@@ -798,10 +798,12 @@ timeout is determined by the next `engine.status`.
 
 External deadlines are unchanged (`protocol.md` §10): `engine.initialize` 60 s, `engine.dispose`
 10 s, `engine.status` 5 s. Internal worker-command deadlines (`ENGINE_HOST_WORKER_TIMEOUTS_MS`)
-are counted from dequeue: `init` 45 s, graceful `dispose` 8 s. Together with offscreen-document
-preparation (≤ 10 s, enforced in the Chrome adapter) they stay below the external budgets, so a
-background-side timeout does not hide a still-initializing worker; the state it eventually
-reaches remains observable through `engine.status`.
+are counted from dequeue: `init` 45 s, graceful `dispose` 8 s. Offscreen-document preparation is
+capped at 10 s and charged to the same external budget: the Chrome adapter measures the elapsed
+preparation and passes the remaining time to the request send, so context preparation plus the
+command always fit inside one external deadline. Discovery for `engine.status` runs under the
+same total budget. A background-side timeout therefore does not hide a still-initializing
+worker; the state it eventually reaches remains observable through `engine.status`.
 
 ### 15.4. Failure Handling
 
@@ -834,17 +836,25 @@ an identity check against the active worker and never change the state of a newe
 The Chrome adapter creates the Offscreen Document lazily on the first `engine.initialize` with
 reason `WORKERS`; `engine.status` and `engine.dispose` never create it.
 
-- Discovery runs before every request: `runtime.getContexts()` on Chrome 116+, with a
-  `clients.matchAll()` fallback on Chrome 109–115 that compares the exact `/offscreen.html` URL
-  (`compatibility.md` §3.1).
+- Discovery runs before every request: `runtime.getContexts()` on Chrome 116+ with
+  `contextTypes: ['OFFSCREEN_DOCUMENT']` and `documentUrls: [url]`, plus a client-side URL
+  comparison; the `clients.matchAll()` fallback on Chrome 109–115 compares the exact
+  `/offscreen.html` URL (`compatibility.md` §3.1). A foreign offscreen document is never
+  mistaken for the engine host.
 - Document creation is single-flight; a creation conflict ("already exists") is accepted only
   after a successful re-discovery, and a failed creation attempt must not block later attempts.
 - Delivery recovery is restricted to retryable transport failures (`context-unavailable`,
-  `response-channel-closed`) and re-runs discovery and the request within the request deadline;
-  timeouts and unknown failures are never retried.
+  `response-channel-closed`) and re-runs discovery and the request within the remaining request
+  budget; timeouts and unknown failures are never retried.
 - After a confirmed dispose response, Background closes the document with
   `offscreen.closeDocument()`. The document outlives background service worker restarts, so the
   adapter re-discovers it instead of caching its existence.
+
+The offscreen bridge accepts runtime messages only from extension-internal senders: the
+browser-provided `sender.id` must match the extension and `sender.origin`/`sender.url` must
+belong to the extension's own origin. Content scripts and other extensions observe a missing
+response. This closes the broadcast-messaging side door into EngineHost; per-command
+authorization policy stays with the sender verification issue.
 
 ### 15.6. Firefox Hosting
 

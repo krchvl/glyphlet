@@ -18,11 +18,14 @@ export function createBackgroundController(
 	options: BackgroundControllerOptions = {},
 ): BackgroundController {
 	let router: MessageRouter | null = null;
+	let destroyPromise: Promise<void> | null = null;
 
 	function start(): void {
 		if (router) {
 			return;
 		}
+
+		destroyPromise = null;
 
 		const nextRouter = createMessageRouter({ channel: options.channel });
 		router = nextRouter;
@@ -36,17 +39,21 @@ export function createBackgroundController(
 		}
 	}
 
-	async function destroy(): Promise<void> {
-		const currentRouter = router;
+	function destroy(): Promise<void> {
+		if (!destroyPromise) {
+			const currentRouter = router;
+			router = null;
 
-		if (!currentRouter) {
-			return;
+			destroyPromise = (async () => {
+				currentRouter?.destroy();
+
+				if (currentRouter) {
+					await options.onDestroy?.();
+				}
+			})();
 		}
 
-		router = null;
-		currentRouter.destroy();
-
-		await options.onDestroy?.();
+		return destroyPromise;
 	}
 
 	return {

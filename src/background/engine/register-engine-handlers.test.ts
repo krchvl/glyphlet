@@ -126,4 +126,52 @@ describe('createEngineHandlerRegistration', () => {
 		await controller.destroy();
 		expect(destroyCalls).toBe(1);
 	});
+
+	it('awaits a single cleanup for concurrent destroy calls', async () => {
+		let destroyCalls = 0;
+		let releaseDestroy: (() => void) | null = null;
+		const destroyGate = new Promise<void>((resolve) => {
+			releaseDestroy = resolve;
+		});
+
+		const controller = createBackgroundController({
+			channel: createMemoryBus().connect(),
+			onDestroy: () => {
+				destroyCalls += 1;
+				return destroyGate;
+			},
+		});
+		controller.start();
+
+		const first = controller.destroy();
+		const second = controller.destroy();
+
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(destroyCalls).toBe(1);
+
+		releaseDestroy!();
+		await Promise.all([first, second]);
+
+		await controller.destroy();
+		expect(destroyCalls).toBe(1);
+	});
+
+	it('re-arms the onDestroy hook after a restart', async () => {
+		let destroyCalls = 0;
+		const controller = createBackgroundController({
+			channel: createMemoryBus().connect(),
+			onDestroy: () => {
+				destroyCalls += 1;
+			},
+		});
+
+		controller.start();
+		await controller.destroy();
+
+		controller.start();
+		await controller.destroy();
+
+		expect(destroyCalls).toBe(2);
+	});
 });

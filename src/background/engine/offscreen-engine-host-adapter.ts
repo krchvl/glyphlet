@@ -36,6 +36,7 @@ export type OffscreenEngineHostAdapterOptions = {
 	contextUrl?: string;
 	recoveryPolicy?: DeliveryRetryPolicy;
 	ensureContextBudgetMs?: number;
+	now?: () => number;
 };
 
 const OFFSCREEN_DOCUMENT_PATH = '/offscreen.html';
@@ -43,6 +44,7 @@ const OFFSCREEN_DOCUMENT_REASON = 'WORKERS';
 const OFFSCREEN_DOCUMENT_JUSTIFICATION =
 	'Hosts the local Bergamot translation Web Worker outside the extension service worker.';
 const ENSURE_CONTEXT_BUDGET_MS = 10_000;
+const ENGINE_STATUS_BUDGET_MS: number = DEFAULT_REQUEST_TIMEOUTS_MS['engine.status'] ?? 5_000;
 const DELIVERY_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxAttempts: 2,
 	initialDelayMs: 50,
@@ -54,14 +56,16 @@ export function createOffscreenEngineHostAdapter(
 ): EngineHostAdapter {
 	const contextUrl = options.contextUrl ?? browser.runtime.getURL(OFFSCREEN_DOCUMENT_PATH);
 	const offscreenApi = options.offscreenApi ?? resolveOffscreenApi();
-	const discovery = resolveDiscovery(options.discovery);
+	const discovery = resolveDiscovery(options.discovery, contextUrl);
 	const transport = createTransport(options.channel ?? createRuntimeChannel());
 	const recovery = createDeliveryRecovery(options.recoveryPolicy ?? DELIVERY_RETRY_POLICY);
 	const ensureContextBudgetMs = options.ensureContextBudgetMs ?? ENSURE_CONTEXT_BUDGET_MS;
+	const now = options.now ?? Date.now;
 
 	let destroyed = false;
 	let queueTail: Promise<void> = Promise.resolve();
 	let creationPromise: Promise<void> | null = null;
+	const inFlightOperations = new Set<AbortController>();
 
 	function initialize(): Promise<EngineInitializeResult> {
 		if (destroyed) {
@@ -70,12 +74,32 @@ export function createOffscreenEngineHostAdapter(
 
 		return enqueueOperation(() =>
 			recovery.run(
-				(timeoutMs) =>
-					withDeadline(
+				(timeoutMs) => {
+					const startedAt = now();
+					const remainingMs = budgetFrom(timeoutMs, startedAt);
+
+					return withDeadline(
 						ensureContext(),
-						ensureContextBudgetMs,
+						Math.min(ensureContextBudgetMs, remainingMs() ?? ensureContextBudgetMs),
 						'Offscreen document preparation',
-					).then(() => transport.send('engine.initialize', {}, { timeoutMs })),
+					).then(() => {
+						const controller = new AbortController();
+						inFlightOperations.add(controller);
+
+						return transport
+							.send(
+								'engine.initialize',
+								{},
+								{
+									timeoutMs: remainingMs(),
+									signal: controller.signal,
+								},
+							)
+							.finally(() => {
+								inFlightOperations.delete(controller);
+							});
+					});
+				},
 				{ timeoutMs: DEFAULT_REQUEST_TIMEOUTS_MS['engine.initialize'] },
 			),
 		);
@@ -89,11 +113,24 @@ export function createOffscreenEngineHostAdapter(
 		return enqueueOperation(() =>
 			recovery.run(
 				async (timeoutMs) => {
+					const startedAt = now();
+					const remainingMs = budgetFrom(timeoutMs, startedAt);
+
 					if (!(await locateExistingContext())) {
 						return { disposed: true };
 					}
 
-					const result = await transport.send('engine.dispose', payload, { timeoutMs });
+					const disposeController = new AbortController();
+					inFlightOperations.add(disposeController);
+
+					const result = await transport
+						.send('engine.dispose', payload, {
+							timeoutMs: remainingMs(),
+							signal: disposeController.signal,
+						})
+						.finally(() => {
+							inFlightOperations.delete(disposeController);
+						});
 					await closeDocumentQuietly();
 
 					return result;
@@ -108,18 +145,21 @@ export function createOffscreenEngineHostAdapter(
 			throw createDestroyedError();
 		}
 
-		if (!(await locateExistingContext())) {
+		const startedAt = now();
+		const remainingMs = budgetFrom(DEFAULT_REQUEST_TIMEOUTS_MS['engine.status'], startedAt);
+
+		const located = await withDeadline(
+			locateExistingContext(),
+			remainingMs() ?? ENGINE_STATUS_BUDGET_MS,
+			'Engine host context discovery',
+		);
+
+		if (!located) {
 			return { status: 'uninitialized', loadedModelIds: [] };
 		}
 
 		try {
-			return await transport.send(
-				'engine.status',
-				{},
-				{
-					timeoutMs: DEFAULT_REQUEST_TIMEOUTS_MS['engine.status'],
-				},
-			);
+			return await transport.send('engine.status', {}, { timeoutMs: remainingMs() });
 		} catch (error) {
 			if (isRetryableDeliveryFailure(error) && !(await locateExistingContext())) {
 				return { status: 'uninitialized', loadedModelIds: [] };
@@ -136,13 +176,27 @@ export function createOffscreenEngineHostAdapter(
 		}
 
 		destroyed = true;
+
+		for (const controller of inFlightOperations) {
+			controller.abort();
+		}
+
 		recovery.cancelAll();
 
 		await queueTail;
 	}
 
 	function enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
-		const result = queueTail.then(operation, operation);
+		const guarded = () => {
+			// Operations already queued before destroy() must not execute afterwards.
+			if (destroyed) {
+				throw createDestroyedError();
+			}
+
+			return operation();
+		};
+
+		const result = queueTail.then(guarded, guarded);
 		queueTail = result.then(
 			() => undefined,
 			() => undefined,
@@ -184,7 +238,7 @@ export function createOffscreenEngineHostAdapter(
 	async function locateExistingContext(): Promise<boolean> {
 		if (discovery.getContexts) {
 			const contexts = await discovery.getContexts();
-			return contexts.length > 0;
+			return contexts.some((context) => describeContextUrl(context) === contextUrl);
 		}
 
 		const clients = await discovery.matchAllClients();
@@ -221,6 +275,16 @@ export function createOffscreenEngineHostAdapter(
 		}
 	}
 
+	function budgetFrom(totalMs: number | null, startedAt: number): () => number | null {
+		return () => {
+			if (totalMs === null) {
+				return null;
+			}
+
+			return Math.max(totalMs - (now() - startedAt), 0);
+		};
+	}
+
 	return {
 		initialize,
 		dispose,
@@ -253,23 +317,28 @@ function resolveOffscreenApi(): OffscreenDocumentApi {
 
 function resolveDiscovery(
 	overrides: Partial<EngineContextDiscovery> | undefined,
+	contextUrl: string,
 ): EngineContextDiscovery {
 	return {
-		getContexts: resolveGetContexts(),
+		getContexts: resolveGetContexts(contextUrl),
 		matchAllClients: () => matchAllClients(),
 		...overrides,
 	};
 }
 
-function resolveGetContexts(): (() => Promise<unknown[]>) | null {
+function resolveGetContexts(contextUrl: string): (() => Promise<unknown[]>) | null {
 	const runtime = browser.runtime as {
-		getContexts?: (filter: { contextTypes: string[] }) => Promise<unknown[]>;
+		getContexts?: (filter: {
+			contextTypes: string[];
+			documentUrls?: string[];
+		}) => Promise<unknown[]>;
 	};
 
 	// runtime.getContexts() is only available on Chrome 116+; older targets fall
 	// back to clients.matchAll() (compatibility.md §3.1).
 	return typeof runtime.getContexts === 'function'
-		? () => runtime.getContexts!({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
+		? () =>
+				runtime.getContexts!({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [contextUrl] })
 		: null;
 }
 
@@ -287,6 +356,15 @@ async function matchAllClients(): Promise<Array<{ url: string }>> {
 	}
 
 	return scope.clients.matchAll({ includeUncontrolled: true, type: 'window' });
+}
+
+function describeContextUrl(context: unknown): string | null {
+	if (typeof context !== 'object' || context === null) {
+		return null;
+	}
+
+	const candidate = context as { url?: unknown };
+	return typeof candidate.url === 'string' ? candidate.url : null;
 }
 
 function isRetryableDeliveryFailure(error: unknown): boolean {
