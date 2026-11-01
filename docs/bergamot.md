@@ -714,11 +714,11 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
   worker: the sender's buffers become detached and must not be resent. A repeated `loadModel`
   with a registered `modelId` reuses the model without allocating; the caller contract is that a
   `modelId` identifies one immutable model revision. The worker verifies the language pair, the
-  model configuration, and the file roles and sizes on reuse, but not the file contents —
-  content identity is guaranteed by revision-specific ids from the model catalog. A mismatch
-  rejects the request with `INVALID_PAYLOAD`. Model files larger than 256 MB are rejected at
-  validation; authoritative per-model limits belong to the model catalog and the future
-  ModelManager. On failure the worker releases everything it allocated for that request.
+  model configuration, and the roles, sizes, and SHA-256 fingerprints of the file contents on
+  reuse. A mismatch rejects the request with `INVALID_PAYLOAD`. Model files larger than 256 MB
+  are rejected at validation; authoritative per-model limits belong to the model catalog and the
+  future ModelManager. On failure the worker releases everything it allocated for that request;
+  failures of individual rollback deletes are reported together with the original load error.
 - `translate` result: one entry per input segment with an explicit `index` correlation —
   `{ segments: [{ index, text, sentences: [{ source: { begin, end }, target: { begin, end } }] }] }`.
   Input/output correspondence must not rely on array order alone.
@@ -746,7 +746,11 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
   procedure: stop accepting new requests, settle or cancel active and pending translations,
   release models (model first, then aligned buffers), delete the `BlockingService`, dispose the
   runtime. Every step is attempted even if a previous one failed. A `dispose` request reports
-  failure (`INTERNAL_ERROR`) instead of a false success when any cleanup step failed.
+  failure (`INTERNAL_ERROR`) instead of a false success when any cleanup step failed. Teardown
+  runs exactly once per worker lifetime: concurrent dispose and fatal-failure paths share the
+  same cleanup promise. Model cleanup is best-effort per model and per resource; a registry entry
+  whose release failed stays registered, so a later `unloadModel` or `dispose` retries only the
+  resources that are still unreleased.
 - Recovery afterwards requires a new Worker, which is EngineHost's responsibility (out of scope
   of the worker itself). Re-initialization is forbidden once the runtime reached `error` or
   `disposed` state; the worker rejects repeated `init` requests.
