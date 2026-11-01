@@ -89,7 +89,11 @@ export function buildRevisionManifest(entry: {
 	modelFormatVersion: string;
 	files: readonly { role: ModelFileRole; sha256: string }[];
 }): ModelRevisionManifest {
-	const files = [...entry.files].sort((left, right) => left.role.localeCompare(right.role));
+	// Hashed input must not depend on the locale environment, so the fixed role set is
+	// ordered by Unicode code units.
+	const files = [...entry.files].sort((left, right) =>
+		left.role < right.role ? -1 : left.role > right.role ? 1 : 0,
+	);
 
 	return {
 		id: entry.id,
