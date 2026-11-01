@@ -51,48 +51,70 @@ A remote catalog may be introduced later, but it will require a separate metadat
 
 ### 2.2. Catalog Entry Structure
 
-The following example illustrates the proposed structure. It does not describe an actual model or its real artifacts:
+The implemented structure is defined in `src/models/types.ts`. The top level carries:
 
 ```json
 {
   "schemaVersion": 1,
-  "catalogVersion": "1",
-  "models": [
-    {
-      "id": "en-de",
-      "revision": "2026.10.1",
-      "name": "English to German",
-      "sourceLanguage": "en",
-      "targetLanguage": "de",
-      "architecture": "base",
-      "runtimeCompatibility": {
-        "bergamotApiVersion": "1.x",
-        "modelFormatVersion": 1
-      },
-      "files": [
-        {
-          "id": "weights",
-          "role": "model",
-          "sizeBytes": 12345678,
-          "sha256": "...",
-          "sources": [
-            {
-              "provider": "mozilla",
-              "url": "https://example.com/model.bin"
-            }
-          ]
-        }
-      ],
-      "license": {
-        "spdxId": "MPL-2.0",
-        "url": "https://example.com/license"
-      }
-    }
-  ]
+  "catalogPolicyVersion": "1",
+  "catalogVersion": "1791321468867",
+  "catalogDigest": "aabf…",
+  "provenance": {
+    "bucket": "main",
+    "collection": "translations-models-v2",
+    "attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+  },
+  "models": []
 }
 ```
 
-Actual filenames, roles, versions, checksums, and licenses must be derived from verified Mozilla metadata and model artifacts. This example does not define the Mozilla Model Registry format.
+- `catalogVersion` is the Remote Settings changeset timestamp: it identifies the upstream snapshot the catalog was generated from, not the result of the generation itself.
+- `catalogPolicyVersion` is bumped whenever the generation policy (selection, filters, compatibility mapping) changes.
+- `catalogDigest` is the SHA-256 of the canonical serialization of `{ schemaVersion, catalogPolicyVersion, models }`. It is recomputed and verified every time the catalog is loaded; a mismatch invalidates the catalog. Canonical serialization sorts object keys lexicographically, keeps the fixed model/file/source ordering, and hashes the UTF-8 encoding.
+
+Each model entry:
+
+```json
+{
+  "id": "en-de",
+  "revision": "…64 hex chars…",
+  "name": "English to German",
+  "sourceLanguage": "en",
+  "targetLanguage": "de",
+  "architecture": "base-memory",
+  "upstreamVersion": "3.0",
+  "runtimeCompatibility": {
+    "modelFormatVersion": "3.0"
+  },
+  "files": [
+    {
+      "id": "model.ende.intgemm.alphas.bin",
+      "role": "model",
+      "sizeBytes": 31561787,
+      "sha256": "…decompressed…",
+      "sources": [
+        {
+          "provider": "mozilla",
+          "url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/….zst",
+          "sizeBytes": 22085725,
+          "sha256": "…compressed…",
+          "encoding": "zstd"
+        }
+      ],
+      "provenance": {
+        "recordId": "4e0e076d-…",
+        "lastModified": 1758912286082
+      }
+    }
+  ],
+  "license": {
+    "spdxId": "MPL-2.0",
+    "url": "https://www.mozilla.org/MPL/2.0/"
+  }
+}
+```
+
+`sizeBytes` and `sha256` on the file entry describe the decompressed artifact (the bytes installed and handed to the runtime); `sizeBytes` and `sha256` on a source describe that source's downloadable artifact. `encoding` is per source so a future mirror may package the same decompressed file differently. `bergamotApiVersion` was dropped from `runtimeCompatibility`: Remote Settings records do not carry such a version, and pretending otherwise would imply a machine check that does not exist.
 
 ### 2.3. Model Metadata
 
@@ -100,13 +122,14 @@ The main model fields are:
 
 | Field | Purpose |
 |---|---|
-| `id` | Stable model identifier |
-| `revision` | Immutable version of the model artifact set |
+| `id` | Stable model identifier (`sourceLanguage-targetLanguage`) |
+| `revision` | Immutable identity of the model configuration (see below) |
 | `name` | Display name |
 | `sourceLanguage` | Source language |
 | `targetLanguage` | Target language |
 | `architecture` | Model variant |
-| `runtimeCompatibility` | Bergamot runtime and model format compatibility |
+| `upstreamVersion` | Mozilla publication version, kept as provenance |
+| `runtimeCompatibility` | Model format compatibility with the pinned runtime |
 | `files` | Required files and their metadata |
 | `license` | License and terms URL |
 
@@ -114,11 +137,14 @@ Each file entry defines:
 
 - a unique `id` within the model;
 - `role`, describing the file's purpose;
-- `sizeBytes`, the expected file size;
-- `sha256`, the expected checksum;
-- one or more allowed download sources.
+- `sizeBytes`, the decompressed file size;
+- `sha256`, the decompressed checksum;
+- one or more allowed download sources in priority order;
+- `provenance` with the Remote Settings record id and `last_modified` for audit.
 
-Additional parameters, such as memory alignment requirements, must only be included when confirmed by the documentation for the specific model and Bergamot binding in use.
+The `revision` is the SHA-256 of the model identity manifest: `{ id, sourceLanguage, targetLanguage, architecture, modelFormatVersion, files: [{ role, sha256 }] }`. It covers every piece of metadata that changes how the runtime interprets the model, so a changed architecture or format version produces a new revision even when the file bytes are unchanged. Upstream publication metadata, download URLs, and source encoding are excluded on purpose: they do not alter the installed artifact or its interpretation. The revision is what `isModelInstalled({ modelId, revision })` must be checked against — an installation of an older revision does not satisfy the current catalog.
+
+Additional parameters, such as memory alignment requirements, are not stored in the catalog: alignments are derived from the file role per the pinned engine documentation (`bergamot.md` §14.2).
 
 ### 2.4. Model File Structure
 
@@ -127,6 +153,26 @@ A Bergamot model may consist of multiple files. Depending on the artifact set, t
 The catalog describes the actual file set of each model. It must not assume a fixed number of files or an identical structure across all model architectures.
 
 If multiple models genuinely share a physical artifact, the storage layer may support shared file references. This is an implementation capability, not an assumption that the initial Mozilla model set necessarily contains shared files.
+
+### 2.5. Catalog Generation Policy
+
+The catalog is generated by `scripts/model-catalog/fetch-model-catalog.mjs` from Mozilla Remote Settings and committed as `src/models/catalog.json`. The builder (`scripts/model-catalog/builder.mjs`) is a validator and assembler, not a JSON mapper, because Remote Settings stores one record per file, not per model.
+
+Snapshot freshness: the collection timestamp is read from the monitor changes collection, then the full changeset is requested with `_expected` set to that timestamp (cache busting — it is not a content version and must not be substituted with the current time), without `_since`, and with an identifying `User-Agent`. Tombstoned records (`deleted: true`) are excluded.
+
+Grouping: eligible records are grouped by `(sourceLanguage, targetLanguage, architecture, version, filter_expression)`. A group must contain no duplicate roles, no duplicate file ids, and must form a complete model: `model` and `lex` plus either a shared `vocab` or both `srcvocab` and `trgvocab`. Attachment metadata (`mimetype: application/zstd`, relative `location`, `hash`, `size`) and the decompressed digests are validated for every record.
+
+Policies applied before grouping:
+
+- `filter_expression` — only the literal empty string is accepted. A missing or `null` expression is not equivalent to an allowed empty one and is excluded with a warning. Non-empty expressions (channel/platform eligibility, e.g. Android-only models) are excluded because no JEXL engine is implemented in the MVP; the excluded records are logged, never silently dropped. Records with different expressions are never merged into one model.
+- Upstream versions — `record.version` is Mozilla's publication version and must not be implicitly equated with the Bergamot model format. The explicit `MODEL_FORMAT_POLICY` maps accepted publication versions to `runtimeCompatibility.modelFormatVersion`; currently `3.0 → 3.0`, with the verification basis recorded in the builder (the pinned Bergamot v0.6.0 runtime was verified by real loading of upstream version 3.0 models in both bundled architectures). Other versions are excluded with a warning until verified.
+- GEMM compatibility — model weights must match `*.intgemm.alphas.bin`, which corresponds to the pinned worker configuration (`gemm-precision: int8shiftAlphaAll`). `intgemm8` weights require `int8shiftAll` and are a generation error; otherwise a formally valid catalog entry would fail at load time.
+- Roles — `qualityModel` records are known but not supported by the worker contract and are skipped with a warning; an unknown role is a generation error. Nothing enters the catalog silently.
+- Architecture selection — `MODEL_SELECTION` explicitly lists the allowed architecture(s) per direction (`en↔es`, `en↔de`, `en↔fr`, `en↔uk` in `base-memory`; `uk-en` in `tiny`, matching upstream). Zero candidates or more than one candidate group for a configured direction is a generation error, never an arbitrary pick. The matrix must be verified against the live collection (`fetch-model-catalog.mjs --list`) before generating.
+
+Determinism: output is canonically serialized (sorted keys, fixed ordering), so regenerating from the same snapshot and policy is byte-identical; `catalogDigest` covers both the models and the policy version. The Node builder and the TypeScript runtime digest implementations are cross-checked by tests.
+
+Licensing: Remote Settings records do not carry license metadata. MPL-2.0 for the released gen 3.x weights was confirmed by Mozilla maintainers (`mozilla/translations` README; documentation fix PR #1454), and the catalog stores the license text URL. Review remains a per-model obligation when extending the catalog.
 
 ## 3. Model Identity and Versioning
 
@@ -182,16 +228,24 @@ Bergamot must not be assumed to perform pivot translation automatically. Glyphle
 
 ### 4.4. Route Selection and Model Availability
 
-RoutePlanner considers:
+Route resolution is layered so that catalog support, storage availability, and runtime loading remain independent states (§1.2):
 
-- whether the model exists in the catalog;
-- runtime compatibility;
-- availability and integrity of all required files;
-- whether the model can be loaded into the runtime.
+- The catalog-level resolver (`resolveRouteCandidates`) considers whether a route exists in the catalog and passes the runtime compatibility filter. It does not consult installation state and does not download models; it returns ordered candidates (direct first, pivots in a deterministic order) with the models in execution order.
+- The availability layer (`selectInstalledRoute`) picks the first candidate whose models are all installed at exactly the catalog revision, with all files verified. Returning no installed route is not the same as an unsupported pair: the direction is supported but requires a download. ModelManager checks the returned models' availability and initiates downloads when necessary.
 
-RoutePlanner does not download models. It returns the selected route and required model identifiers. ModelManager checks their availability and initiates downloads when necessary.
+A `pivot` candidate means the route is planned in the catalog; it does not mean the engine can execute it today. Pivot execution arrives with the model management layer (issues #44–46); the worker currently accepts exactly one `modelIds` entry. Consumers must not hand a two-model candidate to the worker before that layer exists.
 
-If neither a direct nor a pivot route is available, Glyphlet reports that the requested language pair is not currently supported.
+If neither a direct nor a pivot route is available for a pair, the resolver reports the pair as unsupported, and Glyphlet reports that the requested language pair is not currently supported.
+
+### 4.5. Language Normalization and Identity Pairs
+
+Requested language tags are resolved to catalog languages by an explicit policy implemented in `src/models/language.ts`:
+
+1. Canonicalize the BCP 47 tag (Unicode-canonical form, lowercased for comparison). Malformed tags resolve to nothing instead of raising errors.
+2. Exact match against the catalog's language set.
+3. Fallback to the primary subtag, but only when that primary language itself exists in the catalog (`pt-BR` resolves to `pt`; `zh-Hans` does not resolve when the catalog only contains `zh-Hant`).
+
+Canonicalization and catalog matching are separate operations; variants are never treated as interchangeable outside this explicit resolution. The resolved language pair is what downstream consumers (dictionary selection, caching keys) must use. Resolving a locale to the same language as the target (`en-US` → `en`, target `en`) is an identity pair: no model lookup happens and no translation is performed.
 
 ## 5. Model Distribution and Sources
 
@@ -622,9 +676,9 @@ These states belong to EngineHost and Bergamot Worker and must not replace the i
 | Bundled models | Not included by default |
 | User acquisition | Manual popup download and on-demand download after confirmation |
 | Model identity | Directional language pair |
-| Versioning | Immutable revision |
-| Compatibility | Explicit Bergamot API and model format compatibility |
-| Routing | Direct route preferred; one pivot allowed |
+| Versioning | Immutable revision (identity manifest hash) |
+| Compatibility | Explicit model format compatibility mapped by generation policy |
+| Routing | Direct route preferred; one pivot allowed; catalog resolution separate from installed filtering |
 | Storage | IndexedDB |
 | Download staging | Streamed chunks |
 | Runtime loading | Determined by the actual Bergamot WASM binding |
