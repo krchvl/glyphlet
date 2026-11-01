@@ -24,6 +24,8 @@ function enable(element: HTMLButtonElement | HTMLInputElement): void {
 	element.disabled = false;
 }
 
+const REQUEST_TIMEOUT_MS = 120_000;
+
 let worker: Worker | null = null;
 const pending = new Map<string, PendingRequest>();
 
@@ -78,7 +80,20 @@ function sendRequest(
 	transfer: Transferable[] = [],
 ): Promise<Extract<WorkerOutboundMessage, { type: 'response' }>> {
 	return new Promise((resolve, reject) => {
-		pending.set(requestId, { resolve, reject });
+		const timeout = setTimeout(() => {
+			pending.delete(requestId);
+			reject(new Error(`${type} timed out after ${REQUEST_TIMEOUT_MS} ms`));
+		}, REQUEST_TIMEOUT_MS);
+		pending.set(requestId, {
+			resolve: (message) => {
+				clearTimeout(timeout);
+				resolve(message);
+			},
+			reject: (error) => {
+				clearTimeout(timeout);
+				reject(error);
+			},
+		});
 		getWorker().postMessage({ type, requestId, payload }, transfer);
 	});
 }
