@@ -57,15 +57,11 @@ function createModelTrio(overrides: Record<string, unknown> = {}): Record<string
 	];
 }
 
-function buildCatalog(
-	records: Record<string, unknown>[],
-	selection: Record<string, string[]> = { 'en-es': ['base-memory'] },
-) {
+function buildCatalog(records: Record<string, unknown>[]) {
 	return buildModelCatalog({
 		records,
 		attachmentBaseUrl: ATTACHMENT_BASE_URL,
 		snapshotTimestamp: SNAPSHOT_TIMESTAMP,
-		selection,
 	});
 }
 
@@ -135,7 +131,6 @@ describe('builder', () => {
 			records: createModelTrio(),
 			attachmentBaseUrl: 'https://firefox-settings-attachments.cdn.mozilla.net',
 			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
-			selection: { 'en-es': ['base-memory'] },
 		});
 
 		expect(catalog['provenance']).toMatchObject({ attachmentBaseUrl: `${ATTACHMENT_BASE_URL}` });
@@ -150,8 +145,8 @@ describe('builder', () => {
 			})),
 		];
 
-		const first = buildCatalog(records, { 'en-es': ['base-memory'], 'en-de': ['base-memory'] });
-		const second = buildCatalog(records, { 'en-es': ['base-memory'], 'en-de': ['base-memory'] });
+		const first = buildCatalog(records);
+		const second = buildCatalog(records);
 
 		expect(JSON.stringify(first)).toBe(JSON.stringify(second));
 		expect((first['models'] as Record<string, unknown>[]).map((model) => model['id'])).toEqual([
@@ -194,7 +189,7 @@ describe('builder', () => {
 			filter_expression: undefined,
 		}));
 
-		expect(() => buildCatalog(missing)).toThrow(/no candidate for 'en-es'/);
+		expect(() => buildCatalog(missing)).toThrow(/No compatible models were discovered/);
 	});
 
 	it('excludes tombstone records', () => {
@@ -208,7 +203,7 @@ describe('builder', () => {
 	it('excludes upstream versions outside MODEL_FORMAT_POLICY', () => {
 		const records = createModelTrio().map((record) => ({ ...record, version: '3.1' }));
 
-		expect(() => buildCatalog(records)).toThrow(/no candidate for 'en-es'/);
+		expect(() => buildCatalog(records)).toThrow(/No compatible models were discovered/);
 	});
 
 	it('keeps a pair with two upstream versions when only one is covered by the policy', () => {
@@ -261,7 +256,6 @@ describe('builder', () => {
 			records,
 			attachmentBaseUrl: ATTACHMENT_BASE_URL,
 			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
-			selection: { 'en-es': ['base-memory'] },
 			log: (message) => log.push(message),
 		});
 
@@ -343,30 +337,61 @@ describe('builder', () => {
 		expect(() => buildCatalog(records)).toThrow(/relative path/);
 	});
 
-	it('fails when a selected direction has no candidate', () => {
-		expect(() => buildCatalog(createModelTrio(), { 'fr-en': ['base-memory'] })).toThrow(
-			/no candidate for 'fr-en'/,
-		);
+	it('discovers every eligible direction without a fixed language list', () => {
+		const records = [
+			...createModelTrio(),
+			...createModelTrio({ sourceLanguage: 'fr', targetLanguage: 'en' }).map((record) => ({
+				...record,
+				name: String(record['name']).replace('enes', 'fren'),
+			})),
+		];
+
+		const catalog = buildCatalog(records);
+
+		expect((catalog['models'] as Record<string, unknown>[]).map((model) => model['id'])).toEqual([
+			'en-es',
+			'fr-en',
+		]);
 	});
 
-	it('fails when a selected direction matches several candidate groups', () => {
+	it('keeps one entry per direction and prefers the higher-quality architecture', () => {
 		const records = [...createModelTrio(), ...createModelTrio({ architecture: 'tiny' })];
+		const log: string[] = [];
 
-		expect(() => buildCatalog(records, { 'en-es': ['base-memory', 'tiny'] })).toThrow(
-			/ambiguous candidates/,
-		);
+		const catalog = buildModelCatalog({
+			records,
+			attachmentBaseUrl: ATTACHMENT_BASE_URL,
+			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
+			log: (message) => log.push(message),
+		});
+
+		const models = catalog['models'] as Record<string, unknown>[];
+		expect(models).toHaveLength(1);
+		expect(models[0]!['architecture']).toBe('base-memory');
+		expect(log.some((message) => message.includes("preferring 'base-memory'"))).toBe(true);
 	});
 
-	it('reports upstream alternatives when the selected architecture is absent', () => {
-		try {
-			buildCatalog(createModelTrio(), { 'en-es': ['tiny'] });
-			expect.unreachable('expected CatalogGenerationError');
-		} catch (error) {
-			expect(error).toBeInstanceOf(CatalogGenerationError);
-			expect((error as CatalogGenerationError).reasons.join('\n')).toContain(
-				'available upstream: base-memory v3.0',
-			);
-		}
+	it('excludes architectures without a verification basis', () => {
+		const records = [
+			...createModelTrio(),
+			...createModelTrio({ sourceLanguage: 'en', targetLanguage: 'de', architecture: 'base' }).map(
+				(record) => ({ ...record, name: String(record['name']).replace('enes', 'ende') }),
+			),
+		];
+		const log: string[] = [];
+
+		const catalog = buildModelCatalog({
+			records,
+			attachmentBaseUrl: ATTACHMENT_BASE_URL,
+			snapshotTimestamp: SNAPSHOT_TIMESTAMP,
+			log: (message) => log.push(message),
+		});
+
+		const models = catalog['models'] as Record<string, unknown>[];
+		expect(models.map((model) => model['id'])).toEqual(['en-es']);
+		expect(log.some((message) => message.includes("architecture 'base' is not verified"))).toBe(
+			true,
+		);
 	});
 
 	it('summarizes groups with their policy disposition', () => {

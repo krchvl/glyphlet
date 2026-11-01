@@ -6,7 +6,7 @@ export declare const MODEL_FORMAT_POLICY: {
 	upstreamVersionToModelFormat: Record<string, string>;
 };
 
-export declare const MODEL_SELECTION: Record<string, string[]>;
+export declare const ARCHITECTURE_PREFERENCE: string[];
 
 export declare const SUPPORTED_MODEL_ROLES: string[];
 
@@ -47,7 +47,6 @@ export declare type BuildModelCatalogOptions = {
 	records: unknown[];
 	attachmentBaseUrl: string;
 	snapshotTimestamp: number;
-	selection?: Record<string, string[]>;
 	log?: (message: string) => void;
 };
 

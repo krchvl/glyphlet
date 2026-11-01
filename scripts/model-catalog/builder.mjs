@@ -21,16 +21,13 @@ export const MODEL_FORMAT_POLICY = {
 };
 
 // Verify against the live collection (`fetch-model-catalog.mjs --list`) before generating.
-export const MODEL_SELECTION = {
-	'en-es': ['base-memory'],
-	'es-en': ['base-memory'],
-	'en-de': ['base-memory'],
-	'de-en': ['base-memory'],
-	'en-fr': ['base-memory'],
-	'fr-en': ['base-memory'],
-	'en-uk': ['base-memory'],
-	'uk-en': ['tiny'],
-};
+// Architectures verified with the pinned v0.6.0 runtime (both are executed in the
+// engine-worker integration suite). Every compatible direction is discovered
+// automatically; no fixed language list exists. When a direction offers several accepted
+// architectures, one entry per directional pair is kept, preferring base-memory quality.
+// Directions offered only in unverified architectures are excluded with a warning until
+// verified, exactly like unverified upstream versions.
+export const ARCHITECTURE_PREFERENCE = ['base-memory', 'tiny'];
 
 // Roles of the Bergamot worker contract (src/engine/protocol.ts MODEL_FILE_ROLES);
 // qualityModel exists upstream but the worker does not accept it.
@@ -156,7 +153,6 @@ export function buildModelCatalog({
 	records,
 	attachmentBaseUrl,
 	snapshotTimestamp,
-	selection = MODEL_SELECTION,
 	log = () => {},
 }) {
 	const attachmentBase = validateAttachmentBaseUrl(attachmentBaseUrl);
@@ -183,7 +179,7 @@ export function buildModelCatalog({
 		validateGroup(group);
 	}
 
-	const models = buildSelectedModels(groups, selection, attachmentBase);
+	const models = buildSelectedModels(groups, attachmentBase, log);
 	models.sort((left, right) => compareCodeUnits(left.id, right.id));
 
 	return assembleCatalog(models, attachmentBase, snapshotTimestamp, exclusionReasons);
@@ -325,9 +321,14 @@ function groupEligibleRecords(records) {
 	const groups = new Map();
 
 	for (const record of records) {
+		// Catalog language codes are canonical lowercase (matching the runtime language
+		// policy); upstream records may carry mixed case like 'zh-Hans'.
+		const sourceLanguage = record.sourceLanguage.toLowerCase();
+		const targetLanguage = record.targetLanguage.toLowerCase();
+
 		const key = [
-			record.sourceLanguage,
-			record.targetLanguage,
+			sourceLanguage,
+			targetLanguage,
 			record.architecture,
 			record.version,
 			record.filter_expression,
@@ -336,8 +337,8 @@ function groupEligibleRecords(records) {
 		if (!groups.has(key)) {
 			groups.set(key, {
 				key,
-				sourceLanguage: record.sourceLanguage,
-				targetLanguage: record.targetLanguage,
+				sourceLanguage,
+				targetLanguage,
 				architecture: record.architecture,
 				version: record.version,
 				filterExpression: record.filter_expression,
@@ -412,7 +413,7 @@ function validateModelWeightsFilename(group) {
 	}
 }
 
-function buildSelectedModels(groups, selection, attachmentBase) {
+function buildSelectedModels(groups, attachmentBase, log) {
 	const groupsByDirection = new Map();
 
 	for (const group of groups.values()) {
@@ -425,42 +426,36 @@ function buildSelectedModels(groups, selection, attachmentBase) {
 	}
 
 	const models = [];
-	const problems = [];
 
-	for (const [direction, allowedArchitectures] of Object.entries(selection)) {
-		const directionGroups = groupsByDirection.get(direction) ?? [];
-		const candidates = directionGroups.filter((group) =>
-			allowedArchitectures.includes(group.architecture),
-		);
-
-		if (candidates.length === 0) {
-			const available = directionGroups
-				.map((group) => `${group.architecture} v${group.version}`)
-				.join(', ');
-
-			problems.push(
-				`no candidate for '${direction}' with architecture(s) [${allowedArchitectures.join(', ')}]` +
-					(available.length > 0
-						? `; available upstream: ${available}`
-						: '; nothing available upstream'),
+	// Auto-discovery: every direction with a group that passes all compatibility gates
+	// gets an entry. One entry per directional pair, preferring the highest-quality
+	// verified architecture.
+	for (const [direction, directionGroups] of groupsByDirection) {
+		const accepted = directionGroups
+			.filter((group) => ARCHITECTURE_PREFERENCE.includes(group.architecture))
+			.sort(
+				(left, right) =>
+					ARCHITECTURE_PREFERENCE.indexOf(left.architecture) -
+					ARCHITECTURE_PREFERENCE.indexOf(right.architecture),
 			);
 
-			continue;
+		for (const group of directionGroups) {
+			if (!ARCHITECTURE_PREFERENCE.includes(group.architecture)) {
+				log(
+					`excluded ${describeRecord(group.records[0])}: architecture ` +
+						`'${group.architecture}' is not verified with the pinned runtime`,
+				);
+			} else if (group !== accepted[0]) {
+				log(
+					`skipped ${describeRecord(group.records[0])}: preferring ` +
+						`'${accepted[0].architecture}' for '${direction}'`,
+				);
+			}
 		}
 
-		if (candidates.length > 1) {
-			problems.push(
-				`ambiguous candidates for '${direction}': ${candidates.map((group) => group.key).join(', ')}`,
-			);
-
-			continue;
+		if (accepted.length > 0) {
+			models.push(buildModelEntry(accepted[0], attachmentBase));
 		}
-
-		models.push(buildModelEntry(candidates[0], attachmentBase));
-	}
-
-	if (problems.length > 0) {
-		throw new CatalogGenerationError('Model selection failed.', problems);
 	}
 
 	return models;
@@ -536,7 +531,8 @@ function assembleCatalog(models, attachmentBase, snapshotTimestamp, exclusionRea
 
 	if (models.length === 0) {
 		throw new CatalogGenerationError(
-			'The selection produced no models. Check MODEL_SELECTION against the upstream collection.',
+			'No compatible models were discovered; the upstream snapshot may have changed. ' +
+				'Check the exclusions against MODEL_FORMAT_POLICY and ARCHITECTURE_PREFERENCE.',
 			exclusionReasons,
 		);
 	}
