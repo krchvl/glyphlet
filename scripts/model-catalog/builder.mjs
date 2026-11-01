@@ -66,13 +66,18 @@ export function canonicalJson(value) {
 	return serializeCanonical(value);
 }
 
+// Unicode code unit order so canonical output cannot depend on the locale/ICU environment.
+export function compareCodeUnits(left, right) {
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function serializeCanonical(value) {
 	if (Array.isArray(value)) {
 		return `[${value.map(serializeCanonical).join(',')}]`;
 	}
 
 	if (typeof value === 'object' && value !== null) {
-		const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
+		const entries = Object.entries(value).sort(([left], [right]) => compareCodeUnits(left, right));
 		const parts = entries.map(
 			([key, entryValue]) => `${JSON.stringify(key)}:${serializeCanonical(entryValue)}`,
 		);
@@ -128,12 +133,16 @@ export function summarizeGroups(records) {
 
 		if (record.deleted === true) {
 			group.disposition = 'deleted';
-		} else if (group.disposition === 'ok') {
-			const disposition = classifyRecordDisposition(record);
 
-			if (disposition.action === 'skip') {
-				group.disposition = `excluded: ${disposition.reason}`;
-			}
+			continue;
+		}
+
+		const disposition = classifyRecordDisposition(record);
+
+		if (disposition.action === 'error') {
+			group.disposition = `error: ${disposition.reason}`;
+		} else if (disposition.action === 'skip' && group.disposition === 'ok') {
+			group.disposition = `excluded: ${disposition.reason}`;
 		}
 	}
 
@@ -175,7 +184,7 @@ export function buildModelCatalog({
 	}
 
 	const models = buildSelectedModels(groups, selection, attachmentBase);
-	models.sort((left, right) => left.id.localeCompare(right.id));
+	models.sort((left, right) => compareCodeUnits(left.id, right.id));
 
 	return assembleCatalog(models, attachmentBase, snapshotTimestamp, exclusionReasons);
 }
@@ -249,9 +258,9 @@ function classifyRecord(record) {
 
 	validateAttachment(record);
 
-	if (typeof record.last_modified !== 'number' || !Number.isSafeInteger(record.last_modified)) {
+	if (!isPositiveSafeInteger(record.last_modified)) {
 		throw new CatalogGenerationError(
-			`${describeRecord(record)}: 'last_modified' must be a safe integer.`,
+			`${describeRecord(record)}: 'last_modified' must be a positive safe integer.`,
 		);
 	}
 
@@ -459,7 +468,7 @@ function buildSelectedModels(groups, selection, attachmentBase) {
 
 function buildModelEntry(group, attachmentBase) {
 	const sortedRecords = [...group.records].sort((left, right) =>
-		left.fileType.localeCompare(right.fileType),
+		compareCodeUnits(left.fileType, right.fileType),
 	);
 	const files = sortedRecords.map((record) => buildFileEntry(record, attachmentBase));
 

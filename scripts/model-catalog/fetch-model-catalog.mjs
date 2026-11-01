@@ -20,8 +20,17 @@ async function main() {
 	const userAgent = await buildUserAgent();
 
 	const attachmentBaseUrl = await fetchAttachmentBaseUrl(userAgent);
-	const snapshotTimestamp = await fetchCollectionTimestamp(userAgent);
-	const changeset = await fetchChangeset(snapshotTimestamp, userAgent);
+	const expectedTimestamp = await fetchCollectionTimestamp(userAgent);
+	const changeset = await fetchChangeset(expectedTimestamp, userAgent);
+
+	// catalogVersion identifies the records in the fetched snapshot, so it comes from the
+	// changeset response; the monitor timestamp only chose the cache-busting _expected.
+	const snapshotTimestamp = changeset.timestamp;
+	if (!Number.isSafeInteger(snapshotTimestamp) || snapshotTimestamp <= 0) {
+		throw new Error(
+			`Changeset timestamp must be a positive safe integer (got ${snapshotTimestamp}).`,
+		);
+	}
 
 	if (listOnly) {
 		printGroupSummary(changeset.changes);

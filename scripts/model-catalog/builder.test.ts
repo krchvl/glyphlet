@@ -162,6 +162,9 @@ describe('builder', () => {
 
 	it('canonically orders object keys', () => {
 		expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
+
+		// Unicode code units, not locale collation: 'A' (0x41) precedes 'a' (0x61).
+		expect(canonicalJson({ a: 1, A: 2 })).toBe('{"A":2,"a":1}');
 	});
 
 	it('excludes records with a non-empty filter_expression', () => {
@@ -385,5 +388,18 @@ describe('builder', () => {
 			disposition: 'ok',
 		});
 		expect(summary[1]?.disposition).toContain('filter_expression');
+	});
+
+	it('reports classification errors instead of marking a group as ok', () => {
+		const records = [
+			...createModelTrio(),
+			createRecord({ id: 'record-telemetry', fileType: 'telemetry' }),
+		];
+
+		const summary = summarizeGroups(records);
+
+		expect(summary).toHaveLength(1);
+		expect(summary[0]?.disposition).toContain('error');
+		expect(summary[0]?.disposition).toContain('unknown file type');
 	});
 });
