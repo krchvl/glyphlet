@@ -402,6 +402,8 @@ The implemented schema (single database `glyphlet-models`, version 1, shared by 
 
 `source` stores the provider of the installation's primary model file (role `model`) and reuses the catalog's `DownloadSourceProvider` type.
 
+`commitStaging` requires the complete file set of a validated catalog entry: the repository rejects an empty list and duplicate file ids, verifies every listed file, but does not know the catalog itself. Passing the full validated file set is an explicit contract on ModelManager (issue #46) — an installation missing `lex` or a required vocabulary file must never be committed.
+
 ### 7.3. Chunked Download and Staging
 
 Large files should be downloaded as a stream through the Fetch Streams API where supported by the target browser context.

@@ -907,18 +907,18 @@ The documented contracts define the operation statuses but not a transition grap
 | `accepted` | `downloading`, `failed`, `cancelled`, `interrupted` |
 | `downloading` | `verifying`, `failed`, `cancelled`, `interrupted` |
 | `verifying` | `installing`, `failed`, `cancelled`, `interrupted` |
-| `installing` | `completed`, `failed`, `cancelled`, `interrupted` |
+| `installing` | `completed`, `failed`, `interrupted` |
 | `completed`, `failed`, `cancelled`, `interrupted` | none (terminal statuses are immutable) |
 
-Terminal statuses accept no transitions, including a repeated transition to the same status. A retried download always starts a new operation (§11.4). Cancellation that arrives after an operation has reached a terminal status must be handled at the handler level by returning `cancelled: false`, not by transitioning the status. Progress updates that do not change the status must omit the `status` field in the update.
+Terminal statuses accept no transitions, including a repeated transition to the same status, and the whole record becomes immutable: progress or error updates without a status change are rejected as well. A retried download always starts a new operation (§11.4). Cancellation that arrives after an operation has reached a terminal status must be handled at the handler level by returning `cancelled: false`, not by transitioning the status. Cancellation is also excluded from `installing`: the installation commit is atomic with the transition to `installing`, so the model is already installed at that point, and cancelling afterwards would contradict `models.md` §9.3. Progress updates that do not change the status must omit the `status` field in the update.
 
 The installation commit of ModelRepository is part of this graph: `commitStaging` requires the operation to be in `verifying` and atomically transitions it to `installing` in the same IndexedDB transaction that writes the installed files and metadata.
 
 Staging mutations are guarded by the operation status, checked transactionally:
 
-- `appendStagingChunk` writes a chunk only while the operation is in `downloading`; the check and the write share one transaction.
-- `abortStaging` removes staged chunks while the operation is in `downloading`, is a no-op for terminal operations, and is rejected while the operation is in `verifying` or `installing` — data of a commit in progress must not be removed.
-- `commitStaging` verifies file sizes and SHA-256 checksums outside any write transaction, re-checks in the commit transaction that the staged chunks still match the verified snapshot, and performs all installation changes in a single transaction.
+- `appendStagingChunk` writes a chunk only while the operation is in `downloading`; the check and the write share one transaction. Chunk indexes must be unique non-negative integers; a repeated index is rejected instead of overwriting the staged chunk.
+- `abortStaging` removes staged chunks while the operation is in `downloading` and is rejected while the operation is in `verifying` or `installing` — data of a commit in progress must not be removed. For terminal operations it deletes any leftover staging data (normally none) and reports whether anything was removed.
+- `commitStaging` requires a non-empty file set without duplicate file ids, verifies file sizes and SHA-256 checksums outside any write transaction, re-checks in the commit transaction that the staged chunks still match the verified snapshot, and performs all installation changes in a single transaction. The caller must pass the complete file set of a validated catalog entry; the repository verifies what it is given, not catalog completeness.
 
 ## 12. Unknown Messages and Failed Operations
 
