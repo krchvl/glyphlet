@@ -60,69 +60,351 @@
 			}
 		}
 	},
-	"testModel": {
-		"sourceLanguage": "en",
-		"targetLanguage": "es",
-		"architecture": "base-memory",
-		"modelFormatVersion": "3.0",
-		"usage": "Integration tests only. Not bundled with the extension.",
-		"provenance": {
-			"remoteSettings": {
-				"bucket": "main",
-				"collection": "translations-models-v2",
-				"recordIds": {
-					"model": "4e0e076d-8784-4978-9d68-b3d8d8d4848c",
-					"vocab": "478bd95a-e9f5-4b98-9c41-e2140bfb2beb",
-					"lex": "fb49bf6d-4532-4717-a577-b1d1da2cff4b"
+	"testModels": {
+		"en-es": {
+			"sourceLanguage": "en",
+			"targetLanguage": "es",
+			"architecture": "base-memory",
+			"modelFormatVersion": "3.0",
+			"usage": "Integration tests only. Not bundled with the extension.",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-models-v2",
+					"recordIds": {
+						"model": "4e0e076d-8784-4978-9d68-b3d8d8d4848c",
+						"vocab": "478bd95a-e9f5-4b98-9c41-e2140bfb2beb",
+						"lex": "fb49bf6d-4532-4717-a577-b1d1da2cff4b"
+					}
+				},
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+			},
+			"files": {
+				"model": {
+					"recordName": "model.enes.intgemm.alphas.bin",
+					"fileType": "model",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/1d705201-9be0-40c4-a0b4-18d1e3973777.zst",
+						"size": 22085725,
+						"sha256": "ce7ba731d3352d7e595d96ed4fac513744568eaf9a271daf90b5fa8fa33b195d"
+					},
+					"decompressed": {
+						"size": 31561787,
+						"sha256": "3b1c399511c01c84c36fae5c0524df44096288efdc8236e182b5c97d7ad2244c"
+					},
+					"target": ".cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin"
+				},
+				"vocab": {
+					"recordName": "vocab.enes.spm",
+					"fileType": "vocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/b2b5907b-8759-4cc8-a721-89c283e6e45b.zst",
+						"size": 348996,
+						"sha256": "76b9ef220b22cec379f097852ca6312cabf065d5ddfb05149d5af31aa050ec22"
+					},
+					"decompressed": {
+						"size": 816054,
+						"sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad"
+					},
+					"target": ".cache/bergamot-test-models/en-es/vocab.enes.spm"
+				},
+				"lex": {
+					"recordName": "lex.50.50.enes.s2t.bin",
+					"fileType": "lex",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/51318160-1249-451f-80fb-12e61f8c1def.zst",
+						"size": 1687731,
+						"sha256": "0dd2945dc8a5bbccad6fb1e1dfce137d363de839f4492cab717f60f1f38c09e6"
+					},
+					"decompressed": {
+						"size": 4198436,
+						"sha256": "7d51237c0a07027dcd61643cfbbb0f8c48597d19907ef53d2cae9d6bec2cf25c"
+					},
+					"target": ".cache/bergamot-test-models/en-es/lex.50.50.enes.s2t.bin"
 				}
-			},
-			"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+			}
 		},
-		"files": {
-			"model": {
-				"recordName": "model.enes.intgemm.alphas.bin",
-				"fileType": "model",
-				"encoding": "zstd",
-				"download": {
-					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/1d705201-9be0-40c4-a0b4-18d1e3973777.zst",
-					"size": 22085725,
-					"sha256": "ce7ba731d3352d7e595d96ed4fac513744568eaf9a271daf90b5fa8fa33b195d"
+		"uk-en": {
+			"sourceLanguage": "uk",
+			"targetLanguage": "en",
+			"architecture": "tiny",
+			"modelFormatVersion": "3.0",
+			"usage": "Integration tests only. Not bundled with the extension.",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-models-v2",
+					"recordIds": {
+						"model": "084a4b41-85cc-4af1-b644-d59190211066",
+						"vocab": "4d113e1f-9400-4aa4-a5ba-a1e6f730dfed",
+						"lex": "2901be3e-7b60-4ea2-b217-2b5fe262a3e6"
+					}
 				},
-				"decompressed": {
-					"size": 31561787,
-					"sha256": "3b1c399511c01c84c36fae5c0524df44096288efdc8236e182b5c97d7ad2244c"
-				},
-				"target": ".cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin"
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
 			},
-			"vocab": {
-				"recordName": "vocab.enes.spm",
-				"fileType": "vocab",
-				"encoding": "zstd",
-				"download": {
-					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/b2b5907b-8759-4cc8-a721-89c283e6e45b.zst",
-					"size": 348996,
-					"sha256": "76b9ef220b22cec379f097852ca6312cabf065d5ddfb05149d5af31aa050ec22"
+			"files": {
+				"model": {
+					"recordName": "model.uken.intgemm.alphas.bin",
+					"fileType": "model",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/9d2ac72f-05c7-4054-b960-ee1835831e6c.zst",
+						"size": 12465964,
+						"sha256": "e396481ae9e04d359a46772ec222a164738dc2f5eac7cdb7df380940a2194df4"
+					},
+					"decompressed": {
+						"size": 17141051,
+						"sha256": "2e7b8bc9d2569d8b4ae244e964cdc343a0aa3735cc83ecb664be84a37cb45f48"
+					},
+					"target": ".cache/bergamot-test-models/uk-en/model.uken.intgemm.alphas.bin"
 				},
-				"decompressed": {
-					"size": 816054,
-					"sha256": "5ae254fa9b15aa182e70fd2a6186b1333c63a29a48043a9224c6aa4fcac058ad"
+				"vocab": {
+					"recordName": "vocab.uken.spm",
+					"fileType": "vocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/38730585-56ad-4a6a-a1a0-f3bc638ab0a6.zst",
+						"size": 344405,
+						"sha256": "4e901bd72e6b8ea9cb4d772bf599bb961cbb950458bd8db915f9a367c58db85b"
+					},
+					"decompressed": {
+						"size": 886410,
+						"sha256": "8b51480dfc4ca2d7a08d2bfdaa9e57353ca97e6cf3d5f9aba4c0179d3665bfc0"
+					},
+					"target": ".cache/bergamot-test-models/uk-en/vocab.uken.spm"
 				},
-				"target": ".cache/bergamot-test-models/en-es/vocab.enes.spm"
+				"lex": {
+					"recordName": "lex.50.50.uken.s2t.bin",
+					"fileType": "lex",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/f2f178de-95be-447e-8c1c-18a8c52b7972.zst",
+						"size": 1326961,
+						"sha256": "3e4c7f4c847aba15f6bf190eea994a02faabef63ff5bc46a860045d6bfebaa30"
+					},
+					"decompressed": {
+						"size": 3914120,
+						"sha256": "32b5e0df493671a223cb5cb32430181cbb7fe6b5562c91dbc3d35410d37e5ff6"
+					},
+					"target": ".cache/bergamot-test-models/uk-en/lex.50.50.uken.s2t.bin"
+				}
+			}
+		},
+		"en-zh-hans": {
+			"sourceLanguage": "en",
+			"targetLanguage": "zh-hans",
+			"architecture": "base-memory",
+			"modelFormatVersion": "3.0",
+			"usage": "Integration tests only. Not bundled with the extension.",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-models-v2",
+					"recordIds": {
+						"lex": "af94c64d-02fe-48bd-8f02-d32d6db6d8be",
+						"srcvocab": "f0488cec-fe6d-483e-bdf1-ce02f8b614ed",
+						"trgvocab": "0ac6dec8-b8cd-49c7-bbe4-c68e8b7cd85d",
+						"model": "00ad7997-d4ca-4cae-a1d5-45c529a09fbd"
+					}
+				},
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
 			},
-			"lex": {
-				"recordName": "lex.50.50.enes.s2t.bin",
-				"fileType": "lex",
-				"encoding": "zstd",
-				"download": {
-					"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/51318160-1249-451f-80fb-12e61f8c1def.zst",
-					"size": 1687731,
-					"sha256": "0dd2945dc8a5bbccad6fb1e1dfce137d363de839f4492cab717f60f1f38c09e6"
+			"files": {
+				"lex": {
+					"recordName": "lex.50.50.enzh.s2t.bin",
+					"fileType": "lex",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/900beaed-2dba-4a88-ad7c-852ec9e73f6a.zst",
+						"size": 2499275,
+						"sha256": "c7e4b2ee202e6cf526d07f9c5a47b759ba32b0b42a5353d3db4ee1ff3bfb5217"
+					},
+					"decompressed": {
+						"size": 6506248,
+						"sha256": "4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055"
+					},
+					"target": ".cache/bergamot-test-models/en-zh-hans/lex.50.50.enzh.s2t.bin"
 				},
-				"decompressed": {
-					"size": 4198436,
-					"sha256": "7d51237c0a07027dcd61643cfbbb0f8c48597d19907ef53d2cae9d6bec2cf25c"
+				"srcvocab": {
+					"recordName": "srcvocab.enzh.spm",
+					"fileType": "srcvocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/83278466-fec4-4944-a99d-c2372fa9de88.zst",
+						"size": 348078,
+						"sha256": "ec495ad8f0c80ba4eae5ac3b9a8e2ccb4a3a7becb1992efcfea5f4653ffdece1"
+					},
+					"decompressed": {
+						"size": 806952,
+						"sha256": "bd9b65504acc6d9726dd281f7defc2adb7c2c22d0688fe2f84697de25197c8c5"
+					},
+					"target": ".cache/bergamot-test-models/en-zh-hans/srcvocab.enzh.spm"
 				},
-				"target": ".cache/bergamot-test-models/en-es/lex.50.50.enes.s2t.bin"
+				"trgvocab": {
+					"recordName": "trgvocab.enzh.spm",
+					"fileType": "trgvocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/84236654-1b66-42fc-9ba2-74c37f27e5eb.zst",
+						"size": 354994,
+						"sha256": "25c6c984a7556cb6478b9f1748ff68d8fd433c0e7d472bfdbd4d64a2dffa21f1"
+					},
+					"decompressed": {
+						"size": 772004,
+						"sha256": "aded6993c36e440284d11cec3f6b8aef9c0e43188a772d80be342a713adf223d"
+					},
+					"target": ".cache/bergamot-test-models/en-zh-hans/trgvocab.enzh.spm"
+				},
+				"model": {
+					"recordName": "model.enzh.intgemm.alphas.bin",
+					"fileType": "model",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/321191b6-2c42-4bca-84ec-b7b074b67bd6.zst",
+						"size": 32923790,
+						"sha256": "f0c96e546b0af7c1fe84647d450b1eba0b0591c167e1ead135b334e4b54f6e08"
+					},
+					"decompressed": {
+						"size": 43849787,
+						"sha256": "4e5accc141373565ddc8fa1565bceaa8d0c3482a82cab8131c719ebcc6c2157c"
+					},
+					"target": ".cache/bergamot-test-models/en-zh-hans/model.enzh.intgemm.alphas.bin"
+				}
+			}
+		},
+		"en-gl-3.1": {
+			"sourceLanguage": "en",
+			"targetLanguage": "gl",
+			"architecture": "base-memory",
+			"modelFormatVersion": "3.1",
+			"usage": "Integration tests only. Not bundled with the extension.",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-models-v2",
+					"recordIds": {
+						"lex": "4f2a4498-3e99-448d-b791-2733a1b830f7",
+						"model": "d5d6fe5a-de98-4d06-b91b-fb246e804663",
+						"vocab": "8b4f263c-48a3-45a4-adb2-c28b43e1674b"
+					}
+				},
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+			},
+			"files": {
+				"lex": {
+					"recordName": "lex.50.50.engl.s2t.bin",
+					"fileType": "lex",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/20260603153912--4f2a4498-3e99-448d-b791-2733a1b830f7--a4673662-ddd1-4292-9f0f-721b76515a97.zst",
+						"size": 1215663,
+						"sha256": "950466cbb844744c37ef508ea0255cc76666ac0f1940c6b45a396e5fb59795bb"
+					},
+					"decompressed": {
+						"size": 3007680,
+						"sha256": "28621d3797a945ca0112c872640686586e77957b5421b0ef95886806b09d8874"
+					},
+					"target": ".cache/bergamot-test-models/en-gl-3.1/lex.50.50.engl.s2t.bin"
+				},
+				"model": {
+					"recordName": "model.engl.intgemm.alphas.bin",
+					"fileType": "model",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/20260603153911--d5d6fe5a-de98-4d06-b91b-fb246e804663--aa2a518c-e51c-42bd-a714-a72b8577850e.zst",
+						"size": 23052514,
+						"sha256": "0e9d52399e71c7285e84df84b2380af48c31f012f2c6b9cdd79111e7d955f16d"
+					},
+					"decompressed": {
+						"size": 31561787,
+						"sha256": "bec08e5408932c3813ccfb565ab7003d334dd6ca148c9d2bd074e17b8c0be1b1"
+					},
+					"target": ".cache/bergamot-test-models/en-gl-3.1/model.engl.intgemm.alphas.bin"
+				},
+				"vocab": {
+					"recordName": "vocab.engl.spm",
+					"fileType": "vocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/20260603153906--8b4f263c-48a3-45a4-adb2-c28b43e1674b--daed3d55-4a5a-4c89-bf2c-67327626c445.zst",
+						"size": 349637,
+						"sha256": "741de7b1e854572e83b771cf9c7e1ae641ac8e7e1dc40e72d08c541b0b75c2ee"
+					},
+					"decompressed": {
+						"size": 827026,
+						"sha256": "da044600f961c4c977e747cc9fb8afd4c05829629033d344a575a93807ea1cba"
+					},
+					"target": ".cache/bergamot-test-models/en-gl-3.1/vocab.engl.spm"
+				}
+			}
+		},
+		"en-ru-base": {
+			"sourceLanguage": "en",
+			"targetLanguage": "ru",
+			"architecture": "base",
+			"modelFormatVersion": "3.0",
+			"usage": "Integration tests only. Not bundled with the extension.",
+			"provenance": {
+				"remoteSettings": {
+					"bucket": "main",
+					"collection": "translations-models-v2",
+					"recordIds": {
+						"vocab": "bfe3eac9-8250-44bb-935e-7cf1c19a8d46",
+						"lex": "87b0a45e-7eb1-4782-b116-56409e76fb8f",
+						"model": "5e98f2ef-948f-4de6-a5e7-79728ec686fb"
+					}
+				},
+				"attachmentBaseUrl": "https://firefox-settings-attachments.cdn.mozilla.net/"
+			},
+			"files": {
+				"vocab": {
+					"recordName": "vocab.enru.spm",
+					"fileType": "vocab",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/13e4cd3b-1643-4fff-ac27-72c8732d1479.zst",
+						"size": 345737,
+						"sha256": "088a38d8b5faf6315b284e3088714f70a8c79438496b15826b6c62496503c447"
+					},
+					"decompressed": {
+						"size": 904455,
+						"sha256": "56ee63e14e8cb926c394242adc3ed7cc602644c3d33058cff2ce2959d52a6258"
+					},
+					"target": ".cache/bergamot-test-models/en-ru-base/vocab.enru.spm"
+				},
+				"lex": {
+					"recordName": "lex.50.50.enru.s2t.bin",
+					"fileType": "lex",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/001d4c2d-b97f-454c-95c5-f02a436e4640.zst",
+						"size": 990112,
+						"sha256": "d5a33e067e7a7b2a1168f70d403424c4e68c539c333837bde05b150f83c39e8b"
+					},
+					"decompressed": {
+						"size": 2768468,
+						"sha256": "3587f93c10c1d457f874c2ba7ff4d5e2686fdaf7f3fd179cfefeacab3c6990b9"
+					},
+					"target": ".cache/bergamot-test-models/en-ru-base/lex.50.50.enru.s2t.bin"
+				},
+				"model": {
+					"recordName": "model.enru.intgemm.alphas.bin",
+					"fileType": "model",
+					"encoding": "zstd",
+					"download": {
+						"url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/935dd36c-6429-4686-a3c3-074aa1873cf2.zst",
+						"size": 29744901,
+						"sha256": "8a9ee496752361b7d7dd449dab046929880d21ab3ebcd2a261f076441d52dc30"
+					},
+					"decompressed": {
+						"size": 42992955,
+						"sha256": "0ef9a209c5edc46692750e7505b3695655b1c7c3ec73058b641201ef18c481ce"
+					},
+					"target": ".cache/bergamot-test-models/en-ru-base/model.enru.intgemm.alphas.bin"
+				}
 			}
 		}
 	}
