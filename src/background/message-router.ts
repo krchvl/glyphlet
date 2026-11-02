@@ -1,9 +1,10 @@
-import type { RequestType } from '@/shared/messaging';
+import type { EventType, EventPayload, RequestType } from '@/shared/messaging';
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type { RequestHandler, TransportChannel } from '@/shared/transport';
 
 export type MessageRouter = {
 	registerHandler: <T extends RequestType>(type: T, handler: RequestHandler<T>) => () => void;
+	publish: <T extends EventType>(type: T, payload: EventPayload<T>) => Promise<void>;
 	destroy: () => void;
 };
 
@@ -23,6 +24,14 @@ export function createMessageRouter(options: MessageRouterOptions = {}): Message
 		return transport.onRequest(type, handler);
 	}
 
+	async function publish<T extends EventType>(type: T, payload: EventPayload<T>): Promise<void> {
+		if (destroyed) {
+			throw new Error('MessageRouter has been destroyed.');
+		}
+
+		await transport.publish(type, payload);
+	}
+
 	function destroy(): void {
 		if (destroyed) {
 			return;
@@ -34,6 +43,7 @@ export function createMessageRouter(options: MessageRouterOptions = {}): Message
 
 	return {
 		registerHandler,
+		publish,
 		destroy,
 	};
 }
