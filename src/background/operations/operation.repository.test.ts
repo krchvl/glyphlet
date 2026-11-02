@@ -108,10 +108,14 @@ describe('operationRepository', () => {
 	it.each([
 		['negative downloadedBytes', { downloadedBytes: -1 }],
 		['non-finite downloadedBytes', { downloadedBytes: Number.NaN }],
+		['fractional downloadedBytes', { downloadedBytes: 0.5 }],
+		['unsafe downloadedBytes', { downloadedBytes: Number.MAX_SAFE_INTEGER + 1 }],
 		['decreasing downloadedBytes', { downloadedBytes: 0 }],
 		['downloadedBytes beyond totalBytes', { downloadedBytes: 2048 }],
 		['negative totalBytes', { totalBytes: -5 }],
 		['non-finite totalBytes', { totalBytes: Number.POSITIVE_INFINITY }],
+		['fractional totalBytes', { totalBytes: 10.25 }],
+		['unsafe totalBytes', { totalBytes: Number.MAX_SAFE_INTEGER + 1 }],
 	])('rejects a patch with %s', async (_label, patch) => {
 		const repository = createOperationRepository(db);
 
@@ -295,6 +299,11 @@ describe('operationRepository', () => {
 
 		await expectStorageError(
 			repository.removeTerminalOperations({ olderThanMs: Number.NaN }),
+			'invalid-argument',
+		);
+
+		await expectStorageError(
+			repository.removeTerminalOperations({ olderThanMs: 0.5 }),
 			'invalid-argument',
 		);
 

@@ -41,13 +41,15 @@ export type TerminalOperationStatus = (typeof TERMINAL_OPERATION_STATUSES)[numbe
 // a retried download always starts a new operation (protocol.md §11.4). Cancellation is
 // excluded from "installing": the installation commit is atomic with the status
 // transition, so once the status is "installing" the model is already installed
-// (models.md §9.3).
+// (models.md §9.3). "failed" is excluded for the same reason — a failed operation with
+// an installed model would be contradictory; recovery keeps "interrupted" as the
+// fallback when the installation record cannot be confirmed.
 export const OPERATION_TRANSITIONS: Readonly<Record<OperationStatus, readonly OperationStatus[]>> =
 	{
 		accepted: ['downloading', 'failed', 'cancelled', 'interrupted'],
 		downloading: ['verifying', 'failed', 'cancelled', 'interrupted'],
 		verifying: ['installing', 'failed', 'cancelled', 'interrupted'],
-		installing: ['completed', 'failed', 'interrupted'],
+		installing: ['completed', 'interrupted'],
 		completed: [],
 		failed: [],
 		cancelled: [],

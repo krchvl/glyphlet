@@ -21,9 +21,12 @@ export type OperationRepository = {
 	removeTerminalOperations: (options: { olderThanMs: number }) => Promise<number>;
 };
 
-function assertFiniteNonNegative(value: number, name: string): void {
-	if (!Number.isFinite(value) || value < 0) {
-		throw createStorageError('invalid-argument', `"${name}" must be a finite non-negative number.`);
+function assertNonNegativeSafeInteger(value: number, name: string): void {
+	if (!Number.isSafeInteger(value) || value < 0) {
+		throw createStorageError(
+			'invalid-argument',
+			`"${name}" must be a non-negative safe integer; received ${value}.`,
+		);
 	}
 }
 
@@ -87,7 +90,7 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 		}
 
 		if (patch.downloadedBytes !== undefined) {
-			assertFiniteNonNegative(patch.downloadedBytes, 'downloadedBytes');
+			assertNonNegativeSafeInteger(patch.downloadedBytes, 'downloadedBytes');
 
 			if (patch.downloadedBytes < current.downloadedBytes) {
 				throw createStorageError(
@@ -98,7 +101,7 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 		}
 
 		if (patch.totalBytes !== undefined) {
-			assertFiniteNonNegative(patch.totalBytes, 'totalBytes');
+			assertNonNegativeSafeInteger(patch.totalBytes, 'totalBytes');
 		}
 
 		const nextTotalBytes = patch.totalBytes ?? current.totalBytes;
@@ -172,7 +175,7 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 	}: {
 		olderThanMs: number;
 	}): Promise<number> {
-		assertFiniteNonNegative(olderThanMs, 'olderThanMs');
+		assertNonNegativeSafeInteger(olderThanMs, 'olderThanMs');
 
 		const now = Date.now();
 		const tx = db.transaction([OPERATION_STORE, MODEL_STAGING_CHUNK_STORE], 'readwrite');
