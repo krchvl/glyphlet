@@ -24,21 +24,21 @@ export type ModelStagingChunkRecord = {
 	chunkData: BufferSource | Blob;
 };
 
+// Sequential versioned migrations: each block upgrades from the previous version, so a
+// database at any older version can reach the current one in one upgrade transaction.
 export function upgradeModelDatabase(database: IDBDatabase, oldVersion: number): void {
-	if (oldVersion >= MODEL_DB_VERSION) {
-		return;
+	if (oldVersion < 1) {
+		database.createObjectStore(MODEL_FILE_STORE, { keyPath: 'sha256' });
+		database.createObjectStore(MODEL_INSTALLATION_STORE, { keyPath: 'modelId' });
+
+		const chunks = database.createObjectStore(MODEL_STAGING_CHUNK_STORE, {
+			keyPath: ['operationId', 'fileId', 'chunkIndex'],
+		});
+		chunks.createIndex('operationId', 'operationId', { unique: false });
+
+		const operations = database.createObjectStore(OPERATION_STORE, { keyPath: 'operationId' });
+		operations.createIndex('status', 'status', { unique: false });
 	}
-
-	database.createObjectStore(MODEL_FILE_STORE, { keyPath: 'sha256' });
-	database.createObjectStore(MODEL_INSTALLATION_STORE, { keyPath: 'modelId' });
-
-	const chunks = database.createObjectStore(MODEL_STAGING_CHUNK_STORE, {
-		keyPath: ['operationId', 'fileId', 'chunkIndex'],
-	});
-	chunks.createIndex('operationId', 'operationId', { unique: false });
-
-	const operations = database.createObjectStore(OPERATION_STORE, { keyPath: 'operationId' });
-	operations.createIndex('status', 'status', { unique: false });
 }
 
 export function openModelDatabase(): Promise<IDBDatabase> {

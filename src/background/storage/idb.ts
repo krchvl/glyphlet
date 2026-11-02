@@ -27,7 +27,25 @@ export function openDatabase(
 			upgrade(request.result, event.oldVersion, transaction);
 		};
 
+		request.onblocked = () => {
+			// Another connection holds the database open at an older version; without
+			// closing it the upgrade cannot proceed and the open request would stay
+			// pending forever.
+			reject(
+				createStorageError(
+					'storage-unavailable',
+					`The upgrade of database "${name}" is blocked by another open connection.`,
+				),
+			);
+		};
+
 		request.onsuccess = () => {
+			// Yielding the connection on a version change lets a future schema upgrade
+			// proceed instead of being blocked by this context.
+			request.result.onversionchange = () => {
+				request.result.close();
+			};
+
 			resolve(request.result);
 		};
 
