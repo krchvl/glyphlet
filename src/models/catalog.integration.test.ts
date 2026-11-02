@@ -20,6 +20,22 @@ const TEST_ARTIFACT_PATHS: Record<string, Record<string, string>> = {
 		lex: '.cache/bergamot-test-models/uk-en/lex.50.50.uken.s2t.bin',
 		vocab: '.cache/bergamot-test-models/uk-en/vocab.uken.spm',
 	},
+	'en-zh-hans': {
+		model: '.cache/bergamot-test-models/en-zh-hans/model.enzh.intgemm.alphas.bin',
+		lex: '.cache/bergamot-test-models/en-zh-hans/lex.50.50.enzh.s2t.bin',
+		srcvocab: '.cache/bergamot-test-models/en-zh-hans/srcvocab.enzh.spm',
+		trgvocab: '.cache/bergamot-test-models/en-zh-hans/trgvocab.enzh.spm',
+	},
+	'en-gl': {
+		model: '.cache/bergamot-test-models/en-gl-3.1/model.engl.intgemm.alphas.bin',
+		lex: '.cache/bergamot-test-models/en-gl-3.1/lex.50.50.engl.s2t.bin',
+		vocab: '.cache/bergamot-test-models/en-gl-3.1/vocab.engl.spm',
+	},
+	'en-ru': {
+		model: '.cache/bergamot-test-models/en-ru-base/model.enru.intgemm.alphas.bin',
+		lex: '.cache/bergamot-test-models/en-ru-base/lex.50.50.enru.s2t.bin',
+		vocab: '.cache/bergamot-test-models/en-ru-base/vocab.enru.spm',
+	},
 };
 
 const artifactsAvailable = Object.values(TEST_ARTIFACT_PATHS)
