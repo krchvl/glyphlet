@@ -83,15 +83,15 @@ describe('createSha256', () => {
 	});
 
 	it.each([
-		['abc', [1, 2]],
-		['a'.repeat(55), [7, 20, 28]],
-		['a'.repeat(56), [1, 55]],
-		['a'.repeat(63), [30, 33]],
-		['a'.repeat(64), [64]],
-		['a'.repeat(65), [32, 32, 1]],
-		['a'.repeat(1_000_000), [65_536, 131_072, 999_999]],
-	])('matches the one-shot hash when "%s" is fed in chunks of %p', (input, chunkSizes) => {
-		const data = bytesOf(input);
+		['3 bytes', 3, [1, 2]],
+		['55 bytes', 55, [7, 20, 28]],
+		['56 bytes', 56, [1, 55]],
+		['63 bytes', 63, [30, 33]],
+		['64 bytes', 64, [64]],
+		['65 bytes', 65, [32, 32, 1]],
+		['one million bytes', 1_000_000, [65_536, 131_072, 999_999]],
+	])('matches the one-shot hash for %s fed in uneven chunks', (_label, length, chunkSizes) => {
+		const data = bytesOf('a'.repeat(length));
 		const hasher = createSha256();
 
 		let offset = 0;
