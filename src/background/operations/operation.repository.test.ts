@@ -4,15 +4,20 @@ import type { StorageErrorCode } from '@/background/storage/storage-errors';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createOperationRepository } from './operation.repository';
-import { OPERATION_TRANSITIONS } from './operation.types';
+import { OPERATION_TRANSITIONS, TERMINAL_OPERATION_STATUSES } from './operation.types';
 import { isStorageError } from '@/background/storage/storage-errors';
 import {
 	MODEL_DB_NAME,
 	MODEL_DB_VERSION,
 	MODEL_STAGING_CHUNK_STORE,
+	OPERATION_STORE,
 	upgradeModelDatabase,
 } from '@/background/storage/model-database';
-import { createTestModelDatabase, expectStorageError } from '@/background/storage/testing';
+import {
+	createTestModelDatabase,
+	expectStorageError,
+	withQuotaAbort,
+} from '@/background/storage/testing';
 import { openDatabase } from '@/background/storage/idb';
 
 const OPERATION_STATUSES = Object.keys(
@@ -87,7 +92,7 @@ describe('operationRepository', () => {
 		expect(await repository.get('op-1')).toEqual(updated);
 	});
 
-	it('keeps unrelated fields when the patch is empty but still bumps updatedAt', async () => {
+	it('treats an empty patch as a no-op without touching the record', async () => {
 		const repository = createOperationRepository(db);
 		const updatedAt = Date.now() - 1000;
 
@@ -95,9 +100,48 @@ describe('operationRepository', () => {
 
 		const updated = await repository.update('op-1', {});
 
-		expect(updated.status).toBe('accepted');
-		expect(updated.updatedAt).toBeGreaterThanOrEqual(updatedAt);
+		expect(updated.updatedAt).toBe(updatedAt);
+
+		expect((await repository.get('op-1'))?.updatedAt).toBe(updatedAt);
 	});
+
+	it.each([
+		['negative downloadedBytes', { downloadedBytes: -1 }],
+		['non-finite downloadedBytes', { downloadedBytes: Number.NaN }],
+		['decreasing downloadedBytes', { downloadedBytes: 0 }],
+		['downloadedBytes beyond totalBytes', { downloadedBytes: 2048 }],
+		['negative totalBytes', { totalBytes: -5 }],
+		['non-finite totalBytes', { totalBytes: Number.POSITIVE_INFINITY }],
+	])('rejects a patch with %s', async (_label, patch) => {
+		const repository = createOperationRepository(db);
+
+		await repository.create(
+			buildRecord({ status: 'downloading', downloadedBytes: 512, totalBytes: 1024 }),
+		);
+
+		await expectStorageError(repository.update('op-1', patch), 'invalid-argument');
+	});
+
+	it.each(TERMINAL_OPERATION_STATUSES)(
+		'keeps the whole record of a "%s" operation immutable',
+		async (status) => {
+			const repository = createOperationRepository(db);
+
+			await repository.create(buildRecord({ operationId: `op-${status}`, status }));
+
+			await expectStorageError(
+				repository.update(`op-${status}`, { downloadedBytes: 100 }),
+				'invalid-state-transition',
+			);
+
+			await expectStorageError(
+				repository.update(`op-${status}`, {
+					error: { code: 'MODEL_DOWNLOAD_FAILED', message: 'x', retryable: false },
+				}),
+				'invalid-state-transition',
+			);
+		},
+	);
 
 	it('rejects an update for an unknown operation', async () => {
 		const repository = createOperationRepository(db);
@@ -237,6 +281,46 @@ describe('operationRepository', () => {
 		expect(interrupted.status).toBe('interrupted');
 
 		second.close();
+	});
+
+	it('rejects a non-finite or negative retention period', async () => {
+		const repository = createOperationRepository(db);
+
+		await repository.create(buildRecord({ operationId: 'op-keep', status: 'completed' }));
+
+		await expectStorageError(
+			repository.removeTerminalOperations({ olderThanMs: -1 }),
+			'invalid-argument',
+		);
+
+		await expectStorageError(
+			repository.removeTerminalOperations({ olderThanMs: Number.NaN }),
+			'invalid-argument',
+		);
+
+		expect((await repository.get('op-keep'))?.status).toBe('completed');
+	});
+
+	it('removes every terminal operation when the retention period is zero', async () => {
+		const repository = createOperationRepository(db);
+
+		await repository.create(buildRecord({ operationId: 'op-1', status: 'completed' }));
+		await repository.create(buildRecord({ operationId: 'op-2', status: 'interrupted' }));
+		await repository.create(buildRecord({ operationId: 'op-3' }));
+
+		expect(await repository.removeTerminalOperations({ olderThanMs: 0 })).toBe(2);
+		expect(await repository.get('op-1')).toBeNull();
+		expect(await repository.get('op-2')).toBeNull();
+		expect((await repository.get('op-3'))?.status).toBe('accepted');
+	});
+
+	it('maps a quota failure in create to quota-exceeded', async () => {
+		const repository = createOperationRepository(db);
+		const failing = createOperationRepository(withQuotaAbort(db, OPERATION_STORE));
+
+		await expectStorageError(failing.create(buildRecord()), 'quota-exceeded');
+
+		expect(await repository.get('op-1')).toBeNull();
 	});
 
 	it('reports storage errors through the shared guard', async () => {

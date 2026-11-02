@@ -5,6 +5,7 @@ import {
 	TERMINAL_OPERATION_STATUSES,
 	UNFINISHED_OPERATION_STATUSES,
 	canTransitionOperation,
+	isTerminalOperationStatus,
 } from './operation.types';
 
 import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
@@ -20,6 +21,12 @@ export type OperationRepository = {
 	removeTerminalOperations: (options: { olderThanMs: number }) => Promise<number>;
 };
 
+function assertFiniteNonNegative(value: number, name: string): void {
+	if (!Number.isFinite(value) || value < 0) {
+		throw createStorageError('invalid-argument', `"${name}" must be a finite non-negative number.`);
+	}
+}
+
 export function createOperationRepository(db: IDBDatabase): OperationRepository {
 	async function create(operation: ModelDownloadOperation): Promise<void> {
 		const tx = db.transaction(OPERATION_STORE, 'readwrite');
@@ -34,7 +41,7 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 				);
 			}
 
-			throw error;
+			rethrowWithQuotaCode(error, `Failed to create operation "${operation.operationId}".`);
 		});
 	}
 
@@ -63,11 +70,55 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 			throw createStorageError('operation-not-found', `Operation "${operationId}" does not exist.`);
 		}
 
+		// Terminal operations are immutable as a whole record: progress or error updates
+		// after a terminal status would contradict protocol.md §9.2.
+		if (isTerminalOperationStatus(current.status)) {
+			throw createStorageError(
+				'invalid-state-transition',
+				`Operation "${operationId}" is "${current.status}" and can no longer be updated.`,
+			);
+		}
+
 		if (patch.status !== undefined && !canTransitionOperation(current.status, patch.status)) {
 			throw createStorageError(
 				'invalid-state-transition',
 				`Operation "${operationId}" cannot transition from "${current.status}" to "${patch.status}".`,
 			);
+		}
+
+		if (patch.downloadedBytes !== undefined) {
+			assertFiniteNonNegative(patch.downloadedBytes, 'downloadedBytes');
+
+			if (patch.downloadedBytes < current.downloadedBytes) {
+				throw createStorageError(
+					'invalid-argument',
+					`"downloadedBytes" cannot decrease from ${current.downloadedBytes}.`,
+				);
+			}
+		}
+
+		if (patch.totalBytes !== undefined) {
+			assertFiniteNonNegative(patch.totalBytes, 'totalBytes');
+		}
+
+		const nextTotalBytes = patch.totalBytes ?? current.totalBytes;
+		const nextDownloadedBytes = patch.downloadedBytes ?? current.downloadedBytes;
+
+		if (nextTotalBytes !== undefined && nextDownloadedBytes > nextTotalBytes) {
+			throw createStorageError(
+				'invalid-argument',
+				`"downloadedBytes" (${nextDownloadedBytes}) cannot exceed "totalBytes" (${nextTotalBytes}).`,
+			);
+		}
+
+		const hasChanges =
+			patch.status !== undefined ||
+			patch.downloadedBytes !== undefined ||
+			patch.totalBytes !== undefined ||
+			patch.error !== undefined;
+
+		if (!hasChanges) {
+			return current;
 		}
 
 		const next: ModelDownloadOperation = { ...current, updatedAt: Date.now() };
@@ -121,6 +172,8 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 	}: {
 		olderThanMs: number;
 	}): Promise<number> {
+		assertFiniteNonNegative(olderThanMs, 'olderThanMs');
+
 		const now = Date.now();
 		const tx = db.transaction([OPERATION_STORE, MODEL_STAGING_CHUNK_STORE], 'readwrite');
 		const operationsStore = tx.objectStore(OPERATION_STORE);

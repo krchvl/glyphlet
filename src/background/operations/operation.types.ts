@@ -38,13 +38,16 @@ export const TERMINAL_OPERATION_STATUSES = [
 export type TerminalOperationStatus = (typeof TERMINAL_OPERATION_STATUSES)[number];
 
 // Implementation decision (docs/protocol.md §11.6): terminal statuses are immutable;
-// a retried download always starts a new operation (protocol.md §11.4).
+// a retried download always starts a new operation (protocol.md §11.4). Cancellation is
+// excluded from "installing": the installation commit is atomic with the status
+// transition, so once the status is "installing" the model is already installed
+// (models.md §9.3).
 export const OPERATION_TRANSITIONS: Readonly<Record<OperationStatus, readonly OperationStatus[]>> =
 	{
 		accepted: ['downloading', 'failed', 'cancelled', 'interrupted'],
 		downloading: ['verifying', 'failed', 'cancelled', 'interrupted'],
 		verifying: ['installing', 'failed', 'cancelled', 'interrupted'],
-		installing: ['completed', 'failed', 'cancelled', 'interrupted'],
+		installing: ['completed', 'failed', 'interrupted'],
 		completed: [],
 		failed: [],
 		cancelled: [],
