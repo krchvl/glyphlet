@@ -13,6 +13,7 @@ export function openDatabase(
 ): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const request = indexedDB.open(name, version);
+		let settled = false;
 
 		request.onupgradeneeded = (event) => {
 			const transaction = request.transaction;
@@ -28,9 +29,15 @@ export function openDatabase(
 		};
 
 		request.onblocked = () => {
-			// Another connection holds the database open at an older version; without
-			// closing it the upgrade cannot proceed and the open request would stay
-			// pending forever.
+			// "blocked" does not cancel the open request: once the blocking connection
+			// closes, this request may still complete with "success". The promise is
+			// rejected here, and onsuccess closes the connection so it is not orphaned.
+			if (settled) {
+				return;
+			}
+
+			settled = true;
+
 			reject(
 				createStorageError(
 					'storage-unavailable',
@@ -46,10 +53,24 @@ export function openDatabase(
 				request.result.close();
 			};
 
+			if (settled) {
+				request.result.close();
+
+				return;
+			}
+
+			settled = true;
+
 			resolve(request.result);
 		};
 
 		request.onerror = () => {
+			if (settled) {
+				return;
+			}
+
+			settled = true;
+
 			reject(
 				request.error ??
 					createStorageError('storage-unavailable', `Failed to open database "${name}".`),

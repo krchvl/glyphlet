@@ -15,13 +15,16 @@ export const MODEL_DB_STORES = [
 	OPERATION_STORE,
 ] as const;
 
+// chunkData is always normalized to a Blob before staging: IndexedDB hands Blob fields
+// back as cheap references, so reading staged chunks never materializes the bytes in the
+// JavaScript heap.
 export type ModelStagingChunkRecord = {
 	operationId: string;
 	modelId: string;
 	revision: string;
 	fileId: string;
 	chunkIndex: number;
-	chunkData: BufferSource | Blob;
+	chunkData: Blob;
 };
 
 // Sequential versioned migrations: each block upgrades from the previous version, so a
