@@ -8,6 +8,7 @@ export const STORAGE_ERROR_CODES = [
 	'staging-revision-mismatch',
 	'staging-changed',
 	'staging-chunk-exists',
+	'installation-revision-mismatch',
 	'verification-failed',
 	'file-missing',
 	'quota-exceeded',

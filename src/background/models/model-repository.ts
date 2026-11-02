@@ -75,13 +75,13 @@ export type ModelRepository = {
 	isInstalled: (ref: InstalledModelRef) => Promise<boolean>;
 	getInstallation: (modelId: string) => Promise<ModelInstallationRecord | null>;
 	listInstallations: () => Promise<ModelInstallationRecord[]>;
-	markCorrupted: (modelId: string) => Promise<boolean>;
+	markCorrupted: (ref: InstalledModelRef) => Promise<boolean>;
 	appendStagingChunk: (input: AppendStagingChunkInput) => Promise<void>;
 	abortStaging: (operationId: string) => Promise<{ removed: boolean }>;
 	commitStaging: (input: CommitStagingInput) => Promise<ModelInstallationRecord>;
 	deleteInstallation: (modelId: string) => Promise<{ deleted: boolean }>;
 	removeOrphanedFiles: () => Promise<{ removed: number }>;
-	readInstallationFiles: (modelId: string) => Promise<InstallationFileContent[] | null>;
+	readInstallationFiles: (ref: InstalledModelRef) => Promise<InstallationFileContent[] | null>;
 };
 
 type VerifiedFile = {
@@ -192,22 +192,32 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		);
 	}
 
-	async function markCorrupted(modelId: string): Promise<boolean> {
+	// Both callers resolve a ref (modelId + revision) so that a concurrent re-installation
+	// of the same model can never be corrupted or read as if it were the checked revision.
+	async function markCorrupted(ref: InstalledModelRef): Promise<boolean> {
 		const tx = db.transaction(MODEL_INSTALLATION_STORE, 'readwrite');
 		const store = tx.objectStore(MODEL_INSTALLATION_STORE);
 
 		const installation = await requestToPromise<ModelInstallationRecord | undefined>(
-			store.get(modelId),
+			store.get(ref.modelId),
 		);
 
 		if (!installation) {
 			return false;
 		}
 
+		if (installation.revision !== ref.revision) {
+			throw createStorageError(
+				'installation-revision-mismatch',
+				`Model "${ref.modelId}" is installed at revision "${installation.revision}", not "${ref.revision}".`,
+				{ modelId: ref.modelId, installedRevision: installation.revision },
+			);
+		}
+
 		store.put({ ...installation, status: 'corrupted' } satisfies ModelInstallationRecord);
 
 		await transactionDone(tx).catch((error) => {
-			rethrowWithQuotaCode(error, `Failed to mark model "${modelId}" as corrupted.`);
+			rethrowWithQuotaCode(error, `Failed to mark model "${ref.modelId}" as corrupted.`);
 		});
 
 		return true;
@@ -259,7 +269,9 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			revision,
 			fileId,
 			chunkIndex,
-			chunkData,
+			// Normalized to a Blob so that staged data is read back by reference instead of
+			// being cloned into the JavaScript heap on every read.
+			chunkData: chunkData instanceof Blob ? chunkData : new Blob([chunkData]),
 		});
 
 		await transactionDone(tx).catch((error) => {
@@ -397,10 +409,9 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				expectedIndex += 1;
 			}
 
-			// Chunks are hashed one at a time and never accumulated: the staged records keep
-			// the original chunk data, and the commit assembles the file Blob from it, so
-			// verification does not hold the whole model in the JavaScript heap (models.md
-			// §8.3).
+			// Chunks are hashed one at a time and the bytes are released immediately: staged
+			// records keep Blob references, so neither getAll nor the hasher ever holds more
+			// than one chunk in the JavaScript heap (models.md §8.3).
 			const hasher = createSha256();
 			let totalBytes = 0;
 
@@ -611,15 +622,25 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		return { removed };
 	}
 
-	async function readInstallationFiles(modelId: string): Promise<InstallationFileContent[] | null> {
+	async function readInstallationFiles(
+		ref: InstalledModelRef,
+	): Promise<InstallationFileContent[] | null> {
 		const tx = db.transaction([MODEL_INSTALLATION_STORE, MODEL_FILE_STORE], 'readonly');
 
 		const installation = await requestToPromise<ModelInstallationRecord | undefined>(
-			tx.objectStore(MODEL_INSTALLATION_STORE).get(modelId),
+			tx.objectStore(MODEL_INSTALLATION_STORE).get(ref.modelId),
 		);
 
 		if (!installation) {
 			return null;
+		}
+
+		if (installation.revision !== ref.revision) {
+			throw createStorageError(
+				'installation-revision-mismatch',
+				`Model "${ref.modelId}" is installed at revision "${installation.revision}", not "${ref.revision}".`,
+				{ modelId: ref.modelId, installedRevision: installation.revision },
+			);
 		}
 
 		// A corrupted installation must not reach the Bergamot Worker (models.md §8.4);
@@ -627,33 +648,39 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		if (installation.status !== 'installed') {
 			throw createStorageError(
 				'verification-failed',
-				`The installation for model "${modelId}" is "${installation.status}" and cannot be read.`,
-				{ modelId, reason: 'installation-corrupted' },
+				`The installation for model "${ref.modelId}" is "${installation.status}" and cannot be read.`,
+				{ modelId: ref.modelId, reason: 'installation-corrupted' },
 			);
 		}
 
 		const filesStore = tx.objectStore(MODEL_FILE_STORE);
 		const contents: InstallationFileContent[] = [];
 
-		for (const ref of installation.fileReferences) {
-			const file = await requestToPromise<ModelFileRecord | undefined>(filesStore.get(ref.sha256));
+		for (const fileReference of installation.fileReferences) {
+			const file = await requestToPromise<ModelFileRecord | undefined>(
+				filesStore.get(fileReference.sha256),
+			);
 
 			if (!file) {
-				throw createStorageError('file-missing', `File "${ref.fileId}" is missing from storage.`, {
-					fileId: ref.fileId,
-					sha256: ref.sha256,
-				});
-			}
-
-			if (file.sizeBytes !== ref.sizeBytes || file.data.size !== ref.sizeBytes) {
 				throw createStorageError(
-					'verification-failed',
-					`File "${ref.fileId}" is ${file.data.size} bytes; expected ${ref.sizeBytes}.`,
-					{ fileId: ref.fileId, reason: 'size-mismatch' },
+					'file-missing',
+					`File "${fileReference.fileId}" is missing from storage.`,
+					{ fileId: fileReference.fileId, sha256: fileReference.sha256 },
 				);
 			}
 
-			contents.push({ fileId: ref.fileId, role: ref.role, data: file.data });
+			if (
+				file.sizeBytes !== fileReference.sizeBytes ||
+				file.data.size !== fileReference.sizeBytes
+			) {
+				throw createStorageError(
+					'verification-failed',
+					`File "${fileReference.fileId}" is ${file.data.size} bytes; expected ${fileReference.sizeBytes}.`,
+					{ fileId: fileReference.fileId, reason: 'size-mismatch' },
+				);
+			}
+
+			contents.push({ fileId: fileReference.fileId, role: fileReference.role, data: file.data });
 		}
 
 		return contents;

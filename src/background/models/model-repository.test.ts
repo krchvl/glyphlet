@@ -257,7 +257,10 @@ describe('modelRepository', () => {
 		expect(await repository.listInstallations()).toEqual([installation]);
 		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-1' })).toBe(true);
 
-		const contents = await repository.readInstallationFiles('en-es');
+		const contents = await repository.readInstallationFiles({
+			modelId: 'en-es',
+			revision: 'rev-1',
+		});
 
 		expect(contents).toEqual([
 			{ fileId: 'model', role: 'model', data: expect.any(Blob) },
@@ -652,10 +655,10 @@ describe('modelRepository', () => {
 	it('marks an installation corrupted and excludes it from isInstalled', async () => {
 		await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
 
-		expect(await repository.markCorrupted('en-es')).toBe(true);
+		expect(await repository.markCorrupted({ modelId: 'en-es', revision: 'rev-1' })).toBe(true);
 		expect((await repository.getInstallation('en-es'))?.status).toBe('corrupted');
 		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-1' })).toBe(false);
-		expect(await repository.markCorrupted('missing')).toBe(false);
+		expect(await repository.markCorrupted({ modelId: 'missing', revision: 'rev-1' })).toBe(false);
 	});
 
 	it('treats an installation with missing or altered files as not installed', async () => {
@@ -711,7 +714,9 @@ describe('modelRepository', () => {
 	});
 
 	it('returns null from readInstallationFiles for an unknown model', async () => {
-		expect(await repository.readInstallationFiles('en-es')).toBeNull();
+		expect(
+			await repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-1' }),
+		).toBeNull();
 	});
 
 	it('throws a typed error when a referenced file is missing at read time', async () => {
@@ -725,7 +730,10 @@ describe('modelRepository', () => {
 
 		await transactionDone(tx);
 
-		await expectStorageError(repository.readInstallationFiles('en-es'), 'file-missing');
+		await expectStorageError(
+			repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-1' }),
+			'file-missing',
+		);
 	});
 
 	it('keeps installations and operations across close and reopen for reconciliation', async () => {
@@ -895,9 +903,12 @@ describe('modelRepository', () => {
 	it('refuses to read a corrupted installation', async () => {
 		await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
 
-		await repository.markCorrupted('en-es');
+		await repository.markCorrupted({ modelId: 'en-es', revision: 'rev-1' });
 
-		await expectStorageError(repository.readInstallationFiles('en-es'), 'verification-failed');
+		await expectStorageError(
+			repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-1' }),
+			'verification-failed',
+		);
 	});
 
 	it('refuses to read a file whose Blob size drifts from the metadata', async () => {
@@ -911,7 +922,10 @@ describe('modelRepository', () => {
 			data: new Blob([model.chunks[0]!, model.chunks[0]!]),
 		});
 
-		await expectStorageError(repository.readInstallationFiles('en-es'), 'verification-failed');
+		await expectStorageError(
+			repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-1' }),
+			'verification-failed',
+		);
 		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-1' })).toBe(false);
 	});
 
@@ -958,8 +972,109 @@ describe('modelRepository', () => {
 
 		const failing = createModelRepository(withQuotaAbort(db, MODEL_INSTALLATION_STORE));
 
-		await expectStorageError(failing.markCorrupted('en-es'), 'quota-exceeded');
+		await expectStorageError(
+			failing.markCorrupted({ modelId: 'en-es', revision: 'rev-1' }),
+			'quota-exceeded',
+		);
 
 		expect((await repository.getInstallation('en-es'))?.status).toBe('installed');
+	});
+
+	it('refuses to corrupt or read a superseded revision', async () => {
+		const modelV2 = buildFile('model', 'model', [12]);
+
+		await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
+		await stageAndCommit({ revision: 'rev-2', files: [modelV2] });
+
+		await expectStorageError(
+			repository.markCorrupted({ modelId: 'en-es', revision: 'rev-1' }),
+			'installation-revision-mismatch',
+		);
+
+		await expectStorageError(
+			repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-1' }),
+			'installation-revision-mismatch',
+		);
+
+		expect((await repository.getInstallation('en-es'))?.status).toBe('installed');
+		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-2' })).toBe(true);
+
+		await expectStorageError(
+			repository.readInstallationFiles({ modelId: 'en-es', revision: 'rev-3' }),
+			'installation-revision-mismatch',
+		);
+	});
+
+	it('normalizes staged chunks to Blobs and commits a many-chunk file', async () => {
+		const chunkSize = 64 * 1024;
+		const chunkSizes = Array.from({ length: 24 }, () => chunkSize);
+		const model = buildFile('model', 'model', chunkSizes);
+		const operationId = 'op-en-es-rev-1';
+
+		await operations.create({
+			operationId,
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+
+		await operations.update(operationId, { status: 'downloading' });
+
+		for (const [index, chunk] of model.chunks.entries()) {
+			await repository.appendStagingChunk({
+				operationId,
+				revision: 'rev-1',
+				fileId: 'model',
+				chunkIndex: index,
+				chunkData: chunk,
+			});
+		}
+
+		const staged = (await getAllRecords(db, MODEL_STAGING_CHUNK_STORE)) as {
+			chunkData: unknown;
+		}[];
+
+		expect(staged.length).toBe(24);
+
+		for (const record of staged) {
+			expect(record.chunkData).toBeInstanceOf(Blob);
+		}
+
+		await operations.update(operationId, { status: 'verifying' });
+
+		const installation = await repository.commitStaging({
+			operationId,
+			revision: 'rev-1',
+			source: 'mozilla',
+			files: [model.spec],
+		});
+
+		const fileRecord = (await getAllRecords(db, MODEL_FILE_STORE)).at(0) as
+			{ data: unknown } | undefined;
+
+		expect(installation.fileReferences).toEqual([
+			{ fileId: 'model', role: 'model', sha256: model.spec.sha256, sizeBytes: 24 * chunkSize },
+		]);
+		expect(fileRecord?.data).toBeInstanceOf(Blob);
+
+		const contents = await repository.readInstallationFiles({
+			modelId: 'en-es',
+			revision: 'rev-1',
+		});
+
+		expect((await contents![0]!.data.arrayBuffer()).byteLength).toBe(24 * chunkSize);
+	});
+
+	it('rejects failure of an operation whose model is already installed', async () => {
+		const { operationId } = await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
+
+		await expectStorageError(
+			operations.update(operationId, { status: 'failed' }),
+			'invalid-state-transition',
+		);
+
+		expect((await operations.get(operationId))?.status).toBe('installing');
 	});
 });
