@@ -7,7 +7,7 @@ import type { ModelStagingChunkRecord } from '@/background/storage/model-databas
 
 import { createSha256 } from '@/models/sha256';
 
-import { requestToPromise, transactionDone } from '@/background/storage/idb';
+import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
 import {
 	MODEL_DB_STORES,
 	MODEL_FILE_STORE,
@@ -86,7 +86,7 @@ export type ModelRepository = {
 
 type VerifiedFile = {
 	spec: StagedFileSpec;
-	parts: Uint8Array<ArrayBuffer>[];
+	chunks: ModelStagingChunkRecord[];
 };
 
 function byteLengthOf(chunkData: BufferSource | Blob): number {
@@ -128,9 +128,9 @@ function stagedChunkSignature(chunks: ModelStagingChunkRecord[]): string[] {
 }
 
 function verifiedChunkSignature(verified: VerifiedFile[]): string[] {
-	return verified.flatMap(({ spec, parts }) => {
-		return parts.map((part, index) => {
-			return `${spec.fileId}:${index}:${part.byteLength}`;
+	return verified.flatMap(({ spec, chunks }) => {
+		return chunks.map((chunk, index) => {
+			return `${spec.fileId}:${index}:${byteLengthOf(chunk.chunkData)}`;
 		});
 	});
 }
@@ -162,7 +162,11 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				filesStore.get(fileReference.sha256),
 			);
 
-			if (!file || file.sizeBytes !== fileReference.sizeBytes) {
+			if (
+				!file ||
+				file.sizeBytes !== fileReference.sizeBytes ||
+				file.data.size !== fileReference.sizeBytes
+			) {
 				return false;
 			}
 		}
@@ -202,13 +206,22 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 
 		store.put({ ...installation, status: 'corrupted' } satisfies ModelInstallationRecord);
 
-		await transactionDone(tx);
+		await transactionDone(tx).catch((error) => {
+			rethrowWithQuotaCode(error, `Failed to mark model "${modelId}" as corrupted.`);
+		});
 
 		return true;
 	}
 
 	async function appendStagingChunk(input: AppendStagingChunkInput): Promise<void> {
 		const { operationId, revision, fileId, chunkIndex, chunkData } = input;
+
+		if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0) {
+			throw createStorageError(
+				'invalid-argument',
+				`"chunkIndex" must be a non-negative integer; received ${chunkIndex}.`,
+			);
+		}
 
 		const tx = db.transaction([OPERATION_STORE, MODEL_STAGING_CHUNK_STORE], 'readwrite');
 		const operationsStore = tx.objectStore(OPERATION_STORE);
@@ -225,20 +238,22 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			);
 		}
 
+		// Every append validates against an existing chunk of the same operation, so all
+		// staged chunks already share one revision; checking any single chunk is therefore
+		// sufficient and avoids re-reading the whole staging set on every append.
 		const existingChunks = await requestToPromise<ModelStagingChunkRecord[]>(
-			chunksStore.index('operationId').getAll(operationId),
+			chunksStore.index('operationId').getAll(operationId, 1),
 		);
+		const existingChunk = existingChunks.at(0);
 
-		for (const chunk of existingChunks) {
-			if (chunk.revision !== revision) {
-				throw createStorageError(
-					'staging-revision-mismatch',
-					`Operation "${operationId}" already stages revision "${chunk.revision}".`,
-				);
-			}
+		if (existingChunk && existingChunk.revision !== revision) {
+			throw createStorageError(
+				'staging-revision-mismatch',
+				`Operation "${operationId}" already stages revision "${existingChunk.revision}".`,
+			);
 		}
 
-		chunksStore.put({
+		chunksStore.add({
 			operationId,
 			modelId: operation.modelId,
 			revision,
@@ -248,6 +263,13 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		});
 
 		await transactionDone(tx).catch((error) => {
+			if (isConstraintError(error)) {
+				throw createStorageError(
+					'staging-chunk-exists',
+					`Chunk ${chunkIndex} of file "${fileId}" is already staged for operation "${operationId}".`,
+				);
+			}
+
 			rethrowWithQuotaCode(
 				error,
 				`Failed to store a staging chunk for operation "${operationId}".`,
@@ -291,6 +313,26 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		revision: string,
 		files: StagedFileSpec[],
 	): Promise<VerifiedFile[]> {
+		if (files.length === 0) {
+			throw createStorageError(
+				'invalid-argument',
+				`The file set for operation "${operationId}" is empty; a model cannot be installed without files.`,
+			);
+		}
+
+		const fileIds = new Set<string>();
+
+		for (const spec of files) {
+			if (fileIds.has(spec.fileId)) {
+				throw createStorageError(
+					'invalid-argument',
+					`The file set for operation "${operationId}" lists file "${spec.fileId}" more than once.`,
+				);
+			}
+
+			fileIds.add(spec.fileId);
+		}
+
 		const tx = db.transaction([OPERATION_STORE, MODEL_STAGING_CHUNK_STORE], 'readonly');
 
 		const operation = await requestToPromise<ModelDownloadOperation | undefined>(
@@ -355,14 +397,16 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				expectedIndex += 1;
 			}
 
+			// Chunks are hashed one at a time and never accumulated: the staged records keep
+			// the original chunk data, and the commit assembles the file Blob from it, so
+			// verification does not hold the whole model in the JavaScript heap (models.md
+			// §8.3).
 			const hasher = createSha256();
-			const parts: Uint8Array<ArrayBuffer>[] = [];
 			let totalBytes = 0;
 
 			for (const chunk of fileChunks) {
 				const bytes = await chunkToBytes(chunk.chunkData);
 
-				parts.push(bytes);
 				hasher.update(bytes);
 				totalBytes += bytes.length;
 			}
@@ -383,7 +427,7 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				);
 			}
 
-			verified.push({ spec, parts });
+			verified.push({ spec, chunks: fileChunks });
 		}
 
 		const expectedFileIds = new Set(files.map((spec) => spec.fileId));
@@ -450,8 +494,12 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			};
 		});
 
-		for (const { spec, parts } of verified) {
-			filesStore.put({ sha256: spec.sha256, sizeBytes: spec.sizeBytes, data: new Blob(parts) });
+		for (const { spec, chunks } of verified) {
+			filesStore.put({
+				sha256: spec.sha256,
+				sizeBytes: spec.sizeBytes,
+				data: new Blob(chunks.map((chunk) => chunk.chunkData)),
+			});
 		}
 
 		const installation: ModelInstallationRecord = {
@@ -574,6 +622,16 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			return null;
 		}
 
+		// A corrupted installation must not reach the Bergamot Worker (models.md §8.4);
+		// deciding whether to mark the model corrupted is the caller's responsibility.
+		if (installation.status !== 'installed') {
+			throw createStorageError(
+				'verification-failed',
+				`The installation for model "${modelId}" is "${installation.status}" and cannot be read.`,
+				{ modelId, reason: 'installation-corrupted' },
+			);
+		}
+
 		const filesStore = tx.objectStore(MODEL_FILE_STORE);
 		const contents: InstallationFileContent[] = [];
 
@@ -585,6 +643,14 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 					fileId: ref.fileId,
 					sha256: ref.sha256,
 				});
+			}
+
+			if (file.sizeBytes !== ref.sizeBytes || file.data.size !== ref.sizeBytes) {
+				throw createStorageError(
+					'verification-failed',
+					`File "${ref.fileId}" is ${file.data.size} bytes; expected ${ref.sizeBytes}.`,
+					{ fileId: ref.fileId, reason: 'size-mismatch' },
+				);
 			}
 
 			contents.push({ fileId: ref.fileId, role: ref.role, data: file.data });

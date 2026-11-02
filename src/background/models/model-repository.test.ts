@@ -16,11 +16,16 @@ import {
 	MODEL_DB_NAME,
 	MODEL_DB_VERSION,
 	MODEL_FILE_STORE,
+	MODEL_INSTALLATION_STORE,
 	MODEL_STAGING_CHUNK_STORE,
 	OPERATION_STORE,
 	upgradeModelDatabase,
 } from '@/background/storage/model-database';
-import { createTestModelDatabase, expectStorageError } from '@/background/storage/testing';
+import {
+	createTestModelDatabase,
+	expectStorageError,
+	withQuotaAbort,
+} from '@/background/storage/testing';
 import { sha256Hex } from '@/models/sha256';
 
 type StagedFileFixture = {
@@ -73,67 +78,6 @@ async function putRecord(db: IDBDatabase, storeName: string, record: unknown): P
 	tx.objectStore(storeName).put(record);
 
 	await transactionDone(tx);
-}
-
-// Simulates the async quota failure of a real browser: the write is issued, then the
-// transaction aborts with QuotaExceededError and every write in it is rolled back.
-// fake-indexeddb discards the exception passed to abort(), so the instance-level
-// _abort hook (which takes an error name) is patched to report the quota failure.
-function withQuotaAbort(db: IDBDatabase, targetStore: string): IDBDatabase {
-	return new Proxy(db, {
-		get(target, property, receiver) {
-			if (property !== 'transaction') {
-				return Reflect.get(target, property, receiver);
-			}
-
-			return (storeNames: string | string[], mode: IDBTransactionMode) => {
-				const tx = target.transaction(storeNames, mode);
-
-				return new Proxy(tx, {
-					get(txTarget, txProperty, txReceiver) {
-						if (txProperty !== 'objectStore') {
-							return Reflect.get(txTarget, txProperty, txReceiver);
-						}
-
-						return (name: string) => {
-							const store = txTarget.objectStore(name);
-
-							if (name !== targetStore) {
-								return store;
-							}
-
-							return new Proxy(store, {
-								get(storeTarget, storeProperty, storeReceiver) {
-									if (storeProperty !== 'put') {
-										return Reflect.get(storeTarget, storeProperty, storeReceiver);
-									}
-
-									return (...args: Parameters<IDBObjectStore['put']>) => {
-										const request = storeTarget.put(...args);
-
-										const internal = txTarget as unknown as {
-											_abort: (errorName: string | null) => void;
-											abort: () => void;
-										};
-
-										const originalAbort = internal._abort.bind(txTarget);
-
-										internal._abort = (errorName) => {
-											originalAbort(errorName === null ? 'QuotaExceededError' : errorName);
-										};
-
-										internal.abort();
-
-										return request;
-									};
-								},
-							});
-						};
-					},
-				});
-			};
-		},
-	});
 }
 
 // Simulates an external mutation of staged chunks between commit verification and the
@@ -836,5 +780,186 @@ describe('modelRepository', () => {
 		expect((await secondOperations.get('op-1'))?.status).toBe('completed');
 
 		second.close();
+	});
+
+	it('rejects an empty file set on commit', async () => {
+		await operations.create({
+			operationId: 'op-1',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+
+		await operations.update('op-1', { status: 'downloading' });
+		await operations.update('op-1', { status: 'verifying' });
+
+		await expectStorageError(
+			repository.commitStaging({
+				operationId: 'op-1',
+				revision: 'rev-1',
+				source: 'mozilla',
+				files: [],
+			}),
+			'invalid-argument',
+		);
+
+		expect(await repository.getInstallation('en-es')).toBeNull();
+	});
+
+	it('rejects a file set with duplicate file ids', async () => {
+		const model = buildFile('model', 'model', [8]);
+
+		await operations.create({
+			operationId: 'op-1',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+
+		await operations.update('op-1', { status: 'downloading' });
+
+		for (const [index, chunk] of model.chunks.entries()) {
+			await repository.appendStagingChunk({
+				operationId: 'op-1',
+				revision: 'rev-1',
+				fileId: 'model',
+				chunkIndex: index,
+				chunkData: chunk,
+			});
+		}
+
+		await operations.update('op-1', { status: 'verifying' });
+
+		await expectStorageError(
+			repository.commitStaging({
+				operationId: 'op-1',
+				revision: 'rev-1',
+				source: 'mozilla',
+				files: [model.spec, { ...model.spec, role: 'lex' }],
+			}),
+			'invalid-argument',
+		);
+	});
+
+	it('rejects a repeated chunk index instead of overwriting it', async () => {
+		await operations.create({
+			operationId: 'op-1',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+
+		await operations.update('op-1', { status: 'downloading' });
+
+		const chunk = {
+			operationId: 'op-1',
+			revision: 'rev-1',
+			fileId: 'model',
+			chunkData: new Uint8Array([1]),
+		};
+
+		await repository.appendStagingChunk({ ...chunk, chunkIndex: 0 });
+
+		await expectStorageError(
+			repository.appendStagingChunk({ ...chunk, chunkIndex: 0 }),
+			'staging-chunk-exists',
+		);
+
+		const chunks = await getAllRecords(db, MODEL_STAGING_CHUNK_STORE);
+
+		expect(chunks.length).toBe(1);
+	});
+
+	it.each([-1, 0.5, Number.NaN])(
+		'rejects chunk index %p as an invalid argument',
+		async (chunkIndex) => {
+			await expectStorageError(
+				repository.appendStagingChunk({
+					operationId: 'op-1',
+					revision: 'rev-1',
+					fileId: 'model',
+					chunkIndex,
+					chunkData: new Uint8Array([1]),
+				}),
+				'invalid-argument',
+			);
+		},
+	);
+
+	it('refuses to read a corrupted installation', async () => {
+		await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
+
+		await repository.markCorrupted('en-es');
+
+		await expectStorageError(repository.readInstallationFiles('en-es'), 'verification-failed');
+	});
+
+	it('refuses to read a file whose Blob size drifts from the metadata', async () => {
+		const model = buildFile('model', 'model', [8]);
+
+		await stageAndCommit({ files: [model] });
+
+		await putRecord(db, MODEL_FILE_STORE, {
+			sha256: model.spec.sha256,
+			sizeBytes: model.spec.sizeBytes,
+			data: new Blob([model.chunks[0]!, model.chunks[0]!]),
+		});
+
+		await expectStorageError(repository.readInstallationFiles('en-es'), 'verification-failed');
+		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-1' })).toBe(false);
+	});
+
+	it('rejects cancellation after a successful commit', async () => {
+		const { operationId } = await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
+
+		expect((await operations.get(operationId))?.status).toBe('installing');
+		expect(await repository.isInstalled({ modelId: 'en-es', revision: 'rev-1' })).toBe(true);
+
+		await expectStorageError(
+			operations.update(operationId, { status: 'cancelled' }),
+			'invalid-state-transition',
+		);
+	});
+
+	it('removes leftover staging data for terminal operations', async () => {
+		await operations.create({
+			operationId: 'op-1',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+
+		await operations.update('op-1', { status: 'downloading' });
+
+		await repository.appendStagingChunk({
+			operationId: 'op-1',
+			revision: 'rev-1',
+			fileId: 'model',
+			chunkIndex: 0,
+			chunkData: new Uint8Array([1]),
+		});
+
+		await operations.update('op-1', { status: 'failed' });
+
+		expect(await repository.abortStaging('op-1')).toEqual({ removed: true });
+		expect(await repository.abortStaging('op-1')).toEqual({ removed: false });
+	});
+
+	it('maps a quota failure in markCorrupted to quota-exceeded', async () => {
+		await stageAndCommit({ files: [buildFile('model', 'model', [8])] });
+
+		const failing = createModelRepository(withQuotaAbort(db, MODEL_INSTALLATION_STORE));
+
+		await expectStorageError(failing.markCorrupted('en-es'), 'quota-exceeded');
+
+		expect((await repository.getInstallation('en-es'))?.status).toBe('installed');
 	});
 });
