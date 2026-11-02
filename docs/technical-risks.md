@@ -49,6 +49,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-13 | Lost asynchronous operation events | Medium | High | High | Mitigation designed |
 | R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
 | R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
+| R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
 
 ## 4. Risk Details and Mitigation
 
@@ -520,6 +521,30 @@ Some websites also use Shadow DOM, complex iframe structures, or isolated render
 - Verify behavior when content script injection is unavailable.
 
 **Related documents:** `compatibility.md`, `page-translation.md`.
+
+### R-16: Zstd Decoding of Model Artifacts
+
+**Description**
+
+Remote Settings model attachments are physically zstd-compressed (`application/zstd`), so the extension must decode them itself. The native `DecompressionStream('zstd')` API is not available across the target browsers (it is not part of the current Firefox release set and is recent in Chromium), which forces a bundled decoder. The chosen pure-JavaScript decoder (`fzstd`) documents a maximum back-reference distance of 2^25 bytes, which can fail on streams compressed at ultra levels (20+) with decompressed sizes above 32 MiB; the catalog already contains nine attachments between 41 and 60 MiB. Decoding also runs inside the background context, and in Chrome that is a Service Worker whose ability to host Web Workers must hold in practice.
+
+**Potential impact**
+- Models above the decoder's window limits fail to decode and cannot be installed.
+- Synchronous decompression on the background thread would stall message handling.
+- Upstream changes to Remote Settings compression parameters could invalidate the decoder choice.
+
+**Mitigation**
+- `fzstd` is used as the single decoding path inside a dedicated Web Worker, with per-attempt decoder lifecycle and bounded transferable messages (`models.md` §7.3).
+- The back-reference window constraint was verified against every current catalog attachment larger than 32 MiB (all nine files decode with correct SHA-256, verified 2026-11-03).
+- Wire and decoded SHA-256 verification catch any decode failure before installation, so an incompatible artifact fails the download instead of corrupting storage.
+- If a future catalog attachment exceeds the decoder's limits, the fallback decision is a full WASM zstd decoder, not a partial native-only branch.
+
+**Validation**
+- Decode the largest catalog attachments with the pinned decoder and compare SHA-256 against catalog metadata (done for all files above 32 MiB; repeat when the catalog is regenerated).
+- Confirm worker creation inside the Chrome MV3 Service Worker and the Firefox background page during the issue #46 smoke test.
+- Measure peak memory of staging and commit on a real model in both browsers.
+
+**Related documents:** `models.md` §7.3, §9.5, `security.md` §7.
 
 ## 5. Unresolved Architectural Questions
 
