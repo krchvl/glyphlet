@@ -224,6 +224,14 @@ describe('createModelManager', () => {
 
 		expect(accepted.status).toBe('accepted');
 		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		// The terminal event is emitted after the status is persisted; wait for it
+		// before asserting what the database looked like at emit time.
+		for (let attempt = 0; attempt < 200 && snapshots.length === 0; attempt += 1) {
+			await new Promise((resolve) => {
+				setTimeout(resolve, 5);
+			});
+		}
 		expect(snapshots).toEqual(['completed']);
 
 		expect(events.map((event) => event.type)).toEqual([
