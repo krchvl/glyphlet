@@ -393,6 +393,17 @@ glyphlet-models
 
 This is a logical data model. Concrete object stores, indexes, and transaction boundaries are implementation decisions.
 
+The implemented schema (single database `glyphlet-models`, version 1, shared by ModelRepository and OperationRepository):
+
+- `modelFiles`, key path `sha256` — `{ sha256, sizeBytes, data: Blob }`. Files are content-addressed, which gives shared files (§7.6) reference-based deduplication.
+- `modelInstallations`, key path `modelId` — `{ modelId, revision, source, installedAt, fileReferences: [{ fileId, role, sha256, sizeBytes }], status }`. One record per model; `status` is `installed` or `corrupted`.
+- `modelStagingChunks`, key path `[operationId, fileId, chunkIndex]`, index on `operationId` — `{ operationId, modelId, revision, fileId, chunkIndex, chunkData }`. `chunkData` is normalized to a `Blob` when staged, so reading the staging set returns references instead of cloning the bytes into the JavaScript heap; verification hashes one chunk at a time.
+- `operations`, key path `operationId`, index on `status` — the `ModelDownloadOperation` record defined in `protocol.md` §11.2.
+
+`source` stores the provider of the installation's primary model file (role `model`) and reuses the catalog's `DownloadSourceProvider` type.
+
+`commitStaging` requires the complete file set of a validated catalog entry: the repository rejects an empty list and duplicate file ids, verifies every listed file, but does not know the catalog itself. Passing the full validated file set is an explicit contract on ModelManager (issue #46) — an installation missing `lex` or a required vocabulary file must never be committed.
+
 ### 7.3. Chunked Download and Staging
 
 Large files should be downloaded as a stream through the Fetch Streams API where supported by the target browser context.
