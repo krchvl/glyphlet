@@ -1,0 +1,46 @@
+import { openDatabase } from './idb';
+
+export const MODEL_DB_NAME = 'glyphlet-models';
+export const MODEL_DB_VERSION = 1;
+
+export const MODEL_FILE_STORE = 'modelFiles';
+export const MODEL_INSTALLATION_STORE = 'modelInstallations';
+export const MODEL_STAGING_CHUNK_STORE = 'modelStagingChunks';
+export const OPERATION_STORE = 'operations';
+
+export const MODEL_DB_STORES = [
+	MODEL_FILE_STORE,
+	MODEL_INSTALLATION_STORE,
+	MODEL_STAGING_CHUNK_STORE,
+	OPERATION_STORE,
+] as const;
+
+export type ModelStagingChunkRecord = {
+	operationId: string;
+	modelId: string;
+	revision: string;
+	fileId: string;
+	chunkIndex: number;
+	chunkData: BufferSource | Blob;
+};
+
+export function upgradeModelDatabase(database: IDBDatabase, oldVersion: number): void {
+	if (oldVersion >= MODEL_DB_VERSION) {
+		return;
+	}
+
+	database.createObjectStore(MODEL_FILE_STORE, { keyPath: 'sha256' });
+	database.createObjectStore(MODEL_INSTALLATION_STORE, { keyPath: 'modelId' });
+
+	const chunks = database.createObjectStore(MODEL_STAGING_CHUNK_STORE, {
+		keyPath: ['operationId', 'fileId', 'chunkIndex'],
+	});
+	chunks.createIndex('operationId', 'operationId', { unique: false });
+
+	const operations = database.createObjectStore(OPERATION_STORE, { keyPath: 'operationId' });
+	operations.createIndex('status', 'status', { unique: false });
+}
+
+export function openModelDatabase(): Promise<IDBDatabase> {
+	return openDatabase(MODEL_DB_NAME, MODEL_DB_VERSION, upgradeModelDatabase);
+}
