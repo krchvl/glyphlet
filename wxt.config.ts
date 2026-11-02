@@ -11,6 +11,7 @@ export default defineConfig({
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
 		},
+		host_permissions: ['https://firefox-settings-attachments.cdn.mozilla.net/*'],
 		...(browser === 'chrome'
 			? {
 					permissions: ['offscreen'],
