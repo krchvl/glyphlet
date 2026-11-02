@@ -907,10 +907,10 @@ The documented contracts define the operation statuses but not a transition grap
 | `accepted` | `downloading`, `failed`, `cancelled`, `interrupted` |
 | `downloading` | `verifying`, `failed`, `cancelled`, `interrupted` |
 | `verifying` | `installing`, `failed`, `cancelled`, `interrupted` |
-| `installing` | `completed`, `failed`, `interrupted` |
+| `installing` | `completed`, `interrupted` |
 | `completed`, `failed`, `cancelled`, `interrupted` | none (terminal statuses are immutable) |
 
-Terminal statuses accept no transitions, including a repeated transition to the same status, and the whole record becomes immutable: progress or error updates without a status change are rejected as well. A retried download always starts a new operation (§11.4). Cancellation that arrives after an operation has reached a terminal status must be handled at the handler level by returning `cancelled: false`, not by transitioning the status. Cancellation is also excluded from `installing`: the installation commit is atomic with the transition to `installing`, so the model is already installed at that point, and cancelling afterwards would contradict `models.md` §9.3. Progress updates that do not change the status must omit the `status` field in the update.
+Terminal statuses accept no transitions, including a repeated transition to the same status, and the whole record becomes immutable: progress or error updates without a status change are rejected as well. A retried download always starts a new operation (§11.4). Cancellation that arrives after an operation has reached a terminal status must be handled at the handler level by returning `cancelled: false`, not by transitioning the status. `installing` admits only `completed` (the normal flow) and `interrupted` (recovery fallback when the installation record cannot be confirmed): the installation commit is atomic with the transition to `installing`, so the model is already installed at that point — `cancelled` would contradict `models.md` §9.3 and `failed` would describe a failed operation over an installed model. Progress updates that do not change the status must omit the `status` field in the update.
 
 The installation commit of ModelRepository is part of this graph: `commitStaging` requires the operation to be in `verifying` and atomically transitions it to `installing` in the same IndexedDB transaction that writes the installed files and metadata.
 
