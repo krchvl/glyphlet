@@ -21,3 +21,44 @@ export function readDecodeFixture(): Uint8Array<ArrayBuffer> {
 
 	return cachedFixture;
 }
+
+import { vi } from 'vitest';
+
+import { createZstdPushHandler } from './zstd-decode-worker-core';
+import type { ZstdDecoder } from './zstd-decoder';
+
+// Runs the real fzstd decode logic in-process: the browser worker is not
+// available under vitest, and the decode contract under test is the push
+// handler's.
+export function createInlineZstdDecoder(): ZstdDecoder {
+	let handlePush: ((chunk: Uint8Array, last: boolean) => void) | null = null;
+	let collected: Uint8Array<ArrayBuffer>[] = [];
+	let failure: string | null = null;
+
+	return {
+		push: async (chunk: Uint8Array, last: boolean) => {
+			if (!handlePush) {
+				handlePush = createZstdPushHandler({
+					onDecoded: (chunks) => {
+						collected.push(...chunks);
+					},
+					onError: (message) => {
+						failure = message;
+					},
+				});
+			}
+
+			collected = [];
+			failure = null;
+
+			handlePush(chunk, last);
+
+			if (failure) {
+				throw new Error(failure);
+			}
+
+			return collected;
+		},
+		destroy: vi.fn(),
+	};
+}

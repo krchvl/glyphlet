@@ -1,5 +1,6 @@
 import { createSha256 } from '@/models/sha256';
 import type { DownloadSourceProvider, ModelFileEntry } from '@/models/types';
+import { isProtocolError } from '@/engine/errors';
 
 import { ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
 import type { ZstdDecoder } from './zstd-decoder';
@@ -275,7 +276,17 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 					throw error;
 				}
 
-				lastNetworkError = error instanceof Error ? error : new Error(String(error));
+				// Relay decode failures arrive as ProtocolErrors, not Errors: they
+				// describe the file, not the network, and must not trigger fallback.
+				if (isProtocolError(error)) {
+					if (error.code === 'MODEL_VERIFICATION_FAILED') {
+						throw createDownloadAttemptFailure('verification', error.message);
+					}
+
+					lastNetworkError = new Error(`${error.code}: ${error.message}`);
+				} else {
+					lastNetworkError = error instanceof Error ? error : new Error(String(error));
+				}
 			}
 		}
 

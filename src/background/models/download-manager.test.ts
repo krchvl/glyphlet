@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDownloadManager, isDownloadAttemptFailure } from './download-manager';
-import { DECODE_FIXTURE_DECODED_BYTES, DECODE_FIXTURE_SHA256, readDecodeFixture } from './testing';
+import {
+	createInlineZstdDecoder,
+	DECODE_FIXTURE_DECODED_BYTES,
+	DECODE_FIXTURE_SHA256,
+	readDecodeFixture,
+} from './testing';
 import { ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
-import { createZstdPushHandler } from './zstd-decode-worker-core';
 import type { ZstdDecoder } from './zstd-decoder';
 import type { DownloadSource, ModelFileEntry } from '@/models/types';
 import { sha256Hex } from '@/models/sha256';
@@ -65,41 +69,6 @@ function fakeResponse(url: string, body: ReadableStream<Uint8Array> | null): Res
 }
 
 type RecordedPush = { length: number; last: boolean };
-
-// Runs the real fzstd decode logic in-process: the browser worker is not available
-// under vitest, and the decode contract under test is the push handler's.
-function createInlineZstdDecoder(): ZstdDecoder {
-	let handlePush: ((chunk: Uint8Array, last: boolean) => void) | null = null;
-	let collected: Uint8Array<ArrayBuffer>[] = [];
-	let failure: string | null = null;
-
-	return {
-		push: async (chunk: Uint8Array, last: boolean) => {
-			if (!handlePush) {
-				handlePush = createZstdPushHandler({
-					onDecoded: (chunks) => {
-						collected.push(...chunks);
-					},
-					onError: (message) => {
-						failure = message;
-					},
-				});
-			}
-
-			collected = [];
-			failure = null;
-
-			handlePush(chunk, last);
-
-			if (failure) {
-				throw new Error(failure);
-			}
-
-			return collected;
-		},
-		destroy: vi.fn(),
-	};
-}
 
 function recordingDecoder(pushed: RecordedPush[]): ZstdDecoder {
 	return {
