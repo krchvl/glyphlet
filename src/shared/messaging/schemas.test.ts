@@ -58,6 +58,8 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		reason: 'idle',
 	},
 	'engine.status': {},
+	'zstd.push': { decoderId: 'decoder-1', chunk: 'aGk=', last: false },
+	'zstd.close': { decoderId: 'decoder-1' },
 };
 
 const validEventPayloads: { [T in EventType]: EventPayload<T> } = {
@@ -469,6 +471,8 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'engine.initialize': { initialized: true, loadedModelIds: ['deen'] },
 	'engine.dispose': { disposed: true },
 	'engine.status': { status: 'ready', loadedModelIds: ['deen'] },
+	'zstd.push': { chunks: ['aGk='] },
+	'zstd.close': { closed: true },
 };
 
 describe('validateResponseData', () => {

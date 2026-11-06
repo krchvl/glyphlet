@@ -9,6 +9,7 @@ import type { ModelManager } from '@/background/models/model-manager';
 import { createModelHandlerRegistration } from '@/background/models/register-model-handlers';
 import { createDownloadManager } from '@/background/models/download-manager';
 import { createDefaultZstdDecoder } from '@/background/models/zstd-decoder-factory';
+import { createOffscreenZstdDecoderFactory } from '@/background/models/offscreen-zstd-decoder-host';
 import { openModelDatabase } from '@/background/storage/model-database';
 import { createModelCatalog } from '@/models';
 import catalogData from '@/models/catalog.json';
@@ -18,6 +19,14 @@ export default defineBackground(() => {
 	// fresh instances and destroy/restart cycles keep the engine and models usable.
 	let engineAdapter: EngineHostAdapter | null = null;
 	let modelManager: ModelManager | null = null;
+
+	// Chrome MV3 service workers have no Worker constructor, so decoding runs in
+	// the offscreen document's worker; Firefox hosts the worker in the background
+	// event page directly.
+	const createZstdDecoder =
+		import.meta.env.BROWSER === 'firefox'
+			? createDefaultZstdDecoder
+			: createOffscreenZstdDecoderFactory();
 
 	createBackgroundController({
 		registerHandlers: (router) => {
@@ -38,8 +47,7 @@ export default defineBackground(() => {
 			modelManager = createModelManager({
 				catalog: catalog.data,
 				openDatabase: openModelDatabase,
-				createDownloadManager: () =>
-					createDownloadManager({ createZstdDecoder: createDefaultZstdDecoder }),
+				createDownloadManager: () => createDownloadManager({ createZstdDecoder }),
 				publish: (type, payload) => router.publish(type, payload),
 			});
 			createModelHandlerRegistration(modelManager)(router);

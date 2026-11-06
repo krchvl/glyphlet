@@ -123,6 +123,27 @@ export type ModelOperationStatusResult = {
 	error?: ProtocolError;
 };
 
+// Internal infrastructure request: the background service worker has no Worker
+// constructor (Chrome MV3), so the decode worker is hosted in the offscreen
+// document and compressed pieces are pushed to it over the transport.
+export type ZstdPushPayload = {
+	decoderId: string;
+	chunk: string;
+	last: boolean;
+};
+
+export type ZstdPushResult = {
+	chunks: string[];
+};
+
+export type ZstdClosePayload = {
+	decoderId: string;
+};
+
+export type ZstdCloseResult = {
+	closed: boolean;
+};
+
 export type EngineInitializePayload = Record<string, never>;
 
 export type EngineInitializeResult = {
@@ -157,6 +178,8 @@ export const REQUEST_TYPES = [
 	'engine.initialize',
 	'engine.dispose',
 	'engine.status',
+	'zstd.push',
+	'zstd.close',
 ] as const;
 
 export type RequestType = (typeof REQUEST_TYPES)[number];
@@ -215,6 +238,16 @@ export type RequestMap = {
 	'engine.status': {
 		request: EngineStatusPayload;
 		response: EngineStatusResult;
+	};
+
+	'zstd.push': {
+		request: ZstdPushPayload;
+		response: ZstdPushResult;
+	};
+
+	'zstd.close': {
+		request: ZstdClosePayload;
+		response: ZstdCloseResult;
 	};
 };
 
