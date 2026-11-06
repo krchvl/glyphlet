@@ -11,6 +11,7 @@ import type {
 	TransportChannelListener,
 } from '@/shared/transport/types';
 import { createOffscreenEngineHostAdapter } from './offscreen-engine-host-adapter';
+import { createOffscreenDocumentSession } from './offscreen-document-session';
 import type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-engine-host-adapter';
 
 const CHROME_DELIVERY_PATTERNS: ReadonlyArray<readonly [RegExp, DeliveryFailureKind]> = [
@@ -530,7 +531,9 @@ describe('createOffscreenEngineHostAdapter', () => {
 			await destroyed;
 
 			await expect(second).rejects.toMatchObject({ code: 'ENGINE_DISPOSED' });
-			expect(calls).toEqual(['create']);
+			// The aborted initialize had already retained the document, so destroy
+			// releases the adapter's lease and the document closes.
+			expect(calls).toEqual(['create', 'close']);
 			expect(simulation.requestLog).toEqual(['initialize']);
 		});
 
@@ -876,5 +879,68 @@ describe('createOffscreenEngineHostAdapter model operations', () => {
 			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }),
 		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
 		expect(simulation.requestLog).toEqual([]);
+	});
+});
+
+describe('createOffscreenEngineHostAdapter destroy lease', () => {
+	it('releases its session lease on destroy so the document can close', async () => {
+		const { adapter, calls } = createAdapterHarness();
+
+		await adapter.initialize();
+		expect(calls).toEqual(['create']);
+
+		await adapter.destroy();
+
+		expect(calls).toEqual(['create', 'close']);
+	});
+
+	it('keeps the document alive for other users when destroyed', async () => {
+		const simulation = createOffscreenSimulation();
+		const calls: string[] = [];
+		const offscreenApi = {
+			createDocument: async () => {
+				calls.push('create');
+				simulation.setDocumentPresent(true);
+			},
+			closeDocument: async () => {
+				calls.push('close');
+				simulation.setDocumentPresent(false);
+			},
+		};
+		const discovery = {
+			getContexts: async () =>
+				simulation.isDocumentPresent() ? [{ documentUrl: OFFSCREEN_URL }] : [],
+		};
+
+		// Another subsystem (e.g. the decode relay) holds its own lease first.
+		const sharedSession = createOffscreenDocumentSession({
+			offscreenApi,
+			discovery,
+			contextUrl: OFFSCREEN_URL,
+		});
+		await sharedSession.retain();
+
+		const adapter = createOffscreenEngineHostAdapter({
+			channel: simulation.channel,
+			session: sharedSession,
+			offscreenApi,
+			discovery,
+			contextUrl: OFFSCREEN_URL,
+		});
+
+		await adapter.initialize();
+		await adapter.destroy();
+
+		// The adapter released its own lease, but the other user keeps the document.
+		expect(calls).toEqual(['create']);
+		expect(simulation.isDocumentPresent()).toBe(true);
+	});
+
+	it('does not release when destroy happens before any retain', async () => {
+		const { adapter, calls } = createAdapterHarness();
+
+		await adapter.destroy();
+
+		expect(calls).toEqual([]);
 	});
 });

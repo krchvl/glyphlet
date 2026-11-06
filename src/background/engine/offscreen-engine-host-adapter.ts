@@ -314,6 +314,14 @@ export function createOffscreenEngineHostAdapter(
 		transport.destroy();
 
 		await queueTail;
+
+		if (retained) {
+			retained = false;
+
+			// The adapter's own lease must not outlive destroy: the document closes only
+			// when no other subsystem (the model decode relay) still holds it.
+			await session.release();
+		}
 	}
 
 	function enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
