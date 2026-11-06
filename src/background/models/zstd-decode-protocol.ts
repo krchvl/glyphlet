@@ -7,6 +7,9 @@ export type ZstdDecodeWorkerRequest = {
 	type: 'push';
 	chunk: ArrayBuffer;
 	last: boolean;
+	// Cumulative decoded-output budget for the stream; the worker fails the
+	// decoder once its total output would exceed it (decompression-bomb guard).
+	maxDecodedBytes: number;
 };
 
 export type ZstdDecodeWorkerResponse =
@@ -33,7 +36,10 @@ export function isZstdDecodeWorkerRequest(value: unknown): value is ZstdDecodeWo
 	return (
 		request.type === 'push' &&
 		request.chunk instanceof ArrayBuffer &&
-		typeof request.last === 'boolean'
+		typeof request.last === 'boolean' &&
+		typeof request.maxDecodedBytes === 'number' &&
+		Number.isSafeInteger(request.maxDecodedBytes) &&
+		request.maxDecodedBytes > 0
 	);
 }
 
@@ -53,6 +59,11 @@ export function isZstdDecodeWorkerResponse(value: unknown): value is ZstdDecodeW
 
 	return response.type === 'error' && typeof response.message === 'string';
 }
+
+// Stable message for the worker-side decoded-output limit: the download
+// pipeline distinguishes this verification failure from a dead decode session.
+export const ZSTD_OUTPUT_LIMIT_MESSAGE =
+	'Decoded output exceeds the decoded-size limit of this stream.';
 
 // Runtime messaging JSON-serializes messages, so binary chunks travel as
 // base64 strings across the decode relay boundary.

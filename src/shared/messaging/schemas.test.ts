@@ -58,7 +58,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		reason: 'idle',
 	},
 	'engine.status': {},
-	'zstd.push': { decoderId: 'decoder-1', chunk: 'aGk=', last: false },
+	'zstd.push': { decoderId: 'decoder-1', chunk: 'aGk=', last: false, maxDecodedBytes: 1024 },
 	'zstd.close': { decoderId: 'decoder-1' },
 };
 

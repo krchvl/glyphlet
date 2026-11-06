@@ -10,5 +10,7 @@ setupEngineHostBridge({
 			workerFactory: () => new BergamotWorker(),
 		}),
 	registerHandlers: (transport) =>
-		setupZstdDecodeRelay(transport, { createZstdDecoder: createDefaultZstdDecoder }),
+		setupZstdDecodeRelay(transport, {
+			createZstdDecoder: (maxOutputBytes) => createDefaultZstdDecoder(maxOutputBytes),
+		}),
 });

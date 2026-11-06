@@ -1118,10 +1118,19 @@ function validateZstdPushPayload(value: unknown): Result<ZstdPushPayload> {
 		return invalidPayload('last must be a boolean.');
 	}
 
+	if (
+		typeof value.maxDecodedBytes !== 'number' ||
+		!Number.isSafeInteger(value.maxDecodedBytes) ||
+		value.maxDecodedBytes <= 0
+	) {
+		return invalidPayload('maxDecodedBytes must be a positive safe integer.');
+	}
+
 	return createSuccessResult({
 		decoderId: value.decoderId,
 		chunk: value.chunk,
 		last: value.last,
+		maxDecodedBytes: value.maxDecodedBytes,
 	});
 }
 

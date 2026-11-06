@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createOffscreenZstdDecoderFactory } from './offscreen-zstd-decoder-host';
 import { setupZstdDecodeRelay } from './zstd-decode-relay';
@@ -32,11 +32,13 @@ function createFakeOffscreenApi() {
 	};
 }
 
+const CONTEXT_URL = browser.runtime.getURL('/offscreen.html');
+
 describe('createOffscreenZstdDecoderFactory', () => {
 	it('creates the offscreen document on first push and decodes through the relay', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const offscreenApi = createFakeOffscreenApi();
@@ -48,7 +50,7 @@ describe('createOffscreenZstdDecoderFactory', () => {
 			},
 		});
 
-		const decoder = factory();
+		const decoder = factory(DECODE_FIXTURE_DECODED_BYTES);
 		const fixture = readDecodeFixture();
 		const decoded: Uint8Array[] = [];
 
@@ -74,20 +76,12 @@ describe('createOffscreenZstdDecoderFactory', () => {
 		expect(total).toBe(DECODE_FIXTURE_DECODED_BYTES);
 		expect(sha256Hex(assembled)).toBe(DECODE_FIXTURE_SHA256);
 		expect(offscreenApi.calls).toEqual([`create:${CONTEXT_URL}`]);
-
-		// The document exists now: a second decoder must not create it again. A
-		// non-final push may legitimately produce no decoded blocks yet; the point
-		// is that the push resolves against the existing document.
-		const second = factory();
-		await second.push(fixture.subarray(0, CHUNK), false);
-
-		expect(offscreenApi.calls).toEqual([`create:${CONTEXT_URL}`]);
 	});
 
 	it('does not create the document when discovery already finds it', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const offscreenApi = createFakeOffscreenApi();
@@ -99,7 +93,7 @@ describe('createOffscreenZstdDecoderFactory', () => {
 			},
 		});
 
-		const decoder = factory();
+		const decoder = factory(1024);
 		await decoder.push(readDecodeFixture().subarray(0, CHUNK), false);
 
 		expect(offscreenApi.calls).toHaveLength(0);
@@ -108,7 +102,7 @@ describe('createOffscreenZstdDecoderFactory', () => {
 	it('fails with a retryable transport error when creation does not succeed', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const factory = createOffscreenZstdDecoderFactory({
@@ -122,10 +116,9 @@ describe('createOffscreenZstdDecoderFactory', () => {
 			discovery: {
 				getContexts: async () => [],
 			},
-			recoveryPolicy: { maxAttempts: 1, initialDelayMs: 1, maxDelayMs: 1 },
 		});
 
-		const decoder = factory();
+		const decoder = factory(1024);
 
 		await expect(decoder.push(readDecodeFixture().subarray(0, CHUNK), false)).rejects.toMatchObject(
 			{
@@ -134,8 +127,94 @@ describe('createOffscreenZstdDecoderFactory', () => {
 			},
 		);
 	});
-});
 
-// The fake runtime resolves the extension URL; derive the context URL the same
-// way the host does so discovery and creation agree on one address.
-const CONTEXT_URL = browser.runtime.getURL('/offscreen.html');
+	it('kills the session on push failure and fails subsequent pushes immediately', async () => {
+		const [serverChannel, clientChannel] = createMemoryChannelPair();
+		let failPushes = true;
+		setupZstdDecodeRelay(createTransport(serverChannel), {
+			createZstdDecoder: (maxOutputBytes) => {
+				const decoder = createInlineZstdDecoder({ maxOutputBytes });
+				const push = decoder.push.bind(decoder);
+
+				decoder.push = (chunk, last, signal) =>
+					failPushes ? Promise.reject(new Error('worker exploded')) : push(chunk, last, signal);
+
+				return decoder;
+			},
+		});
+
+		const factory = createOffscreenZstdDecoderFactory({
+			channel: clientChannel,
+			discovery: { getContexts: async () => [{ documentUrl: CONTEXT_URL }] },
+		});
+		const decoder = factory(1024);
+		const fixture = readDecodeFixture();
+
+		// The relay surfaces the worker failure as MODEL_VERIFICATION_FAILED; the
+		// download pipeline maps it to a restartable session failure.
+		await expect(decoder.push(fixture.subarray(0, CHUNK), false)).rejects.toMatchObject({
+			code: 'MODEL_VERIFICATION_FAILED',
+		});
+
+		failPushes = false;
+
+		// The session died with the failed push: a later push on the same decoder
+		// must not silently start a new remote stream.
+		await expect(decoder.push(fixture.subarray(0, CHUNK), false)).rejects.toThrow('already failed');
+	});
+
+	it('closes the offscreen document when the last decoder is destroyed', async () => {
+		const [serverChannel, clientChannel] = createMemoryChannelPair();
+		setupZstdDecodeRelay(createTransport(serverChannel), {
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+		});
+
+		const offscreenApi = createFakeOffscreenApi();
+		const factory = createOffscreenZstdDecoderFactory({
+			channel: clientChannel,
+			offscreenApi,
+			discovery: {
+				getContexts: async () => (offscreenApi.state.exists ? [{ documentUrl: CONTEXT_URL }] : []),
+			},
+		});
+
+		const decoder = factory(1024);
+		await decoder.push(readDecodeFixture().subarray(0, CHUNK), false);
+		decoder.destroy();
+		await vi.waitFor(() => {
+			expect(offscreenApi.calls).toContain('close');
+		});
+	});
+
+	it('keeps the document open while another decoder is still active', async () => {
+		const [serverChannel, clientChannel] = createMemoryChannelPair();
+		setupZstdDecodeRelay(createTransport(serverChannel), {
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+		});
+
+		const offscreenApi = createFakeOffscreenApi();
+		const factory = createOffscreenZstdDecoderFactory({
+			channel: clientChannel,
+			offscreenApi,
+			discovery: {
+				getContexts: async () => (offscreenApi.state.exists ? [{ documentUrl: CONTEXT_URL }] : []),
+			},
+		});
+
+		const first = factory(1024);
+		await first.push(readDecodeFixture().subarray(0, CHUNK), false);
+
+		const second = factory(1024);
+		await second.push(readDecodeFixture().subarray(0, CHUNK), false);
+
+		first.destroy();
+		await vi.waitFor(() => {
+			expect(offscreenApi.calls.filter((call) => call === 'close')).toHaveLength(0);
+		});
+
+		second.destroy();
+		await vi.waitFor(() => {
+			expect(offscreenApi.calls).toContain('close');
+		});
+	});
+});

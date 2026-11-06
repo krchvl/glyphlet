@@ -9,6 +9,8 @@ type WorkerSelf = {
 
 const workerSelf = self as unknown as WorkerSelf;
 
+let maxDecodedBytes: number | undefined;
+
 const handlePush = createZstdPushHandler({
 	onDecoded: (chunks) => {
 		const buffers = chunks.map(toStandaloneArrayBuffer);
@@ -25,6 +27,17 @@ workerSelf.onmessage = (event) => {
 
 	if (!isZstdDecodeWorkerRequest(data)) {
 		workerSelf.postMessage({ type: 'error', message: 'Invalid decode request.' });
+
+		return;
+	}
+
+	maxDecodedBytes ??= data.maxDecodedBytes;
+
+	if (data.maxDecodedBytes !== maxDecodedBytes) {
+		workerSelf.postMessage({
+			type: 'error',
+			message: 'The decoded-output limit changed mid-stream.',
+		});
 
 		return;
 	}

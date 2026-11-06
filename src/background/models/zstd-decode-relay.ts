@@ -5,7 +5,8 @@ import { decodeBase64, encodeBase64 } from './zstd-decode-protocol';
 import type { ZstdDecoder } from './zstd-decoder';
 
 export type ZstdDecodeRelayOptions = {
-	createZstdDecoder: () => ZstdDecoder;
+	// Creates a decoder with the decoded-output budget carried by the first push.
+	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	idleTimeoutMs?: number;
 	now?: () => number;
 };
@@ -17,8 +18,8 @@ type RelayEntry = {
 
 // Offscreen side of the decode relay: hosts one decoder per decoderId, pushes
 // compressed pieces through it, and reaps decoders that stopped receiving
-// pushes (the client may disappear without a final close). Decode failures
-// destroy the decoder: its stream state is broken and a new id starts fresh.
+// pushes both on demand (every push) and periodically. Decode failures destroy
+// the decoder: its stream state is broken and a new id starts fresh.
 export function setupZstdDecodeRelay(transport: Transport, options: ZstdDecodeRelayOptions): void {
 	const idleTimeoutMs = options.idleTimeoutMs ?? 60_000;
 	const now = options.now ?? Date.now;
@@ -33,6 +34,14 @@ export function setupZstdDecodeRelay(transport: Transport, options: ZstdDecodeRe
 		}
 	}
 
+	const reapTimer = setInterval(() => {
+		reapIdleDecoders(now());
+	}, idleTimeoutMs);
+
+	// The relay lives as long as the Offscreen Document; the timer needs no
+	// teardown beyond the document's own destruction.
+	void reapTimer;
+
 	transport.onRequest('zstd.push', async (payload) => {
 		const currentTime = now();
 
@@ -41,7 +50,10 @@ export function setupZstdDecodeRelay(transport: Transport, options: ZstdDecodeRe
 		let entry = decoders.get(payload.decoderId);
 
 		if (!entry) {
-			entry = { decoder: options.createZstdDecoder(), lastUsedAt: currentTime };
+			entry = {
+				decoder: options.createZstdDecoder(payload.maxDecodedBytes),
+				lastUsedAt: currentTime,
+			};
 			decoders.set(payload.decoderId, entry);
 		}
 

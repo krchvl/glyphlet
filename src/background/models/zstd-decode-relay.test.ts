@@ -36,6 +36,7 @@ async function pushFixture(
 			decoderId,
 			chunk: encodeBase64(chunk),
 			last: isLast,
+			maxDecodedBytes: DECODE_FIXTURE_DECODED_BYTES,
 		});
 
 		for (const text of data.chunks) {
@@ -51,8 +52,8 @@ describe('setupZstdDecodeRelay', () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		const created: string[] = [];
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => {
-				const decoder = createInlineZstdDecoder();
+			createZstdDecoder: (maxOutputBytes) => {
+				const decoder = createInlineZstdDecoder({ maxOutputBytes });
 				created.push('decoder');
 				return decoder;
 			},
@@ -80,7 +81,7 @@ describe('setupZstdDecodeRelay', () => {
 	it('starts a fresh decoder for a reused id after the stream ended', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const client = createTransport(clientChannel);
@@ -98,7 +99,7 @@ describe('setupZstdDecodeRelay', () => {
 	it('fails a decode error as MODEL_VERIFICATION_FAILED and drops the decoder', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const client = createTransport(clientChannel);
@@ -106,6 +107,7 @@ describe('setupZstdDecodeRelay', () => {
 		await expect(
 			client.send('zstd.push', {
 				decoderId: 'decoder-1',
+				maxDecodedBytes: DECODE_FIXTURE_DECODED_BYTES,
 				chunk: encodeBase64(
 					(() => {
 						const corrupted = new Uint8Array(readDecodeFixture());
@@ -124,7 +126,7 @@ describe('setupZstdDecodeRelay', () => {
 	it('reports closed: false when closing an unknown decoder', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
 		});
 
 		const client = createTransport(clientChannel);
@@ -140,8 +142,8 @@ describe('setupZstdDecodeRelay', () => {
 		const destroyed: string[] = [];
 		let currentTime = 1_000;
 		setupZstdDecodeRelay(createTransport(serverChannel), {
-			createZstdDecoder: () => {
-				const decoder = createInlineZstdDecoder();
+			createZstdDecoder: (maxOutputBytes) => {
+				const decoder = createInlineZstdDecoder({ maxOutputBytes });
 				const wrappedDestroy = decoder.destroy as () => void;
 				decoder.destroy = () => {
 					destroyed.push('decoder');
@@ -160,12 +162,14 @@ describe('setupZstdDecodeRelay', () => {
 			decoderId: 'idle-decoder',
 			chunk: encodeBase64(new Uint8Array(4)),
 			last: false,
+			maxDecodedBytes: 1024,
 		});
 		currentTime += 10_000;
 		await client.send('zstd.push', {
 			decoderId: 'other-decoder',
 			chunk: encodeBase64(new Uint8Array(4)),
 			last: false,
+			maxDecodedBytes: 1024,
 		});
 
 		expect(destroyed).toHaveLength(1);

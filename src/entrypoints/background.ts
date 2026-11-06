@@ -10,6 +10,7 @@ import { createModelHandlerRegistration } from '@/background/models/register-mod
 import { createDownloadManager } from '@/background/models/download-manager';
 import { createDefaultZstdDecoder } from '@/background/models/zstd-decoder-factory';
 import { createOffscreenZstdDecoderFactory } from '@/background/models/offscreen-zstd-decoder-host';
+import { createOffscreenDocumentSession } from '@/background/engine/offscreen-document-session';
 import { openModelDatabase } from '@/background/storage/model-database';
 import { createModelCatalog } from '@/models';
 import catalogData from '@/models/catalog.json';
@@ -22,11 +23,14 @@ export default defineBackground(() => {
 
 	// Chrome MV3 service workers have no Worker constructor, so decoding runs in
 	// the offscreen document's worker; Firefox hosts the worker in the background
-	// event page directly.
+	// event page directly. The session lets the engine adapter and the decode
+	// relay share one Offscreen Document without closing it out from under each
+	// other.
+	const offscreenSession = createOffscreenDocumentSession();
 	const createZstdDecoder =
 		import.meta.env.BROWSER === 'firefox'
-			? createDefaultZstdDecoder
-			: createOffscreenZstdDecoderFactory();
+			? (maxOutputBytes: number) => createDefaultZstdDecoder(maxOutputBytes)
+			: createOffscreenZstdDecoderFactory({ session: offscreenSession });
 
 	createBackgroundController({
 		registerHandlers: (router) => {
@@ -35,6 +39,7 @@ export default defineBackground(() => {
 					createEngineHost({
 						workerFactory: () => new BergamotWorker(),
 					}),
+				session: offscreenSession,
 			});
 			createEngineHandlerRegistration(engineAdapter)(router);
 

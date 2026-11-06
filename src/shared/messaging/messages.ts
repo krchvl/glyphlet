@@ -128,8 +128,11 @@ export type ModelOperationStatusResult = {
 // document and compressed pieces are pushed to it over the transport.
 export type ZstdPushPayload = {
 	decoderId: string;
-	chunk: string;
+	chunk: string; // base64: runtime messaging JSON-serializes payloads
 	last: boolean;
+	// Cumulative decoded-output budget enforced by the receiver (decompression
+	// bomb guard). Constant for the lifetime of one decoder.
+	maxDecodedBytes: number;
 };
 
 export type ZstdPushResult = {
