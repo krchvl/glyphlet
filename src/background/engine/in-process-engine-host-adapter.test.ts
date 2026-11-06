@@ -24,6 +24,28 @@ function createFakeEngineHost() {
 			disposeReasons.push(payload.reason);
 			return { disposed: true } satisfies EngineDisposeResult;
 		},
+		loadModel: async (payload) => {
+			calls.push(`loadModel:${payload.modelId}`);
+			return { modelId: payload.modelId, reused: false };
+		},
+		unloadModel: async (payload) => {
+			calls.push(`unloadModel:${payload.modelId}`);
+			return { unloaded: true };
+		},
+		translate: async (payload, options) => {
+			calls.push(`translate:${options?.requestId ?? 'none'}`);
+			return {
+				segments: payload.segments.map((text, index) => ({
+					index,
+					text,
+					sentences: [],
+				})),
+			};
+		},
+		cancelTranslation: async (payload) => {
+			calls.push(`cancelTranslation:${payload.targetRequestId}`);
+			return { cancelled: true };
+		},
 		getStatus: () => {
 			calls.push('getStatus');
 			return { status: 'ready', loadedModelIds: [] } satisfies EngineStatusResult;
@@ -85,6 +107,10 @@ describe('createInProcessEngineHostAdapter', () => {
 						createProtocolError('ENGINE_INITIALIZATION_FAILED', 'The worker failed to start.'),
 					),
 				dispose: async () => ({ disposed: true }),
+				loadModel: async () => ({ modelId: 'deen', reused: false }),
+				unloadModel: async () => ({ unloaded: false }),
+				translate: async () => ({ segments: [] }),
+				cancelTranslation: async () => ({ cancelled: false }),
 				getStatus: () => ({ status: 'error', loadedModelIds: [] }),
 				onStatusChanged: () => () => {},
 				destroy: async () => {},

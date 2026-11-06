@@ -17,6 +17,28 @@ function createFakeEngineHost() {
 			calls.push(`dispose:${payload.reason ?? 'none'}`);
 			return { disposed: true };
 		},
+		loadModel: async (payload) => {
+			calls.push(`loadModel:${payload.modelId}:${payload.revision}`);
+			return { modelId: payload.modelId, reused: false };
+		},
+		unloadModel: async (payload) => {
+			calls.push(`unloadModel:${payload.modelId}`);
+			return { unloaded: true };
+		},
+		translate: async (payload, options) => {
+			calls.push(`translate:${options?.requestId ?? 'none'}`);
+			return {
+				segments: payload.segments.map((text, index) => ({
+					index,
+					text,
+					sentences: [],
+				})),
+			};
+		},
+		cancelTranslation: async (payload) => {
+			calls.push(`cancelTranslation:${payload.targetRequestId}`);
+			return { cancelled: true };
+		},
 		getStatus: () => {
 			calls.push('getStatus');
 			return { status: 'uninitialized', loadedModelIds: [] };

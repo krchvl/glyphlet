@@ -12,6 +12,18 @@ const ARTIFACT_PATHS = {
 	wasm: 'public/engine/bergamot-translator.wasm',
 };
 
+// The host-level load→translate path runs against the same pinned en→es fixture the
+// worker integration test uses (bergamot.md §14.1).
+const TEST_MODEL_FILES = {
+	model: '.cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin',
+	vocab: '.cache/bergamot-test-models/en-es/vocab.enes.spm',
+	lex: '.cache/bergamot-test-models/en-es/lex.50.50.enes.s2t.bin',
+} as const;
+
+const testModelAvailable = Object.values(TEST_MODEL_FILES).every((path) =>
+	existsSync(join(process.cwd(), path)),
+);
+
 const artifactsAvailable = Object.values(ARTIFACT_PATHS).every((path) =>
 	existsSync(join(process.cwd(), path)),
 );
@@ -112,4 +124,92 @@ describe.skipIf(!artifactsAvailable)('EngineHost integration with the pinned eng
 
 		await host.destroy();
 	}, 120_000);
+
+	it.skipIf(!testModelAvailable)(
+		'loads the real test model through the host and translates with index correlation',
+		async () => {
+			const repoRoot = process.cwd();
+			const [glueSource, wasmBinary, modelBinary, vocabBinary, lexBinary] = await Promise.all([
+				readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
+				readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.model)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.vocab)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.lex)),
+			]);
+
+			const toArrayBuffer = (buffer: Buffer) =>
+				buffer.buffer.slice(
+					buffer.byteOffset,
+					buffer.byteOffset + buffer.byteLength,
+				) as ArrayBuffer;
+
+			const runtimeDeps: Partial<EngineRuntimeDeps> = {
+				loadGlue: async () => {
+					const factory = new Function(`${glueSource}\n;return loadBergamot;`)();
+					return (config) => factory(config);
+				},
+				fetchWasmBinary: async () => toArrayBuffer(wasmBinary),
+				getArtifactBaseUrl: () => '',
+				webAssembly: globalThis.WebAssembly,
+			};
+
+			let deliverToActiveWorker: ((message: WorkerOutboundMessage) => void) | null = null;
+
+			const host = createEngineHost({
+				workerFactory: () => {
+					const worker = createInProcessWorker(runtimeDeps, (message) =>
+						deliverToActiveWorker?.(message),
+					);
+
+					deliverToActiveWorker = (message) => {
+						worker.onmessage?.({ data: message } as unknown as MessageEvent<WorkerOutboundMessage>);
+					};
+
+					return worker;
+				},
+				readModelFiles: async () => [
+					{ role: 'model', data: toArrayBuffer(modelBinary) },
+					{ role: 'vocab', data: toArrayBuffer(vocabBinary) },
+					{ role: 'lex', data: toArrayBuffer(lexBinary) },
+				],
+				timeouts: { init: 60_000, loadModel: 60_000, translate: 60_000 },
+			});
+
+			await host.initialize();
+			await expect(
+				host.loadModel({
+					modelId: 'en-es',
+					revision: 'test-fixture',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			).resolves.toEqual({ modelId: 'en-es', reused: false });
+			expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+			// A repeated load of the same revision reuses the model without re-reading.
+			await expect(
+				host.loadModel({
+					modelId: 'en-es',
+					revision: 'test-fixture',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			).resolves.toEqual({ modelId: 'en-es', reused: true });
+
+			const result = await host.translate(
+				{ modelIds: ['en-es'], segments: ['Hello, world!'] },
+				{ requestId: 'host-integration-1' },
+			);
+
+			expect(result.segments).toHaveLength(1);
+			expect(result.segments[0]!.index).toBe(0);
+			expect(result.segments[0]!.text).toBe('¡Hola, mundo!');
+
+			await expect(host.dispose({ reason: 'shutdown' })).resolves.toEqual({ disposed: true });
+			expect(host.getStatus().loadedModelIds).toEqual([]);
+
+			await host.destroy();
+		},
+		120_000,
+	);
 });
