@@ -13,6 +13,7 @@ import type { DeliveryRetryPolicy } from '@/shared/transport/delivery-recovery';
 import type { TransportChannel } from '@/shared/transport/types';
 import { DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport/timeouts';
 import { createRuntimeChannel } from '@/shared/transport/channels/runtime';
+import { createSendOnlyChannel } from '@/shared/transport/channels/send-only';
 import { createTransport } from '@/shared/transport/transport';
 import type { EngineHostAdapter } from './engine-host-adapter';
 
@@ -62,7 +63,9 @@ export function createOffscreenEngineHostAdapter(
 	// The adapter only sends requests; responses arrive through the send promise.
 	// A send-only wrapper keeps this transport from registering a second runtime
 	// listener next to the one the background MessageRouter already owns.
-	const transport = createTransport(sendOnlyChannel(options.channel ?? createRuntimeChannel()));
+	const transport = createTransport(
+		createSendOnlyChannel(options.channel ?? createRuntimeChannel()),
+	);
 	const recovery = createDeliveryRecovery(options.recoveryPolicy ?? DELIVERY_RETRY_POLICY);
 	const ensureContextBudgetMs = options.ensureContextBudgetMs ?? ENSURE_CONTEXT_BUDGET_MS;
 	const now = options.now ?? Date.now;
@@ -467,13 +470,6 @@ function withDeadline<T>(operation: Promise<T>, budgetMs: number, label: string)
 
 function createDestroyedError(): ProtocolError {
 	return createProtocolError('ENGINE_DISPOSED', 'The engine host adapter has been destroyed.');
-}
-
-function sendOnlyChannel(channel: TransportChannel): TransportChannel {
-	return {
-		send: (message) => channel.send(message),
-		onMessage: () => () => {},
-	};
 }
 
 function describeError(error: unknown): string {
