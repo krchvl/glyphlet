@@ -108,6 +108,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	let joinableInitialize: Promise<EngineInitializeResult> | null = null;
 
 	const loadedModels = new Map<string, string>();
+	const modelLoadLocks = new Map<string, Promise<unknown>>();
 
 	const statusListeners = new Set<(event: EngineStatusChangedEvent) => void>();
 
@@ -186,7 +187,25 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			return { modelId: payload.modelId, reused: true };
 		}
 
-		const files = await readModelFilesChecked(payload, active, options.readModelFiles);
+		return withLoadLock(payload.modelId, () => runLoadModel(payload, active));
+	}
+
+	async function runLoadModel(
+		payload: EngineLoadModelPayload,
+		active: ActiveWorker,
+	): Promise<EngineLoadModelResult> {
+		// A concurrent load of the same model may have completed while this call waited
+		// for the per-model lock; it must reuse the model instead of unloading it from
+		// under the translation that triggered the load.
+		if (loadedModels.get(payload.modelId) === payload.revision) {
+			return { modelId: payload.modelId, reused: true };
+		}
+
+		requireStillActiveWorker(active);
+
+		const files = await options.readModelFiles!(payload);
+
+		requireStillActiveWorker(active);
 
 		const workerPayload = buildWorkerLoadPayload(payload, files);
 
@@ -227,20 +246,30 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		return { modelId: payload.modelId, reused: false };
 	}
 
-	async function readModelFilesChecked(
-		payload: EngineLoadModelPayload,
-		active: ActiveWorker,
-		readModelFiles: (ref: EngineLoadModelPayload) => Promise<EngineModelFile[]>,
-	): Promise<EngineModelFile[]> {
-		const files = await readModelFiles(payload);
-
+	function requireStillActiveWorker(active: ActiveWorker): void {
 		if (activeWorker !== active || state !== 'ready') {
 			throw createProtocolError('ENGINE_NOT_READY', 'The engine was stopped while loading.', {
 				retryable: true,
 			});
 		}
+	}
 
-		return files;
+	// Loads of one model are single-flight: the lock spans the file read and the
+	// worker exchange, so a concurrent caller waits and reuses the completed load
+	// instead of racing it with an unload.
+	function withLoadLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
+		const previous = modelLoadLocks.get(modelId) ?? Promise.resolve();
+		const run = previous.then(task, task);
+
+		modelLoadLocks.set(
+			modelId,
+			run.then(
+				() => undefined,
+				() => undefined,
+			),
+		);
+
+		return run;
 	}
 
 	async function unloadModel(payload: EngineUnloadModelPayload): Promise<EngineUnloadModelResult> {

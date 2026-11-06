@@ -895,6 +895,10 @@ Model loading rules (issue #47):
   different revision reads and size-checks the new files first, registers the new entry only
   after a successful load, and keeps the entry absent on failure so a retry never produces a
   phantom reuse of the old revision.
+- Loads of one model are single-flight: a per-model lock spans the file read and the worker
+  exchange, and the tracking is re-checked under it, so concurrent callers of the same revision
+  wait for and reuse the completed load (`reused: true`) instead of racing it with an unload
+  that the Worker would refuse with `RESOURCE_UNAVAILABLE` while a translation uses the model.
 - Host and Worker registries cannot desync in a way that leaks models or blocks revision
   updates. A mutating load whose host-side deadline expires keeps running in the Worker, so the
   host records the request and reconciles its tracking from a late response: a late success

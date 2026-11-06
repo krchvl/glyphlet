@@ -799,6 +799,53 @@ describe('createEngineHost', () => {
 			expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel', 'loadModel']);
 		});
 
+		it('serializes concurrent loads of one model and reuses the completed load', async () => {
+			let releaseFirstRead: (() => void) | null = null;
+			const firstReadGate = new Promise<void>((resolve) => {
+				releaseFirstRead = resolve;
+			});
+			let readCalls = 0;
+
+			const { host, workers } = await createReadyHost({
+				readModelFiles: async () => {
+					readCalls += 1;
+
+					if (readCalls === 1) {
+						await firstReadGate;
+					}
+
+					return [
+						{ role: 'model' as ModelFileRole, data: new ArrayBuffer(8) },
+						{ role: 'lex' as ModelFileRole, data: new ArrayBuffer(4) },
+						{ role: 'vocab' as ModelFileRole, data: new ArrayBuffer(2) },
+					];
+				},
+			});
+
+			const first = host.loadModel(LOAD_REF);
+			await flushAsync();
+
+			// The second concurrent load waits for the per-model lock instead of racing
+			// the first with an unload.
+			const second = host.loadModel(LOAD_REF);
+			await flushAsync();
+			expect(readCalls).toBe(1);
+
+			releaseFirstRead!();
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+
+			await expect(first).resolves.toEqual({ modelId: 'en-es', reused: false });
+
+			// The re-check under the lock answers reused:true without reading the files
+			// again and without touching the worker.
+			await expect(second).resolves.toEqual({ modelId: 'en-es', reused: true });
+			expect(readCalls).toBe(1);
+			expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel', 'loadModel']);
+		});
+
 		it('unloads the old revision and loads the new one on a revision bump', async () => {
 			const { host, workers, readModelFiles } = await createReadyHost();
 
