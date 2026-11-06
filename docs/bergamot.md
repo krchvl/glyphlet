@@ -868,8 +868,9 @@ EngineHost through the background router until per-command sender authorization 
 #57).
 
 Adapter `destroy()` aborts in-flight operations — including a context preparation that is still
-waiting for discovery — stops queued operations, and closes the adapter transport, so no document
-creation or engine request happens after destroy. Every discovery call (initial, dispose, and
+waiting for discovery — stops queued operations, closes the adapter transport, and releases the
+adapter's own session lease: the document closes only when no other subsystem (the model decode
+relay) still holds it. Every discovery call (initial, dispose, and
 the repeated status check after a retryable delivery failure) runs under the remaining budget of
 its operation.
 
@@ -891,9 +892,16 @@ Model loading rules (issue #47):
 
 - EngineHost tracks loaded models as `Map<modelId, revision>`. A load of the identical revision
   is answered with `{ reused: true }` without reading files or touching the Worker. A load of a
-  different revision reads and size-checks the new files first, unloads the old revision through
-  the Worker, and registers the new entry only after a successful load; on any failure the entry
-  stays absent, so a retry never produces a phantom reuse of the old revision.
+  different revision reads and size-checks the new files first, registers the new entry only
+  after a successful load, and keeps the entry absent on failure so a retry never produces a
+  phantom reuse of the old revision.
+- Host and Worker registries cannot desync in a way that leaks models or blocks revision
+  updates. A mutating load whose host-side deadline expires keeps running in the Worker, so the
+  host records the request and reconciles its tracking from a late response: a late success
+  registers the model, a late failure leaves it absent. `unloadModel` always consults the Worker
+  instead of short-circuiting on the host-side map, and every load that does not reuse the
+  identical revision unloads the `modelId` from the Worker first (the Worker serializes this
+  after any in-flight load, and an unknown model answers `unloaded: false`).
 - Model files are read inside the engine context by a reader injected into `EngineHostOptions`
   (`createModelFileReader`): the offscreen document (Chrome) and the background event page
   (Firefox) both read the shared IndexedDB directly. Model bytes never cross runtime messaging,
