@@ -1,9 +1,9 @@
-import { createEngineHost } from '@/engine/host/engine-host';
 import BergamotWorker from '@/engine/worker/bergamot-worker?worker';
 import { createBackgroundController } from '@/background/background-controller';
 import { createEngineHostAdapter } from '@/background/engine/engine-host-adapter';
 import { createEngineHandlerRegistration } from '@/background/engine/register-engine-handlers';
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
+import { createBackgroundEngineHost } from '@/background/engine/background-engine-host';
 import { createModelManager } from '@/background/models/model-manager';
 import type { ModelManager } from '@/background/models/model-manager';
 import { createModelHandlerRegistration } from '@/background/models/register-model-handlers';
@@ -38,7 +38,7 @@ export default defineBackground(() => {
 		registerHandlers: (router) => {
 			engineAdapter = createEngineHostAdapter({
 				createEngineHost: () =>
-					createEngineHost({
+					createBackgroundEngineHost({
 						workerFactory: () => new BergamotWorker(),
 					}),
 				session: offscreenSession,
