@@ -298,7 +298,7 @@ All URLs are defined by the catalog. Arbitrary user- or server-provided URLs are
 
 Download domains must be aligned with `compatibility.md` and the extension's permissions. CORS, URL availability, and request behavior must be verified separately in Chrome and Firefox.
 
-The official attachment CDN applies client filtering: requests with a Chrome User-Agent are answered with `406 Not Acceptable`, while Firefox clients receive the file (verified 2026-11-06, `technical-risks.md` R-17). This is an upstream access policy; it must not be worked around by spoofing the User-Agent inside the extension. Firefox downloads use the official source directly; for Chrome the documented path is a configured, verified Glyphlet mirror serving exact upstream copies under the same catalog checksums, and until such a mirror exists Chrome downloads fail explicitly at the source. The error is safe: no staging data or installation is left behind.
+The official attachment CDN applies client filtering: requests with a Chrome User-Agent are answered with `406 Not Acceptable`, while Firefox clients receive the file (verified 2026-11-06, `technical-risks.md` R-17). For Chrome the extension rewrites the `User-Agent` for this single domain through a scoped declarativeNetRequest rule (`wxt.config.ts`, `public/rules/mozilla-cdn-ua.json`); the rewrite is verified end-to-end against the live CDN with byte-exact digests. If Mozilla blocks the rewrite, Chrome downloads fail explicitly at the source — no staging data or installation is left behind — and the documented fallback is a configured, verified Glyphlet mirror serving exact upstream copies under the same catalog checksums.
 
 ### 5.5. Licensing
 

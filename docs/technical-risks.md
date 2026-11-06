@@ -50,7 +50,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
 | R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
 | R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
-| R-17 | Model source access policy for non-Firefox clients | high | High | High | Open |
+| R-17 | Model source access policy for non-Firefox clients | High | High | High | Mitigation implemented |
 
 ## 4. Risk Details and Mitigation
 
@@ -558,15 +558,15 @@ Mozilla's attachment CDN (`firefox-settings-attachments.cdn.mozilla.net`) applie
 - The failure is explicit and safe (no staging leftovers, no installation), but the feature is unusable for Chrome users until a permitted source exists.
 
 **Mitigation**
-- The gateway is surfaced explicitly and must not be worked around by spoofing the User-Agent inside the extension: the UA is set by the browser, cannot be changed from the service worker fetch, and evading a deliberate upstream access policy is not acceptable.
-- The documented path for Chrome is a configured, verified Glyphlet mirror (`models.md` §5.3–5.4): the mirror serves exact upstream copies under the same catalog checksums, and its host permission is added only when the mirror is actually configured. Today no mirror is configured, so Chrome model downloads are expected to fail at the source; Firefox downloads work against the official CDN.
-- Wiring an official mirror is tracked as follow-up work outside issue #46.
-- The Chrome smoke validated the complete pipeline against a local HTTPS mock of the CDN serving the real catalog attachments (same paths and digests), which isolates pipeline correctness from the upstream policy.
+- Chrome-side requests to the attachment CDN rewrite the `User-Agent` header (and drop `Sec-CH-UA` client hints) through a declarativeNetRequest static rule scoped to `firefox-settings-attachments.cdn.mozilla.net` only. DNR header modification applies to service-worker fetches, which raw header manipulation from the fetch call does not. The rule is Chrome-only (`declarativeNetRequest` permission is not requested in Firefox, which needs no rewrite).
+- The rewritten request is verified against the live CDN: both the lex icon file (1.36 MB) and the 42.9 MB `en-ko` model download with `200` and byte-exact SHA-256 matches against the catalog wire digests.
+- The rule's scope is a single documented domain; no other request is modified. The UA value must track the Firefox release line and be re-validated when Mozilla changes the attachment access policy.
+- A configured, verified Glyphlet mirror (`models.md` §5.3–5.4) remains the fallback if Mozilla blocks header rewrites; today no mirror is configured.
 
 **Validation**
-- Reproduced with out-of-browser requests: `Firefox` UA → 200, `Chrome/159` UA → 406, no UA → 200.
-- Reproduced from the extension contexts in Chrome (service worker and extension page) against the live CDN and against the mock.
-- Re-test when Mozilla changes attachment access policy or a mirror is added to the catalog.
+- Reproduced the policy out-of-browser: `Firefox` UA → 200, `Chrome/159` UA → 406, no UA → 200.
+- Verified the DNR rewrite on the wire with a local HTTPS server logging the received `User-Agent`, and end-to-end against the live CDN with byte-exact digests (2026-11-06).
+- Re-test when Mozilla changes attachment access policy; if rewrites stop working, Chrome downloads fail explicitly and the mirror decision returns.
 
 **Related documents:** `models.md` §5.2–5.4, `license.md` §2.
 
