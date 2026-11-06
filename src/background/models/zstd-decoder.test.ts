@@ -40,7 +40,10 @@ function createFakeWorker(): FakeWorkerHandle {
 describe('createZstdDecoder', () => {
 	it('posts a transferred copy of the chunk and resolves with decoded buffers', async () => {
 		const { worker, posted } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const chunk = new Uint8Array([1, 2, 3, 4]);
 		const pushPromise = decoder.push(chunk, false);
@@ -63,7 +66,10 @@ describe('createZstdDecoder', () => {
 
 	it('rejects when the worker reports an error', async () => {
 		const { worker } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const pushPromise = decoder.push(new Uint8Array([1]), true);
 
@@ -74,7 +80,10 @@ describe('createZstdDecoder', () => {
 
 	it('rejects on an invalid worker response', async () => {
 		const { worker } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const pushPromise = decoder.push(new Uint8Array([1]), false);
 
@@ -85,7 +94,10 @@ describe('createZstdDecoder', () => {
 
 	it('rejects when the worker crashes', async () => {
 		const { worker } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const pushPromise = decoder.push(new Uint8Array([1]), false);
 
@@ -96,7 +108,10 @@ describe('createZstdDecoder', () => {
 
 	it('rejects an overlapping push before the previous one completes', async () => {
 		const { worker } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const firstPush = decoder.push(new Uint8Array([1]), false);
 
@@ -111,7 +126,10 @@ describe('createZstdDecoder', () => {
 
 	it('does not see later mutations of the input chunk', async () => {
 		const { worker, posted } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const chunk = new Uint8Array([1, 2, 3]);
 		const pushPromise = decoder.push(chunk, false);
@@ -129,7 +147,10 @@ describe('createZstdDecoder', () => {
 
 	it('rejects the pending push, terminates the worker and stays destroyed', async () => {
 		const { worker } = createFakeWorker();
-		const decoder = createZstdDecoder({ createWorker: () => worker as unknown as Worker });
+		const decoder = createZstdDecoder({
+			createWorker: () => worker as unknown as Worker,
+			maxOutputBytes: 1024,
+		});
 
 		const pushPromise = decoder.push(new Uint8Array([1]), false);
 
