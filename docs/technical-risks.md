@@ -50,6 +50,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
 | R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
 | R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
+| R-17 | Model source access policy for non-Firefox clients | high | High | High | Open |
 
 ## 4. Risk Details and Mitigation
 
@@ -526,7 +527,7 @@ Some websites also use Shadow DOM, complex iframe structures, or isolated render
 
 **Description**
 
-Remote Settings model attachments are physically zstd-compressed (`application/zstd`), so the extension must decode them itself. The native `DecompressionStream('zstd')` API is not available across the target browsers (it is not part of the current Firefox release set and is recent in Chromium), which forces a bundled decoder. The chosen pure-JavaScript decoder (`fzstd`) documents a maximum back-reference distance of 2^25 bytes, which can fail on streams compressed at ultra levels (20+) with decompressed sizes above 32 MiB; the catalog already contains nine attachments between 41 and 60 MiB. Decoding also runs inside the background context, and in Chrome that is a Service Worker whose ability to host Web Workers must hold in practice.
+Remote Settings model attachments are physically zstd-compressed (`application/zstd`), so the extension must decode them itself. The native `DecompressionStream('zstd')` API is not available across the target browsers (it is not part of the current Firefox release set and is recent in Chromium), which forces a bundled decoder. The chosen pure-JavaScript decoder (`fzstd`) documents a maximum back-reference distance of 2^25 bytes, which can fail on streams compressed at ultra levels (20+) with decompressed sizes above 32 MiB; the catalog already contains nine attachments between 41 and 60 MiB. Chrome MV3 service workers have no `Worker` constructor, so the Chrome decode worker cannot be hosted in the background context and runs in the Offscreen Document instead, with the service worker relaying compressed chunks over the transport; Firefox hosts the worker in the background event page directly.
 
 **Potential impact**
 - Models above the decoder's window limits fail to decode and cannot be installed.
@@ -534,15 +535,40 @@ Remote Settings model attachments are physically zstd-compressed (`application/z
 - Upstream changes to Remote Settings compression parameters could invalidate the decoder choice.
 
 **Mitigation**
-- `fzstd` is used as the single decoding path inside a dedicated Web Worker, with per-attempt decoder lifecycle and bounded transferable messages (`models.md` §7.3).
+- `fzstd` is used as the single decoding path inside a dedicated Web Worker, with per-attempt decoder lifecycle and bounded transferable messages (`models.md` §7.3). On Chrome the worker is hosted in the Offscreen Document and the service worker pushes base64-encoded compressed pieces through the internal `zstd.push`/`zstd.close` relay, because service workers cannot construct workers; on Firefox the worker runs directly in the background event page.
 - The back-reference window constraint was verified against every current catalog attachment larger than 32 MiB (all nine files decode with correct SHA-256, verified 2026-11-03).
 - Wire and decoded SHA-256 verification catch any decode failure before installation, so an incompatible artifact fails the download instead of corrupting storage.
 - If a future catalog attachment exceeds the decoder's limits, the fallback decision is a full WASM zstd decoder, not a partial native-only branch.
 
 **Validation**
 - Decode the largest catalog attachments with the pinned decoder and compare SHA-256 against catalog metadata (done for all files above 32 MiB; repeat when the catalog is regenerated).
-- Confirm worker creation inside the Chrome MV3 Service Worker and the Firefox background page during the issue #46 smoke test.
-- Measure peak memory of staging and commit on a real model in both browsers.
+- Chrome MV3 Service Worker hosting was tested during the issue #46 smoke: the service worker cannot construct workers, the offscreen relay decodes correctly, and the worker heap stays bounded; Firefox event-page hosting passed the same end-to-end run.
+- Peak offscreen-side heap during a 21.7 MB model download/commit measured at ~50 MB in Chrome headless with the smoke CDN; the staging and commit paths remain bounded by the 4 MiB chunk size plus one file Blob per commit.
+
+**Related documents:** `models.md` §7.3, §9.5, `security.md` §7.
+
+### R-17: Model Source Access Policy for Non-Firefox Clients
+
+**Description**
+
+Mozilla's attachment CDN (`firefox-settings-attachments.cdn.mozilla.net`) applies client filtering: requests carrying a Chrome User-Agent are answered with `406 Not Acceptable`, while Firefox, Chromium and user-agent-less requests succeed (verified 2026-11-06 with the exact catalog URLs). This is a server-side policy, not a transport or code issue: the extension's own fetch from a Chrome MV3 service worker or extension page receives the same 406, and no CORS header is served, so even the response body is inaccessible.
+
+**Potential impact**
+- In real Chrome, downloads of models from the official Mozilla source fail with `MODEL_DOWNLOAD_FAILED` even though the pipeline itself is correct.
+- The failure is explicit and safe (no staging leftovers, no installation), but the feature is unusable for Chrome users until a permitted source exists.
+
+**Mitigation**
+- The gateway is surfaced explicitly and must not be worked around by spoofing the User-Agent inside the extension: the UA is set by the browser, cannot be changed from the service worker fetch, and evading a deliberate upstream access policy is not acceptable.
+- The documented path for Chrome is a configured, verified Glyphlet mirror (`models.md` §5.3–5.4): the mirror serves exact upstream copies under the same catalog checksums, and its host permission is added only when the mirror is actually configured. Today no mirror is configured, so Chrome model downloads are expected to fail at the source; Firefox downloads work against the official CDN.
+- Wiring an official mirror is tracked as follow-up work outside issue #46.
+- The Chrome smoke validated the complete pipeline against a local HTTPS mock of the CDN serving the real catalog attachments (same paths and digests), which isolates pipeline correctness from the upstream policy.
+
+**Validation**
+- Reproduced with out-of-browser requests: `Firefox` UA → 200, `Chrome/159` UA → 406, no UA → 200.
+- Reproduced from the extension contexts in Chrome (service worker and extension page) against the live CDN and against the mock.
+- Re-test when Mozilla changes attachment access policy or a mirror is added to the catalog.
+
+**Related documents:** `models.md` §5.2–5.4, `license.md` §2.
 
 **Related documents:** `models.md` §7.3, §9.5, `security.md` §7.
 

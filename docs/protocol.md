@@ -543,6 +543,24 @@ type EngineStatusResult = {
 
 EngineHost is responsible for managing the engine lifecycle. The Bergamot Worker must not independently manage application-level engine state.
 
+### 6.4. Internal Zstd Decode Relay
+
+Chrome MV3 service workers cannot construct Web Workers, so the model decode worker runs in the Offscreen Document and the service worker relays decoding through two internal requests. They are infrastructure between extension-internal contexts, not part of the user-facing protocol: the Offscreen bridge accepts them only from trusted extension senders, and no product surface depends on them.
+
+```ts
+type ZstdPushPayload = {
+	decoderId: string;
+	chunk: string;  // base64: runtime messaging JSON-serializes payloads
+	last: boolean;
+};
+type ZstdPushResult = { chunks: string[] };
+
+type ZstdClosePayload = { decoderId: string };
+type ZstdCloseResult = { closed: boolean };
+```
+
+The receiver keeps one decoder per `decoderId`: the first push creates it, the `last: true` push finalizes the stream and destroys it, and decoders that stop receiving pushes are reaped after an idle timeout. A decode failure destroys the decoder and answers `MODEL_VERIFICATION_FAILED`; the stream state is broken, so a new `decoderId` must start a new stream. `zstd.close` destroys a decoder explicitly (best-effort close after cancellation); closing an unknown id answers `closed: false`. An empty `chunk` with `last: true` is valid and finalizes the frame.
+
 ## 7. Events
 
 Events communicate operation progress and state changes.
@@ -793,6 +811,8 @@ Initial recommended defaults:
 | Model download | No fixed overall timeout |
 | Model deletion | 10 seconds |
 | Cancellation request | 5 seconds |
+| Zstd decode push | 10 seconds |
+| Zstd decode close | 5 seconds |
 
 These values are initial implementation defaults, not protocol guarantees. They should be adjusted based on testing and profiling.
 
