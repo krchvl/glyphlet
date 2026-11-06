@@ -81,6 +81,7 @@ function createHostHarness(
 	options: {
 		initTimeoutMs?: number;
 		disposeTimeoutMs?: number;
+		loadModelTimeoutMs?: number;
 		workerSetup?: (worker: FakeWorker) => void;
 		readModelFiles?: (ref: {
 			modelId: string;
@@ -109,6 +110,7 @@ function createHostHarness(
 		timeouts: {
 			init: options.initTimeoutMs ?? 45_000,
 			dispose: options.disposeTimeoutMs ?? 8_000,
+			loadModel: options.loadModelTimeoutMs ?? 90_000,
 		},
 	});
 
@@ -764,6 +766,8 @@ describe('createEngineHost', () => {
 
 			const loadPromise = host.loadModel(LOAD_REF);
 			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+			await flushAsync();
 
 			const request = workers[0]!.sentMessages.find((message) => message.type === 'loadModel')!;
 			const files = (request.payload as { files: Array<{ role: string; alignment: number }> })
@@ -784,19 +788,23 @@ describe('createEngineHost', () => {
 
 			const first = host.loadModel(LOAD_REF);
 			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await first;
 
 			await expect(host.loadModel(LOAD_REF)).resolves.toEqual({ modelId: 'en-es', reused: true });
 
 			expect(readModelFiles).toHaveBeenCalledTimes(1);
-			expect(sentTypes(workers[0]!)).toEqual(['init', 'loadModel']);
+			expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel', 'loadModel']);
 		});
 
 		it('unloads the old revision and loads the new one on a revision bump', async () => {
 			const { host, workers, readModelFiles } = await createReadyHost();
 
 			const first = host.loadModel(LOAD_REF);
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
 			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await first;
@@ -806,12 +814,18 @@ describe('createEngineHost', () => {
 
 			// The new files are read and verified before the loaded revision is unloaded.
 			expect(readModelFiles).toHaveBeenCalledTimes(2);
-			expect(sentTypes(workers[0]!)).toEqual(['init', 'loadModel', 'unloadModel']);
+			expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel', 'loadModel', 'unloadModel']);
 
 			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: true });
 			await flushAsync();
 
-			expect(sentTypes(workers[0]!)).toEqual(['init', 'loadModel', 'unloadModel', 'loadModel']);
+			expect(sentTypes(workers[0]!)).toEqual([
+				'init',
+				'unloadModel',
+				'loadModel',
+				'unloadModel',
+				'loadModel',
+			]);
 
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 
@@ -823,6 +837,8 @@ describe('createEngineHost', () => {
 			const { host, workers, readModelFiles } = await createReadyHost();
 
 			const first = host.loadModel(LOAD_REF);
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
 			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await first;
@@ -840,14 +856,8 @@ describe('createEngineHost', () => {
 			// The retry must not short-circuit into a phantom reuse of the old revision.
 			const retry = host.loadModel({ ...LOAD_REF, revision: 'rev-2' });
 			await flushAsync();
-			expect(sentTypes(workers[0]!)).toEqual([
-				'init',
-				'loadModel',
-				'unloadModel',
-				'loadModel',
-				'loadModel',
-			]);
-
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await expect(retry).resolves.toEqual({ modelId: 'en-es', reused: false });
 		});
@@ -868,13 +878,21 @@ describe('createEngineHost', () => {
 			expect(host.getStatus().loadedModelIds).toEqual([]);
 		});
 
-		it('unloads a loaded model and reports false for unknown models', async () => {
+		it('unloads through the worker and reports the worker answer for unknown models', async () => {
 			const { host, workers } = await createReadyHost();
 
-			await expect(host.unloadModel({ modelId: 'en-es' })).resolves.toEqual({ unloaded: false });
-			expect(sentTypes(workers[0]!)).toEqual(['init']);
+			// The host consults the worker even when its own tracking lacks the model:
+			// the worker may hold it after a load whose response timed out.
+			const unknownUnload = host.unloadModel({ modelId: 'en-es' });
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+
+			await expect(unknownUnload).resolves.toEqual({ unloaded: false });
+			expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel']);
 
 			const load = host.loadModel(LOAD_REF);
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
 			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await load;
@@ -885,6 +903,98 @@ describe('createEngineHost', () => {
 
 			await expect(unload).resolves.toEqual({ unloaded: true });
 			expect(host.getStatus().loadedModelIds).toEqual([]);
+		});
+
+		it('reconciles the loaded-model tracking when a load response arrives after its timeout', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers, readModelFiles } = createHostHarness({ loadModelTimeoutMs: 1_000 });
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const load = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				const rejection = expect(load).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(0);
+				await vi.advanceTimersByTimeAsync(1_000);
+				await rejection;
+				expect(host.getStatus().loadedModelIds).toEqual([]);
+				expect(readModelFiles).toHaveBeenCalledTimes(1);
+
+				// The worker finishes the load anyway; the late response reconciles the
+				// host-side tracking instead of being dropped as unknown.
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+				await vi.advanceTimersByTimeAsync(0);
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				// A second late response for the same request must not double-register.
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+				await vi.advanceTimersByTimeAsync(0);
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				const unload = host.unloadModel({ modelId: 'en-es' });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: true });
+				await expect(unload).resolves.toEqual({ unloaded: true });
+
+				const reload = host.loadModel({ ...LOAD_REF, revision: 'rev-2' });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: true });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+
+				await expect(reload).resolves.toEqual({ modelId: 'en-es', reused: false });
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('unloads from the worker before a fresh load to heal a desynced registry', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers } = createHostHarness({ loadModelTimeoutMs: 1_000 });
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const first = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				const rejection = expect(first).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(0);
+				await vi.advanceTimersByTimeAsync(1_000);
+				await rejection;
+
+				// The worker-side outcome is unknown: the retry unloads before loading so
+				// a late worker-side success cannot block the fresh load.
+				const retry = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				expect(sentTypes(workers[0]!)).toEqual(['init', 'unloadModel', 'loadModel', 'unloadModel']);
+
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				await vi.advanceTimersByTimeAsync(0);
+				expect(sentTypes(workers[0]!)).toEqual([
+					'init',
+					'unloadModel',
+					'loadModel',
+					'unloadModel',
+					'loadModel',
+				]);
+
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+
+				await expect(retry).resolves.toEqual({ modelId: 'en-es', reused: false });
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it('sends translate with the caller requestId and resolves the result', async () => {
@@ -938,12 +1048,12 @@ describe('createEngineHost', () => {
 			const { host } = createHostHarness();
 
 			await expect(host.loadModel(LOAD_REF)).rejects.toMatchObject({ code: 'ENGINE_NOT_READY' });
+			await expect(host.unloadModel({ modelId: 'en-es' })).rejects.toMatchObject({
+				code: 'ENGINE_NOT_READY',
+			});
 			await expect(
 				host.translate({ modelIds: ['en-es'], segments: ['Hello'] }),
 			).rejects.toMatchObject({ code: 'ENGINE_NOT_READY' });
-
-			// Nothing can be loaded before the engine started, so the unload is a no-op.
-			await expect(host.unloadModel({ modelId: 'en-es' })).resolves.toEqual({ unloaded: false });
 		});
 
 		it('rejects model operations with ENGINE_DISPOSED after destroy', async () => {
@@ -1003,21 +1113,31 @@ describe('createEngineHost', () => {
 			const retry = host.loadModel(LOAD_REF);
 			await flushAsync();
 
-			expect(sentTypes(workers[1]!)).toEqual(['init', 'loadModel']);
+			expect(sentTypes(workers[1]!)).toEqual(['init', 'unloadModel']);
 			expect(readModelFiles).toHaveBeenCalledTimes(2);
+
+			succeedWorkerRequest(workers[1]!, 'unloadModel', { unloaded: false });
+			await flushAsync();
+			expect(sentTypes(workers[1]!)).toEqual(['init', 'unloadModel', 'loadModel']);
 
 			succeedWorkerRequest(workers[1]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await expect(retry).resolves.toEqual({ modelId: 'en-es', reused: false });
 		});
 
 		it('rejects loadModel with MODEL_LOAD_FAILED when postMessage fails', async () => {
-			const { host } = await createReadyHost({
+			const { host, workers } = await createReadyHost({
 				workerSetup: (worker) => {
 					worker.failingRequestTypes.add('loadModel');
 				},
 			});
 
-			await expect(host.loadModel(LOAD_REF)).rejects.toMatchObject({ code: 'MODEL_LOAD_FAILED' });
+			const load = host.loadModel(LOAD_REF);
+			await flushAsync();
+
+			// The preceding self-healing unload must succeed for the load attempt to happen.
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+
+			await expect(load).rejects.toMatchObject({ code: 'MODEL_LOAD_FAILED' });
 			expect(host.getStatus().loadedModelIds).toEqual([]);
 		});
 
@@ -1025,6 +1145,8 @@ describe('createEngineHost', () => {
 			const { host, workers } = await createReadyHost();
 
 			const load = host.loadModel(LOAD_REF);
+			await flushAsync();
+			succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
 			await flushAsync();
 			succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
 			await load;

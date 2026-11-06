@@ -84,9 +84,18 @@ type PendingWorkerRequest = {
 	reject: (error: ProtocolError) => void;
 };
 
+type TimedOutLoad = {
+	modelId: string;
+	revision: string;
+};
+
 type ActiveWorker = {
 	worker: Worker;
 	pending: Map<string, PendingWorkerRequest>;
+	// Loads whose host-side deadline has expired: the worker keeps executing them, so
+	// a late response is reconciled into the loaded-model tracking instead of being
+	// dropped as unknown.
+	lateResponses: Map<string, TimedOutLoad>;
 };
 
 export function createEngineHost(options: EngineHostOptions): EngineHost {
@@ -181,16 +190,14 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 
 		const workerPayload = buildWorkerLoadPayload(payload, files);
 
-		if (loadedModels.has(payload.modelId)) {
-			await sendWorkerRequest(
-				active,
-				'unloadModel',
-				{ modelId: payload.modelId },
-				timeouts.unloadModel,
-				'ENGINE_NOT_READY',
-			);
-			loadedModels.delete(payload.modelId);
-		}
+		await sendWorkerRequest(
+			active,
+			'unloadModel',
+			{ modelId: payload.modelId },
+			timeouts.unloadModel,
+			'ENGINE_NOT_READY',
+		);
+		loadedModels.delete(payload.modelId);
 
 		const transfer = workerPayload.files.map((file) => file.data);
 
@@ -203,6 +210,12 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				'MODEL_LOAD_FAILED',
 				undefined,
 				transfer,
+				(requestId) => {
+					active.lateResponses.set(requestId, {
+						modelId: payload.modelId,
+						revision: payload.revision,
+					});
+				},
 			);
 		} catch (error) {
 			loadedModels.delete(payload.modelId);
@@ -231,10 +244,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	}
 
 	async function unloadModel(payload: EngineUnloadModelPayload): Promise<EngineUnloadModelResult> {
-		if (!loadedModels.has(payload.modelId)) {
-			return { unloaded: false };
-		}
-
 		const active = requireReadyWorker();
 
 		const result = await sendWorkerRequest(
@@ -357,7 +366,11 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			);
 		}
 
-		const active: ActiveWorker = { worker, pending: new Map() };
+		const active: ActiveWorker = {
+			worker,
+			pending: new Map(),
+			lateResponses: new Map(),
+		};
 		attachWorkerHandlers(active);
 		activeWorker = active;
 
@@ -482,7 +495,22 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 
 		const pending = active.pending.get(data.requestId);
-		if (!pending || pending.requestType !== data.requestType) {
+
+		if (!pending) {
+			const timedOutLoad = active.lateResponses.get(data.requestId);
+
+			if (timedOutLoad && data.requestType === 'loadModel') {
+				active.lateResponses.delete(data.requestId);
+
+				if (data.result.success) {
+					loadedModels.set(timedOutLoad.modelId, timedOutLoad.revision);
+				}
+			}
+
+			return;
+		}
+
+		if (pending.requestType !== data.requestType) {
 			return;
 		}
 
@@ -520,11 +548,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		deliveryFailureCode: WorkerErrorCode,
 		requestId?: string,
 		transfer?: Transferable[],
+		onTimeout?: (requestId: string) => void,
 	): Promise<WorkerRequestMap[T]['result']> {
 		return new Promise((resolve, reject) => {
 			const requestIdValue = requestId ?? crypto.randomUUID();
 			const timeoutId = setTimeout(() => {
 				active.pending.delete(requestIdValue);
+				onTimeout?.(requestIdValue);
 				reject(
 					createProtocolError(
 						'REQUEST_TIMEOUT',
