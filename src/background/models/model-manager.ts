@@ -14,6 +14,7 @@ import { isStorageError } from '@/background/storage/storage-errors';
 
 import { createModelRepository } from './model-repository';
 import type { ModelRepository, StagedFileSpec } from './model-repository';
+import type { ModelUsageCoordinator } from './model-usage-coordinator';
 import { isAbortError } from './download-manager';
 import type {
 	DownloadManager,
@@ -37,6 +38,12 @@ export type ModelManagerOptions = {
 	createDownloadManager: () => DownloadManager;
 	publish: EventPublisher;
 	storageEstimate?: () => Promise<StorageEstimate>;
+	// Coordinates runtime usage against deletion (models.md §10.1): deletion drains
+	// active leases and blocks new ones until it finishes.
+	usageCoordinator?: ModelUsageCoordinator;
+	// Composed by the entrypoint so deletion can unload the model from the engine
+	// inside the per-model critical section without ModelManager knowing the engine.
+	unloadModel?: (modelId: string) => Promise<void>;
 };
 
 export type ModelManager = {
@@ -559,14 +566,47 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 				return { modelId, deleted: false };
 			}
 
-			const previousStatus = deriveModelStatus(modelId, installation.status);
+			if (options.usageCoordinator) {
+				await options.usageCoordinator.beginDeletion(modelId);
+			}
 
-			await modelRepository.deleteInstallation(modelId);
+			try {
+				if (options.unloadModel) {
+					await unloadModelQuietly(modelId);
+				}
 
-			await publishModelStatus(modelId, previousStatus, 'not_installed');
+				const previousStatus = deriveModelStatus(modelId, installation.status);
 
-			return { modelId, deleted: true };
+				await modelRepository.deleteInstallation(modelId);
+
+				await publishModelStatus(modelId, previousStatus, 'not_installed');
+
+				return { modelId, deleted: true };
+			} finally {
+				options.usageCoordinator?.endDeletion(modelId);
+			}
 		});
+	}
+
+	async function unloadModelQuietly(modelId: string): Promise<void> {
+		if (!options.unloadModel) {
+			return;
+		}
+
+		try {
+			await options.unloadModel(modelId);
+		} catch (error) {
+			// An engine that is not running holds no model; anything else (e.g. the
+			// worker refusing an in-use unload) fails the deletion.
+			if (
+				isProtocolError(error) &&
+				(error.code === 'ENGINE_NOT_READY' || error.code === 'ENGINE_DISPOSED')
+			) {
+				return;
+			}
+
+			throw error;
+		}
 	}
 
 	async function checkModel(

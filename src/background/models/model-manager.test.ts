@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { createModelManager } from './model-manager';
 import type { EventPublisher } from './model-manager';
 import { createModelRepository } from './model-repository';
+import { createModelUsageCoordinator } from './model-usage-coordinator';
+import type { ModelUsageCoordinator } from './model-usage-coordinator';
 import type { DownloadFileInput, DownloadManager } from './download-manager';
 import { createModelCatalog } from '@/models';
 import { createTestCatalogRaw, createTestFileRaw, createTestModelRaw } from '@/models/testing';
+import { createProtocolError } from '@/shared/messaging';
 import { createOperationRepository } from '@/background/operations/operation.repository';
 import type { ModelDownloadOperation } from '@/background/operations/operation.types';
 import { isTerminalOperationStatus } from '@/background/operations/operation.types';
@@ -116,6 +119,8 @@ function createHarness(options?: {
 	wrapDatabase?: (db: IDBDatabase) => IDBDatabase;
 	openDatabaseOverride?: (databaseName: string) => Promise<IDBDatabase>;
 	onEvent?: (type: EventType, payload: unknown) => Promise<void>;
+	usageCoordinator?: ModelUsageCoordinator;
+	unloadModel?: (modelId: string) => Promise<void>;
 }) {
 	const databaseName =
 		options?.databaseName ?? `glyphlet-models-manager-test-${(nextHarnessId += 1)}`;
@@ -151,6 +156,8 @@ function createHarness(options?: {
 			({ downloadFile: options?.downloadFile ?? defaultDownloadPlan() }) satisfies DownloadManager,
 		publish,
 		storageEstimate: options?.storageEstimate,
+		usageCoordinator: options?.usageCoordinator,
+		unloadModel: options?.unloadModel,
 	});
 
 	return { manager, events, databaseName };
@@ -431,6 +438,109 @@ describe('createModelManager', () => {
 			previousStatus: 'installed',
 			status: 'not_installed',
 		});
+
+		testDb.close();
+	});
+
+	it('unloads the model through the composed hook before deleting the installation', async () => {
+		const databaseName = `delete-unload-${(nextHarnessId += 1)}`;
+		const unloadCalls: string[] = [];
+		const { manager } = createHarness({
+			databaseName,
+			unloadModel: async (modelId) => {
+				unloadCalls.push(modelId);
+			},
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		await manager.deleteModel('en-es');
+
+		expect(unloadCalls).toEqual(['en-es']);
+		expect(await testDb.models.getInstallation('en-es')).toBeNull();
+
+		testDb.close();
+	});
+
+	it('proceeds with deletion when the engine is not running', async () => {
+		const databaseName = `delete-engine-down-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			unloadModel: async () => {
+				throw createProtocolError('ENGINE_NOT_READY', 'The engine is not ready.', {
+					retryable: true,
+				});
+			},
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		await expect(manager.deleteModel('en-es')).resolves.toEqual({
+			modelId: 'en-es',
+			deleted: true,
+		});
+
+		testDb.close();
+	});
+
+	it('fails the deletion while the worker still holds the model', async () => {
+		const databaseName = `delete-in-use-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			unloadModel: async () => {
+				throw createProtocolError('RESOURCE_UNAVAILABLE', 'The model is in use.', {
+					retryable: true,
+				});
+			},
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		await expect(manager.deleteModel('en-es')).rejects.toMatchObject({
+			code: 'RESOURCE_UNAVAILABLE',
+		});
+		expect(await testDb.models.getInstallation('en-es')).not.toBeNull();
+
+		testDb.close();
+	});
+
+	it('drains active usage leases before deleting and blocks new usage while deleting', async () => {
+		const databaseName = `delete-drain-${(nextHarnessId += 1)}`;
+		const usageCoordinator = createModelUsageCoordinator();
+		const { manager } = createHarness({
+			databaseName,
+			usageCoordinator,
+			unloadModel: async () => {},
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		const lease = await usageCoordinator.acquire(['en-es']);
+
+		let deletionFinished = false;
+		const deletion = manager.deleteModel('en-es').then((result) => {
+			deletionFinished = result.deleted;
+		});
+
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(deletionFinished).toBe(false);
+
+		await expect(usageCoordinator.acquire(['en-es'])).rejects.toMatchObject({
+			code: 'RESOURCE_UNAVAILABLE',
+		});
+
+		lease.release();
+		await deletion;
+		expect(deletionFinished).toBe(true);
+		expect(await testDb.models.getInstallation('en-es')).toBeNull();
 
 		testDb.close();
 	});
