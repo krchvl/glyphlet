@@ -47,6 +47,10 @@ export const WORKER_ENGINE_CONFIG_LIMITS = {
 // to the model catalog and the future ModelManager.
 export const MAX_MODEL_FILE_BYTES = 256 * 1024 * 1024;
 
+// Guardrail for the combined size of all files of one model load; a real model stays well
+// below it, so exceeding it indicates a degenerate installation rather than a large model.
+export const MAX_MODEL_TOTAL_FILES_BYTES = 512 * 1024 * 1024;
+
 export type WorkerEngineConfig = {
 	queueCapacity?: number;
 	batchSize?: number;
