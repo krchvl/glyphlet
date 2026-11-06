@@ -149,14 +149,41 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 	async function ensureReady(): Promise<void> {
 		if (!readyPromise) {
 			readyPromise = (async () => {
-				const db = await options.openDatabase();
+				try {
+					const db = await options.openDatabase();
 
-				database = db;
-				modelRepository = createModelRepository(db);
-				operationRepository = createOperationRepository(db);
-				downloadManager = options.createDownloadManager();
+					if (destroyed) {
+						db.close();
 
-				await recover();
+						throw new Error('The model manager has been destroyed.');
+					}
+
+					database = db;
+					modelRepository = createModelRepository(db);
+					operationRepository = createOperationRepository(db);
+					downloadManager = options.createDownloadManager();
+
+					await recover();
+
+					if (destroyed) {
+						// destroy() ran while recovery was in flight; the resources
+						// opened here are closed by destroy's own cleanup below.
+						throw new Error('The model manager has been destroyed.');
+					}
+				} catch (error) {
+					// A failed initialization must not poison every later call: the
+					// next handler invocation retries from a clean state.
+					if (database) {
+						database.close();
+						database = null;
+					}
+					modelRepository = null;
+					operationRepository = null;
+					downloadManager = null;
+					readyPromise = null;
+
+					throw error;
+				}
 			})();
 		}
 
@@ -287,27 +314,37 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		modelId: string,
 		operationId: string,
 		entry: ModelCatalogEntry,
+		previousModelStatus: ModelStatus,
 		controller: AbortController,
 	): Promise<void> {
 		const { modelRepository, operationRepository, downloadManager } = requireRepositories();
+
+		// After a failure or cancellation the model returns to its actual
+		// persisted state: a pre-existing installation (e.g. a corrupted one being
+		// re-downloaded) was not replaced by the failed attempt.
+		const persistedStatusAfterFailure = async (): Promise<ModelStatus> => {
+			const installation = await modelRepository.getInstallation(modelId);
+
+			return installation ? installation.status : 'not_installed';
+		};
 
 		const finishFailure = async (error: ProtocolError): Promise<void> => {
 			await operationRepository.update(operationId, { status: 'failed', error });
 			await modelRepository.abortStaging(operationId);
 			await publish('model.download.failed', { operationId, modelId, error });
-			await publishModelStatus(modelId, 'downloading', 'not_installed');
+			await publishModelStatus(modelId, 'downloading', await persistedStatusAfterFailure());
 		};
 
 		const finishCancellation = async (): Promise<void> => {
 			await operationRepository.update(operationId, { status: 'cancelled' });
 			await modelRepository.abortStaging(operationId);
-			await publishModelStatus(modelId, 'downloading', 'not_installed');
+			await publishModelStatus(modelId, 'downloading', await persistedStatusAfterFailure());
 		};
 
 		try {
 			let operation = await operationRepository.update(operationId, { status: 'downloading' });
 
-			await publishModelStatus(modelId, 'not_installed', 'downloading');
+			await publishModelStatus(modelId, previousModelStatus, 'downloading');
 			await emitProgress(operation, 'downloading');
 
 			const fileSpecs: StagedFileSpec[] = [];
@@ -452,7 +489,14 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			});
 
 			const controller = new AbortController();
-			const pipeline = runDownloadPipeline(modelId, operationId, entry, controller);
+			const previousModelStatus = deriveModelStatus(modelId, installation?.status ?? null);
+			const pipeline = runDownloadPipeline(
+				modelId,
+				operationId,
+				entry,
+				previousModelStatus,
+				controller,
+			);
 
 			activeDownloads.set(modelId, { operationId, controller, pipeline });
 
@@ -604,6 +648,15 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
 		activeDownloads.clear();
 		modelLocks.clear();
+
+		// An initialization still in flight observes `destroyed` and cleans up
+		// after itself; awaiting it closes the race where destroy() would see a
+		// partially opened database.
+		const initialization = readyPromise;
+
+		if (initialization) {
+			await initialization.catch(() => {});
+		}
 
 		database?.close();
 		database = null;

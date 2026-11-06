@@ -114,6 +114,7 @@ function createHarness(options?: {
 	downloadFile?: DownloadPlan;
 	storageEstimate?: () => Promise<StorageEstimate>;
 	wrapDatabase?: (db: IDBDatabase) => IDBDatabase;
+	openDatabaseOverride?: (databaseName: string) => Promise<IDBDatabase>;
 	onEvent?: (type: EventType, payload: unknown) => Promise<void>;
 }) {
 	const databaseName =
@@ -138,6 +139,10 @@ function createHarness(options?: {
 	const manager = createModelManager({
 		catalog: catalogResult.data,
 		openDatabase: async () => {
+			if (options?.openDatabaseOverride) {
+				return options.openDatabaseOverride(databaseName);
+			}
+
 			const db = await openDatabase(databaseName, MODEL_DB_VERSION, upgradeModelDatabase);
 
 			return options?.wrapDatabase ? options.wrapDatabase(db) : db;
@@ -535,7 +540,14 @@ describe('createModelManager', () => {
 		const status = await manager.getOperationStatus(accepted.operationId);
 
 		expect(status.status).toBe('failed');
-		expect(events.at(-1)?.type).toBe('model.status.changed');
+		expect(
+			events.some(
+				(event) =>
+					event.type === 'model.status.changed' &&
+					(event.payload as { status: string }).status === 'not_installed',
+			),
+		).toBe(true);
+		expect(events.some((event) => event.type === 'model.download.failed')).toBe(true);
 		expect(await testDb.listStagedChunks()).toHaveLength(0);
 
 		testDb.close();
@@ -626,6 +638,99 @@ describe('createModelManager', () => {
 
 		expect((await manager.getOperationStatus('op-accepted')).status).toBe('interrupted');
 		expect(events.some((event) => event.type === 'model.status.changed')).toBe(false);
+
+		testDb.close();
+	});
+
+	it('recovers after a failed initialization on the next handler call', async () => {
+		const databaseName = `init-poison-${(nextHarnessId += 1)}`;
+		let openAttempts = 0;
+
+		const { manager, events } = createHarness({
+			databaseName,
+			openDatabaseOverride: async () => {
+				openAttempts += 1;
+
+				if (openAttempts === 1) {
+					throw new Error('temporary IndexedDB failure');
+				}
+
+				const db = await openDatabase(databaseName, MODEL_DB_VERSION, upgradeModelDatabase);
+
+				return db;
+			},
+		});
+
+		await expect(manager.checkModel('en-es')).rejects.toThrow('temporary IndexedDB failure');
+		expect(openAttempts).toBe(1);
+
+		// The second call must retry the initialization instead of replaying the
+		// cached failure.
+		const check = await manager.checkModel('en-es');
+
+		expect(check).toEqual({ modelId: 'en-es', available: false, status: 'not_installed' });
+		expect(openAttempts).toBe(2);
+		void events;
+	});
+
+	it('publishes truthful status events when re-downloading a corrupted model', async () => {
+		const databaseName = `corrupted-events-${(nextHarnessId += 1)}`;
+		const { manager, events } = createHarness({
+			databaseName,
+			downloadFile: downloadThatHangs(),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		// Seed a corrupted installation for en-es.
+		await testDb.operations.create({
+			operationId: 'seed-op',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 0,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: 'stale-revision',
+			installedAt: Date.now(),
+			fileReferences: [],
+			status: 'corrupted',
+		});
+
+		await manager.download('en-es');
+
+		// The pipeline runs asynchronously after the accepted response; wait until
+		// the downloading transition has actually been published.
+		for (let attempt = 0; attempt < 200; attempt += 1) {
+			if (events.some((event) => event.type === 'model.status.changed')) {
+				break;
+			}
+
+			await new Promise((resolve) => {
+				setTimeout(resolve, 5);
+			});
+		}
+
+		const statusEvents = () =>
+			events.filter((event) => event.type === 'model.status.changed') as {
+				payload: { previousStatus: string; status: string };
+			}[];
+
+		expect(statusEvents().at(0)!.payload).toMatchObject({
+			previousStatus: 'corrupted',
+			status: 'downloading',
+		});
+
+		await manager.cancelDownload(
+			(await testDb.listOperations()).find((operation) => operation.status === 'downloading')!
+				.operationId,
+		);
+
+		expect(statusEvents().at(-1)!.payload).toMatchObject({
+			previousStatus: 'downloading',
+			status: 'corrupted',
+		});
 
 		testDb.close();
 	});
