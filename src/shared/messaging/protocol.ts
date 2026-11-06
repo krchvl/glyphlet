@@ -47,12 +47,13 @@ export function isSupportedProtocolVersion(value: unknown): value is ProtocolVer
 export function createRequestMessage<T extends RequestType>(
 	type: T,
 	payload: RequestPayload<T>,
+	requestId?: string,
 ): RequestMessage<T, RequestPayload<T>> {
 	return {
 		protocolVersion: PROTOCOL_VERSION,
 		type,
 		payload,
-		requestId: generateIdentifier(),
+		requestId: requestId ?? generateIdentifier(),
 	};
 }
 

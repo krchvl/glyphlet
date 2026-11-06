@@ -1048,7 +1048,7 @@ describe('createEngineHost', () => {
 		it('fails a translate after the translate deadline', async () => {
 			vi.useFakeTimers();
 			try {
-				const { host } = createHostHarness();
+				const { host, workers } = createHostHarness();
 
 				const initializePromise = host.initialize();
 				await vi.advanceTimersByTimeAsync(0);

@@ -22,7 +22,7 @@ let nextDatabaseId = 0;
 type StagedFileFixture = {
 	fileId: string;
 	role: ModelFileRole;
-	chunks: Uint8Array[];
+	chunks: Uint8Array<ArrayBuffer>[];
 	spec: StagedFileSpec;
 };
 

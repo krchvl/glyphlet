@@ -192,3 +192,44 @@ describe('setupEngineHostBridge', () => {
 		expect(harness.calls).toEqual([]);
 	});
 });
+
+describe('setupEngineHostBridge model operations', () => {
+	it('passes the envelope requestId to the engine host for translation correlation', async () => {
+		const harness = createBridgeHarness(isInternalExtensionSender);
+
+		const request = createRequestMessage('engine.translate', {
+			modelIds: ['en-es'],
+			segments: ['Hello'],
+		});
+
+		await harness.deliver(
+			{ ...request, requestId: 'translation-req-1' },
+			{
+				id: browser.runtime.id,
+				origin: extensionOrigin(),
+				url: `${extensionOrigin()}/background.js`,
+			},
+		);
+
+		expect(harness.calls).toEqual(['translate:translation-req-1']);
+	});
+
+	it('forwards loadModel with the byte-free reference payload', async () => {
+		const harness = createBridgeHarness(isInternalExtensionSender);
+
+		const request = createRequestMessage('engine.loadModel', {
+			modelId: 'en-es',
+			revision: 'rev-1',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		await harness.deliver(request, {
+			id: browser.runtime.id,
+			origin: extensionOrigin(),
+			url: `${extensionOrigin()}/background.js`,
+		});
+
+		expect(harness.calls).toEqual(['loadModel:en-es:rev-1']);
+	});
+});

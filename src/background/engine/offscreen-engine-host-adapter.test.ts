@@ -29,6 +29,7 @@ type OffscreenSimulation = {
 	hasBackgroundListener: () => boolean;
 	getChannelListenerRegistrations: () => number;
 	requestLog: string[];
+	translateRequestIds: string[];
 	failNextDeliveryWith: (message: string) => void;
 	hangNextRequest: () => void;
 };
@@ -42,6 +43,7 @@ function createOffscreenSimulation(): OffscreenSimulation {
 	let hanging = false;
 	let offscreenState: 'uninitialized' | 'ready' = 'uninitialized';
 	const requestLog: string[] = [];
+	const translateRequestIds: string[] = [];
 
 	function deliverToEndpoint(
 		message: unknown,
@@ -165,6 +167,49 @@ function createOffscreenSimulation(): OffscreenSimulation {
 		return { status: offscreenState, loadedModelIds: [] };
 	});
 
+	offscreenTransport.onRequest('engine.loadModel', async (payload) => {
+		requestLog.push(`loadModel:${payload.modelId}`);
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		return { modelId: payload.modelId, reused: false };
+	});
+
+	offscreenTransport.onRequest('engine.unloadModel', async () => {
+		requestLog.push('unloadModel');
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		return { unloaded: true };
+	});
+
+	offscreenTransport.onRequest('engine.translate', async (payload, context) => {
+		requestLog.push('translate');
+		translateRequestIds.push(context.requestId);
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		return {
+			segments: payload.segments.map((text, index) => ({ index, text, sentences: [] })),
+		};
+	});
+
+	offscreenTransport.onRequest('engine.cancelTranslation', async () => {
+		requestLog.push('cancelTranslation');
+
+		if (hanging) {
+			return new Promise(() => {});
+		}
+
+		return { cancelled: true };
+	});
+
 	return {
 		channel: {
 			...createAdapterChannel(backgroundAdapter),
@@ -180,6 +225,7 @@ function createOffscreenSimulation(): OffscreenSimulation {
 		hasBackgroundListener: () => backgroundListener !== null,
 		getChannelListenerRegistrations: () => channelListenerRegistrations,
 		requestLog,
+		translateRequestIds,
 		failNextDeliveryWith: (message) => {
 			forcedDeliveryError = message;
 		},
@@ -766,5 +812,69 @@ describe('createOffscreenEngineHostAdapter', () => {
 				vi.useRealTimers();
 			}
 		});
+	});
+});
+
+describe('createOffscreenEngineHostAdapter model operations', () => {
+	const LOAD_REF = {
+		modelId: 'en-es',
+		revision: 'rev-1',
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+	};
+
+	it('forwards model and translation operations after retaining the context', async () => {
+		const { adapter, simulation, calls } = createAdapterHarness();
+
+		await expect(adapter.loadModel(LOAD_REF)).resolves.toEqual({
+			modelId: 'en-es',
+			reused: false,
+		});
+		await expect(
+			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }, { requestId: 'req-1' }),
+		).resolves.toEqual({ segments: [{ index: 0, text: 'Hello', sentences: [] }] });
+		await expect(adapter.cancelTranslation({ targetRequestId: 'req-1' })).resolves.toEqual({
+			cancelled: true,
+		});
+		await expect(adapter.unloadModel({ modelId: 'en-es' })).resolves.toEqual({ unloaded: true });
+
+		expect(calls).toEqual(['create']);
+		expect(simulation.requestLog).toEqual([
+			'loadModel:en-es',
+			'translate',
+			'cancelTranslation',
+			'unloadModel',
+		]);
+	});
+
+	it('passes the caller requestId as the engine.translate envelope requestId', async () => {
+		const { adapter, simulation } = createAdapterHarness();
+
+		await adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }, { requestId: 'req-1' });
+
+		expect(simulation.translateRequestIds).toEqual(['req-1']);
+	});
+
+	it('retries a loadModel once after a retryable delivery failure', async () => {
+		const { adapter, simulation } = createAdapterHarness();
+
+		simulation.failNextDeliveryWith('message port closed');
+
+		await expect(adapter.loadModel(LOAD_REF)).resolves.toEqual({
+			modelId: 'en-es',
+			reused: false,
+		});
+		expect(simulation.requestLog).toEqual(['loadModel:en-es']);
+	});
+
+	it('does not retry translate after a delivery failure', async () => {
+		const { adapter, simulation } = createAdapterHarness();
+
+		simulation.failNextDeliveryWith('message port closed');
+
+		await expect(
+			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }),
+		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+		expect(simulation.requestLog).toEqual([]);
 	});
 });

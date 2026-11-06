@@ -2,11 +2,21 @@ import { isProtocolError } from '@/engine/errors';
 import type { ProtocolError } from '@/shared/messaging/errors';
 import { createProtocolError } from '@/shared/messaging/errors';
 import type {
+	EngineCancelTranslationPayload,
+	EngineCancelTranslationResult,
 	EngineDisposePayload,
 	EngineDisposeResult,
 	EngineInitializeResult,
+	EngineLoadModelPayload,
+	EngineLoadModelResult,
 	EngineStatusResult,
+	EngineUnloadModelPayload,
+	EngineUnloadModelResult,
+	RequestPayload,
+	RequestType,
+	ResponseData,
 } from '@/shared/messaging/messages';
+import type { WorkerTranslatePayload, WorkerTranslateResult } from '@/shared/engine-contracts';
 import { createRequestCancelledError } from '@/shared/transport/errors';
 import { createDeliveryRecovery } from '@/shared/transport/delivery-recovery';
 import type { DeliveryRetryPolicy } from '@/shared/transport/delivery-recovery';
@@ -38,10 +48,26 @@ export type OffscreenEngineHostAdapterOptions = {
 
 const ENGINE_STATUS_BUDGET_MS: number = DEFAULT_REQUEST_TIMEOUTS_MS['engine.status'] ?? 5_000;
 const ENGINE_DISPOSE_BUDGET_MS: number = DEFAULT_REQUEST_TIMEOUTS_MS['engine.dispose'] ?? 10_000;
+const ENGINE_LOAD_MODEL_BUDGET_MS: number =
+	DEFAULT_REQUEST_TIMEOUTS_MS['engine.loadModel'] ?? 120_000;
+const ENGINE_UNLOAD_MODEL_BUDGET_MS: number =
+	DEFAULT_REQUEST_TIMEOUTS_MS['engine.unloadModel'] ?? 15_000;
+const ENGINE_TRANSLATE_BUDGET_MS: number =
+	DEFAULT_REQUEST_TIMEOUTS_MS['engine.translate'] ?? 60_000;
+const ENGINE_CANCEL_TRANSLATION_BUDGET_MS: number =
+	DEFAULT_REQUEST_TIMEOUTS_MS['engine.cancelTranslation'] ?? 5_000;
 const DELIVERY_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxAttempts: 2,
 	initialDelayMs: 50,
 	maxDelayMs: 50,
+};
+
+// Translation is not idempotent: a lost response after delivery must not lead to a
+// second execution (AGENTS.md, protocol.md §8.3), so its sends run without retries.
+const NO_RETRY_POLICY: DeliveryRetryPolicy = {
+	maxAttempts: 1,
+	initialDelayMs: 0,
+	maxDelayMs: 0,
 };
 
 // Offscreen-hosted engine adapter. The Offscreen Document lifetime is owned by
@@ -108,6 +134,81 @@ export function createOffscreenEngineHostAdapter(
 					inFlightOperations.delete(controller);
 				}),
 		);
+	}
+
+	function loadModel(payload: EngineLoadModelPayload): Promise<EngineLoadModelResult> {
+		// A repeated load of an identical model revision is a worker-side reuse, so a
+		// delivery retry cannot corrupt state (bergamot.md §14.3).
+		return sendEngineOperation('engine.loadModel', payload, ENGINE_LOAD_MODEL_BUDGET_MS, {
+			withRetry: true,
+		});
+	}
+
+	function unloadModel(payload: EngineUnloadModelPayload): Promise<EngineUnloadModelResult> {
+		return sendEngineOperation('engine.unloadModel', payload, ENGINE_UNLOAD_MODEL_BUDGET_MS, {
+			withRetry: true,
+		});
+	}
+
+	function translate(
+		payload: WorkerTranslatePayload,
+		options?: { requestId?: string },
+	): Promise<WorkerTranslateResult> {
+		return sendEngineOperation('engine.translate', payload, ENGINE_TRANSLATE_BUDGET_MS, {
+			withRetry: false,
+			requestId: options?.requestId,
+		});
+	}
+
+	function cancelTranslation(
+		payload: EngineCancelTranslationPayload,
+	): Promise<EngineCancelTranslationResult> {
+		return sendEngineOperation(
+			'engine.cancelTranslation',
+			payload,
+			ENGINE_CANCEL_TRANSLATION_BUDGET_MS,
+			{ withRetry: true },
+		);
+	}
+
+	function sendEngineOperation<T extends RequestType>(
+		type: T,
+		payload: RequestPayload<T>,
+		budgetMs: number | null,
+		options: { withRetry: boolean; requestId?: string },
+	): Promise<ResponseData<T>> {
+		if (destroyed) {
+			return Promise.reject(createDestroyedError());
+		}
+
+		const controller = registerInFlightOperation();
+		const operationRecovery = options.withRetry
+			? recovery
+			: createDeliveryRecovery(NO_RETRY_POLICY);
+
+		return operationRecovery
+			.run(
+				(totalMs) => {
+					const startedAt = now();
+					const remainingMs = () =>
+						totalMs === null ? null : Math.max(totalMs - (now() - startedAt), 0);
+
+					return (retained ? Promise.resolve() : session.retain(controller.signal)).then(() => {
+						retained = true;
+						throwIfAborted(controller.signal);
+
+						return transport.send(type, payload, {
+							timeoutMs: remainingMs(),
+							signal: controller.signal,
+							requestId: options.requestId,
+						});
+					});
+				},
+				{ timeoutMs: budgetMs },
+			)
+			.finally(() => {
+				inFlightOperations.delete(controller);
+			});
 	}
 
 	function dispose(payload: EngineDisposePayload): Promise<EngineDisposeResult> {
@@ -280,6 +381,10 @@ export function createOffscreenEngineHostAdapter(
 	return {
 		initialize,
 		dispose,
+		loadModel,
+		unloadModel,
+		translate,
+		cancelTranslation,
 		getStatus,
 		destroy,
 	};

@@ -28,6 +28,12 @@ export function createInProcessEngineHostAdapter(
 	return {
 		initialize: () => Promise.resolve().then(() => getEngineHost().initialize()),
 		dispose: (payload) => Promise.resolve().then(() => getEngineHost().dispose(payload)),
+		loadModel: (payload) => Promise.resolve().then(() => getEngineHost().loadModel(payload)),
+		unloadModel: (payload) => Promise.resolve().then(() => getEngineHost().unloadModel(payload)),
+		translate: (payload, options) =>
+			Promise.resolve().then(() => getEngineHost().translate(payload, options)),
+		cancelTranslation: (payload) =>
+			Promise.resolve().then(() => getEngineHost().cancelTranslation(payload)),
 		getStatus: () =>
 			Promise.resolve().then(() =>
 				destroyed ? { status: 'uninitialized', loadedModelIds: [] } : getEngineHost().getStatus(),
