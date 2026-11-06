@@ -39,9 +39,6 @@ type ActiveTranslation = {
 	cancelReason?: TranslationCancelReason;
 };
 
-// Repeated cancel calls after a lost response must stay stable: recently cancelled
-// request ids are remembered for a bounded time so a retry answers {cancelled: true}
-// instead of a misleading false (protocol.md §9).
 const RECENT_CANCELLATION_TTL_MS = 60_000;
 const RECENT_CANCELLATION_LIMIT = 200;
 
@@ -105,9 +102,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		);
 
 		if (directCandidates.length === 0) {
-			// The catalog knows the pair only via pivot routes, but the worker accepts
-			// exactly one model today (issues #44–46, pivot deferred to #60): downloading
-			// two models would never make this pair executable.
 			throw createProtocolError(
 				'UNSUPPORTED_ROUTE',
 				`The pair ${payload.sourceLanguage} → ${payload.targetLanguage} is only routable via pivoting, which is not supported yet.`,
@@ -129,8 +123,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			requestId,
 		);
 
-		// The lease covers the whole translation: deletion must drain only after the
-		// model is no longer in use (models.md §10.1).
 		try {
 			assertNotCancelled(operation, requestId);
 
@@ -178,11 +170,9 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		}
 	}
 
-	// A cancel issued while the translate request is still being delivered can reach
-	// the worker first and find nothing to cancel. One event-loop turn after the
-	// request was handed to the adapter, a recorded cancellation is re-applied: FIFO
-	// runtime messaging guarantees this cancel lands after the translate request, and
-	// a completed-and-removed operation is skipped.
+	// One event-loop turn after the adapter received the request: FIFO runtime messaging
+	// puts this cancel on the wire after the translate request, so a cancellation that
+	// raced ahead of the delivery is still applied by the worker.
 	function scheduleCancelReissue(requestId: string, operation: ActiveTranslation): void {
 		setTimeout(() => {
 			if (activeTranslations.get(requestId) !== operation || !operation.cancelled) {
@@ -210,8 +200,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			return directCandidates;
 		}
 
-		// A caller-supplied route is never trusted: it must exactly match one resolved
-		// direct candidate (languages sequence and modelIds order) to be usable.
 		const matching = directCandidates.find(
 			(candidate) =>
 				arraysEqual(candidate.route.languages, route.languages) &&
@@ -283,7 +271,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		candidate: RouteCandidate,
 		payload: TranslationStartPayload,
 	): TranslationResult {
-		// Segment correlation is by explicit index, not array order (bergamot.md §14.3).
 		if (workerResult.segments.length !== 1) {
 			throw createProtocolError(
 				'TRANSLATION_FAILED',
@@ -324,8 +311,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		operation.cancelReason = payload.reason ?? 'user';
 
 		if (operation.stage === 'translating') {
-			// The worker delegation is best-effort: the service registry, not the
-			// worker's answer, decides the reported outcome.
 			await engineAdapter
 				.cancelTranslation({
 					targetRequestId: payload.targetRequestId,

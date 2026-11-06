@@ -38,11 +38,7 @@ export type ModelManagerOptions = {
 	createDownloadManager: () => DownloadManager;
 	publish: EventPublisher;
 	storageEstimate?: () => Promise<StorageEstimate>;
-	// Coordinates runtime usage against deletion (models.md §10.1): deletion drains
-	// active leases and blocks new ones until it finishes.
 	usageCoordinator?: ModelUsageCoordinator;
-	// Composed by the entrypoint so deletion can unload the model from the engine
-	// inside the per-model critical section without ModelManager knowing the engine.
 	unloadModel?: (modelId: string) => Promise<void>;
 };
 
@@ -596,8 +592,6 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		try {
 			await options.unloadModel(modelId);
 		} catch (error) {
-			// An engine that is not running holds no model; anything else (e.g. the
-			// worker refusing an in-use unload) fails the deletion.
 			if (
 				isProtocolError(error) &&
 				(error.code === 'ENGINE_NOT_READY' || error.code === 'ENGINE_DISPOSED')

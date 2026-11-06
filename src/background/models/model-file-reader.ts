@@ -26,10 +26,6 @@ export type ModelFileReaderOptions = {
 	maxTotalBytes?: number;
 };
 
-// The reader never re-verifies file digests: content integrity is established at install
-// time and the storage layer refuses unreadable installations (models.md §8.4). A
-// verification failure at read time marks the installation corrupted so that later
-// availability checks report it.
 export function createModelFileReader(options: ModelFileReaderOptions = {}): EngineModelFileReader {
 	const openDatabase = options.openDatabase ?? openModelDatabase;
 	const maxFileBytes = options.maxFileBytes ?? MAX_MODEL_FILE_BYTES;

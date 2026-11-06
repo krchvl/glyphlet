@@ -9,9 +9,6 @@ setupEngineHostBridge({
 	createEngineHost: () =>
 		createEngineHost({
 			workerFactory: () => new BergamotWorker(),
-			// The offscreen document shares the extension origin with the background,
-			// so model files are read from the same IndexedDB here instead of being
-			// pushed through runtime messaging (bergamot.md §5.1).
 			readModelFiles: createModelFileReader(),
 		}),
 	registerHandlers: (transport) =>

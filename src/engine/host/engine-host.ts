@@ -98,9 +98,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	let queueTail: Promise<void> = Promise.resolve();
 	let joinableInitialize: Promise<EngineInitializeResult> | null = null;
 
-	// The host-side mirror of the worker model registry, keyed by modelId with the
-	// loaded revision. It is authoritative for skip decisions and is cleared whenever
-	// the worker registry is emptied (crash, dispose, destroy, fresh-worker re-init).
 	const loadedModels = new Map<string, string>();
 
 	const statusListeners = new Set<(event: EngineStatusChangedEvent) => void>();
@@ -180,8 +177,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			return { modelId: payload.modelId, reused: true };
 		}
 
-		// The new files are read and size-checked before the currently loaded revision
-		// is touched, so a failed re-load never leaves a phantom loaded entry.
 		const files = await readModelFilesChecked(payload, active, options.readModelFiles);
 
 		const workerPayload = buildWorkerLoadPayload(payload, files);
@@ -210,8 +205,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				transfer,
 			);
 		} catch (error) {
-			// Whether the worker accepted the load is unknown on a timeout; the model
-			// stays unloaded in the host either way, so a retry re-sends the files.
 			loadedModels.delete(payload.modelId);
 			throw error;
 		}
@@ -252,8 +245,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			'ENGINE_NOT_READY',
 		);
 
-		// unloaded:false means the worker does not know the model; either way the host
-		// must stop reporting it as loaded.
+		// unloaded:false means the worker never knew the model; the host stops tracking it either way.
 		loadedModels.delete(payload.modelId);
 
 		return result;
@@ -515,9 +507,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			activeWorker = null;
 			loadedModels.clear();
 
-			// A failed worker must never be reported as usable again, regardless of
-			// which operations were pending. A dispose in flight resolves its own
-			// forced termination as uninitialized afterwards.
+			// A dispose in flight still resolves its own forced termination as uninitialized.
 			setStatus('error');
 		}
 	}

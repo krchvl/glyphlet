@@ -62,8 +62,6 @@ const DELIVERY_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxDelayMs: 50,
 };
 
-// Translation is not idempotent: a lost response after delivery must not lead to a
-// second execution (AGENTS.md, protocol.md §8.3), so its sends run without retries.
 const NO_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxAttempts: 1,
 	initialDelayMs: 0,
@@ -137,8 +135,6 @@ export function createOffscreenEngineHostAdapter(
 	}
 
 	function loadModel(payload: EngineLoadModelPayload): Promise<EngineLoadModelResult> {
-		// A repeated load of an identical model revision is a worker-side reuse, so a
-		// delivery retry cannot corrupt state (bergamot.md §14.3).
 		return sendEngineOperation('engine.loadModel', payload, ENGINE_LOAD_MODEL_BUDGET_MS, {
 			withRetry: true,
 		});

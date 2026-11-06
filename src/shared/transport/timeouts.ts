@@ -1,9 +1,6 @@
 import type { RequestType } from '@/shared/messaging';
 
 export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } = {
-	// A single budget over the whole sequential pipeline: engine initialization,
-	// model file reading and loading into the engine, and the translation itself
-	// (protocol.md §10). A cold start must not time out mid-pipeline.
 	'translation.start': 300_000,
 	'translation.cancel': 5_000,
 	'translation.restore': 30_000,

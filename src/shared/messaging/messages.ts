@@ -179,11 +179,6 @@ export type EngineStatusResult = {
 	loadedModelIds: string[];
 };
 
-// Internal engine operations: on Chrome the EngineHost lives in the offscreen document,
-// so the background adapter reaches it over the transport (bergamot.md §15.5). Payloads
-// stay byte-free — model files are read from the shared IndexedDB inside the engine
-// context (bergamot.md §5.1).
-
 export type EngineLoadModelPayload = {
 	modelId: string;
 	revision: string;

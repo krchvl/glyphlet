@@ -12,8 +12,7 @@ const ARTIFACT_PATHS = {
 	wasm: 'public/engine/bergamot-translator.wasm',
 };
 
-// The host-level load→translate path runs against the same pinned en→es fixture the
-// worker integration test uses (bergamot.md §14.1).
+// Same pinned en→es fixture the worker integration test uses.
 const TEST_MODEL_FILES = {
 	model: '.cache/bergamot-test-models/en-es/model.enes.intgemm.alphas.bin',
 	vocab: '.cache/bergamot-test-models/en-es/vocab.enes.spm',

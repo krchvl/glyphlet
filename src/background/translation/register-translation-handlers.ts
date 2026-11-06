@@ -1,10 +1,9 @@
 import type { MessageRouter } from '@/background/message-router';
 import type { TranslationService } from './translation-service';
 
-// translation.restore stays unregistered until Background→Content delivery with
-// tab/frame addressing exists (background.md §5), and the registration itself is
-// wired into the background entrypoint only once sender authorization is available
-// (background.md §3, issue #57).
+// TODO: Wire this registration into the background entrypoint once senders can be
+// authorized (issue #57), and register translation.restore after tab/frame-addressed
+// Background→Content delivery exists (background.md §5).
 export function createTranslationHandlerRegistration(
 	service: TranslationService,
 ): (router: MessageRouter) => void {

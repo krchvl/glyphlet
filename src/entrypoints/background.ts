@@ -28,9 +28,6 @@ export default defineBackground(() => {
 	// relay share one Offscreen Document without closing it out from under each
 	// other.
 	const offscreenSession = createOffscreenDocumentSession();
-
-	// Runtime model usage against deletion (models.md §10.1): translation leases
-	// and the delete flow drain through this shared coordinator.
 	const usageCoordinator = createModelUsageCoordinator();
 	const createZstdDecoder =
 		import.meta.env.BROWSER === 'firefox'

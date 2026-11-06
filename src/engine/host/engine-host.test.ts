@@ -1061,8 +1061,7 @@ describe('createEngineHost', () => {
 				await vi.advanceTimersByTimeAsync(55_000);
 				await rejection;
 
-				// A timeout does not terminate the remote operation (protocol.md §10.1):
-				// the worker stays live and the host stays ready.
+				// A sender-side timeout does not terminate the remote operation.
 				expect(host.getStatus().status).toBe('ready');
 			} finally {
 				vi.useRealTimers();
