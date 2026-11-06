@@ -58,6 +58,18 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		reason: 'idle',
 	},
 	'engine.status': {},
+	'engine.loadModel': {
+		modelId: 'deen',
+		revision: 'rev-1',
+		sourceLanguage: 'de',
+		targetLanguage: 'en',
+	},
+	'engine.unloadModel': { modelId: 'deen' },
+	'engine.translate': {
+		modelIds: ['deen'],
+		segments: ['Hello'],
+	},
+	'engine.cancelTranslation': { targetRequestId: 'req-1', reason: 'user' },
 	'zstd.push': { decoderId: 'decoder-1', chunk: 'aGk=', last: false, maxDecodedBytes: 1024 },
 	'zstd.close': { decoderId: 'decoder-1' },
 };
@@ -240,6 +252,101 @@ describe('validateRequestMessage', () => {
 
 		if (!result.success) {
 			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.translate payload with more than two modelIds', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.translate',
+			payload: { modelIds: ['a', 'b', 'c'], segments: ['Hello'] },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.translate payload with empty segments', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.translate',
+			payload: { modelIds: ['deen'], segments: [] },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an engine.translate payload with unknown options', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.translate',
+			payload: { modelIds: ['deen'], segments: ['Hello'], options: { html: 'yes' } },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.loadModel payload with missing revision', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.loadModel',
+			payload: { modelId: 'deen', sourceLanguage: 'de', targetLanguage: 'en' },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects an engine.cancelTranslation payload with an unknown reason', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.cancelTranslation',
+			payload: { targetRequestId: 'req-1', reason: 'whenever' },
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('accepts engine.translate payloads that survive a JSON round-trip', () => {
+		// The internal engine operations must stay byte-free: runtime messaging
+		// JSON-serializes payloads, so a binary-bearing payload would be corrupted
+		// in transit (protocol.md §6.4).
+		const payload: RequestPayload<'engine.translate'> = {
+			modelIds: ['deen'],
+			segments: ['Hello'],
+			options: { html: true },
+		};
+		const roundTripped = JSON.parse(JSON.stringify(payload));
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'engine.translate',
+			payload: roundTripped,
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data.payload).toEqual(payload);
 		}
 	});
 
@@ -437,6 +544,20 @@ describe('validateProtocolError', () => {
 		}
 	});
 
+	it('accepts the UNSUPPORTED_ROUTE code as a known protocol error', () => {
+		const error = createProtocolError('UNSUPPORTED_ROUTE', 'The pair is pivot-only.', {
+			details: { reason: 'pivot' },
+			retryable: false,
+		});
+		const result = validateProtocolError(error);
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data).toEqual(error);
+		}
+	});
+
 	it('rejects an unknown error code, empty message, or missing retryable flag', () => {
 		expect(validateProtocolError({ code: 'MYSTERY', message: 'x', retryable: true }).success).toBe(
 			false,
@@ -471,6 +592,18 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'engine.initialize': { initialized: true, loadedModelIds: ['deen'] },
 	'engine.dispose': { disposed: true },
 	'engine.status': { status: 'ready', loadedModelIds: ['deen'] },
+	'engine.loadModel': { modelId: 'deen', reused: false },
+	'engine.unloadModel': { unloaded: true },
+	'engine.translate': {
+		segments: [
+			{
+				index: 0,
+				text: 'Hallo',
+				sentences: [{ source: { begin: 0, end: 5 }, target: { begin: 0, end: 5 } }],
+			},
+		],
+	},
+	'engine.cancelTranslation': { cancelled: true },
 	'zstd.push': { chunks: ['aGk='] },
 	'zstd.close': { closed: true },
 };

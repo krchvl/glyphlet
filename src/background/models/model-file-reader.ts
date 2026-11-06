@@ -1,5 +1,5 @@
-import type { ModelFileRole } from '@/engine/protocol';
-import { MAX_MODEL_FILE_BYTES, MAX_MODEL_TOTAL_FILES_BYTES } from '@/engine/protocol';
+import type { ModelFileRole } from '@/shared/engine-contracts';
+import { MAX_MODEL_FILE_BYTES, MAX_MODEL_TOTAL_FILES_BYTES } from '@/shared/engine-contracts';
 import type { ProtocolError } from '@/shared/messaging';
 import { createProtocolError } from '@/shared/messaging';
 
