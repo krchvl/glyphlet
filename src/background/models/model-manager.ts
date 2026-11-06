@@ -297,10 +297,14 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			await operationRepository.update(operation.operationId, { status: 'interrupted' });
 			await modelRepository.abortStaging(operation.operationId);
 
+			// An interrupted re-download leaves the previous installation untouched:
+			// restore the event stream to the model's actual persisted status.
+			const installation = await modelRepository.getInstallation(operation.modelId);
+			const restoredStatus: ModelStatus = installation ? installation.status : 'not_installed';
 			const observedAsDownloading = operation.status !== 'accepted';
 
 			if (observedAsDownloading) {
-				await publishModelStatus(operation.modelId, 'downloading', 'not_installed');
+				await publishModelStatus(operation.modelId, 'downloading', restoredStatus);
 			}
 		}
 

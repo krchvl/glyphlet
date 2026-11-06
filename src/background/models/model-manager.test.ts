@@ -735,6 +735,72 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('restores the actual installation status when an interrupted re-download had one', async () => {
+		const databaseName = `recovery-installed-${(nextHarnessId += 1)}`;
+		const testDb = await openTestRepositories(databaseName);
+
+		await testDb.operations.create({
+			operationId: 'op-redownload',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 1024,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+		await testDb.operations.update('op-redownload', { status: 'downloading' });
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: 'revision-from-an-old-catalog',
+			installedAt: Date.now(),
+			fileReferences: [],
+			status: 'installed',
+		});
+
+		const { manager, events } = createHarness({ databaseName });
+
+		expect((await manager.getOperationStatus('op-redownload')).status).toBe('interrupted');
+		expect(events.at(-1)?.payload).toMatchObject({
+			modelId: 'en-es',
+			previousStatus: 'downloading',
+			status: 'installed',
+		});
+
+		testDb.close();
+	});
+
+	it('restores the corrupted status when an interrupted re-download had a corrupted installation', async () => {
+		const databaseName = `recovery-corrupted-${(nextHarnessId += 1)}`;
+		const testDb = await openTestRepositories(databaseName);
+
+		await testDb.operations.create({
+			operationId: 'op-redownload',
+			modelId: 'en-es',
+			status: 'accepted',
+			downloadedBytes: 1024,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+		await testDb.operations.update('op-redownload', { status: 'downloading' });
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: 'revision-from-an-old-catalog',
+			installedAt: Date.now(),
+			fileReferences: [],
+			status: 'corrupted',
+		});
+
+		const { manager, events } = createHarness({ databaseName });
+
+		expect((await manager.getOperationStatus('op-redownload')).status).toBe('interrupted');
+		expect(events.at(-1)?.payload).toMatchObject({
+			modelId: 'en-es',
+			previousStatus: 'downloading',
+			status: 'corrupted',
+		});
+
+		testDb.close();
+	});
+
 	it('destroys active downloads without changing persisted state', async () => {
 		const databaseName = `destroy-${(nextHarnessId += 1)}`;
 		const { manager, events } = createHarness({

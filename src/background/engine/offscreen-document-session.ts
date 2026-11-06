@@ -97,6 +97,7 @@ export function createOffscreenDocumentSession(
 	async function retain(signal?: AbortSignal): Promise<void> {
 		return serialize(async () => {
 			refcount += 1;
+			let creation: Promise<void> | null = null;
 
 			try {
 				if (documentCreated) {
@@ -105,7 +106,9 @@ export function createOffscreenDocumentSession(
 					return;
 				}
 
-				await withDeadline(ensureCreated(signal), ensureBudgetMs, 'Offscreen document creation');
+				creation = ensureCreated(signal);
+
+				await withDeadline(creation, ensureBudgetMs, 'Offscreen document creation');
 
 				if (signal?.aborted) {
 					// The creation raced the abort; a document created for a cancelled
@@ -117,6 +120,19 @@ export function createOffscreenDocumentSession(
 				documentCreated = true;
 			} catch (error) {
 				refcount -= 1;
+
+				// A timed-out creation keeps running: when it later completes with no
+				// remaining user, the document is closed instead of leaking.
+				if (creation) {
+					void creation.then(
+						() => {
+							if (refcount === 0) {
+								void closeDocumentQuietly();
+							}
+						},
+						() => {},
+					);
+				}
 
 				throw error;
 			}

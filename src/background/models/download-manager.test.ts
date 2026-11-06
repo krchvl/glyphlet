@@ -538,6 +538,33 @@ describe('createDownloadManager', () => {
 		expect((error as Error).name).toBe('AbortError');
 	});
 
+	it('does not create a decoder for identity sources', async () => {
+		const wire = new Uint8Array(64);
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([wire]))));
+		let decodersCreated = 0;
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => {
+				decodersCreated += 1;
+
+				return createInlineZstdDecoder({ maxOutputBytes });
+			},
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, wire, 'mozilla', 'identity')],
+				wire.length,
+				sha256Hex(wire),
+			),
+			fetchImpl,
+		});
+
+		const result = await manager.downloadFile(input);
+
+		expect(result).toEqual({ provider: 'mozilla', decodedBytes: wire.length });
+		expect(decodersCreated).toBe(0);
+	});
+
 	it('propagates an abort instead of falling back', async () => {
 		const controller = new AbortController();
 		const wire = new Uint8Array(64);

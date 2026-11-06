@@ -159,9 +159,11 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 		const decodedHasher = createSha256();
 		const wireHasher = createSha256();
 		const accumulator = new StagingAccumulator(stagingChunkSize, input.onDecodedChunk);
-		const decoder = options.createZstdDecoder(file.sizeBytes);
 		let wireBytes = 0;
 		let decodedBytes = 0;
+		// Created only for compressed sources: identity files need no decoder, and
+		// the (per-attempt) decode worker must not be spawned for them.
+		const decoder = source.encoding === 'zstd' ? options.createZstdDecoder(file.sizeBytes) : null;
 
 		try {
 			if (source.encoding !== 'zstd' && source.encoding !== 'identity') {
@@ -206,7 +208,7 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 				last: boolean,
 			): Promise<Uint8Array<ArrayBuffer>[]> => {
 				try {
-					return await decoder.push(piece, last, signal);
+					return await decoder!.push(piece, last, signal);
 				} catch (error) {
 					await reader.cancel().catch(() => {});
 
@@ -300,7 +302,7 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 
 			await accumulator.flush();
 		} finally {
-			decoder.destroy();
+			decoder?.destroy();
 		}
 
 		if (wireBytes !== source.sizeBytes || wireHasher.digestHex() !== source.sha256) {
