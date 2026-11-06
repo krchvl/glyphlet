@@ -462,6 +462,33 @@ describe('createEngineHost', () => {
 			expect(host.getStatus().status).toBe('error');
 		});
 
+		it('enters error state when a ready worker fails while a request is pending', async () => {
+			const { host, workers } = createHostHarness();
+
+			const initializePromise = host.initialize();
+			await flushAsync();
+			succeedInit(workers[0]!);
+			await initializePromise;
+
+			const disposePromise = host.dispose({ reason: 'idle' });
+			await flushAsync();
+
+			workers[0]!.emitCrash('crash with a pending request');
+
+			expect(workers[0]!.terminated).toBe(true);
+			expect(host.getStatus().status).toBe('error');
+
+			await expect(disposePromise).resolves.toEqual({ disposed: true });
+			expect(host.getStatus().status).toBe('uninitialized');
+
+			const second = host.initialize();
+			await flushAsync();
+
+			expect(workers).toHaveLength(2);
+			succeedInit(workers[1]!);
+			await expect(second).resolves.toEqual({ initialized: true, loadedModelIds: [] });
+		});
+
 		it('creates a fresh worker when initializing after an error', async () => {
 			const { host, workers } = createHostHarness();
 

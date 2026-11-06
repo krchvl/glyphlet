@@ -315,15 +315,16 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			return;
 		}
 
-		const hadPending = settlePendingRequests(active, error);
+		settlePendingRequests(active, error);
 		terminateWorker(active);
 
 		if (!destroyed) {
 			activeWorker = null;
 
-			if (!hadPending && state === 'ready') {
-				setStatus('error');
-			}
+			// A failed worker must never be reported as usable again, regardless of
+			// which operations were pending. A dispose in flight resolves its own
+			// forced termination as uninitialized afterwards.
+			setStatus('error');
 		}
 	}
 
