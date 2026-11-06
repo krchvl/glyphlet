@@ -387,6 +387,7 @@ Pivot translation may provide an alternative route, but it requires multiple mod
 - Limit pivot routing to at most one intermediate language in the MVP.
 - Verify that every selected route is supported by the actual Bergamot runtime.
 - Inform the user when no supported route exists.
+- Implemented (issue #47): the TranslationService resolves routes on the background, rejects a pivot-only pair with `UNSUPPORTED_ROUTE` because the worker accepts a single model (pivot execution deferred to issue #60), and reports missing models with `MODEL_NOT_FOUND` instead of downloading implicitly (`protocol.md` §6.1).
 
 **Open question**
 

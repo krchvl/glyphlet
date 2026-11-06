@@ -424,9 +424,11 @@ After download and verification, chunks remain associated with the staging opera
 
 The storage format must not dictate how Bergamot loads a model.
 
-When passing a model to the Worker, EngineHost and the Bergamot adapter use the actual API exposed by the selected WASM build. If the API supports allocating a WASM buffer and writing data into it incrementally, that approach should be preferred.
+Model bytes are read inside the engine context (bergamot.md §15.7): the offscreen document on Chrome and the background event page on Firefox read the shared IndexedDB through `createModelFileReader`, so runtime messaging never carries model binaries. The reader checks `Blob.size` against the per-file and total caps before converting to `ArrayBuffer`, and EngineHost applies the per-role alignments from the shared engine contracts and hands the buffers to the Worker as transferables.
 
-If the API requires a contiguous `ArrayBuffer`, the file may be assembled into a contiguous buffer when loading it into the runtime. Peak memory usage must then be measured using the largest supported model.
+Content integrity is established at install time; the read path does not re-compute SHA-256 digests. A read-time structural or size failure maps to `MODEL_LOAD_FAILED`, and a corrupted installation is marked as such and reported as `MODEL_VERIFICATION_FAILED` instead of reaching the Worker (§8.4).
+
+EngineHost tracks loaded models per revision and reuses an identical revision without re-reading the files; a revision bump unloads the old model after the new files verify and leaves the model unloaded when the new load fails (bergamot.md §15.7).
 
 The implementation must not assume that `Blob`, `ArrayBuffer`, and WASM memory share physical data or that the browser guarantees zero-copy behavior. Temporary JavaScript buffers should be released as soon as it is safe to do so.
 
@@ -587,6 +589,8 @@ Before deleting a remote model, ModelManager must:
 5. Wait for WASM objects to be released.
 6. Delete the installation record and files with no remaining references.
 7. Update route availability.
+
+These steps are implemented through the shared `ModelUsageCoordinator` (issue #47): translation acquires a lease on the models it uses and holds it until the translation finishes; `deleteModel` marks the model as deleting inside its per-model lock, which blocks new leases, drains existing ones, calls the composed `unloadModel` hook (EngineHost unloading), and only then deletes the installation. `ENGINE_NOT_READY` and `ENGINE_DISPOSED` from the hook are tolerated (an engine that is not running holds no model); a worker refusal for an in-use model (`RESOURCE_UNAVAILABLE`) fails the deletion so it can be retried later.
 
 Files must not be deleted while Bergamot Worker is using their buffers or model instances.
 
