@@ -14,8 +14,17 @@ export default defineConfig({
 		host_permissions: ['https://firefox-settings-attachments.cdn.mozilla.net/*'],
 		...(browser === 'chrome'
 			? {
-					permissions: ['offscreen'],
+					permissions: ['offscreen', 'declarativeNetRequest'],
 					minimum_chrome_version: '109',
+					declarative_net_request: {
+						rule_resources: [
+							{
+								id: 'mozilla_cdn_ua',
+								enabled: true,
+								path: '/rules/mozilla-cdn-ua.json',
+							},
+						],
+					},
 				}
 			: {}),
 	}),
