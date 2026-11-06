@@ -1,19 +1,25 @@
+import { isProtocolError } from '@/engine/errors';
 import { createSha256 } from '@/models/sha256';
 import type { DownloadSourceProvider, ModelFileEntry } from '@/models/types';
-import { isProtocolError } from '@/engine/errors';
+import { isStorageError } from '@/background/storage/storage-errors';
 
-import { ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
+import { ZSTD_OUTPUT_LIMIT_MESSAGE, ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
 import type { ZstdDecoder } from './zstd-decoder';
 
 export const DEFAULT_STAGING_CHUNK_BYTES = 4 * 1024 * 1024;
 
-// A failed attempt either hit the network (the next catalog source may be tried) or
-// produced data that failed verification (accepting it from another source is
-// forbidden by models.md §5.4, so the whole file fails).
-export type DownloadAttemptFailure = Error & { kind: 'network' | 'verification' };
+// Failure taxonomy for one download attempt:
+// - `network`: fetch or body-read failure; the next catalog source may be tried.
+// - `verification`: data failed wire/decoded checks; accepting it from another
+//   source is forbidden by models.md §5.4, so the whole file fails.
+// - `session`: the decode session died (worker error, lost relay response,
+//   timeout); the file restarts from scratch with a fresh decoder, bounded.
+// Storage (IndexedDB) errors are never classified here: they propagate to
+// ModelManager unchanged, because switching sources cannot fix a quota problem.
+export type DownloadAttemptFailure = Error & { kind: 'network' | 'verification' | 'session' };
 
 export function createDownloadAttemptFailure(
-	kind: 'network' | 'verification',
+	kind: 'network' | 'verification' | 'session',
 	message: string,
 ): DownloadAttemptFailure {
 	const error = new Error(message) as DownloadAttemptFailure;
@@ -30,7 +36,7 @@ export function isDownloadAttemptFailure(value: unknown): value is DownloadAttem
 
 	const kind = (value as DownloadAttemptFailure).kind;
 
-	return kind === 'network' || kind === 'verification';
+	return kind === 'network' || kind === 'verification' || kind === 'session';
 }
 
 export function isAbortError(value: unknown): boolean {
@@ -42,8 +48,9 @@ export type DownloadFileInput = {
 	file: ModelFileEntry;
 	signal: AbortSignal;
 	onDecodedChunk: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>;
-	// Called before every attempt after the first one so that partial staging data of
-	// the previous attempt can be dropped together with the chunk index counter.
+	// Called before every attempt after the first one (source switch or session
+	// restart) so that partial staging data of the previous attempt can be
+	// dropped together with the chunk index counter.
 	onStagingReset: () => Promise<void>;
 };
 
@@ -53,9 +60,13 @@ export type DownloadFileResult = {
 };
 
 export type DownloadManagerOptions = {
-	createZstdDecoder: () => ZstdDecoder;
+	// One decoder per file attempt; the budget bounds the decoded output of the
+	// whole stream and is enforced inside the decode worker.
+	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	fetchImpl?: typeof fetch;
 	stagingChunkSize?: number;
+	// Bounded restarts of one source after a decode-session failure.
+	maxSessionRestartsPerSource?: number;
 };
 
 export type DownloadManager = {
@@ -127,8 +138,9 @@ class StagingAccumulator {
 export function createDownloadManager(options: DownloadManagerOptions): DownloadManager {
 	const fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
 	const stagingChunkSize = options.stagingChunkSize ?? DEFAULT_STAGING_CHUNK_BYTES;
+	const maxSessionRestarts = options.maxSessionRestartsPerSource ?? 1;
 
-	async function runAttempt(
+	async function streamIntoStaging(
 		input: DownloadFileInput,
 		source: ModelFileEntry['sources'][number],
 		allowedHosts: ReadonlySet<string>,
@@ -147,7 +159,7 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 		const decodedHasher = createSha256();
 		const wireHasher = createSha256();
 		const accumulator = new StagingAccumulator(stagingChunkSize, input.onDecodedChunk);
-		const decoder = options.createZstdDecoder();
+		const decoder = options.createZstdDecoder(file.sizeBytes);
 		let wireBytes = 0;
 		let decodedBytes = 0;
 
@@ -181,6 +193,38 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 
 			const reader = response.body.getReader();
 
+			// Fails the attempt and releases the connection as soon as the stream
+			// overshoots the trusted catalog sizes: nothing oversized is ever staged.
+			const failOversize = async (message: string): Promise<never> => {
+				await reader.cancel().catch(() => {});
+
+				throw createDownloadAttemptFailure('verification', message);
+			};
+
+			const decodePiece = async (
+				piece: Uint8Array,
+				last: boolean,
+			): Promise<Uint8Array<ArrayBuffer>[]> => {
+				try {
+					return await decoder.push(piece, last, signal);
+				} catch (error) {
+					await reader.cancel().catch(() => {});
+
+					// The worker-side decoded-size limit is a verification failure over
+					// valid stream state, not a dead session.
+					if (error instanceof Error && error.message === ZSTD_OUTPUT_LIMIT_MESSAGE) {
+						throw createDownloadAttemptFailure('verification', error.message);
+					}
+
+					// A failed push kills the decode session (worker error, lost relay
+					// response, abort): the attempt is restartable, the session is not.
+					throw createDownloadAttemptFailure(
+						'session',
+						`Decode session failed while downloading "${input.fileId}": ${describeError(error)}`,
+					);
+				}
+			};
+
 			for (;;) {
 				const { done, value } = await reader.read();
 
@@ -189,10 +233,23 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 				}
 
 				signal.throwIfAborted();
+
+				if (wireBytes + value.length > source.sizeBytes) {
+					await failOversize(
+						`Compressed download from "${source.url}" exceeded the catalog size ${source.sizeBytes}.`,
+					);
+				}
+
 				wireHasher.update(value);
 				wireBytes += value.length;
 
 				if (source.encoding === 'identity') {
+					if (decodedBytes + value.length > file.sizeBytes) {
+						await failOversize(
+							`Downloaded file "${input.fileId}" exceeded the catalog size ${file.sizeBytes}.`,
+						);
+					}
+
 					decodedHasher.update(value);
 					decodedBytes += value.length;
 
@@ -205,9 +262,15 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 					const end = Math.min(offset + ZSTD_PUSH_CHUNK_BYTES, value.length);
 					const piece = value.subarray(offset, end);
 
-					const decoded = await decoder.push(piece, false);
+					const decoded = await decodePiece(piece, false);
 
 					for (const part of decoded) {
+						if (decodedBytes + part.length > file.sizeBytes) {
+							await failOversize(
+								`Downloaded file "${input.fileId}" exceeded the catalog size ${file.sizeBytes}.`,
+							);
+						}
+
 						decodedHasher.update(part);
 						decodedBytes += part.length;
 					}
@@ -219,9 +282,15 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 			// The frame is finalized with an empty final push so that a truncated zstd
 			// stream fails here instead of silently staging incomplete output.
 			if (source.encoding === 'zstd') {
-				const decodedTail = await decoder.push(new Uint8Array(0), true);
+				const decodedTail = await decodePiece(new Uint8Array(0), true);
 
 				for (const part of decodedTail) {
+					if (decodedBytes + part.length > file.sizeBytes) {
+						await failOversize(
+							`Downloaded file "${input.fileId}" exceeded the catalog size ${file.sizeBytes}.`,
+						);
+					}
+
 					decodedHasher.update(part);
 					decodedBytes += part.length;
 				}
@@ -260,32 +329,70 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 
 		let lastNetworkError: Error | null = null;
 
-		for (const [index, source] of input.file.sources.entries()) {
-			if (index > 0) {
+		let first = true;
+
+		for (const source of input.file.sources) {
+			if (!first) {
 				await input.onStagingReset();
 			}
 
-			try {
-				return await runAttempt(input, source, allowedHosts);
-			} catch (error) {
-				if (isAbortError(error)) {
-					throw error;
+			first = false;
+
+			// A decode-session failure restarts the same source from scratch with a
+			// fresh decoder (bounded): the bytes received were valid, the stream
+			// state is what died.
+			for (let attempt = 0; attempt <= maxSessionRestarts; attempt += 1) {
+				if (attempt > 0) {
+					await input.onStagingReset();
 				}
 
-				if (isDownloadAttemptFailure(error) && error.kind === 'verification') {
-					throw error;
-				}
-
-				// Relay decode failures arrive as ProtocolErrors, not Errors: they
-				// describe the file, not the network, and must not trigger fallback.
-				if (isProtocolError(error)) {
-					if (error.code === 'MODEL_VERIFICATION_FAILED') {
-						throw createDownloadAttemptFailure('verification', error.message);
+				try {
+					return await streamIntoStaging(input, source, allowedHosts);
+				} catch (error) {
+					if (isAbortError(error) || input.signal.aborted) {
+						// A cancellation must never be reclassified as a network or
+						// verification problem.
+						throw isAbortError(error)
+							? error
+							: new DOMException('The operation was aborted.', 'AbortError');
 					}
 
-					lastNetworkError = new Error(`${error.code}: ${error.message}`);
-				} else {
-					lastNetworkError = error instanceof Error ? error : new Error(String(error));
+					if (isStorageError(error)) {
+						// Staging failures (quota, IO) are independent of the source:
+						// neither a source switch nor an attempt restart can fix them.
+						throw error;
+					}
+
+					if (isDownloadAttemptFailure(error) && error.kind === 'verification') {
+						throw error;
+					}
+
+					if (isDownloadAttemptFailure(error) && error.kind === 'session') {
+						if (attempt < maxSessionRestarts) {
+							continue;
+						}
+
+						// Restarts are exhausted for this source; the failure is not the
+						// source's fault, so the whole file fails instead of falling back.
+						throw createDownloadAttemptFailure(
+							'verification',
+							`Decode session for "${input.fileId}" failed after ${maxSessionRestarts + 1} attempts. ${error.message}`,
+						);
+					}
+
+					// Relay decode failures arrive as ProtocolErrors: they describe the
+					// data, not the network, and must not trigger a source fallback.
+					if (isProtocolError(error)) {
+						if (error.code === 'MODEL_VERIFICATION_FAILED') {
+							throw createDownloadAttemptFailure('verification', error.message);
+						}
+
+						lastNetworkError = new Error(`${error.code}: ${error.message}`);
+					} else {
+						lastNetworkError = error instanceof Error ? error : new Error(String(error));
+					}
+
+					break;
 				}
 			}
 		}
@@ -295,6 +402,10 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 			`All download sources for file "${input.fileId}" failed.` +
 				(lastNetworkError ? ` Last error: ${lastNetworkError.message}` : ''),
 		);
+	}
+
+	function describeError(error: unknown): string {
+		return error instanceof Error ? error.message : String(error);
 	}
 
 	return { downloadFile };

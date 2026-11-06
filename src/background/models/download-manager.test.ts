@@ -112,7 +112,7 @@ describe('createDownloadManager', () => {
 		const fixture = readDecodeFixture();
 		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
 		const manager = createDownloadManager({
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes: number) => createInlineZstdDecoder({ maxOutputBytes }),
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 		});
 		const input = createInput({
@@ -146,7 +146,7 @@ describe('createDownloadManager', () => {
 		const stagingChunkSize = 50 * 1024;
 		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
 		const manager = createDownloadManager({
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes: number) => createInlineZstdDecoder({ maxOutputBytes }),
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 			stagingChunkSize,
 		});
@@ -209,7 +209,7 @@ describe('createDownloadManager', () => {
 			)
 			.mockImplementationOnce(() => Promise.resolve(fakeResponse(MIRROR_URL, streamOf([fixture]))));
 		const manager = createDownloadManager({
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes: number) => createInlineZstdDecoder({ maxOutputBytes }),
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 		});
 		const input = createInput({
@@ -240,7 +240,7 @@ describe('createDownloadManager', () => {
 
 		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([tampered]))));
 		const manager = createDownloadManager({
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes: number) => createInlineZstdDecoder({ maxOutputBytes }),
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 		});
 		const input = createInput({
@@ -327,7 +327,7 @@ describe('createDownloadManager', () => {
 		const fixture = readDecodeFixture();
 		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
 		const manager = createDownloadManager({
-			createZstdDecoder: () => createInlineZstdDecoder(),
+			createZstdDecoder: (maxOutputBytes: number) => createInlineZstdDecoder({ maxOutputBytes }),
 			fetchImpl: fetchImpl as unknown as typeof fetch,
 		});
 		const input = createInput({
@@ -340,6 +340,202 @@ describe('createDownloadManager', () => {
 		});
 
 		await expect(manager.downloadFile(input)).rejects.toThrow('decoded verification');
+	});
+
+	it('restarts the same source with a fresh decoder after a decode-session failure', async () => {
+		const fixture = readDecodeFixture();
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
+		const sessionFailures = 1;
+		let pushes = 0;
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => {
+				const decoder = createInlineZstdDecoder({ maxOutputBytes });
+				const push = decoder.push.bind(decoder);
+
+				decoder.push = (chunk, last, signal) => {
+					pushes += 1;
+
+					if (pushes <= sessionFailures) {
+						return Promise.reject(new Error('worker exploded'));
+					}
+
+					return push(chunk, last, signal);
+				};
+
+				return decoder;
+			},
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture)],
+				DECODE_FIXTURE_DECODED_BYTES,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+		});
+
+		const result = await manager.downloadFile(input);
+
+		expect(result).toEqual({ provider: 'mozilla', decodedBytes: DECODE_FIXTURE_DECODED_BYTES });
+		// The same source was attempted twice; staging was reset in between.
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+		expect(input.resets).toEqual([0]);
+	});
+
+	it('fails the file after the bounded session restarts are exhausted', async () => {
+		const fixture = readDecodeFixture();
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
+		const manager = createDownloadManager({
+			createZstdDecoder: () => {
+				const decoder = createInlineZstdDecoder();
+
+				decoder.push = () => Promise.reject(new Error('worker exploded'));
+
+				return decoder;
+			},
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture), wireSource(MIRROR_URL, fixture, 'glyphlet-mirror')],
+				DECODE_FIXTURE_DECODED_BYTES,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+		});
+
+		const error = await manager.downloadFile(input).catch((caught: unknown) => caught);
+
+		// Session failures are not the source's fault: the file fails instead of
+		// falling back to the mirror.
+		expect(isDownloadAttemptFailure(error)).toBe(true);
+		expect((error as Error).message).toContain('Decode session');
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+	});
+
+	it('aborts oversized wire streams before staging them', async () => {
+		const fixture = readDecodeFixture();
+		const oversized = new Uint8Array(fixture.length + 1024);
+		oversized.set(fixture, 0);
+		oversized[fixture.length] = 1;
+
+		const fetchImpl = vi.fn(() =>
+			Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([oversized]))),
+		);
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture)],
+				DECODE_FIXTURE_DECODED_BYTES,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+		});
+
+		// The wire size now exceeds source.sizeBytes: the attempt must fail on the
+		// size limit, not on the trailing digest mismatch alone.
+		await expect(manager.downloadFile(input)).rejects.toThrow('exceeded the catalog size');
+	});
+
+	it('aborts decoded output that exceeds the expected file size', async () => {
+		const fixture = readDecodeFixture();
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture)],
+				DECODE_FIXTURE_DECODED_BYTES - 1,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+		});
+
+		// The worker-side budget is file.sizeBytes: the fixture decodes one byte
+		// past it, which must fail the attempt as a verification failure.
+		await expect(manager.downloadFile(input)).rejects.toThrow('exceeds the decoded-size limit');
+	});
+
+	it('propagates staging failures instead of falling back to another source', async () => {
+		const fixture = readDecodeFixture();
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture), wireSource(MIRROR_URL, fixture, 'glyphlet-mirror')],
+				DECODE_FIXTURE_DECODED_BYTES,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+		});
+
+		// Simulate an IndexedDB quota failure inside the staging write path.
+		input.onDecodedChunk = async () => {
+			throw Object.assign(new Error('quota'), { code: 'quota-exceeded' });
+		};
+
+		const error = await manager.downloadFile(input).catch((caught: unknown) => caught);
+
+		expect((error as { code?: string }).code).toBe('quota-exceeded');
+		// A staging failure is not the source's fault: no fallback.
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
+
+	it('rejects a push that is pending when the download is cancelled', async () => {
+		const fixture = readDecodeFixture();
+		const controller = new AbortController();
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([fixture]))));
+		let pushes = 0;
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => {
+				const decoder = createInlineZstdDecoder({ maxOutputBytes });
+				const push = decoder.push.bind(decoder);
+
+				// Hold the first push pending until the download is cancelled.
+				decoder.push = (chunk, last, signal) => {
+					pushes += 1;
+
+					if (pushes === 1) {
+						return new Promise((_, reject) => {
+							controller.signal.addEventListener('abort', () => {
+								reject(new DOMException('The operation was aborted.', 'AbortError'));
+							});
+						}) as ReturnType<typeof push>;
+					}
+
+					return push(chunk, last, signal);
+				};
+
+				return decoder;
+			},
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[wireSource(MOZILLA_URL, fixture)],
+				DECODE_FIXTURE_DECODED_BYTES,
+				DECODE_FIXTURE_SHA256,
+			),
+			fetchImpl,
+			signal: controller.signal,
+		});
+
+		const download = manager.downloadFile(input).catch((caught: unknown) => caught);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		controller.abort();
+
+		const error = await download;
+
+		expect((error as Error).name).toBe('AbortError');
 	});
 
 	it('propagates an abort instead of falling back', async () => {
