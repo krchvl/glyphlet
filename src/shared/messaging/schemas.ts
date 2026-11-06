@@ -20,6 +20,10 @@ import type {
 	ModelDeleteResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
+	ZstdPushPayload,
+	ZstdPushResult,
+	ZstdClosePayload,
+	ZstdCloseResult,
 	RequestPayload,
 	RequestType,
 	ResponseData,
@@ -720,6 +724,34 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 				requestId: value.requestId,
 			});
 		}
+
+		case 'zstd.push': {
+			const payload = validateZstdPushPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'zstd.push',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'zstd.close': {
+			const payload = validateZstdClosePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'zstd.close',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
 	}
 }
 
@@ -1067,6 +1099,77 @@ function validateEngineStatusResult(value: unknown): Result<EngineStatusResult> 
 	});
 }
 
+function validateZstdPushPayload(value: unknown): Result<ZstdPushPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.decoderId)) {
+		return invalidPayload('decoderId must be a non-empty string.');
+	}
+
+	// An empty chunk is legal: the download pipeline finalizes the zstd frame with
+	// an empty final push (models.md §7.3).
+	if (typeof value.chunk !== 'string') {
+		return invalidPayload('chunk must be a base64 string.');
+	}
+
+	if (!isBoolean(value.last)) {
+		return invalidPayload('last must be a boolean.');
+	}
+
+	if (
+		typeof value.maxDecodedBytes !== 'number' ||
+		!Number.isSafeInteger(value.maxDecodedBytes) ||
+		value.maxDecodedBytes <= 0
+	) {
+		return invalidPayload('maxDecodedBytes must be a positive safe integer.');
+	}
+
+	return createSuccessResult({
+		decoderId: value.decoderId,
+		chunk: value.chunk,
+		last: value.last,
+		maxDecodedBytes: value.maxDecodedBytes,
+	});
+}
+
+function validateZstdClosePayload(value: unknown): Result<ZstdClosePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.decoderId)) {
+		return invalidPayload('decoderId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ decoderId: value.decoderId });
+}
+
+function validateZstdCloseResult(value: unknown): Result<ZstdCloseResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.closed)) {
+		return invalidPayload('closed must be a boolean.');
+	}
+
+	return createSuccessResult({ closed: value.closed });
+}
+
+function validateZstdPushResult(value: unknown): Result<ZstdPushResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.chunks) || value.chunks.some((chunk) => typeof chunk !== 'string')) {
+		return invalidPayload('chunks must be an array of base64 strings.');
+	}
+
+	return createSuccessResult({ chunks: value.chunks });
+}
+
 const RESPONSE_DATA_VALIDATORS: {
 	[T in RequestType]: (value: unknown) => Result<ResponseData<T>>;
 } = {
@@ -1081,6 +1184,8 @@ const RESPONSE_DATA_VALIDATORS: {
 	'engine.initialize': validateEngineInitializeResult,
 	'engine.dispose': validateEngineDisposeResult,
 	'engine.status': validateEngineStatusResult,
+	'zstd.push': validateZstdPushResult,
+	'zstd.close': validateZstdCloseResult,
 };
 
 export function validateResponseData<T extends RequestType>(

@@ -1,0 +1,681 @@
+import type { ModelCatalogApi } from '@/models';
+import type { ModelCatalogEntry } from '@/models/types';
+import type { EventType, EventPayload, ModelStatus, OperationStatus } from '@/shared/messaging';
+import { createProtocolError, generateIdentifier } from '@/shared/messaging';
+import type { ProtocolError } from '@/shared/messaging';
+import { isProtocolError } from '@/engine/errors';
+
+import { createOperationRepository } from '@/background/operations/operation.repository';
+import type { ModelDownloadOperation } from '@/background/operations/operation.types';
+import { isTerminalOperationStatus } from '@/background/operations/operation.types';
+import type { OperationRepository } from '@/background/operations/operation.repository';
+import { getStorageEstimate } from '@/background/storage/quota';
+import { isStorageError } from '@/background/storage/storage-errors';
+
+import { createModelRepository } from './model-repository';
+import type { ModelRepository, StagedFileSpec } from './model-repository';
+import { isAbortError } from './download-manager';
+import type {
+	DownloadManager,
+	DownloadAttemptFailure,
+	DownloadFileInput,
+} from './download-manager';
+import { isDownloadAttemptFailure } from './download-manager';
+
+// Terminal operation records are kept for status queries after restarts and cleaned
+// up on the next initialization (models.md §10.2).
+const TERMINAL_OPERATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type EventPublisher = <T extends EventType>(
+	type: T,
+	payload: EventPayload<T>,
+) => Promise<void>;
+
+export type ModelManagerOptions = {
+	catalog: ModelCatalogApi;
+	openDatabase: () => Promise<IDBDatabase>;
+	createDownloadManager: () => DownloadManager;
+	publish: EventPublisher;
+	storageEstimate?: () => Promise<StorageEstimate>;
+};
+
+export type ModelManager = {
+	download: (modelId: string) => Promise<{ operationId: string; status: 'accepted' }>;
+	cancelDownload: (operationId: string) => Promise<{ cancelled: boolean }>;
+	deleteModel: (modelId: string) => Promise<{ modelId: string; deleted: boolean }>;
+	checkModel: (modelId: string) => Promise<{
+		modelId: string;
+		available: boolean;
+		status: ModelStatus;
+	}>;
+	getOperationStatus: (operationId: string) => Promise<{
+		operationId: string;
+		modelId: string;
+		status: OperationStatus;
+		downloadedBytes: number;
+		totalBytes?: number;
+		error?: ProtocolError;
+	}>;
+	destroy: () => Promise<void>;
+};
+
+type ActiveDownload = {
+	operationId: string;
+	controller: AbortController;
+	pipeline: Promise<void>;
+};
+
+function modelNotFound(modelId: string): ProtocolError {
+	return createProtocolError('MODEL_NOT_FOUND', `Model "${modelId}" is not in the catalog.`, {
+		details: { modelId },
+		retryable: false,
+	});
+}
+
+function downloadFailed(message: string, details: unknown, retryable = false): ProtocolError {
+	return createProtocolError('MODEL_DOWNLOAD_FAILED', message, { details, retryable });
+}
+
+function mapDownloadError(error: unknown): ProtocolError {
+	if (isDownloadAttemptFailure(error)) {
+		const failure = error as DownloadAttemptFailure;
+
+		if (failure.kind === 'verification') {
+			return createProtocolError('MODEL_VERIFICATION_FAILED', failure.message, {
+				retryable: false,
+			});
+		}
+
+		return downloadFailed(failure.message, { reason: 'sources-exhausted' }, true);
+	}
+
+	if (isStorageError(error)) {
+		if (error.code === 'quota-exceeded') {
+			return downloadFailed('Not enough storage space to install the model.', {
+				reason: 'insufficient-storage',
+			});
+		}
+
+		return downloadFailed(error.message, { reason: 'storage', storageCode: error.code }, true);
+	}
+
+	if (
+		!isProtocolError(error) &&
+		typeof error === 'object' &&
+		error !== null &&
+		'message' in error
+	) {
+		const candidate = error as unknown as { message: unknown; code?: unknown };
+		const message = String(candidate.message);
+		const code = typeof candidate.code === 'string' ? candidate.code : null;
+
+		return downloadFailed(code ? `${code}: ${message}` : message, { reason: 'unexpected' }, true);
+	}
+
+	const message = error instanceof Error ? error.message : String(error);
+
+	return downloadFailed(message, { reason: 'unexpected' }, true);
+}
+
+export function createModelManager(options: ModelManagerOptions): ModelManager {
+	const { catalog, publish } = options;
+	const storageEstimate = options.storageEstimate ?? getStorageEstimate;
+
+	let database: IDBDatabase | null = null;
+	let modelRepository: ModelRepository | null = null;
+	let operationRepository: OperationRepository | null = null;
+	let downloadManager: DownloadManager | null = null;
+	let readyPromise: Promise<void> | null = null;
+	let destroyed = false;
+
+	const activeDownloads = new Map<string, ActiveDownload>();
+	const modelLocks = new Map<string, Promise<void>>();
+
+	function withModelLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
+		const previous = modelLocks.get(modelId) ?? Promise.resolve();
+		const run = previous.then(task, task);
+
+		modelLocks.set(
+			modelId,
+			run.then(
+				() => undefined,
+				() => undefined,
+			),
+		);
+
+		return run;
+	}
+
+	async function ensureReady(): Promise<void> {
+		if (!readyPromise) {
+			readyPromise = (async () => {
+				try {
+					const db = await options.openDatabase();
+
+					if (destroyed) {
+						db.close();
+
+						throw new Error('The model manager has been destroyed.');
+					}
+
+					database = db;
+					modelRepository = createModelRepository(db);
+					operationRepository = createOperationRepository(db);
+					downloadManager = options.createDownloadManager();
+
+					await recover();
+
+					if (destroyed) {
+						// destroy() ran while recovery was in flight; the resources
+						// opened here are closed by destroy's own cleanup below.
+						throw new Error('The model manager has been destroyed.');
+					}
+				} catch (error) {
+					// A failed initialization must not poison every later call: the
+					// next handler invocation retries from a clean state.
+					if (database) {
+						database.close();
+						database = null;
+					}
+					modelRepository = null;
+					operationRepository = null;
+					downloadManager = null;
+					readyPromise = null;
+
+					throw error;
+				}
+			})();
+		}
+
+		await readyPromise;
+	}
+
+	function requireRepositories(): {
+		modelRepository: ModelRepository;
+		operationRepository: OperationRepository;
+		downloadManager: DownloadManager;
+	} {
+		if (!modelRepository || !operationRepository || !downloadManager) {
+			throw new Error('The model manager is not initialized.');
+		}
+
+		return { modelRepository, operationRepository, downloadManager };
+	}
+
+	function deriveModelStatus(modelId: string, installationStatus: ModelStatus | null): ModelStatus {
+		if (activeDownloads.has(modelId)) {
+			return 'downloading';
+		}
+
+		return installationStatus ?? 'not_installed';
+	}
+
+	async function publishModelStatus(
+		modelId: string,
+		previousStatus: ModelStatus,
+		status: ModelStatus,
+	): Promise<void> {
+		if (previousStatus === status) {
+			return;
+		}
+
+		await publish('model.status.changed', { modelId, previousStatus, status });
+	}
+
+	async function emitProgress(
+		operation: ModelDownloadOperation,
+		stage: 'downloading' | 'verifying' | 'installing',
+	): Promise<void> {
+		const totalBytes = operation.totalBytes;
+		const percentage =
+			totalBytes !== undefined && totalBytes > 0
+				? Math.floor((operation.downloadedBytes / totalBytes) * 100)
+				: undefined;
+
+		await publish('model.download.progress', {
+			operationId: operation.operationId,
+			modelId: operation.modelId,
+			downloadedBytes: operation.downloadedBytes,
+			totalBytes,
+			percentage,
+			stage,
+		});
+	}
+
+	async function ensureDiskSpace(totalBytes: number): Promise<void> {
+		let estimate: StorageEstimate;
+
+		try {
+			estimate = await storageEstimate();
+		} catch {
+			// The estimate is advisory: an unavailable Storage API cannot be treated as a
+			// download failure, and hard quota errors are handled during staging anyway.
+			return;
+		}
+
+		if (estimate.quota === undefined) {
+			return;
+		}
+
+		const available = estimate.quota - (estimate.usage ?? 0);
+
+		if (available < totalBytes) {
+			throw downloadFailed('Not enough storage space to install the model.', {
+				reason: 'insufficient-storage',
+				requiredBytes: totalBytes,
+				availableBytes: Math.max(available, 0),
+			});
+		}
+	}
+
+	async function recover(): Promise<void> {
+		const { modelRepository, operationRepository } = requireRepositories();
+
+		const unfinished = await operationRepository.listUnfinished();
+
+		for (const operation of unfinished) {
+			if (operation.status === 'installing') {
+				const installation = await modelRepository.getInstallation(operation.modelId);
+
+				if (installation) {
+					// The commit transaction already created the installation, so the
+					// operation succeeded regardless of the catalog revision it came from.
+					await operationRepository.update(operation.operationId, {
+						status: 'completed',
+					});
+
+					await publish('model.download.completed', {
+						operationId: operation.operationId,
+						modelId: operation.modelId,
+					});
+					await publishModelStatus(operation.modelId, 'downloading', 'installed');
+
+					continue;
+				}
+			}
+
+			await operationRepository.update(operation.operationId, { status: 'interrupted' });
+			await modelRepository.abortStaging(operation.operationId);
+
+			// An interrupted re-download leaves the previous installation untouched:
+			// restore the event stream to the model's actual persisted status.
+			const installation = await modelRepository.getInstallation(operation.modelId);
+			const restoredStatus: ModelStatus = installation ? installation.status : 'not_installed';
+			const observedAsDownloading = operation.status !== 'accepted';
+
+			if (observedAsDownloading) {
+				await publishModelStatus(operation.modelId, 'downloading', restoredStatus);
+			}
+		}
+
+		await modelRepository.removeOrphanedFiles();
+		await operationRepository.removeTerminalOperations({
+			olderThanMs: TERMINAL_OPERATION_RETENTION_MS,
+		});
+	}
+
+	async function runDownloadPipeline(
+		modelId: string,
+		operationId: string,
+		entry: ModelCatalogEntry,
+		previousModelStatus: ModelStatus,
+		controller: AbortController,
+	): Promise<void> {
+		const { modelRepository, operationRepository, downloadManager } = requireRepositories();
+
+		// After a failure or cancellation the model returns to its actual
+		// persisted state: a pre-existing installation (e.g. a corrupted one being
+		// re-downloaded) was not replaced by the failed attempt.
+		const persistedStatusAfterFailure = async (): Promise<ModelStatus> => {
+			const installation = await modelRepository.getInstallation(modelId);
+
+			return installation ? installation.status : 'not_installed';
+		};
+
+		const finishFailure = async (error: ProtocolError): Promise<void> => {
+			await operationRepository.update(operationId, { status: 'failed', error });
+			await modelRepository.abortStaging(operationId);
+			await publish('model.download.failed', { operationId, modelId, error });
+			await publishModelStatus(modelId, 'downloading', await persistedStatusAfterFailure());
+		};
+
+		const finishCancellation = async (): Promise<void> => {
+			await operationRepository.update(operationId, { status: 'cancelled' });
+			await modelRepository.abortStaging(operationId);
+			await publishModelStatus(modelId, 'downloading', await persistedStatusAfterFailure());
+		};
+
+		try {
+			let operation = await operationRepository.update(operationId, { status: 'downloading' });
+
+			await publishModelStatus(modelId, previousModelStatus, 'downloading');
+			await emitProgress(operation, 'downloading');
+
+			const fileSpecs: StagedFileSpec[] = [];
+
+			for (const file of entry.files) {
+				let chunkIndex = 0;
+
+				const downloadInput: DownloadFileInput = {
+					fileId: file.id,
+					file,
+					signal: controller.signal,
+					onDecodedChunk: async (chunk) => {
+						await modelRepository.appendStagingChunk({
+							operationId,
+							revision: entry.revision,
+							fileId: file.id,
+							chunkIndex,
+							chunkData: chunk,
+						});
+
+						chunkIndex += 1;
+					},
+					onStagingReset: async () => {
+						await modelRepository.resetStagingFile(operationId, file.id);
+
+						chunkIndex = 0;
+					},
+				};
+
+				const result = await downloadManager.downloadFile(downloadInput);
+
+				fileSpecs.push({
+					fileId: file.id,
+					role: file.role,
+					sizeBytes: file.sizeBytes,
+					sha256: file.sha256,
+					source: result.provider,
+				});
+
+				operation = await operationRepository.update(operationId, {
+					downloadedBytes: operation.downloadedBytes + file.sizeBytes,
+				});
+
+				await emitProgress(operation, 'downloading');
+			}
+
+			operation = await operationRepository.update(operationId, { status: 'verifying' });
+
+			await emitProgress(operation, 'verifying');
+
+			await modelRepository.commitStaging({
+				operationId,
+				revision: entry.revision,
+				files: fileSpecs,
+			});
+
+			// commitStaging transitions the operation to "installing" in the same
+			// transaction that writes the installation, so the model is stored now.
+			operation = (await operationRepository.get(operationId)) ?? operation;
+
+			await emitProgress(operation, 'installing');
+
+			operation = await operationRepository.update(operationId, { status: 'completed' });
+
+			await publish('model.download.completed', { operationId, modelId });
+			await publishModelStatus(modelId, 'downloading', 'installed');
+		} catch (error) {
+			if (destroyed) {
+				// Background teardown must not look like a user cancellation; the next
+				// start reconciles the unfinished operation as interrupted (§11.3).
+				return;
+			}
+
+			if (isAbortError(error)) {
+				try {
+					await finishCancellation();
+				} catch {
+					// The operation reached a terminal state before the cancellation was
+					// applied; the guard rejected the transition and nothing is changed.
+				}
+
+				return;
+			}
+
+			try {
+				await finishFailure(mapDownloadError(error));
+			} catch {
+				// The operation is already terminal or the failure itself could not be
+				// persisted; recovery cleans the leftovers on the next start.
+			}
+		} finally {
+			const active = activeDownloads.get(modelId);
+
+			if (active?.operationId === operationId) {
+				activeDownloads.delete(modelId);
+			}
+		}
+	}
+
+	async function download(modelId: string): Promise<{ operationId: string; status: 'accepted' }> {
+		return withModelLock(modelId, async () => {
+			await ensureReady();
+			requireRepositories();
+
+			const active = activeDownloads.get(modelId);
+
+			if (active) {
+				return { operationId: active.operationId, status: 'accepted' as const };
+			}
+
+			const entry = catalog.findModel(modelId);
+
+			if (!entry) {
+				throw modelNotFound(modelId);
+			}
+
+			const { modelRepository, operationRepository } = requireRepositories();
+			const installation = await modelRepository.getInstallation(modelId);
+
+			if (installation?.status === 'installed' && installation.revision === entry.revision) {
+				throw downloadFailed(`Model "${modelId}" is already installed.`, {
+					reason: 'already-installed',
+					modelId,
+				});
+			}
+
+			const totalBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
+
+			await ensureDiskSpace(totalBytes);
+
+			const operationId = generateIdentifier();
+			const now = Date.now();
+
+			await operationRepository.create({
+				operationId,
+				modelId,
+				status: 'accepted',
+				downloadedBytes: 0,
+				totalBytes,
+				createdAt: now,
+				updatedAt: now,
+			});
+
+			const controller = new AbortController();
+			const previousModelStatus = deriveModelStatus(modelId, installation?.status ?? null);
+			const pipeline = runDownloadPipeline(
+				modelId,
+				operationId,
+				entry,
+				previousModelStatus,
+				controller,
+			);
+
+			activeDownloads.set(modelId, { operationId, controller, pipeline });
+
+			return { operationId, status: 'accepted' as const };
+		});
+	}
+
+	async function cancelDownload(operationId: string): Promise<{ cancelled: boolean }> {
+		await ensureReady();
+		requireRepositories();
+
+		const operation = await operationRepository!.get(operationId);
+
+		if (!operation || isTerminalOperationStatus(operation.status)) {
+			return { cancelled: false };
+		}
+
+		const active = activeDownloads.get(operation.modelId);
+
+		if (active?.operationId === operationId) {
+			active.controller.abort();
+			await active.pipeline;
+
+			// The pipeline may have completed (or failed) before the abort took
+			// effect; the response reflects the actual final state (§9.2).
+			const settled = await operationRepository!.get(operationId);
+
+			return { cancelled: settled?.status === 'cancelled' };
+		}
+
+		// An unfinished operation without an active pipeline cannot be resumed;
+		// cancel it in place and drop any staging data it still holds.
+		await operationRepository!.update(operationId, { status: 'cancelled' });
+		await modelRepository!.abortStaging(operationId);
+
+		return { cancelled: true };
+	}
+
+	async function deleteModel(modelId: string): Promise<{ modelId: string; deleted: boolean }> {
+		return withModelLock(modelId, async () => {
+			await ensureReady();
+
+			const { modelRepository } = requireRepositories();
+
+			if (activeDownloads.has(modelId)) {
+				throw createProtocolError(
+					'RESOURCE_UNAVAILABLE',
+					`Model "${modelId}" is being downloaded and cannot be deleted.`,
+					{ details: { modelId } },
+				);
+			}
+
+			const installation = await modelRepository.getInstallation(modelId);
+
+			if (!installation) {
+				return { modelId, deleted: false };
+			}
+
+			const previousStatus = deriveModelStatus(modelId, installation.status);
+
+			await modelRepository.deleteInstallation(modelId);
+
+			await publishModelStatus(modelId, previousStatus, 'not_installed');
+
+			return { modelId, deleted: true };
+		});
+	}
+
+	async function checkModel(
+		modelId: string,
+	): Promise<{ modelId: string; available: boolean; status: ModelStatus }> {
+		await ensureReady();
+
+		const { modelRepository } = requireRepositories();
+
+		const entry = catalog.findModel(modelId);
+
+		if (!entry) {
+			throw modelNotFound(modelId);
+		}
+
+		if (activeDownloads.has(modelId)) {
+			return { modelId, available: false, status: 'downloading' };
+		}
+
+		const installation = await modelRepository.getInstallation(modelId);
+
+		if (!installation || installation.status === 'corrupted') {
+			const status: ModelStatus = installation ? 'corrupted' : 'not_installed';
+
+			return { modelId, available: false, status };
+		}
+
+		const usable =
+			installation.status === 'installed' &&
+			installation.revision === entry.revision &&
+			(await modelRepository.isInstalled({ modelId, revision: entry.revision }));
+
+		if (!usable) {
+			// An installation of another revision does not satisfy the current catalog
+			// entry; a new download replaces it through staging-and-commit.
+			return { modelId, available: false, status: 'not_installed' };
+		}
+
+		return { modelId, available: true, status: 'installed' };
+	}
+
+	async function getOperationStatus(operationId: string): Promise<{
+		operationId: string;
+		modelId: string;
+		status: OperationStatus;
+		downloadedBytes: number;
+		totalBytes?: number;
+		error?: ProtocolError;
+	}> {
+		await ensureReady();
+		requireRepositories();
+
+		const operation = await operationRepository!.get(operationId);
+
+		if (!operation) {
+			throw createProtocolError(
+				'RESOURCE_UNAVAILABLE',
+				`Operation "${operationId}" does not exist.`,
+				{ details: { operationId } },
+			);
+		}
+
+		return {
+			operationId: operation.operationId,
+			modelId: operation.modelId,
+			status: operation.status,
+			downloadedBytes: operation.downloadedBytes,
+			totalBytes: operation.totalBytes,
+			error: operation.error,
+		};
+	}
+
+	async function destroy(): Promise<void> {
+		destroyed = true;
+
+		for (const active of activeDownloads.values()) {
+			active.controller.abort();
+		}
+
+		const pipelines = [...activeDownloads.values()].map((active) => active.pipeline);
+
+		await Promise.allSettled(pipelines);
+
+		activeDownloads.clear();
+		modelLocks.clear();
+
+		// An initialization still in flight observes `destroyed` and cleans up
+		// after itself; awaiting it closes the race where destroy() would see a
+		// partially opened database.
+		const initialization = readyPromise;
+
+		if (initialization) {
+			await initialization.catch(() => {});
+		}
+
+		database?.close();
+		database = null;
+		modelRepository = null;
+		operationRepository = null;
+		downloadManager = null;
+		readyPromise = null;
+	}
+
+	return {
+		download,
+		cancelDownload,
+		deleteModel,
+		checkModel,
+		getOperationStatus,
+		destroy,
+	};
+}

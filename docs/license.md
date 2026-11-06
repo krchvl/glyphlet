@@ -22,6 +22,7 @@ This is an engineering-level license review, not a legal opinion. License status
 | Mozilla Bergamot JS/WASM artifacts | MPL-2.0 | Approved for bundling with notices and corresponding source availability |
 | Mozilla Firefox Translations models, including generation 3.x | MPL-2.0 | Approved for user-initiated redistribution subject to notices and per-revision verification |
 | Marian NMT upstream | MIT | Track separately from the Mozilla fork and Bergamot additions |
+| fzstd | MIT | Approved as the bundled zstd decoder for model downloads (issue #46); include the notice in the extension package |
 | WXT | MIT | Compatible with the planned project stack |
 | React and React DOM | MIT | Compatible with the planned project stack |
 | TypeScript | Apache-2.0 | Compatible with the planned project stack |

@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      fzstd:
+        specifier: ^0.1.1
+        version: 0.1.1
       react:
         specifier: ^19.2.4
         version: 19.3.1
@@ -1545,6 +1548,9 @@ packages:
   fx-runner@1.7.0:
     resolution: {integrity: sha512-TK6IKWV+G1W6Ic6HtKw1B1AlZrX6JXZ4BEd3JabNxQuqgvmcWBOykLBvKxCWG34qspcFRFk1rtEk6YdNFtVA1A==}
     hasBin: true
+
+  fzstd@0.1.1:
+    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
 
   generator-function@2.0.1:
     resolution: {integrity: sha512-SFdFmIJi+ybC0vjlHN0ZGVGHc3lgE0DxPAT0djjVg+kjOnSqclqmj0KQ7ykTOLP6YxoqOvuAODGdcHJn+43q3g==}
@@ -4564,6 +4570,8 @@ snapshots:
       shell-quote: 1.11.0
       which: 4.0.0
       winreg: 0.0.12
+
+  fzstd@0.1.1: {}
 
   generator-function@2.0.1: {}
 

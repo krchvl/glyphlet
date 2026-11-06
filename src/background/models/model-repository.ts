@@ -32,12 +32,12 @@ export type InstalledFileReference = {
 	role: ModelFileRole;
 	sha256: string;
 	sizeBytes: number;
+	source: DownloadSourceProvider;
 };
 
 export type ModelInstallationRecord = {
 	modelId: string;
 	revision: string;
-	source: DownloadSourceProvider;
 	installedAt: number;
 	fileReferences: InstalledFileReference[];
 	status: InstalledModelStatus;
@@ -48,6 +48,7 @@ export type StagedFileSpec = {
 	role: ModelFileRole;
 	sizeBytes: number;
 	sha256: string;
+	source: DownloadSourceProvider;
 };
 
 export type AppendStagingChunkInput = {
@@ -61,7 +62,6 @@ export type AppendStagingChunkInput = {
 export type CommitStagingInput = {
 	operationId: string;
 	revision: string;
-	source: DownloadSourceProvider;
 	files: StagedFileSpec[];
 };
 
@@ -78,6 +78,7 @@ export type ModelRepository = {
 	markCorrupted: (ref: InstalledModelRef) => Promise<boolean>;
 	appendStagingChunk: (input: AppendStagingChunkInput) => Promise<void>;
 	abortStaging: (operationId: string) => Promise<{ removed: boolean }>;
+	resetStagingFile: (operationId: string, fileId: string) => Promise<{ removed: boolean }>;
 	commitStaging: (input: CommitStagingInput) => Promise<ModelInstallationRecord>;
 	deleteInstallation: (modelId: string) => Promise<{ deleted: boolean }>;
 	removeOrphanedFiles: () => Promise<{ removed: number }>;
@@ -320,6 +321,53 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		return { removed: chunks.length > 0 };
 	}
 
+	// Used before a download falls back to another source: partial chunks of one file
+	// must be dropped so the next attempt can restart the file at chunk index 0, while
+	// chunks of already completed files stay untouched.
+	async function resetStagingFile(
+		operationId: string,
+		fileId: string,
+	): Promise<{ removed: boolean }> {
+		const tx = db.transaction([OPERATION_STORE, MODEL_STAGING_CHUNK_STORE], 'readwrite');
+		const operationsStore = tx.objectStore(OPERATION_STORE);
+		const chunksStore = tx.objectStore(MODEL_STAGING_CHUNK_STORE);
+
+		const operation = await requestToPromise<ModelDownloadOperation | undefined>(
+			operationsStore.get(operationId),
+		);
+
+		if (!operation || operation.status !== 'downloading') {
+			throw createStorageError(
+				'staging-not-active',
+				`Staging for operation "${operationId}" is not active.`,
+			);
+		}
+
+		const chunks = await requestToPromise<ModelStagingChunkRecord[]>(
+			chunksStore.index('operationId').getAll(operationId),
+		);
+
+		let removed = 0;
+
+		for (const chunk of chunks) {
+			if (chunk.fileId !== fileId) {
+				continue;
+			}
+
+			chunksStore.delete([chunk.operationId, chunk.fileId, chunk.chunkIndex]);
+			removed += 1;
+		}
+
+		await transactionDone(tx).catch((error) => {
+			rethrowWithQuotaCode(
+				error,
+				`Failed to reset staging for file "${fileId}" of operation "${operationId}".`,
+			);
+		});
+
+		return { removed: removed > 0 };
+	}
+
 	async function verifyStaging(
 		operationId: string,
 		revision: string,
@@ -457,7 +505,7 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 	}
 
 	async function commitStaging(input: CommitStagingInput): Promise<ModelInstallationRecord> {
-		const { operationId, revision, source, files } = input;
+		const { operationId, revision, files } = input;
 		const verified = await verifyStaging(operationId, revision, files);
 
 		const tx = db.transaction([...MODEL_DB_STORES], 'readwrite');
@@ -502,6 +550,7 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				role: spec.role,
 				sha256: spec.sha256,
 				sizeBytes: spec.sizeBytes,
+				source: spec.source,
 			};
 		});
 
@@ -516,7 +565,6 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		const installation: ModelInstallationRecord = {
 			modelId: operation.modelId,
 			revision,
-			source,
 			installedAt: now,
 			fileReferences,
 			status: 'installed',
@@ -693,6 +741,7 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 		markCorrupted,
 		appendStagingChunk,
 		abortStaging,
+		resetStagingFile,
 		commitStaging,
 		deleteInstallation,
 		removeOrphanedFiles,

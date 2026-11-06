@@ -6,6 +6,7 @@ import type {
 	EngineInitializeResult,
 	EngineStatusResult,
 } from '@/shared/messaging';
+import type { OffscreenDocumentSession } from './offscreen-document-session';
 import { createInProcessEngineHostAdapter } from './in-process-engine-host-adapter';
 import { createOffscreenEngineHostAdapter } from './offscreen-engine-host-adapter';
 import type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-engine-host-adapter';
@@ -23,6 +24,9 @@ export type EngineHostAdapterOptions = {
 	offscreenApi?: OffscreenDocumentApi;
 	discovery?: Partial<EngineContextDiscovery>;
 	contextUrl?: string;
+	// Shared Offscreen Document lifetime: lets the engine adapter and the model
+	// decode relay own one document without closing it out from under each other.
+	session?: OffscreenDocumentSession;
 };
 
 export function createEngineHostAdapter(options: EngineHostAdapterOptions): EngineHostAdapter {
@@ -32,6 +36,7 @@ export function createEngineHostAdapter(options: EngineHostAdapterOptions): Engi
 
 	return createOffscreenEngineHostAdapter({
 		channel: options.channel,
+		session: options.session,
 		offscreenApi: options.offscreenApi,
 		discovery: options.discovery,
 		contextUrl: options.contextUrl,

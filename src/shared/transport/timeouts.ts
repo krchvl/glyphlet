@@ -12,4 +12,6 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'engine.initialize': 60_000,
 	'engine.dispose': 10_000,
 	'engine.status': 5_000,
+	'zstd.push': 10_000,
+	'zstd.close': 5_000,
 };

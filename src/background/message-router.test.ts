@@ -201,6 +201,53 @@ describe('createMessageRouter', () => {
 		});
 	});
 
+	describe('event publishing', () => {
+		it('delivers a published event to subscribed clients', async () => {
+			const bus = createMemoryBus();
+			const router = createMessageRouter({ channel: bus.connect() });
+			const client = createTransport(bus.connect());
+			const received: unknown[] = [];
+
+			client.onEvent('model.download.progress', (payload) => {
+				received.push(payload);
+			});
+
+			await router.publish('model.download.progress', {
+				operationId: 'op-1',
+				modelId: 'en-es',
+				downloadedBytes: 1024,
+				totalBytes: 4096,
+				percentage: 25,
+				stage: 'downloading',
+			});
+
+			expect(received).toEqual([
+				{
+					operationId: 'op-1',
+					modelId: 'en-es',
+					downloadedBytes: 1024,
+					totalBytes: 4096,
+					percentage: 25,
+					stage: 'downloading',
+				},
+			]);
+
+			client.destroy();
+			router.destroy();
+		});
+
+		it('throws when publishing after destroy', async () => {
+			const bus = createMemoryBus();
+			const router = createMessageRouter({ channel: bus.connect() });
+
+			router.destroy();
+
+			await expect(
+				router.publish('model.download.completed', { operationId: 'op-1', modelId: 'en-es' }),
+			).rejects.toThrow('MessageRouter has been destroyed.');
+		});
+	});
+
 	describe('destroy', () => {
 		it('throws when registering a handler after destroy', () => {
 			const bus = createMemoryBus();

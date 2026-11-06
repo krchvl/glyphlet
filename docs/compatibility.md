@@ -354,7 +354,7 @@ The table describes available permission mechanisms, not a requirement to reques
 
 The extension should avoid broad permissions such as `<all_urls>` unless a documented feature requires them.
 
-Model catalog and download domains must be explicitly identified before the final permission list is defined.
+Model catalog and download domains must be explicitly identified before the final permission list is defined. The implemented download layer requests one host permission: `https://firefox-settings-attachments.cdn.mozilla.net/*`, the attachment host of the bundled Remote Settings catalog (`models.md` §5.4). A Glyphlet mirror would add its own host permission only when a verified mirror is actually configured; no mirror domain is included today.
 
 Permissions for cross-origin iframe translation should not be requested by default unless that functionality is part of the initial product scope.
 

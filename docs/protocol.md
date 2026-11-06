@@ -543,6 +543,24 @@ type EngineStatusResult = {
 
 EngineHost is responsible for managing the engine lifecycle. The Bergamot Worker must not independently manage application-level engine state.
 
+### 6.4. Internal Zstd Decode Relay
+
+Chrome MV3 service workers cannot construct Web Workers, so the model decode worker runs in the Offscreen Document and the service worker relays decoding through two internal requests. They are infrastructure between extension-internal contexts, not part of the user-facing protocol: the Offscreen bridge accepts them only from trusted extension senders, and no product surface depends on them.
+
+```ts
+type ZstdPushPayload = {
+	decoderId: string;
+	chunk: string;  // base64: runtime messaging JSON-serializes payloads
+	last: boolean;
+};
+type ZstdPushResult = { chunks: string[] };
+
+type ZstdClosePayload = { decoderId: string };
+type ZstdCloseResult = { closed: boolean };
+```
+
+The receiver keeps one decoder per `decoderId`: the first push creates it, the `last: true` push finalizes the stream and destroys it, and decoders that stop receiving pushes are reaped after an idle timeout. A decode failure destroys the decoder and answers `MODEL_VERIFICATION_FAILED`; the stream state is broken, so a new `decoderId` must start a new stream. `zstd.close` destroys a decoder explicitly (best-effort close after cancellation); closing an unknown id answers `closed: false`. An empty `chunk` with `last: true` is valid and finalizes the frame.
+
 ## 7. Events
 
 Events communicate operation progress and state changes.
@@ -793,6 +811,8 @@ Initial recommended defaults:
 | Model download | No fixed overall timeout |
 | Model deletion | 10 seconds |
 | Cancellation request | 5 seconds |
+| Zstd decode push | 10 seconds |
+| Zstd decode close | 5 seconds |
 
 These values are initial implementation defaults, not protocol guarantees. They should be adjusted based on testing and profiling.
 
@@ -917,8 +937,9 @@ The installation commit of ModelRepository is part of this graph: `commitStaging
 Staging mutations are guarded by the operation status, checked transactionally:
 
 - `appendStagingChunk` writes a chunk only while the operation is in `downloading`; the check and the write share one transaction. Chunk indexes must be unique non-negative integers; a repeated index is rejected instead of overwriting the staged chunk.
+- `resetStagingFile` removes all staged chunks of a single file while the operation is in `downloading` and leaves chunks of other files untouched. DownloadManager uses it before retrying a file from another allowed source after a network failure, so the next attempt can restart the file at chunk index 0 (`models.md` §5.4).
 - `abortStaging` removes staged chunks while the operation is in `downloading` and is rejected while the operation is in `verifying` or `installing` — data of a commit in progress must not be removed. For terminal operations it deletes any leftover staging data (normally none) and reports whether anything was removed.
-- `commitStaging` requires a non-empty file set without duplicate file ids, verifies file sizes and SHA-256 checksums outside any write transaction, re-checks in the commit transaction that the staged chunks still match the verified snapshot, and performs all installation changes in a single transaction. The caller must pass the complete file set of a validated catalog entry; the repository verifies what it is given, not catalog completeness.
+- `commitStaging` requires a non-empty file set without duplicate file ids, verifies file sizes and SHA-256 checksums outside any write transaction, re-checks in the commit transaction that the staged chunks still match the verified snapshot, and performs all installation changes in a single transaction. The caller must pass the complete file set of a validated catalog entry; the repository verifies what it is given, not catalog completeness. Each file spec carries the `DownloadSourceProvider` it was downloaded from; the installation record stores the provider per file (added in issue #46), so a mixed-source installation keeps per-file provenance for audit instead of a single installation-level source.
 
 ## 12. Unknown Messages and Failed Operations
 

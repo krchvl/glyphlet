@@ -7,7 +7,7 @@ This document describes the implementation of the background runtime: the Backgr
 | Component | Location | Responsibility |
 |---|---|---|
 | Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
-| MessageRouter | `src/background/message-router.ts` | Owns the background transport instance, exposes the handler registration API, owns the transport lifetime. |
+| MessageRouter | `src/background/message-router.ts` | Owns the background transport instance, exposes the handler registration and event publishing APIs, owns the transport lifetime. |
 | BackgroundController | `src/background/background-controller.ts` | Lifecycle of the background infrastructure: start and destroy. |
 | Background entrypoint | `src/entrypoints/background.ts` | Starts the controller when the browser creates the background context. |
 
@@ -26,9 +26,11 @@ The controller lifecycle contract:
 
 The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
 
-Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. Domain services (TranslationService, SettingsService, DictionaryService) will register their handlers through this point when implemented.
+Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. The engine handlers (`engine.*`, `register-engine-handlers.ts`) and the model handlers (`model.*`, `register-model-handlers.ts`) are registered through this point; TranslationService, SettingsService, and DictionaryService will follow when implemented.
 
-`onDestroy` is the teardown counterpart: `createBackgroundController({ onDestroy })` registers cleanup that runs when a started controller is destroyed. The engine host adapter uses it to release the hosting context wiring (see `bergamot.md` §15).
+Domain components that must emit events publish them through the router: `MessageRouter.publish(type, payload)` delegates to `transport.publish` and is rejected with `MessageRouter has been destroyed.` after teardown. Publishing stays best-effort (`transport.md` §4): broadcast events reach extension pages, while content scripts receive download state through `model.operation.status` requests until tab/frame-addressed delivery exists.
+
+`onDestroy` is the teardown counterpart: `createBackgroundController({ onDestroy })` registers cleanup that runs when a started controller is destroyed. The engine host adapter uses it to release the hosting context wiring (see `bergamot.md` §15), and the ModelManager uses it to abort active downloads and close the model database without recording user cancellations — unfinished operations are reconciled as `interrupted` on the next start (`models.md` §9.4, `protocol.md` §11.3).
 
 ## 3. Sender Metadata and Authorization
 
@@ -53,4 +55,4 @@ Unknown requests are rejected and invalid messages are handled at the transport 
 
 - Sender metadata propagation and per-sender authorization (`security.md` §3.2).
 - Addressing events to specific tabs and frames (`transport.md` §1).
-- Registration of domain services and operation recovery (`protocol.md` §11.3).
+- Registration of the remaining domain services (TranslationService, SettingsService, DictionaryService). Operation recovery orchestration arrived with the ModelManager (`protocol.md` §11.3): the manager reconciles unfinished operations during its lazy initialization, before any `model.*` handler is served.

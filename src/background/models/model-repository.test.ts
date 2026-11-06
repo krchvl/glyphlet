@@ -1,9 +1,4 @@
-import type {
-	CommitStagingInput,
-	ModelFileRecord,
-	ModelInstallationRecord,
-	StagedFileSpec,
-} from './model-repository';
+import type { ModelFileRecord, ModelInstallationRecord, StagedFileSpec } from './model-repository';
 import type { ModelDownloadOperation } from '@/background/operations/operation.types';
 import type { ModelFileRole } from '@/engine/protocol';
 
@@ -40,6 +35,7 @@ function buildFile(
 	role: ModelFileRole,
 	chunkSizes: number[],
 	fillSeed = 0,
+	source: StagedFileSpec['source'] = 'mozilla',
 ): StagedFileFixture {
 	const chunks = chunkSizes.map((size, index) => {
 		const data = new Uint8Array(size);
@@ -62,7 +58,7 @@ function buildFile(
 		fileId,
 		role,
 		chunks,
-		spec: { fileId, role, sizeBytes: totalBytes, sha256: sha256Hex(assembled) },
+		spec: { fileId, role, sizeBytes: totalBytes, sha256: sha256Hex(assembled), source },
 	};
 }
 
@@ -192,7 +188,6 @@ describe('modelRepository', () => {
 	async function stageAndCommit(options: {
 		modelId?: string;
 		revision?: string;
-		source?: CommitStagingInput['source'];
 		files: StagedFileFixture[];
 	}): Promise<{ operationId: string; installation: ModelInstallationRecord }> {
 		const modelId = options.modelId ?? 'en-es';
@@ -228,7 +223,6 @@ describe('modelRepository', () => {
 		const installation = await repository.commitStaging({
 			operationId,
 			revision,
-			source: options.source ?? 'mozilla',
 			files: options.files.map((file) => file.spec),
 		});
 
@@ -244,12 +238,17 @@ describe('modelRepository', () => {
 
 		expect(installation.modelId).toBe('en-es');
 		expect(installation.revision).toBe('rev-1');
-		expect(installation.source).toBe('mozilla');
 		expect(installation.status).toBe('installed');
 		expect(installation.installedAt).toBeGreaterThanOrEqual(before);
 		expect(installation.fileReferences).toEqual([
-			{ fileId: 'model', role: 'model', sha256: model.spec.sha256, sizeBytes: 96 },
-			{ fileId: 'lex', role: 'lex', sha256: lex.spec.sha256, sizeBytes: 16 },
+			{
+				fileId: 'model',
+				role: 'model',
+				sha256: model.spec.sha256,
+				sizeBytes: 96,
+				source: 'mozilla',
+			},
+			{ fileId: 'lex', role: 'lex', sha256: lex.spec.sha256, sizeBytes: 16, source: 'mozilla' },
 		]);
 
 		expect((await operations.get(operationId))?.status).toBe('installing');
@@ -350,7 +349,6 @@ describe('modelRepository', () => {
 			repository.commitStaging({
 				operationId: 'missing',
 				revision: 'rev-1',
-				source: 'mozilla',
 				files: files.map((file) => file.spec),
 			}),
 			'operation-not-found',
@@ -371,7 +369,6 @@ describe('modelRepository', () => {
 			repository.commitStaging({
 				operationId: 'op-1',
 				revision: 'rev-1',
-				source: 'mozilla',
 				files: files.map((file) => file.spec),
 			}),
 			'staging-not-active',
@@ -440,7 +437,6 @@ describe('modelRepository', () => {
 				repository.commitStaging({
 					operationId: 'op-1',
 					revision: 'rev-1',
-					source: 'mozilla',
 					files: [spec],
 				}),
 				'verification-failed',
@@ -485,7 +481,6 @@ describe('modelRepository', () => {
 			wrapped.commitStaging({
 				operationId: 'op-1',
 				revision: 'rev-1',
-				source: 'mozilla',
 				files: [model.spec],
 			}),
 			'staging-changed',
@@ -544,7 +539,6 @@ describe('modelRepository', () => {
 			failing.commitStaging({
 				operationId: 'op-en-es-rev-2',
 				revision: 'rev-2',
-				source: 'mozilla',
 				files: [modelV2.spec, lexShared.spec],
 			}),
 			'quota-exceeded',
@@ -770,7 +764,6 @@ describe('modelRepository', () => {
 		await firstRepository.commitStaging({
 			operationId: 'op-1',
 			revision: 'rev-1',
-			source: 'mozilla',
 			files: [model.spec],
 		});
 
@@ -807,7 +800,6 @@ describe('modelRepository', () => {
 			repository.commitStaging({
 				operationId: 'op-1',
 				revision: 'rev-1',
-				source: 'mozilla',
 				files: [],
 			}),
 			'invalid-argument',
@@ -846,7 +838,6 @@ describe('modelRepository', () => {
 			repository.commitStaging({
 				operationId: 'op-1',
 				revision: 'rev-1',
-				source: 'mozilla',
 				files: [model.spec, { ...model.spec, role: 'lex' }],
 			}),
 			'invalid-argument',
@@ -1047,7 +1038,6 @@ describe('modelRepository', () => {
 		const installation = await repository.commitStaging({
 			operationId,
 			revision: 'rev-1',
-			source: 'mozilla',
 			files: [model.spec],
 		});
 
@@ -1055,7 +1045,13 @@ describe('modelRepository', () => {
 			{ data: unknown } | undefined;
 
 		expect(installation.fileReferences).toEqual([
-			{ fileId: 'model', role: 'model', sha256: model.spec.sha256, sizeBytes: 24 * chunkSize },
+			{
+				fileId: 'model',
+				role: 'model',
+				sha256: model.spec.sha256,
+				sizeBytes: 24 * chunkSize,
+				source: 'mozilla',
+			},
 		]);
 		expect(fileRecord?.data).toBeInstanceOf(Blob);
 
@@ -1076,5 +1072,116 @@ describe('modelRepository', () => {
 		);
 
 		expect((await operations.get(operationId))?.status).toBe('installing');
+	});
+
+	describe('resetStagingFile', () => {
+		async function createDownloadingOperation(
+			repository: ReturnType<typeof createModelRepository>,
+			operations: ReturnType<typeof createOperationRepository>,
+		): Promise<string> {
+			await operations.create({
+				operationId: 'op-1',
+				modelId: 'en-es',
+				status: 'accepted',
+				downloadedBytes: 0,
+				createdAt: Date.now(),
+				updatedAt: Date.now(),
+			});
+			await operations.update('op-1', { status: 'downloading' });
+
+			return 'op-1';
+		}
+
+		it('removes only the chunks of the target file and keeps other files staged', async () => {
+			const operationId = await createDownloadingOperation(repository, operations);
+
+			for (const [index, chunk] of buildFile('model', 'model', [8, 8]).chunks.entries()) {
+				await repository.appendStagingChunk({
+					operationId,
+					revision: 'rev-1',
+					fileId: 'model',
+					chunkIndex: index,
+					chunkData: chunk,
+				});
+			}
+
+			await repository.appendStagingChunk({
+				operationId,
+				revision: 'rev-1',
+				fileId: 'lex',
+				chunkIndex: 0,
+				chunkData: new Uint8Array(8),
+			});
+
+			const result = await repository.resetStagingFile(operationId, 'model');
+
+			expect(result).toEqual({ removed: true });
+
+			const staged = (await getAllRecords(db, MODEL_STAGING_CHUNK_STORE)) as {
+				fileId: string;
+			}[];
+
+			expect(staged.map((chunk) => chunk.fileId)).toEqual(['lex']);
+		});
+
+		it('reports that nothing was removed when the file has no staged chunks', async () => {
+			const operationId = await createDownloadingOperation(repository, operations);
+
+			expect(await repository.resetStagingFile(operationId, 'model')).toEqual({ removed: false });
+		});
+
+		it('rejects resetting while the operation is not downloading', async () => {
+			const operationId = await createDownloadingOperation(repository, operations);
+
+			await repository.appendStagingChunk({
+				operationId,
+				revision: 'rev-1',
+				fileId: 'model',
+				chunkIndex: 0,
+				chunkData: new Uint8Array(8),
+			});
+
+			await operations.update(operationId, { status: 'verifying' });
+
+			await expectStorageError(
+				repository.resetStagingFile(operationId, 'model'),
+				'staging-not-active',
+			);
+
+			const staged = (await getAllRecords(db, MODEL_STAGING_CHUNK_STORE)).length;
+
+			expect(staged).toBe(1);
+		});
+
+		it('rejects resetting for an unknown operation', async () => {
+			await expectStorageError(
+				repository.resetStagingFile('missing', 'model'),
+				'staging-not-active',
+			);
+		});
+	});
+
+	it('records the provider of every file separately', async () => {
+		const model = buildFile('model', 'model', [8], 0, 'mozilla');
+		const lex = buildFile('lex', 'lex', [8], 1, 'glyphlet-mirror');
+
+		const { installation } = await stageAndCommit({ files: [model, lex] });
+
+		expect(installation.fileReferences).toEqual([
+			{
+				fileId: 'model',
+				role: 'model',
+				sha256: model.spec.sha256,
+				sizeBytes: 8,
+				source: 'mozilla',
+			},
+			{
+				fileId: 'lex',
+				role: 'lex',
+				sha256: lex.spec.sha256,
+				sizeBytes: 8,
+				source: 'glyphlet-mirror',
+			},
+		]);
 	});
 });

@@ -298,6 +298,8 @@ All URLs are defined by the catalog. Arbitrary user- or server-provided URLs are
 
 Download domains must be aligned with `compatibility.md` and the extension's permissions. CORS, URL availability, and request behavior must be verified separately in Chrome and Firefox.
 
+The official attachment CDN applies client filtering: requests with a Chrome User-Agent are answered with `406 Not Acceptable`, while Firefox clients receive the file (verified 2026-11-06, `technical-risks.md` R-17). For Chrome the extension rewrites the `User-Agent` for this single domain through a scoped declarativeNetRequest rule (`wxt.config.ts`, `public/rules/mozilla-cdn-ua.json`); the rewrite is verified end-to-end against the live CDN with byte-exact digests. If Mozilla blocks the rewrite, Chrome downloads fail explicitly at the source — no staging data or installation is left behind — and the documented fallback is a configured, verified Glyphlet mirror serving exact upstream copies under the same catalog checksums.
+
 ### 5.5. Licensing
 
 Licensing must be checked separately for every model and distributed file. The catalog stores an SPDX identifier when available, a license URL, and attribution requirements.
@@ -396,11 +398,11 @@ This is a logical data model. Concrete object stores, indexes, and transaction b
 The implemented schema (single database `glyphlet-models`, version 1, shared by ModelRepository and OperationRepository):
 
 - `modelFiles`, key path `sha256` — `{ sha256, sizeBytes, data: Blob }`. Files are content-addressed, which gives shared files (§7.6) reference-based deduplication.
-- `modelInstallations`, key path `modelId` — `{ modelId, revision, source, installedAt, fileReferences: [{ fileId, role, sha256, sizeBytes }], status }`. One record per model; `status` is `installed` or `corrupted`.
+- `modelInstallations`, key path `modelId` — `{ modelId, revision, installedAt, fileReferences: [{ fileId, role, sha256, sizeBytes, source }], status }`. One record per model; `status` is `installed` or `corrupted`.
 - `modelStagingChunks`, key path `[operationId, fileId, chunkIndex]`, index on `operationId` — `{ operationId, modelId, revision, fileId, chunkIndex, chunkData }`. `chunkData` is normalized to a `Blob` when staged, so reading the staging set returns references instead of cloning the bytes into the JavaScript heap; verification hashes one chunk at a time.
 - `operations`, key path `operationId`, index on `status` — the `ModelDownloadOperation` record defined in `protocol.md` §11.2.
 
-`source` stores the provider of the installation's primary model file (role `model`) and reuses the catalog's `DownloadSourceProvider` type.
+`source` is stored per file reference and reuses the catalog's `DownloadSourceProvider` type: when a fallback downloads different files from different providers, the installation keeps per-file provenance for audit (issue #46 decision; earlier drafts had a single installation-level source).
 
 `commitStaging` requires the complete file set of a validated catalog entry: the repository rejects an empty list and duplicate file ids, verifies every listed file, but does not know the catalog itself. Passing the full validated file set is an explicit contract on ModelManager (issue #46) — an installation missing `lex` or a required vocabulary file must never be committed.
 
@@ -410,9 +412,11 @@ Large files should be downloaded as a stream through the Fetch Streams API where
 
 DownloadManager reads `Response.body` in chunks and persists them to IndexedDB as they arrive. This avoids accumulating the entire download in a single `ArrayBuffer` or `Blob` in the JavaScript heap.
 
-Chunk size is selected during implementation based on measurements. It must not be fixed without testing on target browsers and devices.
+Chunk size is selected during implementation based on measurements. It must not be fixed without testing on target browsers and devices. The implementation stages decoded output in 4 MiB chunks (`DEFAULT_STAGING_CHUNK_BYTES`); the value is to be validated against peak memory on both target browsers during the issue #46 smoke test, and the peak memory of `verifyStaging`/`commitStaging` (which load the staged records of an operation for hashing and assembly) must be measured before the issue is closed.
 
 Incremental SHA-256 hashing is used to process streamed data in chunks. `crypto.subtle.digest()` is not a streaming API and requires the complete input buffer.
+
+Catalog attachments are physically zstd-compressed (`encoding: "zstd"`, MIME `application/zstd`), so the download pipeline decodes them itself. The implementation uses the `fzstd` library as the single decoder (the native `DecompressionStream('zstd')` API is not available across the target browsers) and runs it in a dedicated Web Worker (`src/background/models/zstd-decode-worker.ts`) so synchronous decompression never blocks the background context. The worker is fed compressed pieces of at most 64 KiB through transferable `ArrayBuffer`s and returns decoded chunks the same way; the next piece is pushed only after the previous decoded chunks have been staged, which bounds decoded memory to roughly one staging chunk. The decoder instance (and its worker) is created per download attempt and destroyed afterwards; `fzstd`'s maximum back-reference distance (2^25 bytes) was verified against every current catalog attachment larger than 32 MiB (`technical-risks.md` R-16).
 
 After download and verification, chunks remain associated with the staging operation until installation is committed. A model is not considered installed until every required file has been verified and the installation commit succeeds.
 
@@ -520,6 +524,8 @@ If `Content-Length` is missing or unreliable, the UI displays downloaded bytes w
 
 Progress is sent through `model.download.progress`. Events are not the source of truth: after a restart, operation state is restored from OperationRepository.
 
+Implemented counter semantics (issue #46): `totalBytes` is the sum of the decompressed `ModelFileEntry.sizeBytes` values of the resolved entry, and `downloadedBytes` counts decompressed bytes of fully staged files only — the counter is advanced once per completed file, which keeps it monotonic across source fallbacks and below `totalBytes` by construction. Compressed wire progress is used for the transfer itself, is never persisted into these counters, and events are emitted at stage transitions and file completions; the popup does not display technical byte progress (`PROJECT_STATE.md` §4), so this granularity is sufficient. The percentage is the integer floor of `downloadedBytes / totalBytes`.
+
 ### 9.3. Cancellation
 
 A download is cancelled by `operationId`. DownloadManager uses `AbortController` to stop active requests.
@@ -553,6 +559,20 @@ After a restart, ModelManager checks operation state and staging data. If the do
 The execution context responsible for long-running downloads must be decided consistently with `architecture.md` and a separate ADR. An Offscreen Document must not automatically be treated as a guarantee of unlimited execution time either.
 
 Resumable downloads are not included in the MVP. Future support would require HTTP Range, ETag or another resource validator, safe partial-data storage, and full integrity verification after completion.
+
+### 9.5. Implemented Download Semantics (issue #46)
+
+The following decisions are implemented in `src/background/models/model-manager.ts` and bind the §9.1 workflow to concrete behavior:
+
+- Downloads execute in the background context. For Chrome this is the MV3 Service Worker; the MVP accepts that the browser may suspend it mid-download (§9.4, R-05). The dedicated decode worker (§7.3) keeps decompression off the background thread.
+- Files of one model are downloaded sequentially (limited concurrency of one); independent downloads of different models proceed concurrently.
+- A repeated `model.download` request for a model with an active operation attaches to it and returns the same `operationId`. A request for a model already installed at the current catalog revision fails with `MODEL_DOWNLOAD_FAILED` and `reason: "already-installed"`; consumers query `model.check` first. An installation of another (older) revision is replaced through staging-and-commit.
+- The disk-space estimate is advisory: if `navigator.storage.estimate()` fails or reports no quota, the pre-flight check is skipped and hard quota errors are handled during staging (§7.7).
+- `download` and `deleteModel` are serialized per `modelId` with a lock; deletion is refused with `RESOURCE_UNAVAILABLE` while an operation is active for the model. The §10.1 steps that unload the model through EngineHost arrive with the EngineHost model operations (issue #47) and are not part of the deletion flow yet; no model can be loaded into the engine before those exist.
+- Background teardown (`destroy()`) aborts active fetches and the decode worker but records no transitions: stopping the Background is not a user cancellation, and the next start reconciles unfinished operations as `interrupted` (`protocol.md` §11.3).
+- Terminal states are persisted before their events are emitted. If persisting a failure itself fails, no `model.download.failed` event is sent; recovery cleans up the leftovers on the next start.
+- `model.check` derives the persistent status from the active operation and the installation record: an active operation reports `downloading`, a `corrupted` installation reports `corrupted`, and an installation at a different revision reports `not_installed` because it does not satisfy the current catalog entry.
+- Terminal operation records are kept for status queries and removed after a 7-day retention on initialization; staging data of failed, cancelled, and interrupted operations is removed through `abortStaging`.
 
 ## 10. Model Deletion and Cleanup
 

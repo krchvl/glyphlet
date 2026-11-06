@@ -7,6 +7,9 @@ export type EngineHostBridgeOptions = {
 	createEngineHost: () => EngineHost;
 	channel?: TransportChannel;
 	isTrustedSender?: (sender: unknown) => boolean;
+	// Extension point for additional offscreen-hosted handlers (the model decode
+	// relay) that share the bridge's single runtime channel listener.
+	registerHandlers?: (transport: ReturnType<typeof createTransport>) => void;
 };
 
 export function setupEngineHostBridge(options: EngineHostBridgeOptions): void {
@@ -40,6 +43,8 @@ export function setupEngineHostBridge(options: EngineHostBridgeOptions): void {
 	transport.onRequest('engine.status', () =>
 		Promise.resolve().then(() => getEngineHost().getStatus()),
 	);
+
+	options.registerHandlers?.(transport);
 }
 
 export function isInternalExtensionSender(sender: unknown): boolean {
