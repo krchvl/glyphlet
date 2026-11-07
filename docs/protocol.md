@@ -1028,7 +1028,7 @@ A validation failure is answered with the corresponding error only if the transp
 
 ### 12.3. Senders Not Permitted by Authorization
 
-A request from a sender that is not permitted by the receiver's per-request authorization policy (`background.md` §3, `transport.md` §3) must not be executed and must receive no response. The sender observes a missing response, mirroring §12.1's silence rule; authorization denials are deliberately not protocol errors, so a denied sender cannot distinguish a policy rejection from an unregistered handler. This is distinct from §12.4: a permitted request whose handler fails is answered with a structured error.
+A request from a sender that is not permitted by the receiver's per-request authorization policy (`background.md` §3, `transport.md` §3) must not be executed and must receive no response. For a request type that belongs to the contract, the policy is evaluated before any response is emitted, so the silence holds regardless of payload validity — a denied sender receives no `INVALID_PAYLOAD` or `UNSUPPORTED_PROTOCOL_VERSION` either. The sender observes a missing response, mirroring §12.1's silence rule; authorization denials are deliberately not protocol errors, so a denied sender cannot distinguish a policy rejection from an unregistered handler. Unknown request types keep the §12.1 `UNKNOWN_MESSAGE_TYPE` behavior for every sender. This is distinct from §12.4: a permitted request whose handler fails is answered with a structured error.
 
 ### 12.4. Failed Operations
 

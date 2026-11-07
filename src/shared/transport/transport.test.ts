@@ -957,6 +957,102 @@ describe('createTransport sender policy', () => {
 		);
 	});
 
+	it('denies a contract request type in silence regardless of payload validity', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, { senderPolicy: {} });
+		const respond = vi.fn();
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		fake.dispatch(
+			{
+				protocolVersion: 1,
+				type: 'engine.status',
+				payload: { broken: 'payload' },
+				requestId: 'r1',
+			},
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(respond).not.toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('denies a restricted type in silence even with an unsupported protocol version', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': () => false },
+		});
+		const respond = vi.fn();
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		fake.dispatch(
+			{ protocolVersion: 99, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(respond).not.toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('still answers UNKNOWN_MESSAGE_TYPE for unknown types from denied senders', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, { senderPolicy: {} });
+		const respond = vi.fn();
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		fake.dispatch(
+			{ protocolVersion: 1, type: 'made.up.type', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payload: {
+					success: false,
+					error: expect.objectContaining({ code: 'UNKNOWN_MESSAGE_TYPE' }),
+				},
+			}),
+		);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('answers a permitted sender with INVALID_PAYLOAD for a broken payload', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': () => true },
+		});
+		const respond = vi.fn();
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		fake.dispatch(
+			{
+				protocolVersion: 1,
+				type: 'engine.status',
+				payload: { broken: 'payload' },
+				requestId: 'r1',
+			},
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payload: { success: false, error: expect.objectContaining({ code: 'INVALID_PAYLOAD' }) },
+			}),
+		);
+	});
+
 	it('leaves events and responses unaffected by the policy', () => {
 		const fake = createFakeChannel();
 		const server = createTransport(fake.channel, { senderPolicy: {} });

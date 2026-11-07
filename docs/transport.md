@@ -38,7 +38,7 @@ type TransportChannel = {
 ```
 
 - `send` resolves with the response value and rejects on delivery failure.
-- `onMessage` registers a listener `(message, respond) => boolean | void`. The listener returns `true` if and only if it has called or will call `respond`. The response is sent exactly once; later `respond` calls are ignored.
+- `onMessage` registers a listener `(message, sender, respond) => boolean | void`, where `sender` is the normalized browser-provided sender (`undefined` when the delivering channel provides none). The listener returns `true` if and only if it has called or will call `respond`. The response is sent exactly once; later `respond` calls are ignored.
 
 Adapters:
 
@@ -95,7 +95,7 @@ Handlers receive a request context as their second argument: `{ requestId, sende
 
 ### Sender policy
 
-`createTransport(channel, options?)` accepts an optional `senderPolicy: SenderPolicyMap` — a per-request-type map of predicates over the normalized sender. The policy runs at the transport boundary after message validation and before handler lookup:
+`createTransport(channel, options?)` accepts an optional `senderPolicy: SenderPolicyMap` — a per-request-type map of predicates over the normalized sender. The policy runs at the transport boundary before any response is emitted: a request whose type belongs to the contract is policy-gated first, so a denied sender receives silence regardless of payload validity — including `INVALID_PAYLOAD` and `UNSUPPORTED_PROTOCOL_VERSION` — and cannot distinguish a policy rejection from an unregistered handler (`protocol.md` §12.3). Validation, handler lookup, and invocation follow only for permitted senders; unknown types keep the §12.1 behavior for every sender.
 
 - **Fail-closed.** When a policy map is configured, a request type without an explicit entry is denied for every sender. The map is an allowlist, not a denylist: a newly added request type stays unreachable until a policy decision is made for it.
 - An entry whose predicate rejects the sender denies the request the same way.

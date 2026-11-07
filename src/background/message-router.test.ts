@@ -13,6 +13,8 @@ import type { SenderPolicyMap } from '@/shared/transport';
 const TEST_SENDER_POLICY = {
 	'engine.status': allowAnySender,
 	'model.check': allowAnySender,
+	// The payload-validation tests exercise the validation errors, not the policy.
+	'translation.start': allowAnySender,
 } satisfies SenderPolicyMap;
 
 function createReadyHandler(): () => EngineStatusResult {

@@ -5,6 +5,7 @@ import {
 	createRequestMessage,
 	createResponseMessage,
 	createSuccessResult,
+	isRequestType,
 	validateEventMessage,
 	validateProtocolError,
 	validateRequestMessage,
@@ -335,6 +336,14 @@ export function createTransport(
 		sender: RequestSender | undefined,
 		respond: (response: unknown) => void,
 	): boolean | void {
+		// A contract request type is policy-gated before any response is emitted,
+		// including validation errors, so a denied sender cannot distinguish the
+		// rejection from an unregistered handler (protocol.md §12.3). Unknown types
+		// keep the §12.1 behavior for every sender.
+		if (senderPolicy && !isSenderPermitted(senderPolicy, rawMessage.type, sender)) {
+			return false;
+		}
+
 		const validated = validateRequestMessage(rawMessage);
 
 		if (!validated.success) {
@@ -344,14 +353,6 @@ export function createTransport(
 
 			respond(createResponseMessage(rawMessage.requestId, createErrorResult(validated.error)));
 			return true;
-		}
-
-		if (senderPolicy) {
-			const policy = senderPolicy[validated.data.type];
-
-			if (!policy || !policy(sender)) {
-				return false;
-			}
 		}
 
 		// The handler is stored under the validated request type, so the payload
@@ -400,6 +401,20 @@ function toHandlerError(error: unknown): ProtocolError {
 	}
 
 	return createProtocolError('INTERNAL_ERROR', 'Request handling failed with an unexpected error.');
+}
+
+function isSenderPermitted(
+	senderPolicy: SenderPolicyMap,
+	rawType: unknown,
+	sender: RequestSender | undefined,
+): boolean {
+	if (typeof rawType !== 'string' || !isRequestType(rawType)) {
+		return true;
+	}
+
+	const policy = senderPolicy[rawType];
+
+	return policy !== undefined && policy(sender);
 }
 
 function createTransportDestroyedError(): ProtocolError {
