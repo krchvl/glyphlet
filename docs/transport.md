@@ -45,7 +45,7 @@ Adapters:
 - `channels/chrome.ts` — `createChromeAdapter()` over the native `browser.runtime` messaging APIs in Chromium builds.
 - `channels/firefox.ts` — `createFirefoxAdapter()` over the native `browser.runtime` messaging APIs in Firefox builds.
 - `channels/runtime.ts` — `createRuntimeChannel()` selects the adapter for the WXT build target (`import.meta.env.BROWSER`). An unknown build target throws instead of silently falling back to another adapter.
-- `channels/memory.ts` — `createMemoryBus()` / `createMemoryChannelPair()` for tests. Not exported from the module barrel.
+- `testing.ts` — `createMemoryBus()` / `createMemoryChannelPair()` for tests. Not exported from the module barrel.
 
 ### 2.2. MessagingAdapter
 
