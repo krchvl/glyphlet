@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createRequestMessage } from '@/shared/messaging/protocol';
 import { createAdapterChannel } from '@/shared/transport/channels/adapter';
 import type { MessagingAdapter, RawRuntimeListener } from '@/shared/transport/channels/adapter';
-import { setupEngineHostBridge, isInternalExtensionSender } from './bridge';
+import { isInternalExtensionSender } from '@/shared/transport/sender';
+import type { RequestSender } from '@/shared/transport/sender';
+import { setupEngineHostBridge } from './bridge';
 import type { EngineHost } from '@/engine/host/engine-host';
 
 function createFakeEngineHost() {
@@ -52,7 +54,7 @@ function createFakeEngineHost() {
 	return { host, calls };
 }
 
-function createBridgeHarness(isTrustedSender: (sender: unknown) => boolean) {
+function createBridgeHarness(isTrustedSender: (sender: RequestSender | undefined) => boolean) {
 	const { host, calls } = createFakeEngineHost();
 	let runtimeListener: RawRuntimeListener | null = null;
 
@@ -96,58 +98,6 @@ function createBridgeHarness(isTrustedSender: (sender: unknown) => boolean) {
 function extensionOrigin(): string {
 	return new URL(browser.runtime.getURL('/offscreen.html')).origin;
 }
-
-describe('isInternalExtensionSender', () => {
-	it('accepts extension-internal senders by matching origin', () => {
-		expect(
-			isInternalExtensionSender({
-				id: browser.runtime.id,
-				origin: extensionOrigin(),
-				url: `${extensionOrigin()}/background.js`,
-			}),
-		).toBe(true);
-	});
-
-	it('falls back to the URL only when the sender provides no origin', () => {
-		expect(
-			isInternalExtensionSender({
-				id: browser.runtime.id,
-				url: `${extensionOrigin()}/popup.html`,
-			}),
-		).toBe(true);
-	});
-
-	it('rejects contradictory senders with a trusted URL but a foreign origin', () => {
-		expect(
-			isInternalExtensionSender({
-				id: browser.runtime.id,
-				origin: 'https://unrelated.example',
-				url: `${extensionOrigin()}/popup.html`,
-			}),
-		).toBe(false);
-	});
-
-	it('rejects content-script senders that share the extension id', () => {
-		expect(
-			isInternalExtensionSender({
-				id: browser.runtime.id,
-				origin: 'https://page.example',
-				url: 'https://page.example/article',
-			}),
-		).toBe(false);
-	});
-
-	it('rejects senders from other extensions and missing senders', () => {
-		expect(
-			isInternalExtensionSender({
-				id: 'another-extension',
-				origin: 'chrome-extension://another-extension',
-				url: 'chrome-extension://another-extension/popup.html',
-			}),
-		).toBe(false);
-		expect(isInternalExtensionSender(undefined)).toBe(false);
-	});
-});
 
 describe('setupEngineHostBridge', () => {
 	it('handles requests from a trusted internal sender', async () => {

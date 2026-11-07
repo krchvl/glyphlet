@@ -7,6 +7,15 @@ import type { TransportChannel } from '@/shared/transport';
 import { createMemoryBus, createMemoryChannelPair } from '@/shared/transport/channels/memory';
 
 import { createMessageRouter } from './message-router';
+import { allowAnySender } from './sender-policy';
+import type { SenderPolicyMap } from '@/shared/transport';
+
+const TEST_SENDER_POLICY = {
+	'engine.status': allowAnySender,
+	'model.check': allowAnySender,
+	// The payload-validation tests exercise the validation errors, not the policy.
+	'translation.start': allowAnySender,
+} satisfies SenderPolicyMap;
 
 function createReadyHandler(): () => EngineStatusResult {
 	return () => ({ status: 'ready', loadedModelIds: ['deen'] });
@@ -25,7 +34,10 @@ describe('createMessageRouter', () => {
 	describe('handler registration', () => {
 		it('routes a request to the registered handler', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const client = createTransport(bus.connect());
 
 			router.registerHandler('engine.status', () => ({
@@ -44,7 +56,10 @@ describe('createMessageRouter', () => {
 
 		it('throws when a handler is registered twice for the same type', () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			router.registerHandler('engine.status', createReadyHandler());
 
@@ -57,7 +72,10 @@ describe('createMessageRouter', () => {
 
 		it('stops answering for a type after the handler is unsubscribed', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const client = createTransport(bus.connect());
 
 			const unsubscribe = router.registerHandler('engine.status', createReadyHandler());
@@ -73,7 +91,10 @@ describe('createMessageRouter', () => {
 
 		it('propagates a ProtocolError from the handler unchanged', async () => {
 			const [clientChannel, routerChannel] = createMemoryChannelPair();
-			const router = createMessageRouter({ channel: routerChannel });
+			const router = createMessageRouter({
+				channel: routerChannel,
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const client = createTransport(clientChannel);
 
 			router.registerHandler('model.check', () => {
@@ -94,7 +115,10 @@ describe('createMessageRouter', () => {
 
 		it('converts an unexpected handler error into INTERNAL_ERROR without leaking details', async () => {
 			const [clientChannel, routerChannel] = createMemoryChannelPair();
-			const router = createMessageRouter({ channel: routerChannel });
+			const router = createMessageRouter({
+				channel: routerChannel,
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const client = createTransport(clientChannel);
 
 			router.registerHandler('engine.status', () => {
@@ -117,7 +141,10 @@ describe('createMessageRouter', () => {
 	describe('incoming message validation', () => {
 		it('responds with UNKNOWN_MESSAGE_TYPE for a type outside the contract', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const rawClient = bus.connect();
 
 			const response = await sendRawMessage(rawClient, {
@@ -139,7 +166,10 @@ describe('createMessageRouter', () => {
 
 		it('ignores a broken envelope without a usable requestId', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const rawClient = bus.connect();
 
 			const response = await rawClient.send({
@@ -155,7 +185,10 @@ describe('createMessageRouter', () => {
 
 		it('responds with UNSUPPORTED_PROTOCOL_VERSION for an unsupported version', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const rawClient = bus.connect();
 
 			const response = await sendRawMessage(rawClient, {
@@ -176,7 +209,10 @@ describe('createMessageRouter', () => {
 
 		it('responds with INVALID_PAYLOAD for a valid envelope with a broken payload', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const rawClient = bus.connect();
 
 			const response = await sendRawMessage(rawClient, {
@@ -204,7 +240,10 @@ describe('createMessageRouter', () => {
 	describe('event publishing', () => {
 		it('delivers a published event to subscribed clients', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 			const client = createTransport(bus.connect());
 			const received: unknown[] = [];
 
@@ -238,7 +277,10 @@ describe('createMessageRouter', () => {
 
 		it('throws when publishing after destroy', async () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			router.destroy();
 
@@ -251,7 +293,10 @@ describe('createMessageRouter', () => {
 	describe('destroy', () => {
 		it('throws when registering a handler after destroy', () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			router.destroy();
 
@@ -262,7 +307,10 @@ describe('createMessageRouter', () => {
 
 		it('is idempotent when called twice', () => {
 			const bus = createMemoryBus();
-			const router = createMessageRouter({ channel: bus.connect() });
+			const router = createMessageRouter({
+				channel: bus.connect(),
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			expect(() => {
 				router.destroy();

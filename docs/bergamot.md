@@ -871,9 +871,13 @@ browser-provided `sender.id` must match the extension, and a present `sender.ori
 the extension's own origin. `origin` is authoritative when present because it may legitimately
 differ from `url` (`about:blank`, sandboxed frames); the URL check is a fallback only for
 senders that provide no origin. Content scripts and other extensions observe a missing response.
-This closes the direct broadcast path to the offscreen bridge; requests can still reach
-EngineHost through the background router until per-command sender authorization exists (issue
-#57).
+This closes the direct broadcast path to the offscreen bridge. The same guard backs the
+background router's sender policy (`background.md` §3, `transport.md` §3): the public
+`engine.initialize`/`engine.dispose`/`engine.status` requests behind the router accept only
+extension-internal senders, so content scripts cannot reach EngineHost through the router
+either. The internal `engine.loadModel`/`engine.translate`/`engine.unloadModel`/
+`engine.cancelTranslation` requests remain unregistered behind the router entirely
+(`protocol.md` §6.3).
 
 Adapter `destroy()` aborts in-flight operations — including a context preparation that is still
 waiting for discovery — stops queued operations, closes the adapter transport, and releases the

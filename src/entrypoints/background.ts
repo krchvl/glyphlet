@@ -7,6 +7,7 @@ import { createOffscreenDocumentSession } from '@/background/engine/offscreen-do
 import { createModelManager } from '@/background/models/model-manager';
 import { createDefaultZstdDecoder } from '@/background/models/zstd-decoder-factory';
 import { createOffscreenZstdDecoderFactory } from '@/background/models/offscreen-zstd-decoder-host';
+import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { openModelDatabase } from '@/background/storage/model-database';
 import catalogData from '@/models/catalog.json';
 
@@ -23,8 +24,8 @@ export default defineBackground(() => {
 			? (maxOutputBytes: number) => createDefaultZstdDecoder(maxOutputBytes)
 			: createOffscreenZstdDecoderFactory({ session: offscreenSession });
 
-	createBackgroundController(
-		createBackgroundServices({
+	createBackgroundController({
+		...createBackgroundServices({
 			catalogData,
 			openDatabase: openModelDatabase,
 			createZstdDecoder,
@@ -38,5 +39,6 @@ export default defineBackground(() => {
 				}),
 			createModelManager,
 		}),
-	).start();
+		senderPolicy: createBackgroundSenderPolicy(),
+	}).start();
 });

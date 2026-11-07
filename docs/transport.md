@@ -38,7 +38,7 @@ type TransportChannel = {
 ```
 
 - `send` resolves with the response value and rejects on delivery failure.
-- `onMessage` registers a listener `(message, respond) => boolean | void`. The listener returns `true` if and only if it has called or will call `respond`. The response is sent exactly once; later `respond` calls are ignored.
+- `onMessage` registers a listener `(message, sender, respond) => boolean | void`, where `sender` is the normalized browser-provided sender (`undefined` when the delivering channel provides none). The listener returns `true` if and only if it has called or will call `respond`. The response is sent exactly once; later `respond` calls are ignored.
 
 Adapters:
 
@@ -70,6 +70,7 @@ type MessagingAdapter = {
 - `respond` fires exactly once; repeated calls are ignored.
 - The channel returns `true` only for messages it will answer (listener returned `true` or already responded), so it never claims the response channel of other listeners in the same context.
 - A listener that throws synchronously without having responded does not claim the response channel; the sender observes the missing response instead of a hanging request.
+- The raw browser sender is normalized once at the channel boundary into the transport-level `RequestSender` (`sender.ts`): `extensionId` from `sender.id`, `origin` from `sender.origin`, `url` from `sender.url`, `tabId` from the nested `sender.tab.id`, `frameId` from `sender.frameId`. Every field is extracted defensively; the normalized sender is what the trusted-sender predicate, the sender policy, and the handler context all see.
 - A failed `send` rejects with a `TransportDeliveryError` carrying the classified `kind` and the adapter `id`.
 
 ## 3. Interface
@@ -90,7 +91,16 @@ type MessagingAdapter = {
 - `signal` — `AbortSignal`. An already-aborted signal rejects with `REQUEST_CANCELLED` before anything is sent.
 - `requestId` — overrides the generated envelope requestId. Used when the receiver must correlate the request with an earlier one by identity — e.g. `engine.translate` carries the originating `translation.start` requestId so the worker-side cancel can target it (`docs/protocol.md` §6.3). The value must be unique among the sending transport's pending requests.
 
-Handlers receive a request context as their second argument: `{ requestId }` — the envelope requestId of the incoming request. Handlers that start long-running work correlated by identity (a translation started by `translation.start` and cancelled via `translation.cancel` with `targetRequestId`) read it from the context instead of duplicating the id into the payload (`docs/protocol.md` §3.2).
+Handlers receive a request context as their second argument: `{ requestId, sender }` — the envelope `requestId` of the incoming request and the normalized browser-provided sender (`undefined` when the delivering channel provides none, as the memory test bus does by default). Handlers that start long-running work correlated by identity (a translation started by `translation.start` and cancelled via `translation.cancel` with `targetRequestId`) read the requestId from the context instead of duplicating the id into the payload (`docs/protocol.md` §3.2). `documentId` is not carried yet; a tab/frame pair is not a stable document identity across navigations, so document-scoped authorization must not be built on tab/frame alone when the translation handlers are wired.
+
+### Sender policy
+
+`createTransport(channel, options?)` accepts an optional `senderPolicy: SenderPolicyMap` — a per-request-type map of predicates over the normalized sender. The policy runs at the transport boundary before any response is emitted: a request whose type belongs to the contract is policy-gated first, so a denied sender receives silence regardless of payload validity — including `INVALID_PAYLOAD` and `UNSUPPORTED_PROTOCOL_VERSION` — and cannot distinguish a policy rejection from an unregistered handler (`protocol.md` §12.3). Validation, handler lookup, and invocation follow only for permitted senders; unknown types keep the §12.1 behavior for every sender.
+
+- **Fail-closed.** When a policy map is configured, a request type without an explicit entry is denied for every sender. The map is an allowlist, not a denylist: a newly added request type stays unreachable until a policy decision is made for it.
+- An entry whose predicate rejects the sender denies the request the same way.
+- **Denied requests are not executed and receive no response.** The channel does not claim the response channel, so the sender observes a missing response — the same behavior as the channel-level trusted-sender guard. This is deliberately distinct from a handler failure, which is answered with a structured protocol error (`protocol.md` §12).
+- A transport created without a policy map allows every validated request; the transport core stays generic, and the authorization decision belongs to the context that owns the router (`background.md` §3).
 
 ## 4. Timeouts
 
@@ -179,7 +189,7 @@ Deadline and timing:
 
 - The transport must be created, and its channel listener registered, synchronously during background context initialization (compatibility.md §4.1).
 - Each build target uses its own messaging adapter (`chrome` / `firefox`) behind the shared `MessagingAdapter` interface; application code only ever sees the `TransportChannel`.
-- Adapter channels accept an optional `isTrustedSender` predicate that filters incoming messages by the browser-provided sender before they reach the transport. Private channels (for example, the engine host bridge in the offscreen document, see `bergamot.md` §15.5) use it to accept only known senders; per-request authorization policy remains a separate concern.
+- Adapter channels accept an optional `isTrustedSender` predicate that filters incoming messages by the browser-provided sender before they reach the transport. Private channels (for example, the engine host bridge in the offscreen document, see `bergamot.md` §15.5) use it to accept only known senders. Per-request authorization is a separate, router-level concern: the transport sender policy (`§3`) decides which senders may invoke which request types.
 - The adapters cover platform messaging and delivery-failure classification. The remaining browser-adapter responsibilities from compatibility.md §4.3 (EngineHost context discovery, Offscreen Document management, reinitialization) are implemented by the engine host adapters (`src/background/engine/`, see `bergamot.md` §15); `MessagingAdapter` remains the extension point for the platform messaging half.
 
 ## 9. Test Coverage
@@ -193,6 +203,8 @@ Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 - A late progress event after cancellation: an independent `onEvent` subscription survives request cancellation and keeps receiving events; the cancelled request is not affected by subsequent publishes.
 - Delivery failure and response-less resolution mapped to `TRANSPORT_ERROR`.
 - Boundary validation: exact protocol error codes, silence rules, unknown contract types.
+- Sender normalization from the raw `runtime.MessageSender` shape (top-level `id`, nested `tab.id`) and the internal-sender guard (origin authoritative, URL fallback, opaque origin rejection).
+- Sender policy: fail-closed denial for types without an entry or with a rejecting predicate, silence instead of an error response, allowed requests carrying the sender into the handler context, events and responses unaffected, and a full per-type allow/deny matrix for the background policy (`sender-policy.test.ts`).
 - Only the context with a matching handler answers a request (multi-context bus regression).
 - Handler error propagation: `ProtocolError` unchanged, unexpected errors as `INTERNAL_ERROR` without leaking messages.
 - Event delivery, unsubscription, suppression of delivery failures, invalid/unknown events ignored.

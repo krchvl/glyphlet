@@ -45,7 +45,7 @@ Failures surface as rejected promises with `ProtocolError` (`transport.md` §5):
 
 The controller owns a delivery recovery layer (`transport.md` §6) and applies it automatically to a restricted set of request types:
 
-- Default retryable types (read-only, retry-safe): `model.check`, `model.operation.status`, `engine.status`. Every other type — including `model.download`, `model.delete`, and the `translation.*` operations — is sent exactly once.
+- Default retryable types (read-only, retry-safe): `model.check`, `model.operation.status`. Every other type — including `engine.status`, which the background sender policy reserves for extension-internal senders (background.md §3), `model.download`, `model.delete`, and the `translation.*` operations — is sent exactly once.
 - Default policy: up to 3 attempts, exponential backoff starting at 250 ms capped at 2000 ms with jitter. These are initial implementation defaults, not guarantees.
 - The caller's `timeoutMs` (or the per-type default) is the budget for the whole logical request; each attempt receives the remaining budget. `REQUEST_TIMEOUT` is never retried (`protocol.md` §10.1).
 - `destroy()` cancels recovery in progress; affected requests reject with `REQUEST_CANCELLED`.

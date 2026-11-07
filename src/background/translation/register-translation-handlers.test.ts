@@ -3,9 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTranslationHandlerRegistration } from './register-translation-handlers';
 import type { TranslationService } from './translation-service';
 import { createBackgroundController } from '@/background/background-controller';
+import { allowAnySender } from '@/background/sender-policy';
 import { createMemoryBus } from '@/shared/transport/channels/memory';
 import { createTransport } from '@/shared/transport';
+import type { SenderPolicyMap } from '@/shared/transport';
 import { createProtocolError } from '@/shared/messaging';
+
+// The translation registration is not wired behind the background router yet,
+// so its policy entries do not exist; the tests use a permissive stand-in.
+const TEST_SENDER_POLICY = {
+	'translation.start': allowAnySender,
+	'translation.cancel': allowAnySender,
+} satisfies SenderPolicyMap;
 
 function createFakeService(): TranslationService {
 	return {
@@ -24,6 +33,7 @@ function createConnectedClient(service: TranslationService) {
 	const controller = createBackgroundController({
 		channel: bus.connect(),
 		registerHandlers: createTranslationHandlerRegistration(service),
+		senderPolicy: TEST_SENDER_POLICY,
 	});
 	controller.start();
 

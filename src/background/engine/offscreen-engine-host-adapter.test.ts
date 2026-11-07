@@ -70,7 +70,7 @@ function createOffscreenSimulation(): OffscreenSimulation {
 			}
 
 			let settled = false;
-			const willRespond = endpointListener?.(message, (response) => {
+			const willRespond = endpointListener?.(message, undefined, (response: unknown) => {
 				if (settled) {
 					return;
 				}

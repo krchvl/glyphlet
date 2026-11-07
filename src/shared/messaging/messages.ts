@@ -222,6 +222,10 @@ export const REQUEST_TYPES = [
 
 export type RequestType = (typeof REQUEST_TYPES)[number];
 
+export function isRequestType(value: string): value is RequestType {
+	return (REQUEST_TYPES as readonly string[]).includes(value);
+}
+
 export type RequestMap = {
 	'translation.start': {
 		request: TranslationStartPayload;

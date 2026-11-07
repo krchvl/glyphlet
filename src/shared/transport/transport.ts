@@ -5,6 +5,7 @@ import {
 	createRequestMessage,
 	createResponseMessage,
 	createSuccessResult,
+	isRequestType,
 	validateEventMessage,
 	validateProtocolError,
 	validateRequestMessage,
@@ -23,10 +24,12 @@ import type {
 	ValidatedRequestMessage,
 } from '@/shared/messaging';
 import { createRequestCancelledError, toTransportError } from './errors';
+import type { RequestSender } from './sender';
 import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
 import type {
 	EventListener,
 	RequestHandler,
+	SenderPolicyMap,
 	TransportChannel,
 	TransportSendOptions,
 } from './types';
@@ -43,6 +46,10 @@ export type Transport = {
 	destroy: () => void;
 };
 
+export type TransportOptions = {
+	senderPolicy?: SenderPolicyMap;
+};
+
 type PendingRequest = {
 	type: RequestType;
 	signal: AbortSignal | null;
@@ -51,10 +58,14 @@ type PendingRequest = {
 	settle: (result: Result<unknown>) => void;
 };
 
-export function createTransport(channel: TransportChannel): Transport {
+export function createTransport(
+	channel: TransportChannel,
+	options: TransportOptions = {},
+): Transport {
 	const requestHandlers = new Map<RequestType, unknown>();
 	const eventListeners = new Map<EventType, Set<EventListener<EventType>>>();
 	const pendingRequests = new Map<string, PendingRequest>();
+	const senderPolicy = options.senderPolicy;
 	let destroyed = false;
 
 	const removeChannelListener = channel.onMessage(dispatchMessage);
@@ -244,7 +255,11 @@ export function createTransport(channel: TransportChannel): Transport {
 		handleResponseMessage(response);
 	}
 
-	function dispatchMessage(message: unknown, respond: (response: unknown) => void): boolean | void {
+	function dispatchMessage(
+		message: unknown,
+		sender: RequestSender | undefined,
+		respond: (response: unknown) => void,
+	): boolean | void {
 		if (!isRecord(message)) {
 			return false;
 		}
@@ -259,7 +274,7 @@ export function createTransport(channel: TransportChannel): Transport {
 			return false;
 		}
 
-		return handleRequestMessage(message, respond);
+		return handleRequestMessage(message, sender, respond);
 	}
 
 	function handleResponseMessage(rawResponse: Record<string, unknown>): void {
@@ -318,8 +333,17 @@ export function createTransport(channel: TransportChannel): Transport {
 
 	function handleRequestMessage(
 		rawMessage: Record<string, unknown>,
+		sender: RequestSender | undefined,
 		respond: (response: unknown) => void,
 	): boolean | void {
+		// A contract request type is policy-gated before any response is emitted,
+		// including validation errors, so a denied sender cannot distinguish the
+		// rejection from an unregistered handler (protocol.md §12.3). Unknown types
+		// keep the §12.1 behavior for every sender.
+		if (senderPolicy && !isSenderPermitted(senderPolicy, rawMessage.type, sender)) {
+			return false;
+		}
+
 		const validated = validateRequestMessage(rawMessage);
 
 		if (!validated.success) {
@@ -341,7 +365,7 @@ export function createTransport(channel: TransportChannel): Transport {
 			return false;
 		}
 
-		void invokeRequestHandler(validated.data, handler, respond);
+		void invokeRequestHandler(validated.data, handler, respond, sender);
 		return true;
 	}
 
@@ -349,9 +373,10 @@ export function createTransport(channel: TransportChannel): Transport {
 		message: ValidatedRequestMessage,
 		handler: RequestHandler<RequestType>,
 		respond: (response: unknown) => void,
+		sender: RequestSender | undefined,
 	): Promise<void> {
 		try {
-			const data = await handler(message.payload, { requestId: message.requestId });
+			const data = await handler(message.payload, { requestId: message.requestId, sender });
 
 			respond(createResponseMessage(message.requestId, createSuccessResult(data)));
 		} catch (error) {
@@ -376,6 +401,20 @@ function toHandlerError(error: unknown): ProtocolError {
 	}
 
 	return createProtocolError('INTERNAL_ERROR', 'Request handling failed with an unexpected error.');
+}
+
+function isSenderPermitted(
+	senderPolicy: SenderPolicyMap,
+	rawType: unknown,
+	sender: RequestSender | undefined,
+): boolean {
+	if (typeof rawType !== 'string' || !isRequestType(rawType)) {
+		return true;
+	}
+
+	const policy = senderPolicy[rawType];
+
+	return policy !== undefined && policy(sender);
 }
 
 function createTransportDestroyedError(): ProtocolError {

@@ -6,12 +6,22 @@ import type { TransportChannel } from '@/shared/transport';
 import { createMemoryBus } from '@/shared/transport/channels/memory';
 
 import { createBackgroundController } from './background-controller';
+import { allowAnySender } from './sender-policy';
+import type { SenderPolicyMap } from '@/shared/transport';
+
+// fakeBrowser cannot attach a sender to runtime.sendMessage, so the controller
+// lifecycle tests use a permissive policy for the one type they round-trip.
+const TEST_SENDER_POLICY = {
+	'engine.status': allowAnySender,
+} satisfies SenderPolicyMap;
 
 describe('createBackgroundController', () => {
 	describe('start', () => {
 		it('registers the runtime messaging listener synchronously during start', () => {
 			const addListener = vi.spyOn(browser.runtime.onMessage, 'addListener');
-			const controller = createBackgroundController();
+			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			controller.start();
 
@@ -22,6 +32,7 @@ describe('createBackgroundController', () => {
 
 		it('answers a request sent through the browser runtime', async () => {
 			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', () => ({
 						status: 'ready',
@@ -50,7 +61,9 @@ describe('createBackgroundController', () => {
 		});
 
 		it('responds with UNKNOWN_MESSAGE_TYPE for a request type outside the contract', async () => {
-			const controller = createBackgroundController();
+			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			controller.start();
 
@@ -81,6 +94,7 @@ describe('createBackgroundController', () => {
 				},
 			};
 			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				channel: countingChannel,
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', () => ({
@@ -109,6 +123,7 @@ describe('createBackgroundController', () => {
 				},
 			};
 			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				channel: countingChannel,
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', () => ({
@@ -139,7 +154,10 @@ describe('createBackgroundController', () => {
 					return () => {};
 				},
 			};
-			const controller = createBackgroundController({ channel: flakyChannel });
+			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
+				channel: flakyChannel,
+			});
 
 			expect(() => controller.start()).toThrowError('listener registration failed');
 			expect(() => controller.start()).not.toThrow();
@@ -153,6 +171,7 @@ describe('createBackgroundController', () => {
 			const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
 			let startCount = 0;
 			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				channel: bus.connect(),
 				registerHandlers: (router) => {
 					startCount += 1;
@@ -182,7 +201,9 @@ describe('createBackgroundController', () => {
 
 	describe('destroy', () => {
 		it('supports destroy before start and repeated destroy calls', () => {
-			const controller = createBackgroundController();
+			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
+			});
 
 			expect(() => {
 				controller.destroy();
@@ -193,6 +214,7 @@ describe('createBackgroundController', () => {
 		it('handles a request exactly once after a restart', async () => {
 			const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
 			const controller = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', handler);
 				},
@@ -227,12 +249,14 @@ describe('createBackgroundController', () => {
 			}));
 
 			const controllerA = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				channel: busA.connect(),
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', handlerA);
 				},
 			});
 			const controllerB = createBackgroundController({
+				senderPolicy: TEST_SENDER_POLICY,
 				channel: busB.connect(),
 				registerHandlers: (router) => {
 					router.registerHandler('engine.status', handlerB);

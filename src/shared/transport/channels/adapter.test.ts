@@ -8,7 +8,11 @@ import type { MessagingAdapter, RawRuntimeListener } from './adapter';
 type StubAdapter = {
 	adapter: MessagingAdapter;
 	state: { removedCount: number };
-	deliver: (message: unknown, sendResponse: (response: unknown) => void) => boolean;
+	deliver: (
+		message: unknown,
+		sendResponse: (response: unknown) => void,
+		sender?: unknown,
+	) => boolean;
 };
 
 function createStubAdapter(
@@ -41,12 +45,12 @@ function createStubAdapter(
 	return {
 		adapter,
 		state,
-		deliver(message, sendResponse) {
+		deliver(message, sendResponse, sender: unknown = undefined) {
 			if (!runtimeListener) {
 				return false;
 			}
 
-			return runtimeListener(message, undefined, sendResponse) === true;
+			return runtimeListener(message, sender, sendResponse) === true;
 		},
 	};
 }
@@ -87,7 +91,7 @@ describe('createAdapterChannel', () => {
 			const channel = createAdapterChannel(adapter);
 			const sendResponse = vi.fn();
 
-			channel.onMessage((_message, respond) => {
+			channel.onMessage((_message, _sender, respond) => {
 				respond('first');
 				respond('second');
 
@@ -128,7 +132,7 @@ describe('createAdapterChannel', () => {
 			const channel = createAdapterChannel(adapter);
 			const sendResponse = vi.fn();
 
-			channel.onMessage((_message, respond) => {
+			channel.onMessage((_message, _sender, respond) => {
 				respond('done');
 
 				return false;
@@ -143,7 +147,7 @@ describe('createAdapterChannel', () => {
 			const channel = createAdapterChannel(adapter);
 			const sendResponse = vi.fn();
 
-			channel.onMessage((_message, respond) => {
+			channel.onMessage((_message, _sender, respond) => {
 				setTimeout(() => respond('later'), 0);
 
 				return true;
@@ -174,7 +178,7 @@ describe('createAdapterChannel', () => {
 			const channel = createAdapterChannel(adapter);
 			const sendResponse = vi.fn();
 
-			channel.onMessage((_message, respond) => {
+			channel.onMessage((_message, _sender, respond) => {
 				respond('done');
 				throw new Error('listener failed');
 			});
@@ -194,6 +198,89 @@ describe('createAdapterChannel', () => {
 			unsubscribe();
 
 			expect(state.removedCount).toBe(1);
+		});
+	});
+
+	describe('sender handling', () => {
+		const RAW_CONTENT_SCRIPT_SENDER = {
+			id: 'extension-id',
+			origin: 'https://page.example',
+			url: 'https://page.example/article',
+			tab: { id: 42 },
+			frameId: 3,
+		};
+
+		it('forwards the normalized browser sender to the listener', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+
+			let receivedSender: unknown = 'not-delivered';
+
+			channel.onMessage((_message, sender) => {
+				receivedSender = sender;
+
+				return false;
+			});
+
+			deliver('request', () => {}, RAW_CONTENT_SCRIPT_SENDER);
+
+			expect(receivedSender).toEqual({
+				extensionId: 'extension-id',
+				origin: 'https://page.example',
+				url: 'https://page.example/article',
+				tabId: 42,
+				frameId: 3,
+			});
+		});
+
+		it('passes the normalized sender to the trusted-sender predicate', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const isTrustedSender = vi.fn(() => true);
+			const channel = createAdapterChannel(adapter, { isTrustedSender });
+
+			channel.onMessage(() => false);
+
+			deliver('request', () => {}, RAW_CONTENT_SCRIPT_SENDER);
+
+			expect(isTrustedSender).toHaveBeenCalledWith({
+				extensionId: 'extension-id',
+				origin: 'https://page.example',
+				url: 'https://page.example/article',
+				tabId: 42,
+				frameId: 3,
+			});
+		});
+
+		it('does not forward messages from untrusted senders', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter, { isTrustedSender: () => false });
+			const sendResponse = vi.fn();
+
+			const listener = vi.fn(() => true);
+			channel.onMessage(listener);
+
+			const claimed = deliver('request', sendResponse, RAW_CONTENT_SCRIPT_SENDER);
+
+			expect(claimed).toBe(false);
+			expect(listener).not.toHaveBeenCalled();
+			expect(sendResponse).not.toHaveBeenCalled();
+		});
+
+		it('delivers an undefined sender for senders the browser did not provide', () => {
+			const { adapter, deliver } = createStubAdapter();
+			const channel = createAdapterChannel(adapter);
+
+			let receivedSender: unknown = 'not-delivered';
+
+			channel.onMessage((_message, sender) => {
+				receivedSender = sender;
+
+				return false;
+			});
+
+			deliver('request', () => {});
+
+			expect(receivedSender).toBeUndefined();
 		});
 	});
 });

@@ -4,6 +4,7 @@ import { createBackgroundServices } from './background-wiring';
 import type { BackgroundServices, BackgroundServicesDependencies } from './background-wiring';
 import { createBackgroundController } from './background-controller';
 import type { BackgroundController } from './background-controller';
+import { createBackgroundSenderPolicy } from './sender-policy';
 import { createInProcessEngineHostAdapter } from './engine/in-process-engine-host-adapter';
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createModelManager } from './models/model-manager';
@@ -163,9 +164,17 @@ function createWiringHarness(
 		channel: bus.connect(),
 		registerHandlers: services.registerHandlers,
 		onDestroy: services.onDestroy,
+		senderPolicy: createBackgroundSenderPolicy(),
 	});
 
-	const client = createTransport(bus.connect());
+	const client = createTransport(
+		bus.connect({
+			sender: {
+				extensionId: browser.runtime.id,
+				url: `${new URL(browser.runtime.getURL('/offscreen.html')).origin}/background.js`,
+			},
+		}),
+	);
 
 	return { controller, client, services, databaseName };
 }
