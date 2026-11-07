@@ -1,4 +1,4 @@
-import { createProtocolError } from '@/shared/messaging/errors';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import { createRequestCancelledError } from '@/shared/transport';
 
 export type OffscreenDocumentApi = {

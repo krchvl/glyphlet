@@ -14,9 +14,9 @@ import type {
 	WorkerTranslateResult,
 } from '@/engine/protocol';
 import type { ModelFileRole } from '@/shared/engine-contracts';
-import type { EngineStatusChangedEvent } from '@/shared/messaging/events';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import type { EngineStatusChangedEvent } from '@/shared/messaging/messages';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	EngineCancelTranslationPayload,
 	EngineCancelTranslationResult,

@@ -7,8 +7,8 @@ import type {
 	ModelUsageLease,
 } from '@/background/models/model-usage-coordinator';
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	TranslationCancelPayload,
 	TranslationCancelReason,

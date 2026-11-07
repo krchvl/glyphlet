@@ -1,6 +1,6 @@
 import { isProtocolError } from '@/engine/errors';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	EngineCancelTranslationPayload,
 	EngineCancelTranslationResult,

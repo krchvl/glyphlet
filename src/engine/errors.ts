@@ -1,5 +1,5 @@
-import { createProtocolError } from '@/shared/messaging/errors';
-import type { ErrorCode, ProtocolError } from '@/shared/messaging/errors';
+import { createProtocolError } from '@/shared/messaging/protocol';
+import type { ErrorCode, ProtocolError } from '@/shared/messaging/protocol';
 
 export const WORKER_ERROR_CODES = [
 	'INVALID_MESSAGE',

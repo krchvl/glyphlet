@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEngineHost } from './engine-host';
 import type { WorkerOutboundMessage } from '@/engine/protocol';
 import type { ModelFileRole } from '@/shared/engine-contracts';
-import { createProtocolError } from '@/shared/messaging/errors';
+import { createProtocolError } from '@/shared/messaging/protocol';
 
 function flushAsync(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));

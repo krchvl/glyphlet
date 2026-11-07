@@ -1,5 +1,5 @@
 import { createWorkerError, isProtocolError } from '@/engine/errors';
-import type { ProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
 import type { EngineStatus } from '@/shared/messaging/messages';
 import {
 	BERGAMOT_FACTORY_NAME,

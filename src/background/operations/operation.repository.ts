@@ -1,6 +1,6 @@
 import type { ModelStagingChunkRecord } from '@/background/storage/model-database';
 
-import type { ProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
 import type { OperationStatus } from '@/shared/messaging/messages';
 
 import {

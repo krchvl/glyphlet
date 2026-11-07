@@ -1,5 +1,5 @@
 import type { EngineDisposeReason, EngineStatus } from '@/shared/messaging/messages';
-import type { ProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
 import type { Result } from '@/shared/messaging/protocol';
 
 import type {

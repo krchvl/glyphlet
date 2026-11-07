@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createProtocolError } from './errors';
+import { createProtocolError } from './protocol';
 import {
 	createErrorResult,
 	createEventMessage,
