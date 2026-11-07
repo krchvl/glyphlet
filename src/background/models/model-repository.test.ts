@@ -1,5 +1,5 @@
 import type { ModelFileRecord, ModelInstallationRecord, StagedFileSpec } from './model-repository';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 import type { ModelFileRole } from '@/engine/protocol';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

@@ -1,5 +1,5 @@
 import type { ModelFileRole } from '@/engine/protocol';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 import type { InstalledModelRef } from '@/models/route-planner';
 import type { ModelStatus } from '@/shared/messaging/messages';
 import type { DownloadSourceProvider } from '@/models/types';

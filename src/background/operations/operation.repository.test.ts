@@ -1,10 +1,10 @@
-import type { ModelDownloadOperation } from './operation.types';
+import type { ModelDownloadOperation } from './operation.repository';
 import type { StorageErrorCode } from '@/background/storage/storage-errors';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createOperationRepository } from './operation.repository';
-import { OPERATION_TRANSITIONS, TERMINAL_OPERATION_STATUSES } from './operation.types';
+import { OPERATION_TRANSITIONS, TERMINAL_OPERATION_STATUSES } from './operation.repository';
 import { isStorageError } from '@/background/storage/storage-errors';
 import {
 	MODEL_DB_NAME,

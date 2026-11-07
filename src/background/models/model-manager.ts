@@ -6,8 +6,8 @@ import type { ProtocolError } from '@/shared/messaging';
 import { isProtocolError } from '@/engine/errors';
 
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
-import { isTerminalOperationStatus } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
+import { isTerminalOperationStatus } from '@/background/operations/operation.repository';
 import type { OperationRepository } from '@/background/operations/operation.repository';
 import { getStorageEstimate } from '@/background/storage/quota';
 import { isStorageError } from '@/background/storage/storage-errors';

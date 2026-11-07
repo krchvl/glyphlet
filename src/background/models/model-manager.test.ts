@@ -10,8 +10,8 @@ import { createModelCatalog } from '@/models';
 import { createTestCatalogRaw, createTestFileRaw, createTestModelRaw } from '@/models/testing';
 import { createProtocolError } from '@/shared/messaging';
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
-import { isTerminalOperationStatus } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
+import { isTerminalOperationStatus } from '@/background/operations/operation.repository';
 import { openDatabase, requestToPromise, transactionDone } from '@/background/storage/idb';
 import {
 	MODEL_DB_VERSION,
