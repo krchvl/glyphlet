@@ -12,7 +12,11 @@ import { createProtocolError } from '@/shared/messaging';
 import { createOperationRepository } from '@/background/operations/operation.repository';
 import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 import { isTerminalOperationStatus } from '@/background/operations/operation.repository';
-import { openDatabase, requestToPromise, transactionDone } from '@/background/storage/idb';
+import {
+	openDatabase,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import {
 	MODEL_DB_VERSION,
 	MODEL_INSTALLATION_STORE,

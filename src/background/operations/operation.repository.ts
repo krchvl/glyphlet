@@ -3,7 +3,11 @@ import type { ModelStagingChunkRecord } from '@/background/storage/model-databas
 import type { ProtocolError } from '@/shared/messaging/errors';
 import type { OperationStatus } from '@/shared/messaging/messages';
 
-import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
+import {
+	isConstraintError,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import { MODEL_STAGING_CHUNK_STORE, OPERATION_STORE } from '@/background/storage/model-database';
 import { createStorageError, rethrowWithQuotaCode } from '@/background/storage/storage-errors';
 

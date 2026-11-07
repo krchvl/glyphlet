@@ -7,7 +7,11 @@ import type { ModelStagingChunkRecord } from '@/background/storage/model-databas
 
 import { createSha256 } from '@/models/sha256';
 
-import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
+import {
+	isConstraintError,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import {
 	MODEL_DB_STORES,
 	MODEL_FILE_STORE,

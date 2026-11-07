@@ -13,7 +13,7 @@ import { createModelRepository } from './models/model-repository';
 import type { MessageRouter } from './message-router';
 import { createDefaultZstdDecoder } from './models/zstd-decoder-factory';
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import { openDatabase, requestToPromise } from '@/background/storage/idb';
+import { openDatabase, requestToPromise } from '@/background/storage/model-database';
 import {
 	MODEL_DB_VERSION,
 	MODEL_STAGING_CHUNK_STORE,

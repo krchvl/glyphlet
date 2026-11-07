@@ -9,7 +9,6 @@ import { createOperationRepository } from '@/background/operations/operation.rep
 import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 import { isTerminalOperationStatus } from '@/background/operations/operation.repository';
 import type { OperationRepository } from '@/background/operations/operation.repository';
-import { getStorageEstimate } from '@/background/storage/quota';
 import { isStorageError } from '@/background/storage/storage-errors';
 
 import { createModelRepository } from './model-repository';
@@ -24,6 +23,10 @@ import type {
 import { isDownloadAttemptFailure } from './download-manager';
 
 const TERMINAL_OPERATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function getStorageEstimate(): Promise<StorageEstimate> {
+	return navigator.storage.estimate();
+}
 
 export type EventPublisher = <T extends EventType>(
 	type: T,

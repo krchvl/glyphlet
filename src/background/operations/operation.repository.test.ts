@@ -18,7 +18,7 @@ import {
 	expectStorageError,
 	withQuotaAbort,
 } from '@/background/storage/testing';
-import { openDatabase } from '@/background/storage/idb';
+import { openDatabase } from '@/background/storage/model-database';
 
 const OPERATION_STATUSES = Object.keys(
 	OPERATION_TRANSITIONS,

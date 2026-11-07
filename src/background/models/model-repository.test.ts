@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createModelRepository } from './model-repository';
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import { openDatabase, requestToPromise, transactionDone } from '@/background/storage/idb';
+import {
+	openDatabase,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import {
 	MODEL_DB_NAME,
 	MODEL_DB_VERSION,
