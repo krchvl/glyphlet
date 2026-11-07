@@ -1,4 +1,4 @@
-import { createWorkerError } from './errors';
+import { createWorkerError } from './protocol';
 import {
 	MAX_MODEL_FILE_BYTES,
 	MODEL_FILE_ROLES,

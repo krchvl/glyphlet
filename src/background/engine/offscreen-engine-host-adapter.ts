@@ -1,4 +1,4 @@
-import { isProtocolError } from '@/engine/errors';
+import { isProtocolError } from '@/engine/protocol';
 import type { ProtocolError } from '@/shared/messaging/protocol';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import type {

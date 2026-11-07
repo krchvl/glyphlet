@@ -1,5 +1,5 @@
-import { createWorkerError, isProtocolError } from '@/engine/errors';
-import type { WorkerErrorCode } from '@/engine/errors';
+import { createWorkerError, isProtocolError } from '@/engine/protocol';
+import type { WorkerErrorCode } from '@/engine/protocol';
 import {
 	MODEL_FILE_ALIGNMENTS,
 	MAX_MODEL_FILE_BYTES,

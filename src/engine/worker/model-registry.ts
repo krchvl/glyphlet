@@ -1,4 +1,4 @@
-import { createWorkerError } from '@/engine/errors';
+import { createWorkerError } from '@/engine/protocol';
 import { MODEL_FILE_ALIGNMENTS } from '@/engine/protocol';
 import type { WorkerModelLoadPayload } from '@/engine/protocol';
 import { createModelConfigString } from './bergamot-module';
