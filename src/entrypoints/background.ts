@@ -2,7 +2,7 @@ import BergamotWorker from '@/engine/worker/bergamot-worker?worker';
 import { createBackgroundController } from '@/background/background-controller';
 import { createBackgroundServices } from '@/background/background-wiring';
 import { createEngineHostAdapter } from '@/background/engine/engine-host-adapter';
-import { createBackgroundEngineHost } from '@/background/engine/background-engine-host';
+import { createBackgroundEngineHost } from '@/background/engine/engine-host-adapter';
 import { createOffscreenDocumentSession } from '@/background/engine/offscreen-document-session';
 import { createModelManager } from '@/background/models/model-manager';
 import { createDefaultZstdDecoder } from '@/background/models/zstd-decoder-factory';
