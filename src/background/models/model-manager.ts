@@ -3,7 +3,7 @@ import type { ModelCatalogEntry } from '@/models/types';
 import type { EventType, EventPayload, ModelStatus, OperationStatus } from '@/shared/messaging';
 import { createProtocolError, generateIdentifier } from '@/shared/messaging';
 import type { ProtocolError } from '@/shared/messaging';
-import { isProtocolError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
 
 import { createOperationRepository } from '@/background/operations/operation.repository';
 import type { ModelDownloadOperation } from '@/background/operations/operation.repository';

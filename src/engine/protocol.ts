@@ -67,17 +67,6 @@ export function createWorkerError(
 	return createProtocolError(code, message, options);
 }
 
-export function isProtocolError(value: unknown): value is ProtocolError {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'code' in value &&
-		'message' in value &&
-		typeof (value as ProtocolError).code === 'string' &&
-		typeof (value as ProtocolError).message === 'string'
-	);
-}
-
 export const WORKER_REQUEST_TYPES = [
 	'init',
 	'loadModel',

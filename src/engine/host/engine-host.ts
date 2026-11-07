@@ -1,4 +1,5 @@
-import { createWorkerError, isProtocolError } from '@/engine/protocol';
+import { createWorkerError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
 import type { WorkerErrorCode } from '@/engine/protocol';
 import {
 	MODEL_FILE_ALIGNMENTS,

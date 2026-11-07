@@ -1,4 +1,5 @@
-import { createWorkerError, isProtocolError } from '@/engine/protocol';
+import { createWorkerError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
 import type { ProtocolError } from '@/shared/messaging/protocol';
 import type { EngineStatus } from '@/shared/messaging/messages';
 import {

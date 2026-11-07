@@ -1,4 +1,4 @@
-import { isProtocolError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
 import { createSha256 } from '@/models/sha256';
 import type { DownloadSourceProvider, ModelFileEntry } from '@/models/types';
 import { isStorageError } from '@/background/storage/storage-errors';

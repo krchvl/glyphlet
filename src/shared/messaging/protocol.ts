@@ -71,6 +71,17 @@ export function createProtocolError(
 	return error;
 }
 
+export function isProtocolError(value: unknown): value is ProtocolError {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'code' in value &&
+		'message' in value &&
+		typeof (value as ProtocolError).code === 'string' &&
+		typeof (value as ProtocolError).message === 'string'
+	);
+}
+
 export const PROTOCOL_VERSION = 1;
 
 export type ProtocolVersion = typeof PROTOCOL_VERSION;
