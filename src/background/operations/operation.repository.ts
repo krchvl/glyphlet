@@ -73,8 +73,6 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 			throw createStorageError('operation-not-found', `Operation "${operationId}" does not exist.`);
 		}
 
-		// Terminal operations are immutable as a whole record: progress or error updates
-		// after a terminal status would contradict protocol.md §9.2.
 		if (isTerminalOperationStatus(current.status)) {
 			throw createStorageError(
 				'invalid-state-transition',

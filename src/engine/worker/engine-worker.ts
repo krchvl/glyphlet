@@ -287,8 +287,6 @@ export class BergamotWorkerController {
 	}
 
 	#teardown(): Promise<void> {
-		// A single shared teardown: a dispose request arriving while a fatal-failure teardown
-		// is still running must await it instead of starting a second cleanup pass.
 		this.#teardownPromise ??= this.#runTeardown();
 		return this.#teardownPromise;
 	}
@@ -352,8 +350,6 @@ export class BergamotWorkerController {
 	#handleFatalError(error: ProtocolError): void {
 		this.#post({ type: 'event', event: 'stateChanged', payload: { state: 'error', error } });
 
-		// The WASM runtime is corrupt after an abort; run the same ordered teardown as a
-		// graceful dispose, tolerating failures of individual cleanup steps.
 		void this.#teardown().catch(() => {});
 	}
 

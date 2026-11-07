@@ -92,9 +92,6 @@ type TimedOutLoad = {
 type ActiveWorker = {
 	worker: Worker;
 	pending: Map<string, PendingWorkerRequest>;
-	// Loads whose host-side deadline has expired: the worker keeps executing them, so
-	// a late response is reconciled into the loaded-model tracking instead of being
-	// dropped as unknown.
 	lateResponses: Map<string, TimedOutLoad>;
 };
 
@@ -145,8 +142,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			return Promise.reject(createDisposedError());
 		}
 
-		// A submitted dispose is a barrier: later initialize calls must form their own
-		// queue entry instead of joining an initialization that is still pending.
 		joinableInitialize = null;
 
 		return enqueueOperation(() => runDispose(payload.reason ?? 'shutdown'));
@@ -194,9 +189,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		payload: EngineLoadModelPayload,
 		active: ActiveWorker,
 	): Promise<EngineLoadModelResult> {
-		// A concurrent load of the same model may have completed while this call waited
-		// for the per-model lock; it must reuse the model instead of unloading it from
-		// under the translation that triggered the load.
 		if (loadedModels.get(payload.modelId) === payload.revision) {
 			return { modelId: payload.modelId, reused: true };
 		}
@@ -254,9 +246,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 	}
 
-	// Loads of one model are single-flight: the lock spans the file read and the
-	// worker exchange, so a concurrent caller waits and reuses the completed load
-	// instead of racing it with an unload.
 	function withLoadLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
 		const previous = modelLoadLocks.get(modelId) ?? Promise.resolve();
 		const run = previous.then(task, task);
@@ -372,8 +361,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			);
 		}
 
-		// A worker from a previous failed run is never reused: recovery always
-		// starts from a fresh worker (bergamot.md §8.3).
 		const previousWorker = activeWorker;
 		activeWorker = null;
 		loadedModels.clear();
@@ -453,8 +440,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		try {
 			await sendWorkerRequest(active, 'dispose', { reason }, timeouts.dispose, 'ENGINE_DISPOSED');
 		} catch {
-			// The worker is no longer trusted after a failed graceful dispose, so
-			// disposed:true means the host no longer considers the worker live.
 			terminateWorker(active);
 			if (!destroyed) {
 				if (activeWorker === active) {
@@ -564,7 +549,6 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			activeWorker = null;
 			loadedModels.clear();
 
-			// A dispose in flight still resolves its own forced termination as uninitialized.
 			setStatus('error');
 		}
 	}
@@ -747,7 +731,6 @@ function isWorkerOutboundShape(data: unknown): data is WorkerOutboundMessage {
 		return false;
 	}
 
-	// Successful worker results are objects; failures carry a protocol error.
 	if (result.success) {
 		return typeof result.data === 'object' && result.data !== null;
 	}

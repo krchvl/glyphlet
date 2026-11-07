@@ -40,8 +40,6 @@ export type EngineHostAdapterOptions = {
 	offscreenApi?: OffscreenDocumentApi;
 	discovery?: Partial<EngineContextDiscovery>;
 	contextUrl?: string;
-	// Shared Offscreen Document lifetime: lets the engine adapter and the model
-	// decode relay own one document without closing it out from under each other.
 	session?: OffscreenDocumentSession;
 };
 

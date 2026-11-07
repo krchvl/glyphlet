@@ -5,7 +5,6 @@ import { decodeBase64, encodeBase64 } from './zstd-decode-protocol';
 import type { ZstdDecoder } from './zstd-decoder';
 
 export type ZstdDecodeRelayOptions = {
-	// Creates a decoder with the decoded-output budget carried by the first push.
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	idleTimeoutMs?: number;
 	now?: () => number;
@@ -16,10 +15,6 @@ type RelayEntry = {
 	lastUsedAt: number;
 };
 
-// Offscreen side of the decode relay: hosts one decoder per decoderId, pushes
-// compressed pieces through it, and reaps decoders that stopped receiving
-// pushes both on demand (every push) and periodically. Decode failures destroy
-// the decoder: its stream state is broken and a new id starts fresh.
 export function setupZstdDecodeRelay(transport: Transport, options: ZstdDecodeRelayOptions): void {
 	const idleTimeoutMs = options.idleTimeoutMs ?? 60_000;
 	const now = options.now ?? Date.now;

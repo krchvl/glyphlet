@@ -23,8 +23,6 @@ import type {
 } from './download-manager';
 import { isDownloadAttemptFailure } from './download-manager';
 
-// Terminal operation records are kept for status queries after restarts and cleaned
-// up on the next initialization (models.md §10.2).
 const TERMINAL_OPERATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type EventPublisher = <T extends EventType>(
@@ -251,8 +249,6 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		try {
 			estimate = await storageEstimate();
 		} catch {
-			// The estimate is advisory: an unavailable Storage API cannot be treated as a
-			// download failure, and hard quota errors are handled during staging anyway.
 			return;
 		}
 
@@ -408,8 +404,6 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 				files: fileSpecs,
 			});
 
-			// commitStaging transitions the operation to "installing" in the same
-			// transaction that writes the installation, so the model is stored now.
 			operation = (await operationRepository.get(operationId)) ?? operation;
 
 			await emitProgress(operation, 'installing');
@@ -420,28 +414,20 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			await publishModelStatus(modelId, 'downloading', 'installed');
 		} catch (error) {
 			if (destroyed) {
-				// Background teardown must not look like a user cancellation; the next
-				// start reconciles the unfinished operation as interrupted (§11.3).
 				return;
 			}
 
 			if (isAbortError(error)) {
 				try {
 					await finishCancellation();
-				} catch {
-					// The operation reached a terminal state before the cancellation was
-					// applied; the guard rejected the transition and nothing is changed.
-				}
+				} catch {}
 
 				return;
 			}
 
 			try {
 				await finishFailure(mapDownloadError(error));
-			} catch {
-				// The operation is already terminal or the failure itself could not be
-				// persisted; recovery cleans the leftovers on the next start.
-			}
+			} catch {}
 		} finally {
 			const active = activeDownloads.get(modelId);
 
@@ -527,8 +513,6 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			active.controller.abort();
 			await active.pipeline;
 
-			// The pipeline may have completed (or failed) before the abort took
-			// effect; the response reflects the actual final state (§9.2).
 			const settled = await operationRepository!.get(operationId);
 
 			return { cancelled: settled?.status === 'cancelled' };
@@ -634,8 +618,6 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			(await modelRepository.isInstalled({ modelId, revision: entry.revision }));
 
 		if (!usable) {
-			// An installation of another revision does not satisfy the current catalog
-			// entry; a new download replaces it through staging-and-commit.
 			return { modelId, available: false, status: 'not_installed' };
 		}
 

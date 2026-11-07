@@ -28,9 +28,6 @@ function abortError(): Error {
 	return new DOMException('The operation was aborted.', 'AbortError');
 }
 
-// Worker-hosted decoder. One push is in flight at a time: the caller must stage
-// the returned output before requesting more, which is what keeps decoded bytes
-// from accumulating in memory. An aborted push kills the session.
 export function createZstdDecoder(options: ZstdDecoderOptions): ZstdDecoder {
 	const worker = options.createWorker();
 	let pending: PendingPush | null = null;

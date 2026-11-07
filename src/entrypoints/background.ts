@@ -12,11 +12,6 @@ import { openModelDatabase } from '@/background/storage/model-database';
 import catalogData from '@/models/catalog.json';
 
 export default defineBackground(() => {
-	// Chrome MV3 service workers have no Worker constructor, so decoding runs in
-	// the offscreen document's worker; Firefox hosts the worker in the background
-	// event page directly. The session lets the engine adapter and the decode
-	// relay share one Offscreen Document without closing it out from under each
-	// other.
 	const offscreenSession = createOffscreenDocumentSession();
 
 	const createZstdDecoder =

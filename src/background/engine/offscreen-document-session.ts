@@ -182,8 +182,6 @@ export function createOffscreenDocumentSession(
 				justification: OFFSCREEN_DOCUMENT_JUSTIFICATION,
 			});
 		} catch (error) {
-			// A concurrent creator may win the race; only a successful re-discovery
-			// proves that the document exists.
 			if (await locateExistingContext()) {
 				return;
 			}

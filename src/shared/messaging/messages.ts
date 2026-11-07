@@ -133,12 +133,9 @@ export type ModelOperationStatusResult = {
 	error?: ProtocolError;
 };
 
-// Internal infrastructure request: the background service worker has no Worker
-// constructor (Chrome MV3), so the decode worker is hosted in the offscreen
-// document and compressed pieces are pushed to it over the transport.
 export type ZstdPushPayload = {
 	decoderId: string;
-	chunk: string; // base64: runtime messaging JSON-serializes payloads
+	chunk: string;
 	last: boolean;
 	// Cumulative decoded-output budget enforced by the receiver (decompression
 	// bomb guard). Constant for the lifetime of one decoder.

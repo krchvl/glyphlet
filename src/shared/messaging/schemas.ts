@@ -1378,8 +1378,6 @@ function validateZstdPushPayload(value: unknown): Result<ZstdPushPayload> {
 		return invalidPayload('decoderId must be a non-empty string.');
 	}
 
-	// An empty chunk is legal: the download pipeline finalizes the zstd frame with
-	// an empty final push (models.md §7.3).
 	if (typeof value.chunk !== 'string') {
 		return invalidPayload('chunk must be a base64 string.');
 	}

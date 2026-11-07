@@ -6,9 +6,6 @@ export type RequestSender = {
 	frameId?: number;
 };
 
-// Maps the browser-provided runtime.MessageSender onto the transport sender type:
-// the extension id is `sender.id` and the tab id lives on the nested `sender.tab`.
-// Every field is extracted defensively because the raw sender is untrusted input.
 export function normalizeMessageSender(raw: unknown): RequestSender | undefined {
 	if (typeof raw !== 'object' || raw === null) {
 		return undefined;

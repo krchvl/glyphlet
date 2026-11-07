@@ -34,9 +34,6 @@ export type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-d
 
 export type OffscreenEngineHostAdapterOptions = {
 	channel?: TransportChannel;
-	// A shared session lets several background subsystems (the engine adapter and
-	// the model decode relay) own one Offscreen Document without closing it out
-	// from under each other. When omitted, a private session is created.
 	session?: OffscreenDocumentSession;
 	offscreenApi?: import('./offscreen-document-session').OffscreenDocumentApi;
 	discovery?: Partial<import('./offscreen-document-session').EngineContextDiscovery>;
@@ -68,10 +65,6 @@ const NO_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxDelayMs: 0,
 };
 
-// Offscreen-hosted engine adapter. The Offscreen Document lifetime is owned by
-// the shared session: initialize retains a user, dispose releases it, and the
-// document survives while any other subsystem (the model decode relay) still
-// holds a reference.
 export function createOffscreenEngineHostAdapter(
 	options: OffscreenEngineHostAdapterOptions = {},
 ): EngineHostAdapter {
@@ -240,9 +233,6 @@ export function createOffscreenEngineHostAdapter(
 								signal: controller.signal,
 							});
 
-							// The engine-side dispose has completed. The document is
-							// released, not unconditionally closed: the decode relay may
-							// still be using it.
 							await session.release();
 							retained = false;
 
@@ -289,8 +279,6 @@ export function createOffscreenEngineHostAdapter(
 					return { status: 'uninitialized', loadedModelIds: [] };
 				}
 
-				// engine.status is a read-only request; the lost response is retried
-				// once within the remaining budget (bergamot.md §15.5).
 				return await transport.send('engine.status', {}, { timeoutMs: remainingMs() });
 			}
 
@@ -318,15 +306,12 @@ export function createOffscreenEngineHostAdapter(
 		if (retained) {
 			retained = false;
 
-			// The adapter's own lease must not outlive destroy: the document closes only
-			// when no other subsystem (the model decode relay) still holds it.
 			await session.release();
 		}
 	}
 
 	function enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
 		const guarded = () => {
-			// Operations already queued before destroy() must not execute afterwards.
 			if (destroyed) {
 				throw createDestroyedError();
 			}

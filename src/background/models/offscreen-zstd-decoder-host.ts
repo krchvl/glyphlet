@@ -26,15 +26,8 @@ export type OffscreenZstdDecoderHostOptions = {
 
 const ZSTD_PUSH_BUDGET_MS: number = DEFAULT_REQUEST_TIMEOUTS_MS['zstd.push'] ?? 10_000;
 
-// Chrome MV3 service workers have no Worker constructor, so zstd decoding runs
-// in the offscreen document's decode worker and compressed pieces are pushed to
-// it over the transport. Firefox keeps the direct in-background decoder; the
-// choice is made at the background entrypoint.
-//
 // Every push is a single attempt: `zstd.push` mutates the decoder stream, so a
-// lost response must never be retried against the same decoderId. Any push
-// failure kills the local session; the download pipeline restarts the file with
-// a fresh decoder.
+// lost response must never be retried against the same decoderId.
 export function createOffscreenZstdDecoderFactory(
 	options: OffscreenZstdDecoderHostOptions = {},
 ): (maxOutputBytes: number) => ZstdDecoder {
@@ -110,9 +103,6 @@ export function createOffscreenZstdDecoderFactory(
 					.then(
 						(chunks) => chunks,
 						(error) => {
-							// The push mutates the remote stream: any failure (lost
-							// response, timeout, decode error, abort) makes the session
-							// unusable.
 							markDead();
 
 							return Promise.reject(error);

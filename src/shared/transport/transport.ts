@@ -325,9 +325,7 @@ export function createTransport(
 		for (const listener of [...listeners]) {
 			try {
 				listener(validated.payload);
-			} catch {
-				// A failing consumer must not break event delivery to other listeners.
-			}
+			} catch {}
 		}
 	}
 
@@ -336,10 +334,6 @@ export function createTransport(
 		sender: RequestSender | undefined,
 		respond: (response: unknown) => void,
 	): boolean | void {
-		// A contract request type is policy-gated before any response is emitted,
-		// including validation errors, so a denied sender cannot distinguish the
-		// rejection from an unregistered handler (protocol.md §12.3). Unknown types
-		// keep the §12.1 behavior for every sender.
 		if (senderPolicy && !isSenderPermitted(senderPolicy, rawMessage.type, sender)) {
 			return false;
 		}

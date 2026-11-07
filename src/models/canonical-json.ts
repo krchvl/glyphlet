@@ -1,8 +1,7 @@
 import { sha256Hex } from './sha256';
 
 // Mirrored in scripts/model-catalog/builder.mjs: both implementations must produce
-// byte-identical output, which builder.test.ts cross-checks. Keys are ordered by Unicode
-// code units so the result cannot depend on the locale/ICU environment.
+// byte-identical output, which builder.test.ts cross-checks.
 export function canonicalJson(value: unknown): string {
 	return serializeCanonical(value);
 }

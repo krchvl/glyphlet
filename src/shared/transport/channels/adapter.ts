@@ -17,10 +17,6 @@ export type RawRuntimeListener = (
 ) => boolean | void;
 
 export type AdapterChannelOptions = {
-	// The browser-provided sender is unforgeable; private channels can use it to
-	// accept only known senders. Untrusted messages are not forwarded and stay
-	// unanswered, which the sender observes as a missing response. The predicate
-	// receives the normalized sender extracted from the raw runtime metadata.
 	isTrustedSender?: (sender: RequestSender | undefined) => boolean;
 };
 
@@ -61,10 +57,7 @@ export function createAdapterChannel(
 
 				try {
 					willRespond = listener(rawMessage, sender, respond) === true;
-				} catch {
-					// A failing listener must not claim the response channel: the sender
-					// observes the missing response instead of a hanging request.
-				}
+				} catch {}
 
 				return willRespond || responded;
 			};
