@@ -833,5 +833,6 @@ Layout rules:
 
 - Cross-directory imports use the `@/` alias; intra-directory imports are relative.
 - The `@/shared/messaging` and `@/shared/transport` barrels are the primary import surface for their layers; deep imports are acceptable where a file needs one specific module.
+- The only permitted import cycle is the type-only `protocol.ts` ⇄ `messages.ts` pair in `shared/messaging` (both edges are `import type` and erased at compile time); runtime (value) cycles are not allowed.
 - Test-support modules (`testing.ts`) are never exported from production barrels.
 - Worker entrypoints (`engine/worker/bergamot-worker.ts`, `background/models/zstd-decode-worker.ts`) are standalone files instantiated through `?worker` imports and stay separate from the testable implementations they wire.
