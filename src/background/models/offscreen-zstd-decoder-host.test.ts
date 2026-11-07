@@ -8,7 +8,7 @@ import {
 	DECODE_FIXTURE_SHA256,
 	readDecodeFixture,
 } from './testing';
-import { createMemoryChannelPair } from '@/shared/transport/channels/memory';
+import { createMemoryChannelPair } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import { sha256Hex } from '@/models/sha256';
 

@@ -23,16 +23,118 @@ import type {
 	ValidatedEventMessage,
 	ValidatedRequestMessage,
 } from '@/shared/messaging';
-import { createRequestCancelledError, toTransportError } from './errors';
 import type { RequestSender } from './sender';
-import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
-import type {
-	EventListener,
-	RequestHandler,
-	SenderPolicyMap,
-	TransportChannel,
-	TransportSendOptions,
-} from './types';
+
+export type TransportChannelListener = (
+	message: unknown,
+	sender: RequestSender | undefined,
+	respond: (response: unknown) => void,
+) => boolean | void;
+
+export type TransportChannel = {
+	send(message: unknown): Promise<unknown>;
+	onMessage(listener: TransportChannelListener): () => void;
+};
+
+export type RequestContext = {
+	requestId: string;
+	sender: RequestSender | undefined;
+};
+
+// A policy decides which senders may invoke a request type. When a transport is
+// created with a sender policy, a request type without an explicit entry is
+// denied: the map is an allowlist, not a denylist. Denied requests are not
+// executed and receive no response.
+export type SenderPolicy = (sender: RequestSender | undefined) => boolean;
+
+export type SenderPolicyMap = { [T in RequestType]?: SenderPolicy };
+
+export type RequestHandler<T extends RequestType> = (
+	payload: RequestPayload<T>,
+	context: RequestContext,
+) => Promise<ResponseData<T>> | ResponseData<T>;
+
+export type EventListener<T extends EventType> = (payload: EventPayload<T>) => void;
+
+export type TransportSendOptions = {
+	timeoutMs?: number | null;
+	signal?: AbortSignal;
+	requestId?: string;
+};
+
+export type DeliveryFailureKind =
+	'context-unavailable' | 'response-channel-closed' | 'context-invalidated' | 'unknown';
+
+export type MessagingAdapterId = 'chrome' | 'firefox';
+
+const RETRYABLE_DELIVERY_FAILURE_KINDS: ReadonlySet<DeliveryFailureKind> = new Set([
+	'context-unavailable',
+	'response-channel-closed',
+]);
+
+export class TransportDeliveryError extends Error {
+	readonly kind: DeliveryFailureKind;
+	readonly browser: MessagingAdapterId;
+
+	constructor(browser: MessagingAdapterId, kind: DeliveryFailureKind, cause: unknown) {
+		super(describeTransportFailure(cause));
+		this.name = 'TransportDeliveryError';
+		this.kind = kind;
+		this.browser = browser;
+	}
+}
+
+export function toTransportError(cause: unknown): ProtocolError {
+	const message = describeTransportFailure(cause);
+
+	if (!(cause instanceof TransportDeliveryError)) {
+		return createProtocolError('TRANSPORT_ERROR', message);
+	}
+
+	return createProtocolError('TRANSPORT_ERROR', message, {
+		retryable: RETRYABLE_DELIVERY_FAILURE_KINDS.has(cause.kind),
+		details: { failureKind: cause.kind },
+	});
+}
+
+export function createRequestCancelledError(): ProtocolError {
+	return createProtocolError(
+		'REQUEST_CANCELLED',
+		'Request was cancelled before a response was received.',
+	);
+}
+
+function describeTransportFailure(cause: unknown): string {
+	if (cause instanceof Error && cause.message.length > 0) {
+		return `Message delivery failed: ${cause.message}`;
+	}
+
+	if (typeof cause === 'string' && cause.length > 0) {
+		return `Message delivery failed: ${cause}`;
+	}
+
+	return 'Message delivery failed.';
+}
+
+export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } = {
+	'translation.start': 300_000,
+	'translation.cancel': 5_000,
+	'translation.restore': 30_000,
+	'model.check': 5_000,
+	'model.download': null,
+	'model.cancelDownload': 5_000,
+	'model.delete': 10_000,
+	'model.operation.status': 5_000,
+	'engine.initialize': 60_000,
+	'engine.dispose': 10_000,
+	'engine.status': 5_000,
+	'engine.loadModel': 120_000,
+	'engine.unloadModel': 15_000,
+	'engine.translate': 60_000,
+	'engine.cancelTranslation': 5_000,
+	'zstd.push': 10_000,
+	'zstd.close': 5_000,
+};
 
 export type Transport = {
 	send: <T extends RequestType>(

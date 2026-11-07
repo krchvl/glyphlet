@@ -1,5 +1,5 @@
-import type { RequestSender } from '../sender';
-import type { TransportChannel, TransportChannelListener } from '../types';
+import type { RequestSender } from './sender';
+import type { TransportChannel, TransportChannelListener } from './transport';
 
 type BusConnection = {
 	listeners: Set<TransportChannelListener>;

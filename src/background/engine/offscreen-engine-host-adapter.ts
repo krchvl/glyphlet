@@ -17,13 +17,12 @@ import type {
 	ResponseData,
 } from '@/shared/messaging/messages';
 import type { WorkerTranslatePayload, WorkerTranslateResult } from '@/shared/engine-contracts';
-import { createRequestCancelledError } from '@/shared/transport/errors';
+import { createRequestCancelledError, DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport';
+import type { TransportChannel } from '@/shared/transport';
 import { createDeliveryRecovery } from '@/shared/transport/delivery-recovery';
 import type { DeliveryRetryPolicy } from '@/shared/transport/delivery-recovery';
-import type { TransportChannel } from '@/shared/transport/types';
-import { DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport/timeouts';
 import { createRuntimeChannel } from '@/shared/transport/channels/runtime';
-import { createSendOnlyChannel } from '@/shared/transport/channels/send-only';
+import { createSendOnlyChannel } from '@/shared/transport/channels/adapter';
 import { createTransport } from '@/shared/transport/transport';
 import type { EngineHostAdapter } from './engine-host-adapter';
 import { createOffscreenDocumentSession } from './offscreen-document-session';

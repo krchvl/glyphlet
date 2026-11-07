@@ -1,4 +1,4 @@
-import type { TransportChannel } from '../types';
+import type { TransportChannel } from '../transport';
 import { createAdapterChannel } from './adapter';
 import type { AdapterChannelOptions, MessagingAdapter } from './adapter';
 import { createChromeAdapter } from './chrome';

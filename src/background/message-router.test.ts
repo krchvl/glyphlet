@@ -4,7 +4,7 @@ import { createProtocolError } from '@/shared/messaging';
 import type { EngineStatusResult } from '@/shared/messaging';
 import { createTransport } from '@/shared/transport';
 import type { TransportChannel } from '@/shared/transport';
-import { createMemoryBus, createMemoryChannelPair } from '@/shared/transport/channels/memory';
+import { createMemoryBus, createMemoryChannelPair } from '@/shared/transport/testing';
 
 import { createMessageRouter } from './message-router';
 import { allowAnySender } from './sender-policy';

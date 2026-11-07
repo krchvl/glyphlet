@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTransport } from '@/shared/transport';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import { createBackgroundController } from '@/background/background-controller';
 import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { createEngineHandlerRegistration } from './register-engine-handlers';

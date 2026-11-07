@@ -1,9 +1,9 @@
 import { generateIdentifier } from '@/shared/messaging';
 import { createRuntimeChannel } from '@/shared/transport/channels/runtime';
-import { createSendOnlyChannel } from '@/shared/transport/channels/send-only';
+import { createSendOnlyChannel } from '@/shared/transport/channels/adapter';
 import { createTransport } from '@/shared/transport/transport';
-import type { TransportChannel } from '@/shared/transport/types';
-import { DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport/timeouts';
+import type { TransportChannel } from '@/shared/transport';
+import { DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport';
 import type {
 	EngineContextDiscovery,
 	OffscreenDocumentApi,

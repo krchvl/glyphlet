@@ -4,7 +4,7 @@ import { createModelHandlerRegistration } from './register-model-handlers';
 import type { ModelManager } from './model-manager';
 import { createBackgroundController } from '@/background/background-controller';
 import { createBackgroundSenderPolicy } from '@/background/sender-policy';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import type { RequestSender } from '@/shared/transport';
 import { createProtocolError } from '@/shared/messaging';

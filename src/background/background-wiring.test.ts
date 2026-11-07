@@ -22,7 +22,7 @@ import {
 import { createEngineHost } from '@/engine/host/engine-host';
 import type { WorkerOutboundMessage } from '@/engine/protocol';
 import catalogData from '@/models/catalog.json';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import type { EngineStatusResult } from '@/shared/messaging';
 

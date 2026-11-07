@@ -3,7 +3,7 @@ import { createRuntimeChannel } from '@/shared/transport/channels/runtime';
 import { createTransport } from '@/shared/transport/transport';
 import { isInternalExtensionSender } from '@/shared/transport/sender';
 import type { RequestSender } from '@/shared/transport/sender';
-import type { TransportChannel } from '@/shared/transport/types';
+import type { TransportChannel } from '@/shared/transport';
 
 export type EngineHostBridgeOptions = {
 	createEngineHost: () => EngineHost;

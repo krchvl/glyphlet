@@ -1,4 +1,4 @@
-import type { DeliveryFailureKind } from '../types';
+import type { DeliveryFailureKind } from '../transport';
 import { matchDeliveryFailureKind } from './adapter';
 import type { MessagingAdapter } from './adapter';
 
