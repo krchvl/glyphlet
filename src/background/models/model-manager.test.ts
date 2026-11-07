@@ -6,7 +6,7 @@ import { createModelRepository } from './model-repository';
 import { createModelUsageCoordinator } from './model-usage-coordinator';
 import type { ModelUsageCoordinator } from './model-usage-coordinator';
 import type { DownloadFileInput, DownloadManager } from './download-manager';
-import { createModelCatalog } from '@/models';
+import { createModelCatalog } from '@/models/catalog';
 import { createTestCatalogRaw, createTestFileRaw, createTestModelRaw } from '@/models/testing';
 import { createProtocolError } from '@/shared/messaging';
 import { createOperationRepository } from '@/background/operations/operation.repository';

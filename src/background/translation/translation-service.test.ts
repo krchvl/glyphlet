@@ -2,8 +2,8 @@ import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter'
 import type { ModelManager } from '@/background/models/model-manager';
 import { createModelUsageCoordinator } from '@/background/models/model-usage-coordinator';
 import type { ModelStatus } from '@/shared/messaging';
-import { createModelCatalog } from '@/models';
-import type { ModelCatalogApi } from '@/models';
+import { createModelCatalog } from '@/models/catalog';
+import type { ModelCatalogApi } from '@/models/catalog';
 import { createTestCatalogRaw, createTestModelRaw } from '@/models/testing';
 import type { TranslationStartPayload } from '@/shared/messaging/messages';
 

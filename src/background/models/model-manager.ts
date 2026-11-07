@@ -1,4 +1,4 @@
-import type { ModelCatalogApi } from '@/models';
+import type { ModelCatalogApi } from '@/models/catalog';
 import type { ModelCatalogEntry } from '@/models/types';
 import type { EventType, EventPayload, ModelStatus, OperationStatus } from '@/shared/messaging';
 import { createProtocolError, generateIdentifier } from '@/shared/messaging';

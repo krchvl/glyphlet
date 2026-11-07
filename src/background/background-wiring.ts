@@ -6,7 +6,7 @@ import { createDownloadManager } from './models/download-manager';
 import type { ModelManager, ModelManagerOptions } from './models/model-manager';
 import { createModelHandlerRegistration } from './models/register-model-handlers';
 import type { ZstdDecoder } from './models/zstd-decoder';
-import { createModelCatalog } from '@/models';
+import { createModelCatalog } from '@/models/catalog';
 
 type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;

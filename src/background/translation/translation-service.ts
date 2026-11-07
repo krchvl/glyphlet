@@ -1,5 +1,5 @@
 import type { RouteCandidate } from '@/models/route-planner';
-import type { ModelCatalogApi } from '@/models';
+import type { ModelCatalogApi } from '@/models/catalog';
 import { normalizeLanguageTag } from '@/models/language';
 import type { ModelManager } from '@/background/models/model-manager';
 import type {

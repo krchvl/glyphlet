@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createModelCatalog, DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS } from './index';
+import { createModelCatalog, DEFAULT_SUPPORTED_MODEL_FORMAT_VERSIONS } from './catalog';
 import { createTestModelRaw, createTestCatalogRaw, TEST_CATALOG_VERSION } from './testing';
 
 function createApi(models: unknown[]) {
