@@ -809,7 +809,8 @@ src/
                               register-engine-handlers.ts
     models/                   model-manager.ts, model-repository.ts, download-manager.ts,
                               model-usage-coordinator.ts, model-file-reader.ts,
-                              zstd decode family, register-model-handlers.ts
+                              register-model-handlers.ts,
+                              zstd/ (decode worker family)
     operations/               operation.repository.ts (records, transition graph, persistence)
     storage/                  model-database.ts (IndexedDB helpers + schema), storage-errors.ts
     translation/              translation-service.ts, register-translation-handlers.ts
