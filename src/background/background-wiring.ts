@@ -26,6 +26,10 @@ export type BackgroundServices = {
 	onDestroy: () => Promise<void>;
 };
 
+function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 async function rollbackServices(
 	modelManager: ModelManager | null,
 	engineAdapter: EngineHostAdapter,
@@ -79,9 +83,32 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		const current = activeServices;
 		activeServices = null;
 
-		if (current) {
+		if (!current) {
+			return;
+		}
+
+		const failures: unknown[] = [];
+
+		try {
 			await current.modelManager.destroy();
+		} catch (error) {
+			failures.push(error);
+		}
+
+		try {
 			await current.engineAdapter.destroy();
+		} catch (error) {
+			failures.push(error);
+		}
+
+		if (failures.length === 1) {
+			throw failures[0]!;
+		}
+
+		if (failures.length > 1) {
+			throw new Error(
+				`Background service cleanup failed: ${failures.map((failure) => describeError(failure)).join('; ')}.`,
+			);
 		}
 	};
 

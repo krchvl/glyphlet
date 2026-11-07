@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBackgroundServices } from './background-wiring';
-import type { BackgroundServicesDependencies } from './background-wiring';
+import type { BackgroundServices, BackgroundServicesDependencies } from './background-wiring';
 import { createBackgroundController } from './background-controller';
+import type { BackgroundController } from './background-controller';
 import { createInProcessEngineHostAdapter } from './engine/in-process-engine-host-adapter';
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createModelManager } from './models/model-manager';
 import type { ModelManager } from './models/model-manager';
 import { createModelRepository } from './models/model-repository';
+import type { MessageRouter } from './message-router';
 import { createDefaultZstdDecoder } from './models/zstd-decoder-factory';
 import { createOperationRepository } from '@/background/operations/operation.repository';
 import { openDatabase, requestToPromise } from '@/background/storage/idb';
@@ -134,11 +136,16 @@ function createManagerStub(): ModelManager {
 	};
 }
 
-function createWiringHarness(overrides: Partial<BackgroundServicesDependencies> = {}): {
-	controller: ReturnType<typeof createBackgroundController>;
+type WiringHarness = {
+	controller: BackgroundController;
 	client: ReturnType<typeof createTransport>;
+	services: BackgroundServices;
 	databaseName: string;
-} {
+};
+
+function createWiringHarness(
+	overrides: Partial<BackgroundServicesDependencies> = {},
+): WiringHarness {
 	const databaseName = `wiring-${(nextHarnessId += 1)}`;
 	const bus = createMemoryBus();
 
@@ -160,7 +167,7 @@ function createWiringHarness(overrides: Partial<BackgroundServicesDependencies> 
 
 	const client = createTransport(bus.connect());
 
-	return { controller, client, databaseName };
+	return { controller, client, services, databaseName };
 }
 
 async function listStagedChunks(db: IDBDatabase): Promise<unknown[]> {
@@ -231,6 +238,36 @@ describe('createBackgroundServices', () => {
 		await controller.destroy();
 	});
 
+	it('destroys both created services when a handler registration step fails', async () => {
+		const adapter = createAdapterStub();
+		const manager = createManagerStub();
+		const { client, services } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => manager,
+		});
+
+		let registrationCalls = 0;
+		const failingRouter = {
+			registerHandler: vi.fn(() => {
+				registrationCalls += 1;
+
+				if (registrationCalls > 3) {
+					throw new Error('handler registration failed');
+				}
+			}),
+			publish: vi.fn(async () => {}),
+			destroy: vi.fn(),
+		} as unknown as MessageRouter;
+
+		expect(() => services.registerHandlers(failingRouter)).toThrow('handler registration failed');
+		await flushAsync();
+
+		expect(manager.destroy).toHaveBeenCalledTimes(1);
+		expect(adapter.destroy).toHaveBeenCalledTimes(1);
+
+		client.destroy();
+	});
+
 	it('creates a fresh service generation per start and tears it down manager-first', async () => {
 		const adapters: EngineHostAdapter[] = [];
 		const managers: ModelManager[] = [];
@@ -277,6 +314,46 @@ describe('createBackgroundServices', () => {
 
 		client.destroy();
 		await controller.destroy();
+	});
+
+	it('destroys the engine adapter even when the manager teardown fails', async () => {
+		const adapter = createAdapterStub();
+		const manager = createManagerStub();
+		vi.mocked(manager.destroy).mockRejectedValue(new Error('manager teardown failed'));
+
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => manager,
+		});
+
+		controller.start();
+
+		await expect(controller.destroy()).rejects.toThrow('manager teardown failed');
+
+		expect(manager.destroy).toHaveBeenCalledTimes(1);
+		expect(adapter.destroy).toHaveBeenCalledTimes(1);
+
+		client.destroy();
+	});
+
+	it('reports both cleanup failures when the manager and adapter teardowns reject', async () => {
+		const adapter = createAdapterStub();
+		const manager = createManagerStub();
+		vi.mocked(manager.destroy).mockRejectedValue(new Error('manager teardown failed'));
+		vi.mocked(adapter.destroy).mockRejectedValue(new Error('adapter teardown failed'));
+
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => manager,
+		});
+
+		controller.start();
+
+		await expect(controller.destroy()).rejects.toThrow(
+			'Background service cleanup failed: manager teardown failed; adapter teardown failed.',
+		);
+
+		client.destroy();
 	});
 
 	it('recovers persisted operations through a fresh generation after restart', async () => {
