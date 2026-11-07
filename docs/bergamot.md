@@ -671,6 +671,14 @@ document (13 checks). The Firefox smoke (temporary add-on via geckodriver) drove
 WASM runtime (5 checks). The Chrome smoke additionally caught and fixed a discovery bug: the
 client-side URL comparison must read `RuntimeContext.documentUrl`, not `url`.
 
+Corrupted model resources are verified at the engine boundary with the real runtime
+(2026-11-07, issue #48): the pinned build reports invalid model files through a native abort
+instead of a catchable exception, so a corrupted file surfaces as the documented fatal worker
+failure (§15.4) rather than a per-request `MODEL_LOAD_FAILED` error. The EngineHost
+integration test asserts the structured `ENGINE_NOT_READY` rejection, the unconditional error
+transition with no phantom loaded-model registration, and full recovery through
+re-initialization, a fresh load and a correct translation.
+
 ### 14.2. JavaScript API Inventory
 
 Verified against the pinned glue at runtime and against its official bindings
