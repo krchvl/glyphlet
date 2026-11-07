@@ -807,3 +807,172 @@ describe('createTransport', () => {
 		});
 	});
 });
+
+describe('createTransport sender policy', () => {
+	const INTERNAL_SENDER = {
+		extensionId: 'extension-id',
+		origin: 'chrome-extension://extension-id',
+	};
+
+	function flushAsync(): Promise<void> {
+		return new Promise((resolve) => setTimeout(resolve, 0));
+	}
+
+	it('denies a request type without a policy entry when a policy map is configured', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, { senderPolicy: {} });
+		const respond = vi.fn();
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(claimed).toBe(false);
+		expect(handler).not.toHaveBeenCalled();
+		expect(respond).not.toHaveBeenCalled();
+	});
+
+	it('denies other request types when only some types have policy entries', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.initialize': () => true },
+		});
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			() => {},
+		);
+
+		expect(claimed).toBe(false);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('denies when the policy entry rejects the sender', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': () => false },
+		});
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			() => {},
+		);
+
+		expect(claimed).toBe(false);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('denies requests without a sender when the policy requires a known sender', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': (sender) => sender !== undefined },
+		});
+		const handler = vi.fn((): EngineStatusResult => ({ status: 'ready', loadedModelIds: [] }));
+
+		server.onRequest('engine.status', handler);
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			undefined,
+			() => {},
+		);
+
+		expect(claimed).toBe(false);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('invokes the handler with the request sender when the policy allows it', async () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': (sender) => sender?.extensionId === 'extension-id' },
+		});
+		const respond = vi.fn();
+		let receivedSender: unknown = 'not-delivered';
+
+		server.onRequest('engine.status', (_payload, context) => {
+			receivedSender = context.sender;
+
+			return { status: 'ready', loadedModelIds: [] };
+		});
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(claimed).toBe(true);
+
+		await flushAsync();
+
+		expect(receivedSender).toEqual(INTERNAL_SENDER);
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payload: { success: true, data: { status: 'ready', loadedModelIds: [] } },
+			}),
+		);
+	});
+
+	it('answers allowed requests with handler errors, not policy silence', async () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, {
+			senderPolicy: { 'engine.status': () => true },
+		});
+		const respond = vi.fn();
+
+		server.onRequest('engine.status', () => {
+			throw createProtocolError('ENGINE_NOT_READY', 'Engine is not ready.');
+		});
+
+		const claimed = fake.dispatch(
+			{ protocolVersion: 1, type: 'engine.status', payload: {}, requestId: 'r1' },
+			INTERNAL_SENDER,
+			respond,
+		);
+
+		expect(claimed).toBe(true);
+
+		await flushAsync();
+
+		expect(respond).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payload: {
+					success: false,
+					error: expect.objectContaining({ code: 'ENGINE_NOT_READY' }),
+				},
+			}),
+		);
+	});
+
+	it('leaves events and responses unaffected by the policy', () => {
+		const fake = createFakeChannel();
+		const server = createTransport(fake.channel, { senderPolicy: {} });
+		const events: EngineStatusChangedEvent[] = [];
+
+		server.onEvent('engine.status.changed', (event) => events.push(event));
+
+		fake.deliver({
+			protocolVersion: 1,
+			type: 'engine.status.changed',
+			eventId: 'e1',
+			timestamp: Date.now(),
+			payload: { status: 'ready', loadedModelIds: [] },
+		});
+		fake.deliver(createResponse('r1', { status: 'ready', loadedModelIds: [] }));
+
+		expect(events).toHaveLength(1);
+	});
+});

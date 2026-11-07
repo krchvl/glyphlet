@@ -28,6 +28,7 @@ import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
 import type {
 	EventListener,
 	RequestHandler,
+	SenderPolicyMap,
 	TransportChannel,
 	TransportSendOptions,
 } from './types';
@@ -44,6 +45,10 @@ export type Transport = {
 	destroy: () => void;
 };
 
+export type TransportOptions = {
+	senderPolicy?: SenderPolicyMap;
+};
+
 type PendingRequest = {
 	type: RequestType;
 	signal: AbortSignal | null;
@@ -52,10 +57,14 @@ type PendingRequest = {
 	settle: (result: Result<unknown>) => void;
 };
 
-export function createTransport(channel: TransportChannel): Transport {
+export function createTransport(
+	channel: TransportChannel,
+	options: TransportOptions = {},
+): Transport {
 	const requestHandlers = new Map<RequestType, unknown>();
 	const eventListeners = new Map<EventType, Set<EventListener<EventType>>>();
 	const pendingRequests = new Map<string, PendingRequest>();
+	const senderPolicy = options.senderPolicy;
 	let destroyed = false;
 
 	const removeChannelListener = channel.onMessage(dispatchMessage);
@@ -335,6 +344,14 @@ export function createTransport(channel: TransportChannel): Transport {
 
 			respond(createResponseMessage(rawMessage.requestId, createErrorResult(validated.error)));
 			return true;
+		}
+
+		if (senderPolicy) {
+			const policy = senderPolicy[validated.data.type];
+
+			if (!policy || !policy(sender)) {
+				return false;
+			}
 		}
 
 		// The handler is stored under the validated request type, so the payload

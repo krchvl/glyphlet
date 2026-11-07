@@ -23,6 +23,14 @@ export type RequestContext = {
 	sender: RequestSender | undefined;
 };
 
+// A policy decides which senders may invoke a request type. When a transport is
+// created with a sender policy, a request type without an explicit entry is
+// denied: the map is an allowlist, not a denylist. Denied requests are not
+// executed and receive no response.
+export type SenderPolicy = (sender: RequestSender | undefined) => boolean;
+
+export type SenderPolicyMap = { [T in RequestType]?: SenderPolicy };
+
 export type RequestHandler<T extends RequestType> = (
 	payload: RequestPayload<T>,
 	context: RequestContext,
