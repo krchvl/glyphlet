@@ -1,5 +1,6 @@
-import { createWorkerError, isProtocolError } from '@/engine/errors';
-import type { ProtocolError } from '@/shared/messaging/errors';
+import { createWorkerError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
+import type { ProtocolError } from '@/shared/messaging/protocol';
 import type { EngineStatus } from '@/shared/messaging/messages';
 import {
 	BERGAMOT_FACTORY_NAME,
@@ -14,12 +15,6 @@ type WorkerGlobalWithGlueLoader = typeof globalThis & {
 	[BERGAMOT_FACTORY_NAME]?: BergamotModuleFactory;
 };
 
-/**
- * Worker-internal runtime state. `disposed` is part of the runtime lifecycle
- * (bergamot.md §2.3) but is intentionally absent from the externally visible
- * `EngineStatus`: a disposed runtime belongs to a stopped worker and is never
- * reported through engine status messages.
- */
 export type EngineRuntimeState = EngineStatus | 'disposed';
 
 type WebAssemblyLike = {

@@ -1,6 +1,6 @@
 import type { EngineHost } from '@/engine/host/engine-host';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type { EngineHostAdapter } from './engine-host-adapter';
 
 export type InProcessEngineHostAdapterOptions = {

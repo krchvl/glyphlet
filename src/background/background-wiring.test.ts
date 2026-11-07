@@ -11,9 +11,9 @@ import { createModelManager } from './models/model-manager';
 import type { ModelManager } from './models/model-manager';
 import { createModelRepository } from './models/model-repository';
 import type { MessageRouter } from './message-router';
-import { createDefaultZstdDecoder } from './models/zstd-decoder-factory';
+import { createDefaultZstdDecoder } from './models/zstd/zstd-decoder-factory';
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import { openDatabase, requestToPromise } from '@/background/storage/idb';
+import { openDatabase, requestToPromise } from '@/background/storage/model-database';
 import {
 	MODEL_DB_VERSION,
 	MODEL_STAGING_CHUNK_STORE,
@@ -22,7 +22,7 @@ import {
 import { createEngineHost } from '@/engine/host/engine-host';
 import type { WorkerOutboundMessage } from '@/engine/protocol';
 import catalogData from '@/models/catalog.json';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import type { EngineStatusResult } from '@/shared/messaging';
 

@@ -1,5 +1,5 @@
-import { createProtocolError, ERROR_CODES } from './errors';
-import type { ProtocolError } from './errors';
+import { createProtocolError, ERROR_CODES } from './protocol';
+import type { ProtocolError } from './protocol';
 import {
 	ENGINE_DISPOSE_REASONS,
 	ENGINE_STATUSES,
@@ -43,7 +43,7 @@ import type {
 	TranslationStartPayload,
 	TranslationResult,
 } from './messages';
-import { DOWNLOAD_STAGES, EVENT_TYPES, TRANSLATION_STAGES } from './events';
+import { DOWNLOAD_STAGES, EVENT_TYPES, TRANSLATION_STAGES } from './messages';
 import type {
 	EventPayload,
 	EventType,
@@ -53,7 +53,7 @@ import type {
 	ModelDownloadProgressEvent,
 	ModelStatusChangedEvent,
 	TranslationProgressEvent,
-} from './events';
+} from './messages';
 import {
 	createErrorResult,
 	createSuccessResult,
@@ -1378,8 +1378,6 @@ function validateZstdPushPayload(value: unknown): Result<ZstdPushPayload> {
 		return invalidPayload('decoderId must be a non-empty string.');
 	}
 
-	// An empty chunk is legal: the download pipeline finalizes the zstd frame with
-	// an empty final push (models.md §7.3).
 	if (typeof value.chunk !== 'string') {
 		return invalidPayload('chunk must be a base64 string.');
 	}

@@ -782,3 +782,57 @@ The following details should be specified in separate documents:
 | Significant technical trade-offs | `technical-risks.md` |
 
 Implementation-specific details should not be fixed prematurely in this document. In particular, exact storage schemas, sanitizer libraries, synchronization primitives, and DOM restoration algorithms should be selected through focused technical decisions and validated against the target browsers.
+
+## 17. Source Layout
+
+The `src/` tree mirrors the logical layers. A file exists because it has a distinct responsibility, a dedicated lifecycle, or a browser/platform boundary; facets of one unit live in the same file.
+
+```text
+src/
+  shared/
+    engine-contracts.ts       Serializable messaging/engine contracts (dependency leaf)
+    messaging/                protocol.ts (envelope, errors), messages.ts (requests, events),
+                              schemas.ts (validation), index.ts (barrel)
+    transport/                transport.ts (channel types, delivery errors, timeouts, core),
+                              delivery-recovery.ts, sender.ts (browser sender identification),
+                              channels/ (adapter, chrome, firefox, runtime),
+                              testing.ts (test memory bus; not in the barrel)
+  content/
+    content-controller.ts
+  background/
+    background-controller.ts  Start/destroy lifecycle
+    background-wiring.ts      Testable service composition extracted from the entrypoint
+    message-router.ts         Request routing over the transport
+    sender-policy.ts          Fail-closed per-request-type allowlist
+    engine/                   engine-host-adapter.ts (browser choice + background host factory),
+                              in-process/offscreen adapters, offscreen-document-session.ts,
+                              register-engine-handlers.ts
+    models/                   model-manager.ts, model-repository.ts, download-manager.ts,
+                              model-usage-coordinator.ts, model-file-reader.ts,
+                              register-model-handlers.ts,
+                              zstd/ (decode worker family)
+    operations/               operation.repository.ts (records, transition graph, persistence)
+    storage/                  model-database.ts (IndexedDB helpers + schema), storage-errors.ts
+    translation/              translation-service.ts, register-translation-handlers.ts
+                              (deliberately unwired, see background.md §5)
+  engine/
+    protocol.ts               Worker request types, config limits, worker error vocabulary
+    schemas.ts                Worker request validation
+    host/engine-host.ts       EngineHost lifecycle state machine
+    worker/                   engine-worker.ts, engine-runtime.ts, model-registry.ts,
+                              translation-queue.ts, bergamot-module.ts,
+                              bergamot-worker.ts (?worker entrypoint)
+  models/
+    catalog.ts                createModelCatalog factory
+    catalog-schema.ts, types.ts, language.ts, route-planner.ts, canonical-json.ts, sha256.ts
+  entrypoints/                WXT entrypoints: background.ts, content.ts, offscreen/,
+                              popup/, engine-smoke/ (dev-only)
+```
+
+Layout rules:
+
+- Cross-directory imports use the `@/` alias; intra-directory imports are relative.
+- The `@/shared/messaging` and `@/shared/transport` barrels are the primary import surface for their layers; deep imports are acceptable where a file needs one specific module.
+- The only permitted import cycle is the type-only `protocol.ts` ⇄ `messages.ts` pair in `shared/messaging` (both edges are `import type` and erased at compile time); runtime (value) cycles are not allowed.
+- Test-support modules (`testing.ts`) are never exported from production barrels.
+- Worker entrypoints (`engine/worker/bergamot-worker.ts`, `background/models/zstd-decode-worker.ts`) are standalone files instantiated through `?worker` imports and stay separate from the testable implementations they wire.

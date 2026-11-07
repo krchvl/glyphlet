@@ -4,7 +4,7 @@ import { createMessageRouter } from './message-router';
 import { allowAnySender, createBackgroundSenderPolicy } from './sender-policy';
 import { createTransport } from '@/shared/transport';
 import type { RequestSender } from '@/shared/transport';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import type { RequestType } from '@/shared/messaging';
 
 const RESTRICTED_TYPES = [

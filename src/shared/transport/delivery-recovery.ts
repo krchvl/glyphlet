@@ -1,6 +1,6 @@
 import type { ProtocolError } from '@/shared/messaging';
 
-import { createRequestCancelledError } from './errors';
+import { createRequestCancelledError } from './transport';
 
 export type DeliveryRetryPolicy = {
 	maxAttempts: number;

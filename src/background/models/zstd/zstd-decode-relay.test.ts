@@ -8,7 +8,7 @@ import {
 	readDecodeFixture,
 } from './testing';
 import { decodeBase64, encodeBase64 } from './zstd-decode-protocol';
-import { createMemoryChannelPair } from '@/shared/transport/channels/memory';
+import { createMemoryChannelPair } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import { sha256Hex } from '@/models/sha256';
 

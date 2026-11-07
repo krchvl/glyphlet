@@ -2,7 +2,7 @@ import type { StorageError, StorageErrorCode } from './storage-errors';
 
 import { expect } from 'vitest';
 
-import { openDatabase } from './idb';
+import { openDatabase } from './model-database';
 import { MODEL_DB_NAME, MODEL_DB_VERSION, upgradeModelDatabase } from './model-database';
 import { isStorageError } from './storage-errors';
 

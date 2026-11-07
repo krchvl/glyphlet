@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createProtocolError } from './errors';
-import { EVENT_TYPES, type EventPayload, type EventType } from './events';
+import { createProtocolError } from './protocol';
+import { EVENT_TYPES, type EventPayload, type EventType } from './messages';
 import {
 	REQUEST_TYPES,
 	type RequestPayload,

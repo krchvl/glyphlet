@@ -1,16 +1,71 @@
 import type { ModelStagingChunkRecord } from '@/background/storage/model-database';
-import type { ModelDownloadOperation, OperationPatch } from './operation.types';
+
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import type { OperationStatus } from '@/shared/messaging/messages';
 
 import {
-	TERMINAL_OPERATION_STATUSES,
-	UNFINISHED_OPERATION_STATUSES,
-	canTransitionOperation,
-	isTerminalOperationStatus,
-} from './operation.types';
-
-import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
+	isConstraintError,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import { MODEL_STAGING_CHUNK_STORE, OPERATION_STORE } from '@/background/storage/model-database';
 import { createStorageError, rethrowWithQuotaCode } from '@/background/storage/storage-errors';
+
+export type ModelDownloadOperation = {
+	operationId: string;
+	modelId: string;
+	status: OperationStatus;
+	downloadedBytes: number;
+	totalBytes?: number;
+	createdAt: number;
+	updatedAt: number;
+	error?: ProtocolError;
+};
+
+export type OperationPatch = {
+	status?: OperationStatus;
+	downloadedBytes?: number;
+	totalBytes?: number;
+	error?: ProtocolError;
+};
+
+export const UNFINISHED_OPERATION_STATUSES = [
+	'accepted',
+	'downloading',
+	'verifying',
+	'installing',
+] as const;
+
+export type UnfinishedOperationStatus = (typeof UNFINISHED_OPERATION_STATUSES)[number];
+
+export const TERMINAL_OPERATION_STATUSES = [
+	'completed',
+	'failed',
+	'cancelled',
+	'interrupted',
+] as const;
+
+export type TerminalOperationStatus = (typeof TERMINAL_OPERATION_STATUSES)[number];
+
+export const OPERATION_TRANSITIONS: Readonly<Record<OperationStatus, readonly OperationStatus[]>> =
+	{
+		accepted: ['downloading', 'failed', 'cancelled', 'interrupted'],
+		downloading: ['verifying', 'failed', 'cancelled', 'interrupted'],
+		verifying: ['installing', 'failed', 'cancelled', 'interrupted'],
+		installing: ['completed', 'interrupted'],
+		completed: [],
+		failed: [],
+		cancelled: [],
+		interrupted: [],
+	};
+
+export function canTransitionOperation(from: OperationStatus, to: OperationStatus): boolean {
+	return OPERATION_TRANSITIONS[from].includes(to);
+}
+
+export function isTerminalOperationStatus(status: OperationStatus): boolean {
+	return OPERATION_TRANSITIONS[status].length === 0;
+}
 
 export type OperationRepository = {
 	create: (operation: ModelDownloadOperation) => Promise<void>;
@@ -73,8 +128,6 @@ export function createOperationRepository(db: IDBDatabase): OperationRepository 
 			throw createStorageError('operation-not-found', `Operation "${operationId}" does not exist.`);
 		}
 
-		// Terminal operations are immutable as a whole record: progress or error updates
-		// after a terminal status would contradict protocol.md §9.2.
 		if (isTerminalOperationStatus(current.status)) {
 			throw createStorageError(
 				'invalid-state-transition',

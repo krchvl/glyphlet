@@ -9,7 +9,7 @@ import type {
 	DeliveryFailureKind,
 	TransportChannel,
 	TransportChannelListener,
-} from '@/shared/transport/types';
+} from '@/shared/transport';
 import { createOffscreenEngineHostAdapter } from './offscreen-engine-host-adapter';
 import { createOffscreenDocumentSession } from './offscreen-document-session';
 import type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-engine-host-adapter';

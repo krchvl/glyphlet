@@ -1,6 +1,6 @@
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type { EngineDisposeReason, EngineStatus } from '@/shared/messaging/messages';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import type { Result } from '@/shared/messaging/protocol';
+import type { ProtocolError, Result } from '@/shared/messaging/protocol';
 
 import type {
 	ModelFilePayload,
@@ -33,6 +33,39 @@ export type {
 	WorkerTranslatePayload,
 	WorkerTranslateResult,
 } from '@/shared/engine-contracts';
+
+export const WORKER_ERROR_CODES = [
+	'INVALID_MESSAGE',
+	'UNKNOWN_MESSAGE_TYPE',
+	'INVALID_PAYLOAD',
+	'REQUEST_CANCELLED',
+	'ENGINE_NOT_READY',
+	'ENGINE_INITIALIZATION_FAILED',
+	'ENGINE_DISPOSED',
+	'MODEL_NOT_FOUND',
+	'MODEL_LOAD_FAILED',
+	'UNSUPPORTED_LANGUAGE_PAIR',
+	'TRANSLATION_FAILED',
+	'UNSUPPORTED_RUNTIME',
+	'QUEUE_FULL',
+	'RESOURCE_UNAVAILABLE',
+	'INTERNAL_ERROR',
+] as const;
+
+export type WorkerErrorCode = (typeof WORKER_ERROR_CODES)[number];
+
+type WorkerErrorOptions = {
+	retryable?: boolean;
+	details?: unknown;
+};
+
+export function createWorkerError(
+	code: WorkerErrorCode,
+	message: string,
+	options: WorkerErrorOptions = {},
+): ProtocolError {
+	return createProtocolError(code, message, options);
+}
 
 export const WORKER_REQUEST_TYPES = [
 	'init',

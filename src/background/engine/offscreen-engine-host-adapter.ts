@@ -1,6 +1,6 @@
-import { isProtocolError } from '@/engine/errors';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import { isProtocolError } from '@/shared/messaging/protocol';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	EngineCancelTranslationPayload,
 	EngineCancelTranslationResult,
@@ -17,13 +17,12 @@ import type {
 	ResponseData,
 } from '@/shared/messaging/messages';
 import type { WorkerTranslatePayload, WorkerTranslateResult } from '@/shared/engine-contracts';
-import { createRequestCancelledError } from '@/shared/transport/errors';
+import { createRequestCancelledError, DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport';
+import type { TransportChannel } from '@/shared/transport';
 import { createDeliveryRecovery } from '@/shared/transport/delivery-recovery';
 import type { DeliveryRetryPolicy } from '@/shared/transport/delivery-recovery';
-import type { TransportChannel } from '@/shared/transport/types';
-import { DEFAULT_REQUEST_TIMEOUTS_MS } from '@/shared/transport/timeouts';
 import { createRuntimeChannel } from '@/shared/transport/channels/runtime';
-import { createSendOnlyChannel } from '@/shared/transport/channels/send-only';
+import { createSendOnlyChannel } from '@/shared/transport/channels/adapter';
 import { createTransport } from '@/shared/transport/transport';
 import type { EngineHostAdapter } from './engine-host-adapter';
 import { createOffscreenDocumentSession } from './offscreen-document-session';
@@ -34,9 +33,6 @@ export type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-d
 
 export type OffscreenEngineHostAdapterOptions = {
 	channel?: TransportChannel;
-	// A shared session lets several background subsystems (the engine adapter and
-	// the model decode relay) own one Offscreen Document without closing it out
-	// from under each other. When omitted, a private session is created.
 	session?: OffscreenDocumentSession;
 	offscreenApi?: import('./offscreen-document-session').OffscreenDocumentApi;
 	discovery?: Partial<import('./offscreen-document-session').EngineContextDiscovery>;
@@ -68,10 +64,6 @@ const NO_RETRY_POLICY: DeliveryRetryPolicy = {
 	maxDelayMs: 0,
 };
 
-// Offscreen-hosted engine adapter. The Offscreen Document lifetime is owned by
-// the shared session: initialize retains a user, dispose releases it, and the
-// document survives while any other subsystem (the model decode relay) still
-// holds a reference.
 export function createOffscreenEngineHostAdapter(
 	options: OffscreenEngineHostAdapterOptions = {},
 ): EngineHostAdapter {
@@ -240,9 +232,6 @@ export function createOffscreenEngineHostAdapter(
 								signal: controller.signal,
 							});
 
-							// The engine-side dispose has completed. The document is
-							// released, not unconditionally closed: the decode relay may
-							// still be using it.
 							await session.release();
 							retained = false;
 
@@ -289,8 +278,6 @@ export function createOffscreenEngineHostAdapter(
 					return { status: 'uninitialized', loadedModelIds: [] };
 				}
 
-				// engine.status is a read-only request; the lost response is retried
-				// once within the remaining budget (bergamot.md §15.5).
 				return await transport.send('engine.status', {}, { timeoutMs: remainingMs() });
 			}
 
@@ -318,15 +305,12 @@ export function createOffscreenEngineHostAdapter(
 		if (retained) {
 			retained = false;
 
-			// The adapter's own lease must not outlive destroy: the document closes only
-			// when no other subsystem (the model decode relay) still holds it.
 			await session.release();
 		}
 	}
 
 	function enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
 		const guarded = () => {
-			// Operations already queued before destroy() must not execute afterwards.
 			if (destroyed) {
 				throw createDestroyedError();
 			}

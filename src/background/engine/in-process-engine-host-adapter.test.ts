@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInProcessEngineHostAdapter } from './in-process-engine-host-adapter';
 import type { EngineHost } from '@/engine/host/engine-host';
-import { createProtocolError } from '@/shared/messaging/errors';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	EngineDisposePayload,
 	EngineDisposeResult,

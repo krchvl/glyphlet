@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { TransportDeliveryError } from '../errors';
-import type { DeliveryFailureKind } from '../types';
+import { TransportDeliveryError } from '../transport';
+import type { DeliveryFailureKind } from '../transport';
 import { createAdapterChannel } from './adapter';
 import type { MessagingAdapter, RawRuntimeListener } from './adapter';
 

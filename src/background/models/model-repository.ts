@@ -1,5 +1,5 @@
 import type { ModelFileRole } from '@/engine/protocol';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 import type { InstalledModelRef } from '@/models/route-planner';
 import type { ModelStatus } from '@/shared/messaging/messages';
 import type { DownloadSourceProvider } from '@/models/types';
@@ -7,7 +7,11 @@ import type { ModelStagingChunkRecord } from '@/background/storage/model-databas
 
 import { createSha256 } from '@/models/sha256';
 
-import { isConstraintError, requestToPromise, transactionDone } from '@/background/storage/idb';
+import {
+	isConstraintError,
+	requestToPromise,
+	transactionDone,
+} from '@/background/storage/model-database';
 import {
 	MODEL_DB_STORES,
 	MODEL_FILE_STORE,
@@ -270,8 +274,6 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			revision,
 			fileId,
 			chunkIndex,
-			// Normalized to a Blob so that staged data is read back by reference instead of
-			// being cloned into the JavaScript heap on every read.
 			chunkData: chunkData instanceof Blob ? chunkData : new Blob([chunkData]),
 		});
 
@@ -457,9 +459,6 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 				expectedIndex += 1;
 			}
 
-			// Chunks are hashed one at a time and the bytes are released immediately: staged
-			// records keep Blob references, so neither getAll nor the hasher ever holds more
-			// than one chunk in the JavaScript heap (models.md §8.3).
 			const hasher = createSha256();
 			let totalBytes = 0;
 
@@ -691,8 +690,7 @@ export function createModelRepository(db: IDBDatabase): ModelRepository {
 			);
 		}
 
-		// A corrupted installation must not reach the Bergamot Worker (models.md §8.4);
-		// deciding whether to mark the model corrupted is the caller's responsibility.
+		// Deciding whether to mark the model corrupted is the caller's responsibility.
 		if (installation.status !== 'installed') {
 			throw createStorageError(
 				'verification-failed',

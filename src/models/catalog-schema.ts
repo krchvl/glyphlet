@@ -1,5 +1,5 @@
-import { MODEL_FILE_ROLES } from '@/engine/protocol';
-import { createProtocolError } from '@/shared/messaging/errors';
+import { MODEL_FILE_ROLES } from '@/shared/engine-contracts';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import { createErrorResult, createSuccessResult } from '@/shared/messaging/protocol';
 import type { Result } from '@/shared/messaging/protocol';
 

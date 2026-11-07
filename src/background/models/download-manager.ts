@@ -1,10 +1,10 @@
-import { isProtocolError } from '@/engine/errors';
+import { isProtocolError } from '@/shared/messaging/protocol';
 import { createSha256 } from '@/models/sha256';
 import type { DownloadSourceProvider, ModelFileEntry } from '@/models/types';
 import { isStorageError } from '@/background/storage/storage-errors';
 
-import { ZSTD_OUTPUT_LIMIT_MESSAGE, ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
-import type { ZstdDecoder } from './zstd-decoder';
+import { ZSTD_OUTPUT_LIMIT_MESSAGE, ZSTD_PUSH_CHUNK_BYTES } from './zstd/zstd-decode-protocol';
+import type { ZstdDecoder } from './zstd/zstd-decoder';
 
 export const DEFAULT_STAGING_CHUNK_BYTES = 4 * 1024 * 1024;
 

@@ -65,8 +65,6 @@ export function isZstdDecodeWorkerResponse(value: unknown): value is ZstdDecodeW
 export const ZSTD_OUTPUT_LIMIT_MESSAGE =
 	'Decoded output exceeds the decoded-size limit of this stream.';
 
-// Runtime messaging JSON-serializes messages, so binary chunks travel as
-// base64 strings across the decode relay boundary.
 export function encodeBase64(bytes: Uint8Array): string {
 	let binary = '';
 

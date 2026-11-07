@@ -40,6 +40,10 @@ export default defineConfig([
 		extends: [tseslint.configs.recommended],
 		rules: {
 			'no-undef': 'off',
+			// Isolating empty catch blocks are an intentional pattern (transport event
+			// delivery, best-effort cleanup guards); comments there would only restate
+			// the documented contract.
+			'no-empty': ['error', { allowEmptyCatch: true }],
 		},
 	},
 

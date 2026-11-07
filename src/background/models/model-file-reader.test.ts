@@ -1,6 +1,6 @@
 import type { ModelFileRole } from '@/engine/protocol';
 import type { StagedFileSpec } from './model-repository';
-import type { ModelDownloadOperation } from '@/background/operations/operation.types';
+import type { ModelDownloadOperation } from '@/background/operations/operation.repository';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -8,7 +8,7 @@ import { createModelFileReader } from './model-file-reader';
 import { createModelRepository } from './model-repository';
 import type { ModelRepository } from './model-repository';
 import { createOperationRepository } from '@/background/operations/operation.repository';
-import { openDatabase } from '@/background/storage/idb';
+import { openDatabase } from '@/background/storage/model-database';
 import {
 	MODEL_DB_NAME,
 	MODEL_DB_VERSION,

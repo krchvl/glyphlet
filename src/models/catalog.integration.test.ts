@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import catalogJson from './catalog.json';
-import { createModelCatalog } from './index';
+import { createModelCatalog } from './catalog';
 
 // Every file role of the pinned test models must match its catalog entry — the test
 // proves the bundled catalog describes the real artifacts, not just the weights.

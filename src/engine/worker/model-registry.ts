@@ -1,4 +1,4 @@
-import { createWorkerError } from '@/engine/errors';
+import { createWorkerError } from '@/engine/protocol';
 import { MODEL_FILE_ALIGNMENTS } from '@/engine/protocol';
 import type { WorkerModelLoadPayload } from '@/engine/protocol';
 import { createModelConfigString } from './bergamot-module';
@@ -127,8 +127,7 @@ export class ModelRegistry {
 
 			return { modelId: payload.modelId, reused: false };
 		} catch (error) {
-			// Best-effort rollback: release every allocated resource even when a previous
-			// delete() failed, and keep the original load error as the primary cause.
+			// Keep the original load error as the primary cause.
 			const cleanupFailures: string[] = [];
 
 			try {
@@ -235,9 +234,6 @@ export class ModelRegistry {
 		}
 	}
 
-	// Releases every resource best-effort. The registry entry is removed only after a fully
-	// successful pass; a failed release keeps the entry so a later unload or disposeAll can
-	// retry the resources that are still unreleased.
 	#release(loaded: LoadedModel): void {
 		const failures: string[] = [];
 

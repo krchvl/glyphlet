@@ -4,7 +4,7 @@ import { createProtocolError } from '@/shared/messaging';
 import type { TranslationRestoreResult } from '@/shared/messaging';
 import { createTransport, TransportDeliveryError } from '@/shared/transport';
 import type { DeliveryFailureKind, TransportChannel } from '@/shared/transport';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 
 import { createContentController } from './content-controller';
 

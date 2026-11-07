@@ -1,5 +1,6 @@
-import { createWorkerError, isProtocolError } from '@/engine/errors';
-import type { ProtocolError } from '@/shared/messaging/errors';
+import { createWorkerError } from '@/engine/protocol';
+import { isProtocolError } from '@/shared/messaging/protocol';
+import type { ProtocolError } from '@/shared/messaging/protocol';
 import type {
 	ResolvedWorkerEngineConfig,
 	WorkerProgressEvent,

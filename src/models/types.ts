@@ -74,9 +74,6 @@ export type ModelCatalog = {
 	models: readonly ModelCatalogEntry[];
 };
 
-// The manifest hashed into `revision`: exactly the metadata that changes how the runtime
-// interprets the model. Upstream publication metadata, URLs, and encoding are excluded
-// because they change neither the installed bytes nor their interpretation.
 export type ModelRevisionManifest = {
 	id: string;
 	sourceLanguage: string;
@@ -96,8 +93,6 @@ export function buildRevisionManifest(entry: {
 	gemmPrecision: GemmPrecision;
 	files: readonly { role: ModelFileRole; sha256: string }[];
 }): ModelRevisionManifest {
-	// Hashed input must not depend on the locale environment, so the fixed role set is
-	// ordered by Unicode code units.
 	const files = [...entry.files].sort((left, right) =>
 		left.role < right.role ? -1 : left.role > right.role ? 1 : 0,
 	);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createBackgroundEngineHost } from './background-engine-host';
+import { createBackgroundEngineHost } from './engine-host-adapter';
 import type { WorkerOutboundMessage } from '@/engine/protocol';
 
 function flushAsync(): Promise<void> {

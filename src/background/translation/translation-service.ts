@@ -1,5 +1,5 @@
 import type { RouteCandidate } from '@/models/route-planner';
-import type { ModelCatalogApi } from '@/models';
+import type { ModelCatalogApi } from '@/models/catalog';
 import { normalizeLanguageTag } from '@/models/language';
 import type { ModelManager } from '@/background/models/model-manager';
 import type {
@@ -7,8 +7,8 @@ import type {
 	ModelUsageLease,
 } from '@/background/models/model-usage-coordinator';
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
-import type { ProtocolError } from '@/shared/messaging/errors';
-import { createProtocolError } from '@/shared/messaging/errors';
+import type { ProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
 	TranslationCancelPayload,
 	TranslationCancelReason,

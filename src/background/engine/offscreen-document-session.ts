@@ -1,5 +1,5 @@
-import { createProtocolError } from '@/shared/messaging/errors';
-import { createRequestCancelledError } from '@/shared/transport/errors';
+import { createProtocolError } from '@/shared/messaging/protocol';
+import { createRequestCancelledError } from '@/shared/transport';
 
 export type OffscreenDocumentApi = {
 	createDocument: (params: {
@@ -182,8 +182,6 @@ export function createOffscreenDocumentSession(
 				justification: OFFSCREEN_DOCUMENT_JUSTIFICATION,
 			});
 		} catch (error) {
-			// A concurrent creator may win the race; only a successful re-discovery
-			// proves that the document exists.
 			if (await locateExistingContext()) {
 				return;
 			}

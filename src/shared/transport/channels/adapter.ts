@@ -1,7 +1,7 @@
-import { TransportDeliveryError } from '../errors';
+import { TransportDeliveryError } from '../transport';
 import { normalizeMessageSender } from '../sender';
 import type { RequestSender } from '../sender';
-import type { DeliveryFailureKind, MessagingAdapterId, TransportChannel } from '../types';
+import type { DeliveryFailureKind, MessagingAdapterId, TransportChannel } from '../transport';
 
 export type MessagingAdapter = {
 	readonly id: MessagingAdapterId;
@@ -17,10 +17,6 @@ export type RawRuntimeListener = (
 ) => boolean | void;
 
 export type AdapterChannelOptions = {
-	// The browser-provided sender is unforgeable; private channels can use it to
-	// accept only known senders. Untrusted messages are not forwarded and stay
-	// unanswered, which the sender observes as a missing response. The predicate
-	// receives the normalized sender extracted from the raw runtime metadata.
 	isTrustedSender?: (sender: RequestSender | undefined) => boolean;
 };
 
@@ -61,10 +57,7 @@ export function createAdapterChannel(
 
 				try {
 					willRespond = listener(rawMessage, sender, respond) === true;
-				} catch {
-					// A failing listener must not claim the response channel: the sender
-					// observes the missing response instead of a hanging request.
-				}
+				} catch {}
 
 				return willRespond || responded;
 			};
@@ -87,6 +80,17 @@ export function matchDeliveryFailureKind(
 	}
 
 	return 'unknown';
+}
+
+// Wraps a channel for send-only use: responses arrive through the send promise,
+// and no message listener is registered. Background senders (the engine host
+// adapter, the offscreen zstd decoder host) use this to coexist with the
+// MessageRouter's listener on the same runtime events.
+export function createSendOnlyChannel(channel: TransportChannel): TransportChannel {
+	return {
+		send: (message) => channel.send(message),
+		onMessage: () => () => {},
+	};
 }
 
 function describeErrorCause(cause: unknown): string {

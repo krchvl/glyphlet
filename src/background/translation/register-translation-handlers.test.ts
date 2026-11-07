@@ -4,7 +4,7 @@ import { createTranslationHandlerRegistration } from './register-translation-han
 import type { TranslationService } from './translation-service';
 import { createBackgroundController } from '@/background/background-controller';
 import { allowAnySender } from '@/background/sender-policy';
-import { createMemoryBus } from '@/shared/transport/channels/memory';
+import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import type { SenderPolicyMap } from '@/shared/transport';
 import { createProtocolError } from '@/shared/messaging';

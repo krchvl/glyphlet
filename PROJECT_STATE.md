@@ -1,6 +1,6 @@
 # Project State
 
-> Last updated: 2026-11-07 (Issue #57: sender metadata propagation and per-request sender authorization)
+> Last updated: 2026-11-07 (Issue #69: source structure consolidation, removal of comments duplicating documentation; the resulting module map is documented in `docs/architecture.md` §17)
 > Status: Based on established project context. Implementation status must be verified against the current repository.
 
 ## 1. Project Overview

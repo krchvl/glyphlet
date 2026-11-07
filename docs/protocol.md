@@ -978,7 +978,7 @@ ModelManager returns the current state from OperationRepository, reconciled with
 
 ### 11.6. Operation State Transitions and Staging Guards
 
-The documented contracts define the operation statuses but not a transition graph. The graph below is an implementation decision, enforced by OperationRepository and mirrored in `src/background/operations/operation.types.ts`:
+The documented contracts define the operation statuses but not a transition graph. The graph below is an implementation decision, enforced by OperationRepository and mirrored in `src/background/operations/operation.repository.ts`:
 
 | Current status | Allowed transitions |
 |---|---|
@@ -1051,27 +1051,21 @@ src/
     messaging/
       protocol.ts
       messages.ts
-      events.ts
-      errors.ts
       schemas.ts
       index.ts
 
   background/
     operations/
       operation.repository.ts
-      operation.types.ts
 ```
 
 | File | Responsibility |
 |---|---|
-| `protocol.ts` | Common envelopes, request and response types. |
-| `messages.ts` | Request payloads and response data contracts. |
-| `events.ts` | Event types and payloads. |
-| `errors.ts` | Error codes and error representation. |
+| `protocol.ts` | Common envelopes, request and response types, error codes and error representation. |
+| `messages.ts` | Request payloads, response data contracts, and event types and payloads. |
 | `schemas.ts` | Runtime message validation schemas. |
 | `index.ts` | Public module exports. |
-| `operation.repository.ts` | Internal operation persistence interface and implementation. |
-| `operation.types.ts` | Internal operation record types. |
+| `operation.repository.ts` | Internal operation record types and persistence. |
 
 OperationRepository must not be exported as part of the public messaging API.
 

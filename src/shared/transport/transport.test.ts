@@ -8,10 +8,10 @@ import type {
 	ModelDownloadProgressEvent,
 } from '@/shared/messaging';
 
-import { createMemoryBus, createMemoryChannelPair } from './channels/memory';
-import { TransportDeliveryError } from './errors';
+import { createMemoryBus, createMemoryChannelPair } from './testing';
+import { TransportDeliveryError } from './transport';
 import { createTransport } from './transport';
-import type { TransportChannel, TransportChannelListener } from './types';
+import type { TransportChannel, TransportChannelListener } from './transport';
 
 function createResponse(requestId: string, data: unknown): unknown {
 	return {

@@ -1,4 +1,6 @@
-import type { EngineHost } from '@/engine/host/engine-host';
+import { createEngineHost } from '@/engine/host/engine-host';
+import type { EngineHost, EngineHostOptions } from '@/engine/host/engine-host';
+import { createModelFileReader } from '@/background/models/model-file-reader';
 import type { TransportChannel } from '@/shared/transport';
 import type {
 	EngineCancelTranslationPayload,
@@ -40,8 +42,6 @@ export type EngineHostAdapterOptions = {
 	offscreenApi?: OffscreenDocumentApi;
 	discovery?: Partial<EngineContextDiscovery>;
 	contextUrl?: string;
-	// Shared Offscreen Document lifetime: lets the engine adapter and the model
-	// decode relay own one document without closing it out from under each other.
 	session?: OffscreenDocumentSession;
 };
 
@@ -56,5 +56,17 @@ export function createEngineHostAdapter(options: EngineHostAdapterOptions): Engi
 		offscreenApi: options.offscreenApi,
 		discovery: options.discovery,
 		contextUrl: options.contextUrl,
+	});
+}
+
+export type BackgroundEngineHostOptions = {
+	workerFactory: () => Worker;
+	readModelFiles?: EngineHostOptions['readModelFiles'];
+};
+
+export function createBackgroundEngineHost(options: BackgroundEngineHostOptions): EngineHost {
+	return createEngineHost({
+		workerFactory: options.workerFactory,
+		readModelFiles: options.readModelFiles ?? createModelFileReader(),
 	});
 }

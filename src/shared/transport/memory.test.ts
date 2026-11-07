@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createMemoryBus } from './memory';
+import { createMemoryBus } from './testing';
 
 describe('createMemoryBus', () => {
 	it('delivers the sending connection sender to other connections', async () => {

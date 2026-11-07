@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { openDatabase } from './idb';
-import { MODEL_DB_VERSION } from './model-database';
+import { openDatabase, MODEL_DB_VERSION } from './model-database';
 import { isStorageError } from './storage-errors';
 
 function openRaw(name: string, version: number): Promise<IDBDatabase> {

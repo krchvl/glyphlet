@@ -6,9 +6,9 @@ import {
 	DECODE_FIXTURE_DECODED_BYTES,
 	DECODE_FIXTURE_SHA256,
 	readDecodeFixture,
-} from './testing';
-import { ZSTD_PUSH_CHUNK_BYTES } from './zstd-decode-protocol';
-import type { ZstdDecoder } from './zstd-decoder';
+} from './zstd/testing';
+import { ZSTD_PUSH_CHUNK_BYTES } from './zstd/zstd-decode-protocol';
+import type { ZstdDecoder } from './zstd/zstd-decoder';
 import type { DownloadSource, ModelFileEntry } from '@/models/types';
 import { sha256Hex } from '@/models/sha256';
 
