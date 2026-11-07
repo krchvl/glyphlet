@@ -211,4 +211,108 @@ describe.skipIf(!artifactsAvailable)('EngineHost integration with the pinned eng
 		},
 		120_000,
 	);
+
+	it.skipIf(!testModelAvailable)(
+		'recovers with a fresh worker when corrupted model resources abort the runtime',
+		async () => {
+			const repoRoot = process.cwd();
+			const [glueSource, wasmBinary, modelBinary, vocabBinary, lexBinary] = await Promise.all([
+				readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
+				readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.model)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.vocab)),
+				readFile(join(repoRoot, TEST_MODEL_FILES.lex)),
+			]);
+
+			const toArrayBuffer = (buffer: Buffer) =>
+				buffer.buffer.slice(
+					buffer.byteOffset,
+					buffer.byteOffset + buffer.byteLength,
+				) as ArrayBuffer;
+
+			// The pinned build reports invalid model resources through a native abort instead of
+			// a catchable exception, so a corrupted file must surface as the documented fatal
+			// worker failure (bergamot.md §15.4) and not as a per-request load error. Zeroing the
+			// shortlist header triggers a deterministic construction-time abort.
+			const corruptedLexBinary = Buffer.from(lexBinary);
+			corruptedLexBinary.fill(0, 0, 16);
+
+			let deliverCorruptedLex = true;
+
+			const runtimeDeps: Partial<EngineRuntimeDeps> = {
+				loadGlue: async () => {
+					const factory = new Function(`${glueSource}\n;return loadBergamot;`)();
+					return (config) => factory(config);
+				},
+				fetchWasmBinary: async () => toArrayBuffer(wasmBinary),
+				getArtifactBaseUrl: () => '',
+				webAssembly: globalThis.WebAssembly,
+			};
+
+			let deliverToActiveWorker: ((message: WorkerOutboundMessage) => void) | null = null;
+
+			const host = createEngineHost({
+				workerFactory: () => {
+					const worker = createInProcessWorker(runtimeDeps, (message) =>
+						deliverToActiveWorker?.(message),
+					);
+
+					deliverToActiveWorker = (message) => {
+						worker.onmessage?.({ data: message } as unknown as MessageEvent<WorkerOutboundMessage>);
+					};
+
+					return worker;
+				},
+				readModelFiles: async () => [
+					{ role: 'model', data: toArrayBuffer(modelBinary) },
+					{ role: 'vocab', data: toArrayBuffer(vocabBinary) },
+					{
+						role: 'lex',
+						data: toArrayBuffer(deliverCorruptedLex ? corruptedLexBinary : lexBinary),
+					},
+				],
+				timeouts: { init: 60_000, loadModel: 60_000, translate: 60_000 },
+			});
+
+			await host.initialize();
+
+			await expect(
+				host.loadModel({
+					modelId: 'en-es',
+					revision: 'test-fixture',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			).rejects.toMatchObject({ code: 'ENGINE_NOT_READY' });
+
+			expect(host.getStatus()).toEqual({ status: 'error', loadedModelIds: [] });
+
+			deliverCorruptedLex = false;
+
+			await expect(host.initialize()).resolves.toEqual({ initialized: true, loadedModelIds: [] });
+			expect(host.getStatus()).toEqual({ status: 'ready', loadedModelIds: [] });
+
+			await expect(
+				host.loadModel({
+					modelId: 'en-es',
+					revision: 'test-fixture',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			).resolves.toEqual({ modelId: 'en-es', reused: false });
+
+			const result = await host.translate(
+				{ modelIds: ['en-es'], segments: ['Hello, world!'] },
+				{ requestId: 'host-corrupt-recovery-1' },
+			);
+
+			expect(result.segments).toHaveLength(1);
+			expect(result.segments[0]!.text).toBe('¡Hola, mundo!');
+
+			await expect(host.dispose({ reason: 'shutdown' })).resolves.toEqual({ disposed: true });
+
+			await host.destroy();
+		},
+		120_000,
+	);
 });
