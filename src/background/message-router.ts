@@ -1,6 +1,6 @@
 import type { EventType, EventPayload, RequestType } from '@/shared/messaging';
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
-import type { RequestHandler, TransportChannel } from '@/shared/transport';
+import type { RequestHandler, SenderPolicyMap, TransportChannel } from '@/shared/transport';
 
 export type MessageRouter = {
 	registerHandler: <T extends RequestType>(type: T, handler: RequestHandler<T>) => () => void;
@@ -10,10 +10,13 @@ export type MessageRouter = {
 
 export type MessageRouterOptions = {
 	channel?: TransportChannel;
+	senderPolicy: SenderPolicyMap;
 };
 
-export function createMessageRouter(options: MessageRouterOptions = {}): MessageRouter {
-	const transport = createTransport(options.channel ?? createRuntimeChannel());
+export function createMessageRouter(options: MessageRouterOptions): MessageRouter {
+	const transport = createTransport(options.channel ?? createRuntimeChannel(), {
+		senderPolicy: options.senderPolicy,
+	});
 	let destroyed = false;
 
 	function registerHandler<T extends RequestType>(type: T, handler: RequestHandler<T>): () => void {

@@ -3,9 +3,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { createModelHandlerRegistration } from './register-model-handlers';
 import type { ModelManager } from './model-manager';
 import { createBackgroundController } from '@/background/background-controller';
+import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { createMemoryBus } from '@/shared/transport/channels/memory';
 import { createTransport } from '@/shared/transport';
+import type { RequestSender } from '@/shared/transport';
 import { createProtocolError } from '@/shared/messaging';
+
+function internalTestSender(): RequestSender {
+	const extensionOrigin = new URL(browser.runtime.getURL('/offscreen.html')).origin;
+
+	return {
+		extensionId: browser.runtime.id,
+		url: `${extensionOrigin}/background.js`,
+	};
+}
 
 function createFakeManager(): ModelManager {
 	return {
@@ -33,10 +44,11 @@ function createConnectedClient(manager: ModelManager) {
 	const controller = createBackgroundController({
 		channel: bus.connect(),
 		registerHandlers: createModelHandlerRegistration(manager),
+		senderPolicy: createBackgroundSenderPolicy(),
 	});
 	controller.start();
 
-	const client = createTransport(bus.connect());
+	const client = createTransport(bus.connect({ sender: internalTestSender() }));
 
 	return { controller, client };
 }

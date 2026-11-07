@@ -2,10 +2,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTransport } from '@/shared/transport';
 import { createMemoryBus } from '@/shared/transport/channels/memory';
 import { createBackgroundController } from '@/background/background-controller';
+import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { createEngineHandlerRegistration } from './register-engine-handlers';
 import type { EngineHostAdapter } from './engine-host-adapter';
 import { createProtocolError } from '@/shared/messaging/errors';
 import type { EngineStatusResult } from '@/shared/messaging/messages';
+import type { RequestSender } from '@/shared/transport';
+
+function internalTestSender(): RequestSender {
+	const extensionOrigin = new URL(browser.runtime.getURL('/offscreen.html')).origin;
+
+	return {
+		extensionId: browser.runtime.id,
+		url: `${extensionOrigin}/background.js`,
+	};
+}
 
 function createFakeAdapter(): EngineHostAdapter {
 	return {
@@ -33,10 +44,11 @@ function createConnectedClient(adapter: EngineHostAdapter) {
 	const controller = createBackgroundController({
 		channel: bus.connect(),
 		registerHandlers: createEngineHandlerRegistration(adapter),
+		senderPolicy: createBackgroundSenderPolicy(),
 	});
 	controller.start();
 
-	const client = createTransport(bus.connect());
+	const client = createTransport(bus.connect({ sender: internalTestSender() }));
 
 	return { controller, client };
 }
@@ -95,6 +107,7 @@ describe('createEngineHandlerRegistration', () => {
 		const controller = createBackgroundController({
 			channel: bus.connect(),
 			registerHandlers: createEngineHandlerRegistration(adapter),
+			senderPolicy: createBackgroundSenderPolicy(),
 			onDestroy: () => {
 				destroyCalls += 1;
 				return destroyGate;
@@ -123,6 +136,7 @@ describe('createEngineHandlerRegistration', () => {
 	it('does not invoke onDestroy when the controller was never started', async () => {
 		let destroyCalls = 0;
 		const controller = createBackgroundController({
+			senderPolicy: createBackgroundSenderPolicy(),
 			onDestroy: () => {
 				destroyCalls += 1;
 			},
@@ -145,6 +159,7 @@ describe('createEngineHandlerRegistration', () => {
 
 		const controller = createBackgroundController({
 			channel: createMemoryBus().connect(),
+			senderPolicy: createBackgroundSenderPolicy(),
 			onDestroy: () => {
 				destroyCalls += 1;
 				return destroyGate;
@@ -170,6 +185,7 @@ describe('createEngineHandlerRegistration', () => {
 		let destroyCalls = 0;
 		const controller = createBackgroundController({
 			channel: createMemoryBus().connect(),
+			senderPolicy: createBackgroundSenderPolicy(),
 			onDestroy: () => {
 				destroyCalls += 1;
 			},

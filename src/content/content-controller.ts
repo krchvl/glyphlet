@@ -47,7 +47,6 @@ const DEFAULT_RETRY_POLICY: DeliveryRetryPolicy = {
 const DEFAULT_RETRYABLE_REQUEST_TYPES: ReadonlySet<RequestType> = new Set<RequestType>([
 	'model.check',
 	'model.operation.status',
-	'engine.status',
 ]);
 
 export function createContentController(options: ContentControllerOptions = {}): ContentController {

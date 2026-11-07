@@ -1,4 +1,4 @@
-import type { TransportChannel } from '@/shared/transport';
+import type { SenderPolicyMap, TransportChannel } from '@/shared/transport';
 
 import { createMessageRouter } from './message-router';
 import type { MessageRouter } from './message-router';
@@ -12,10 +12,13 @@ export type BackgroundControllerOptions = {
 	channel?: TransportChannel;
 	registerHandlers?: (router: MessageRouter) => void;
 	onDestroy?: () => void | Promise<void>;
+	// The background router must never exist without a sender policy: a request
+	// type without an explicit allowlist entry stays unreachable (fail-closed).
+	senderPolicy: SenderPolicyMap;
 };
 
 export function createBackgroundController(
-	options: BackgroundControllerOptions = {},
+	options: BackgroundControllerOptions,
 ): BackgroundController {
 	let router: MessageRouter | null = null;
 	let destroyPromise: Promise<void> | null = null;
@@ -27,7 +30,10 @@ export function createBackgroundController(
 
 		destroyPromise = null;
 
-		const nextRouter = createMessageRouter({ channel: options.channel });
+		const nextRouter = createMessageRouter({
+			channel: options.channel,
+			senderPolicy: options.senderPolicy,
+		});
 		router = nextRouter;
 
 		try {
