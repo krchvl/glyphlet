@@ -1,4 +1,4 @@
-import type { ModelFileRole } from '@/engine/protocol';
+import type { ModelFileRole } from '@/shared/engine-contracts';
 
 export const MODEL_CATALOG_SCHEMA_VERSION = 1;
 

@@ -26,7 +26,9 @@ The controller lifecycle contract:
 
 The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
 
-Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. The engine handlers (`engine.*`, `register-engine-handlers.ts`) and the model handlers (`model.*`, `register-model-handlers.ts`) are registered through this point; TranslationService, SettingsService, and DictionaryService will follow when implemented.
+Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. The engine handlers (`engine.*`, `register-engine-handlers.ts`) and the model handlers (`model.*`, `register-model-handlers.ts`) are registered through this point. The TranslationService (`src/background/translation/translation-service.ts`, issue #47) is implemented together with its handler registration module (`register-translation-handlers.ts`), but the module is deliberately **not wired** here: registration behind the public router waits for sender authorization (§3, issue #57). SettingsService, and DictionaryService will follow when implemented.
+
+The entrypoint additionally wires the shared `ModelUsageCoordinator`: translation acquires leases on the models it uses, and `model.delete` marks the model as deleting, drains the leases and unloads it through a composed EngineHost hook inside the per-model lock (`models.md` §10.1). Model file reading for the engine is composed at the engine contexts: the offscreen document injects `createModelFileReader` directly, and the Firefox background factory composes it through `createBackgroundEngineHost` (`bergamot.md` §15.7).
 
 Domain components that must emit events publish them through the router: `MessageRouter.publish(type, payload)` delegates to `transport.publish` and is rejected with `MessageRouter has been destroyed.` after teardown. Publishing stays best-effort (`transport.md` §4): broadcast events reach extension pages, while content scripts receive download state through `model.operation.status` requests until tab/frame-addressed delivery exists.
 
@@ -40,6 +42,7 @@ Consequences for current and future handlers:
 
 - Handlers must not treat incoming messages as trusted only because they passed protocol validation (`security.md` §3.2).
 - Until sender verification exists, no operations whose access depends on the initiating context (popup, content script, internal context) may be implemented behind the router.
+- The TranslationService follows this rule: its handlers exist and are tested (`register-translation-handlers.ts`) but are not registered, so no context can reach translation through the router yet (issue #57). The internal `engine.loadModel`/`engine.translate`/`engine.unloadModel`/`engine.cancelTranslation` requests are likewise not registered behind the router; they travel only between the background adapter and the trusted-sender-guarded offscreen bridge (`protocol.md` §6.3, `bergamot.md` §15.5).
 
 ## 4. Unknown Messages
 
@@ -53,6 +56,6 @@ Unknown requests are rejected and invalid messages are handled at the transport 
 
 ## 5. Deferred
 
-- Sender metadata propagation and per-sender authorization (`security.md` §3.2).
-- Addressing events to specific tabs and frames (`transport.md` §1).
-- Registration of the remaining domain services (TranslationService, SettingsService, DictionaryService). Operation recovery orchestration arrived with the ModelManager (`protocol.md` §11.3): the manager reconciles unfinished operations during its lazy initialization, before any `model.*` handler is served.
+- Sender metadata propagation and per-sender authorization (`security.md` §3.2). This gates the registration of the translation handlers: the TranslationService and its registration module are implemented (issue #47) but not wired into the router until senders can be authorized.
+- Addressing events to specific tabs and frames (`transport.md` §1). This gates `translation.restore` and `translation.progress` publishing: without tab/frame addressing the restore request cannot be routed and progress events would broadcast to every context.
+- Registration of the remaining domain services (SettingsService, DictionaryService). Operation recovery orchestration arrived with the ModelManager (`protocol.md` §11.3): the manager reconciles unfinished operations during its lazy initialization, before any `model.*` handler is served.

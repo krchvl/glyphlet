@@ -216,7 +216,7 @@ The expected workflow is:
 
 A model that is already loaded and operational should be reused rather than loaded into WASM memory again.
 
-Model loading and unloading are dedicated EngineHost operations (§15.8) introduced with the model management layer; they are not part of `engine.initialize` (`protocol.md` §6.3).
+Model loading and unloading are dedicated EngineHost operations (§15.7); they are not part of `engine.initialize` (`protocol.md` §6.3).
 
 ### 5.2. File Preparation
 
@@ -825,8 +825,9 @@ Final states:
 | init send failure | `error` |
 | worker failure during init | `error` |
 | init timeout | `error` |
+| worker failure with pending requests (any state except destroyed) | `error` |
 | dispose send failure | forced terminate, `uninitialized` |
-| worker failure during dispose | forced terminate, `uninitialized` |
+| worker failure during dispose | `error`, then the dispose resolves its forced termination as `uninitialized` |
 | graceful dispose timeout | forced terminate, `uninitialized` |
 | successful dispose | `uninitialized` |
 
@@ -867,8 +868,9 @@ EngineHost through the background router until per-command sender authorization 
 #57).
 
 Adapter `destroy()` aborts in-flight operations — including a context preparation that is still
-waiting for discovery — stops queued operations, and closes the adapter transport, so no document
-creation or engine request happens after destroy. Every discovery call (initial, dispose, and
+waiting for discovery — stops queued operations, closes the adapter transport, and releases the
+adapter's own session lease: the document closes only when no other subsystem (the model decode
+relay) still holds it. Every discovery call (initial, dispose, and
 the repeated status check after a retryable delivery failure) runs under the remaining budget of
 its operation.
 
@@ -881,7 +883,50 @@ Adapter teardown disposes the local EngineHost with the `shutdown` reason and th
 
 ### 15.7. Model Operations
 
-Model loading and unloading are future dedicated EngineHost operations delivered by the model
-management layer (issues #44–46); `engine.initialize` only establishes the runtime. EngineHost
+Model loading and unloading are dedicated EngineHost operations (`loadModel`, `unloadModel`,
+`translate`, `cancelTranslation`); `engine.initialize` only establishes the runtime. EngineHost
 remains the only component that talks to the Worker, and ModelManager must not receive a direct
 Worker reference (`protocol.md` §6.3). The idle unload timer (§10.2) is not implemented yet.
+
+Model loading rules (issue #47):
+
+- EngineHost tracks loaded models as `Map<modelId, revision>`. A load of the identical revision
+  is answered with `{ reused: true }` without reading files or touching the Worker. A load of a
+  different revision reads and size-checks the new files first, registers the new entry only
+  after a successful load, and keeps the entry absent on failure so a retry never produces a
+  phantom reuse of the old revision.
+- Loads of one model are single-flight: a per-model lock spans the file read and the worker
+  exchange, and the tracking is re-checked under it, so concurrent callers of the same revision
+  wait for and reuse the completed load (`reused: true`) instead of racing it with an unload
+  that the Worker would refuse with `RESOURCE_UNAVAILABLE` while a translation uses the model.
+- Host and Worker registries cannot desync in a way that leaks models or blocks revision
+  updates. A mutating load whose host-side deadline expires keeps running in the Worker, so the
+  host records the request and reconciles its tracking from a late response: a late success
+  registers the model, a late failure leaves it absent. `unloadModel` always consults the Worker
+  instead of short-circuiting on the host-side map, and every load that does not reuse the
+  identical revision unloads the `modelId` from the Worker first (the Worker serializes this
+  after any in-flight load, and an unknown model answers `unloaded: false`).
+- Model files are read inside the engine context by a reader injected into `EngineHostOptions`
+  (`createModelFileReader`): the offscreen document (Chrome) and the background event page
+  (Firefox) both read the shared IndexedDB directly. Model bytes never cross runtime messaging,
+  which JSON-serializes payloads (`protocol.md` §6.4). The reader enforces the per-file
+  (`MAX_MODEL_FILE_BYTES`) and total (`MAX_MODEL_TOTAL_FILES_BYTES`) size caps before converting
+  `Blob`s to `ArrayBuffer`s, and maps a read-time verification failure to
+  `MODEL_VERIFICATION_FAILED` after marking the installation corrupted (§8.4).
+- The host re-checks the caps, applies the per-role alignments from the shared engine contracts,
+  and posts the Worker `loadModel` with the file buffers as transferables. Ownership of the
+  buffers moves to the Worker; callers must treat them as consumed (§14.3).
+- `translate` forwards to the Worker queue under a caller-supplied requestId so
+  `translation.cancel` correlates 1:1 with the worker-side request; `cancelTranslation` sends the
+  Worker `cancel` under its own fresh requestId with the target id in the payload. Both reject
+  with `ENGINE_NOT_READY` when the engine is not initialized and `ENGINE_DISPOSED` after destroy.
+- The loaded-model set is cleared on worker failure, dispose, destroy and fresh-worker
+  re-initialization (§8.3), which keeps `engine.status.loadedModelIds` truthful. Status-change
+  events still fire on state transitions only; a model-set change alone does not emit an event
+  yet.
+- Delivery failures of the new host-level sends are reported as `MODEL_LOAD_FAILED` (loadModel)
+  and `ENGINE_NOT_READY` (unload, translate, cancel).
+
+A worker failure during any pending operation transitions the host to `error` unconditionally
+(§15.4), so recovery always starts a fresh worker instead of short-circuiting on a stale
+`ready` state.

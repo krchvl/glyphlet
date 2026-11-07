@@ -288,7 +288,11 @@ type TranslationResult = {
 };
 ```
 
-If `route` is omitted, Background resolves an appropriate translation route.
+If `route` is omitted, Background resolves an appropriate translation route. A supplied `route` is never trusted as-is: it must exactly match a supported direct route resolved from the catalog for the normalized language pair (languages sequence and `modelIds` order), otherwise the request fails with `INVALID_PAYLOAD`.
+
+If the language pair is only routable via pivoting while the Worker accepts a single model (issues #44–46, pivot execution deferred to issue #60), the request fails with `UNSUPPORTED_ROUTE`. When a direct route exists but its models are not installed, the request fails with `MODEL_NOT_FOUND` listing the models and their statuses; Background does not start downloads implicitly (models.md §6.2).
+
+Implementation status (issue #47): the TranslationService and its handlers are implemented, but the handlers are not yet registered behind the background router — registration waits for sender authorization (issue #57) per background.md §3. `translation.restore` additionally waits for Background→Content delivery with tab/frame addressing (background.md §5).
 
 Translation operations must not modify webpage DOM directly. DOM updates remain the responsibility of the Content Script.
 
@@ -317,7 +321,7 @@ type TranslationCancelResult = {
 
 The cancellation request's `requestId` identifies the cancellation request itself. `targetRequestId` identifies the original translation request.
 
-Cancellation is best-effort: the translation may already have completed when the cancellation request is processed.
+Cancellation is best-effort: the translation may already have completed when the cancellation request is processed. The TranslationService registry is authoritative for the response: an active operation is marked cancelled (and, while the request is at the Worker, the cancellation is delegated to the Worker), a recently cancelled request id answers `{ cancelled: true }` for a bounded retention window so a retry after a lost response stays stable, and anything else answers `{ cancelled: false }`. A cancel that raced ahead of the translate delivery is re-applied after the request was handed to the engine, and a translation that completes despite a recorded cancellation is discarded as stale.
 
 #### `translation.restore`
 
@@ -543,6 +547,49 @@ type EngineStatusResult = {
 
 EngineHost is responsible for managing the engine lifecycle. The Bergamot Worker must not independently manage application-level engine state.
 
+#### `engine.loadModel`, `engine.unloadModel`, `engine.translate`, `engine.cancelTranslation`
+
+Internal model and translation operations introduced with the EngineHost model operations (issue
+#47, bergamot.md §15.7). Like the zstd relay below, they are infrastructure between
+extension-internal contexts — the background adapter reaches the offscreen-hosted EngineHost
+with them on Chrome; they are not registered behind the background router and no product surface
+calls them directly.
+
+Payloads stay byte-free: `engine.loadModel` carries only the model identity, and the engine
+context reads the model files itself from the shared IndexedDB (bergamot.md §5.1), because
+runtime messaging JSON-serializes payloads.
+
+```ts
+type EngineLoadModelPayload = {
+  modelId: string;
+  revision: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+};
+type EngineLoadModelResult = { modelId: string; reused: boolean };
+
+type EngineUnloadModelPayload = { modelId: string };
+type EngineUnloadModelResult = { unloaded: boolean };
+
+type EngineTranslatePayload = {
+  modelIds: string[];   // one or two; the worker rejects pivot execution today
+  segments: string[];
+  options?: { html?: boolean; alignment?: boolean };
+};
+type EngineTranslateResult = {
+  segments: Array<{ index: number; text: string; sentences: Array<{ source: SentenceRange; target: SentenceRange }> }>;
+};
+
+type EngineCancelTranslationPayload = { targetRequestId: string; reason?: TranslationCancelReason };
+type EngineCancelTranslationResult = { cancelled: boolean };
+```
+
+`engine.translate` is sent with the originating `translation.start` `requestId` as the envelope
+`requestId` (transport send option), so `engine.cancelTranslation` — whose own envelope carries a
+fresh `requestId` and the target id in its payload — correlates 1:1 with the worker-side
+translation. `engine.translate` is never retried after a delivery failure (non-idempotent);
+the other three are safe to retry.
+
 ### 6.4. Internal Zstd Decode Relay
 
 Chrome MV3 service workers cannot construct Web Workers, so the model decode worker runs in the Offscreen Document and the service worker relays decoding through two internal requests. They are infrastructure between extension-internal contexts, not part of the user-facing protocol: the Offscreen bridge accepts them only from trusted extension senders, and no product surface depends on them.
@@ -704,6 +751,7 @@ type ErrorCode =
   | "MODEL_VERIFICATION_FAILED"
   | "MODEL_LOAD_FAILED"
   | "UNSUPPORTED_LANGUAGE_PAIR"
+  | "UNSUPPORTED_ROUTE"
   | "TRANSLATION_FAILED"
   | "UNSUPPORTED_RUNTIME"
   | "QUEUE_FULL"
@@ -716,6 +764,10 @@ type ErrorCode =
 pinned engine build. `QUEUE_FULL` reports a translation request rejected because the worker's
 pending request queue has reached its configured capacity. `RESOURCE_UNAVAILABLE` additionally
 reports a rejected model unload while the model is still referenced by active or queued work.
+`UNSUPPORTED_ROUTE` reports a language pair that the catalog knows only through pivot routes
+while the runtime cannot execute pivoting (issues #44–46, pivot execution deferred to issue
+#60); it is distinct from `UNSUPPORTED_LANGUAGE_PAIR`, which reports a pair with no catalog
+route at all.
 
 ### 8.2. Error Propagation
 
@@ -807,14 +859,20 @@ Initial recommended defaults:
 | Engine status request | 5 seconds |
 | Operation status request | 5 seconds |
 | Engine initialization | 60 seconds |
-| Translation | 30 seconds |
+| Translation (whole pipeline) | 300 seconds |
 | Model download | No fixed overall timeout |
 | Model deletion | 10 seconds |
 | Cancellation request | 5 seconds |
+| Engine model load (read + load) | 120 seconds |
+| Engine model unload | 15 seconds |
+| Engine translate (background-internal) | 60 seconds |
+| Engine translation cancel (background-internal) | 5 seconds |
 | Zstd decode push | 10 seconds |
 | Zstd decode close | 5 seconds |
 
 These values are initial implementation defaults, not protocol guarantees. They should be adjusted based on testing and profiling.
+
+The translation budget is a single cap over the whole sequential pipeline — engine initialization, model reading and loading, and the translation itself — so that a cold start does not time out mid-pipeline. It exceeds the sum of the internal engine budgets (60 + 120 + 60 seconds); a pipeline stage that fails still surfaces its specific error before the outer cap.
 
 Model downloads must not be limited by a short overall timeout. Progress events and explicit cancellation are used instead.
 

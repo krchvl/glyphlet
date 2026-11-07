@@ -1,11 +1,18 @@
 import type { EngineHost } from '@/engine/host/engine-host';
 import type { TransportChannel } from '@/shared/transport';
 import type {
+	EngineCancelTranslationPayload,
+	EngineCancelTranslationResult,
 	EngineDisposePayload,
 	EngineDisposeResult,
 	EngineInitializeResult,
+	EngineLoadModelPayload,
+	EngineLoadModelResult,
 	EngineStatusResult,
+	EngineUnloadModelPayload,
+	EngineUnloadModelResult,
 } from '@/shared/messaging';
+import type { WorkerTranslatePayload, WorkerTranslateResult } from '@/shared/engine-contracts';
 import type { OffscreenDocumentSession } from './offscreen-document-session';
 import { createInProcessEngineHostAdapter } from './in-process-engine-host-adapter';
 import { createOffscreenEngineHostAdapter } from './offscreen-engine-host-adapter';
@@ -14,6 +21,15 @@ import type { EngineContextDiscovery, OffscreenDocumentApi } from './offscreen-e
 export type EngineHostAdapter = {
 	initialize: () => Promise<EngineInitializeResult>;
 	dispose: (payload: EngineDisposePayload) => Promise<EngineDisposeResult>;
+	loadModel: (payload: EngineLoadModelPayload) => Promise<EngineLoadModelResult>;
+	unloadModel: (payload: EngineUnloadModelPayload) => Promise<EngineUnloadModelResult>;
+	translate: (
+		payload: WorkerTranslatePayload,
+		options?: { requestId?: string },
+	) => Promise<WorkerTranslateResult>;
+	cancelTranslation: (
+		payload: EngineCancelTranslationPayload,
+	) => Promise<EngineCancelTranslationResult>;
 	getStatus: () => Promise<EngineStatusResult>;
 	destroy: () => Promise<void>;
 };

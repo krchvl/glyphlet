@@ -9,12 +9,20 @@ import {
 	TRANSLATION_CANCEL_REASONS,
 } from './messages';
 import type {
+	EngineCancelTranslationPayload,
+	EngineCancelTranslationResult,
 	EngineDisposePayload,
 	EngineDisposeResult,
 	EngineInitializePayload,
 	EngineInitializeResult,
+	EngineLoadModelPayload,
+	EngineLoadModelResult,
 	EngineStatusPayload,
 	EngineStatusResult,
+	EngineTranslatePayload,
+	EngineTranslateResult,
+	EngineUnloadModelPayload,
+	EngineUnloadModelResult,
 	ModelCancelDownloadResult,
 	ModelCheckResult,
 	ModelDeleteResult,
@@ -354,6 +362,122 @@ function validateEngineStatusPayload(value: unknown): Result<EngineStatusPayload
 	}
 
 	return createSuccessResult({});
+}
+
+function validateEngineLoadModelPayload(value: unknown): Result<EngineLoadModelPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.revision)) {
+		return invalidPayload('revision must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		modelId: value.modelId,
+		revision: value.revision,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	});
+}
+
+function validateEngineUnloadModelPayload(value: unknown): Result<EngineUnloadModelPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ modelId: value.modelId });
+}
+
+function validateEngineTranslatePayload(value: unknown): Result<EngineTranslatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (
+		!isNonEmptyStringArray(value.modelIds) ||
+		value.modelIds.length === 0 ||
+		value.modelIds.length > 2
+	) {
+		return invalidPayload('modelIds must contain one or two non-empty strings.');
+	}
+
+	if (!isNonEmptyStringArray(value.segments) || value.segments.length === 0) {
+		return invalidPayload('segments must be a non-empty string array.');
+	}
+
+	if (value.options !== undefined && !isTranslationOptions(value.options)) {
+		return invalidPayload('options may only contain html and alignment booleans.');
+	}
+
+	const payload: EngineTranslatePayload = {
+		modelIds: value.modelIds,
+		segments: value.segments,
+	};
+
+	if (value.options !== undefined) {
+		payload.options = value.options;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function isTranslationOptions(value: unknown): value is EngineTranslatePayload['options'] {
+	if (!isRecord(value)) {
+		return false;
+	}
+
+	if (value.html !== undefined && !isBoolean(value.html)) {
+		return false;
+	}
+
+	if (value.alignment !== undefined && !isBoolean(value.alignment)) {
+		return false;
+	}
+
+	return true;
+}
+
+function validateEngineCancelTranslationPayload(
+	value: unknown,
+): Result<EngineCancelTranslationPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.targetRequestId)) {
+		return invalidPayload('targetRequestId must be a non-empty string.');
+	}
+
+	if (value.reason !== undefined && !isOneOf(value.reason, TRANSLATION_CANCEL_REASONS)) {
+		return invalidPayload('reason must be a known cancellation reason.');
+	}
+
+	const payload: EngineCancelTranslationPayload = {
+		targetRequestId: value.targetRequestId,
+	};
+
+	if (value.reason !== undefined) {
+		payload.reason = value.reason;
+	}
+
+	return createSuccessResult(payload);
 }
 
 function validateTranslationProgressPayload(value: unknown): Result<TranslationProgressEvent> {
@@ -720,6 +844,62 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'engine.status',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.loadModel': {
+			const payload = validateEngineLoadModelPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.loadModel',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.unloadModel': {
+			const payload = validateEngineUnloadModelPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.unloadModel',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.translate': {
+			const payload = validateEngineTranslatePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.translate',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'engine.cancelTranslation': {
+			const payload = validateEngineCancelTranslationPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'engine.cancelTranslation',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
@@ -1099,6 +1279,96 @@ function validateEngineStatusResult(value: unknown): Result<EngineStatusResult> 
 	});
 }
 
+function validateEngineLoadModelResult(value: unknown): Result<EngineLoadModelResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isBoolean(value.reused)) {
+		return invalidPayload('reused must be a boolean.');
+	}
+
+	return createSuccessResult({ modelId: value.modelId, reused: value.reused });
+}
+
+function validateEngineUnloadModelResult(value: unknown): Result<EngineUnloadModelResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.unloaded)) {
+		return invalidPayload('unloaded must be a boolean.');
+	}
+
+	return createSuccessResult({ unloaded: value.unloaded });
+}
+
+function validateEngineTranslateResult(value: unknown): Result<EngineTranslateResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.segments) || !value.segments.every(isTranslatedSegment)) {
+		return invalidPayload('segments must contain translated segments with index correlation.');
+	}
+
+	return createSuccessResult({ segments: value.segments });
+}
+
+function isTranslatedSegment(value: unknown): value is EngineTranslateResult['segments'][number] {
+	if (!isRecord(value)) {
+		return false;
+	}
+
+	if (!isNumber(value.index) || !Number.isSafeInteger(value.index) || value.index < 0) {
+		return false;
+	}
+
+	if (!isString(value.text)) {
+		return false;
+	}
+
+	if (!Array.isArray(value.sentences) || !value.sentences.every(isSentenceRangePair)) {
+		return false;
+	}
+
+	return true;
+}
+
+function isSentenceRangePair(value: unknown): boolean {
+	if (!isRecord(value)) {
+		return false;
+	}
+
+	return isSentenceRange(value.source) && isSentenceRange(value.target);
+}
+
+function isSentenceRange(value: unknown): value is { begin: number; end: number } {
+	if (!isRecord(value)) {
+		return false;
+	}
+
+	return isNumber(value.begin) && isNumber(value.end);
+}
+
+function validateEngineCancelTranslationResult(
+	value: unknown,
+): Result<EngineCancelTranslationResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.cancelled)) {
+		return invalidPayload('cancelled must be a boolean.');
+	}
+
+	return createSuccessResult({ cancelled: value.cancelled });
+}
+
 function validateZstdPushPayload(value: unknown): Result<ZstdPushPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
@@ -1184,6 +1454,10 @@ const RESPONSE_DATA_VALIDATORS: {
 	'engine.initialize': validateEngineInitializeResult,
 	'engine.dispose': validateEngineDisposeResult,
 	'engine.status': validateEngineStatusResult,
+	'engine.loadModel': validateEngineLoadModelResult,
+	'engine.unloadModel': validateEngineUnloadModelResult,
+	'engine.translate': validateEngineTranslateResult,
+	'engine.cancelTranslation': validateEngineCancelTranslationResult,
 	'zstd.push': validateZstdPushResult,
 	'zstd.close': validateZstdCloseResult,
 };

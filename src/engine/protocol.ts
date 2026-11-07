@@ -1,7 +1,38 @@
 import type { EngineDisposeReason, EngineStatus } from '@/shared/messaging/messages';
-import type { TranslationCancelReason } from '@/shared/messaging/messages';
 import type { ProtocolError } from '@/shared/messaging/errors';
 import type { Result } from '@/shared/messaging/protocol';
+
+import type {
+	ModelFilePayload,
+	WorkerCancelPayload,
+	WorkerCancelResult,
+	WorkerModelLoadResult,
+	WorkerModelUnloadPayload,
+	WorkerModelUnloadResult,
+	WorkerTranslatePayload,
+	WorkerTranslateResult,
+} from '@/shared/engine-contracts';
+
+export {
+	MAX_MODEL_FILE_BYTES,
+	MAX_MODEL_TOTAL_FILES_BYTES,
+	MODEL_FILE_ALIGNMENTS,
+	MODEL_FILE_ROLES,
+} from '@/shared/engine-contracts';
+export type {
+	ModelFilePayload,
+	ModelFileRole,
+	SentenceRange,
+	WorkerCancelPayload,
+	WorkerCancelResult,
+	WorkerModelLoadResult,
+	WorkerModelUnloadPayload,
+	WorkerModelUnloadResult,
+	WorkerTranslatedSegment,
+	WorkerTranslationOptions,
+	WorkerTranslatePayload,
+	WorkerTranslateResult,
+} from '@/shared/engine-contracts';
 
 export const WORKER_REQUEST_TYPES = [
 	'init',
@@ -13,19 +44,6 @@ export const WORKER_REQUEST_TYPES = [
 ] as const;
 
 export type WorkerRequestType = (typeof WORKER_REQUEST_TYPES)[number];
-
-export const MODEL_FILE_ROLES = ['model', 'lex', 'vocab', 'srcvocab', 'trgvocab'] as const;
-
-export type ModelFileRole = (typeof MODEL_FILE_ROLES)[number];
-
-export const MODEL_FILE_ALIGNMENTS = {
-	model: 256,
-	lex: 64,
-	vocab: 64,
-	qualityModel: 64,
-	srcvocab: 64,
-	trgvocab: 64,
-} as const;
 
 export const DEFAULT_WORKER_ENGINE_CONFIG = {
 	queueCapacity: 100,
@@ -42,10 +60,6 @@ export const WORKER_ENGINE_CONFIG_LIMITS = {
 	maxSegmentsPerRequest: 10_000,
 	maxTotalTextLength: 5_000_000,
 } as const;
-
-// Guardrail for a single transferred model file; the authoritative per-model limits belong
-// to the model catalog and the future ModelManager.
-export const MAX_MODEL_FILE_BYTES = 256 * 1024 * 1024;
 
 export type WorkerEngineConfig = {
 	queueCapacity?: number;
@@ -72,12 +86,6 @@ export function resolveWorkerEngineConfig(config?: WorkerEngineConfig): Resolved
 	};
 }
 
-export type ModelFilePayload = {
-	role: ModelFileRole;
-	data: ArrayBuffer;
-	alignment: number;
-};
-
 export type WorkerInitPayload = {
 	config?: WorkerEngineConfig;
 };
@@ -92,57 +100,6 @@ export type WorkerModelLoadPayload = {
 	targetLanguage: string;
 	files: ModelFilePayload[];
 	config?: string;
-};
-
-export type WorkerModelLoadResult = {
-	modelId: string;
-	reused: boolean;
-};
-
-export type WorkerModelUnloadPayload = {
-	modelId: string;
-};
-
-export type WorkerModelUnloadResult = {
-	unloaded: boolean;
-};
-
-export type WorkerTranslationOptions = {
-	html?: boolean;
-	alignment?: boolean;
-};
-
-export type WorkerTranslatePayload = {
-	modelIds: string[];
-	segments: string[];
-	options?: WorkerTranslationOptions;
-};
-
-export type SentenceRange = {
-	begin: number;
-	end: number;
-};
-
-export type WorkerTranslatedSegment = {
-	index: number;
-	text: string;
-	sentences: Array<{
-		source: SentenceRange;
-		target: SentenceRange;
-	}>;
-};
-
-export type WorkerTranslateResult = {
-	segments: WorkerTranslatedSegment[];
-};
-
-export type WorkerCancelPayload = {
-	targetRequestId: string;
-	reason?: TranslationCancelReason;
-};
-
-export type WorkerCancelResult = {
-	cancelled: boolean;
 };
 
 export type WorkerDisposePayload = {

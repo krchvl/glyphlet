@@ -72,7 +72,7 @@ export function createTransport(channel: TransportChannel): Transport {
 			return Promise.reject(createRequestCancelledError());
 		}
 
-		const requestMessage = createRequestMessage(type, payload);
+		const requestMessage = createRequestMessage(type, payload, options.requestId);
 
 		return new Promise<ResponseData<T>>((resolve, reject) => {
 			const settle = (result: Result<unknown>): void => {
@@ -351,7 +351,7 @@ export function createTransport(channel: TransportChannel): Transport {
 		respond: (response: unknown) => void,
 	): Promise<void> {
 		try {
-			const data = await handler(message.payload);
+			const data = await handler(message.payload, { requestId: message.requestId });
 
 			respond(createResponseMessage(message.requestId, createSuccessResult(data)));
 		} catch (error) {

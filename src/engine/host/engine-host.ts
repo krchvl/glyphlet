@@ -1,21 +1,54 @@
 import { createWorkerError, isProtocolError } from '@/engine/errors';
 import type { WorkerErrorCode } from '@/engine/errors';
-import type { WorkerOutboundMessage, WorkerRequestMap, WorkerRequestType } from '@/engine/protocol';
+import {
+	MODEL_FILE_ALIGNMENTS,
+	MAX_MODEL_FILE_BYTES,
+	MAX_MODEL_TOTAL_FILES_BYTES,
+} from '@/engine/protocol';
+import type {
+	WorkerModelLoadPayload,
+	WorkerOutboundMessage,
+	WorkerRequestMap,
+	WorkerRequestType,
+	WorkerTranslatePayload,
+	WorkerTranslateResult,
+} from '@/engine/protocol';
+import type { ModelFileRole } from '@/shared/engine-contracts';
 import type { EngineStatusChangedEvent } from '@/shared/messaging/events';
 import type { ProtocolError } from '@/shared/messaging/errors';
 import { createProtocolError } from '@/shared/messaging/errors';
 import type {
+	EngineCancelTranslationPayload,
+	EngineCancelTranslationResult,
 	EngineDisposePayload,
 	EngineDisposeReason,
 	EngineDisposeResult,
 	EngineInitializeResult,
+	EngineLoadModelPayload,
+	EngineLoadModelResult,
 	EngineStatus,
 	EngineStatusResult,
+	EngineUnloadModelPayload,
+	EngineUnloadModelResult,
 } from '@/shared/messaging/messages';
+
+export type EngineModelFile = {
+	role: ModelFileRole;
+	data: ArrayBuffer;
+};
 
 export type EngineHost = {
 	initialize: () => Promise<EngineInitializeResult>;
 	dispose: (payload: EngineDisposePayload) => Promise<EngineDisposeResult>;
+	loadModel: (payload: EngineLoadModelPayload) => Promise<EngineLoadModelResult>;
+	unloadModel: (payload: EngineUnloadModelPayload) => Promise<EngineUnloadModelResult>;
+	translate: (
+		payload: WorkerTranslatePayload,
+		options?: { requestId?: string },
+	) => Promise<WorkerTranslateResult>;
+	cancelTranslation: (
+		payload: EngineCancelTranslationPayload,
+	) => Promise<EngineCancelTranslationResult>;
 	getStatus: () => EngineStatusResult;
 	onStatusChanged: (listener: (event: EngineStatusChangedEvent) => void) => () => void;
 	destroy: () => Promise<void>;
@@ -24,15 +57,24 @@ export type EngineHost = {
 export type EngineHostTimeouts = {
 	init: number;
 	dispose: number;
+	loadModel: number;
+	unloadModel: number;
+	translate: number;
+	cancel: number;
 };
 
 export const ENGINE_HOST_WORKER_TIMEOUTS_MS: EngineHostTimeouts = {
 	init: 45_000,
 	dispose: 8_000,
+	loadModel: 90_000,
+	unloadModel: 8_000,
+	translate: 55_000,
+	cancel: 4_000,
 };
 
 export type EngineHostOptions = {
 	workerFactory: () => Worker;
+	readModelFiles?: (ref: EngineLoadModelPayload) => Promise<EngineModelFile[]>;
 	timeouts?: Partial<EngineHostTimeouts>;
 };
 
@@ -42,9 +84,18 @@ type PendingWorkerRequest = {
 	reject: (error: ProtocolError) => void;
 };
 
+type TimedOutLoad = {
+	modelId: string;
+	revision: string;
+};
+
 type ActiveWorker = {
 	worker: Worker;
 	pending: Map<string, PendingWorkerRequest>;
+	// Loads whose host-side deadline has expired: the worker keeps executing them, so
+	// a late response is reconciled into the loaded-model tracking instead of being
+	// dropped as unknown.
+	lateResponses: Map<string, TimedOutLoad>;
 };
 
 export function createEngineHost(options: EngineHostOptions): EngineHost {
@@ -55,6 +106,9 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	let activeWorker: ActiveWorker | null = null;
 	let queueTail: Promise<void> = Promise.resolve();
 	let joinableInitialize: Promise<EngineInitializeResult> | null = null;
+
+	const loadedModels = new Map<string, string>();
+	const modelLoadLocks = new Map<string, Promise<unknown>>();
 
 	const statusListeners = new Set<(event: EngineStatusChangedEvent) => void>();
 
@@ -99,7 +153,170 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	}
 
 	function getStatus(): EngineStatusResult {
-		return { status: state, loadedModelIds: [] };
+		return { status: state, loadedModelIds: [...loadedModels.keys()] };
+	}
+
+	function requireReadyWorker(): ActiveWorker {
+		if (destroyed) {
+			throw createDisposedError();
+		}
+
+		if (state !== 'ready' || !activeWorker) {
+			throw createProtocolError(
+				'ENGINE_NOT_READY',
+				`The engine is not ready for model operations (state: ${state}).`,
+				{ retryable: true },
+			);
+		}
+
+		return activeWorker;
+	}
+
+	async function loadModel(payload: EngineLoadModelPayload): Promise<EngineLoadModelResult> {
+		const active = requireReadyWorker();
+
+		if (!options.readModelFiles) {
+			throw createProtocolError(
+				'MODEL_LOAD_FAILED',
+				'The engine host was created without a model file reader.',
+				{ details: { modelId: payload.modelId, revision: payload.revision }, retryable: false },
+			);
+		}
+
+		if (loadedModels.get(payload.modelId) === payload.revision) {
+			return { modelId: payload.modelId, reused: true };
+		}
+
+		return withLoadLock(payload.modelId, () => runLoadModel(payload, active));
+	}
+
+	async function runLoadModel(
+		payload: EngineLoadModelPayload,
+		active: ActiveWorker,
+	): Promise<EngineLoadModelResult> {
+		// A concurrent load of the same model may have completed while this call waited
+		// for the per-model lock; it must reuse the model instead of unloading it from
+		// under the translation that triggered the load.
+		if (loadedModels.get(payload.modelId) === payload.revision) {
+			return { modelId: payload.modelId, reused: true };
+		}
+
+		requireStillActiveWorker(active);
+
+		const files = await options.readModelFiles!(payload);
+
+		requireStillActiveWorker(active);
+
+		const workerPayload = buildWorkerLoadPayload(payload, files);
+
+		await sendWorkerRequest(
+			active,
+			'unloadModel',
+			{ modelId: payload.modelId },
+			timeouts.unloadModel,
+			'ENGINE_NOT_READY',
+		);
+		loadedModels.delete(payload.modelId);
+
+		const transfer = workerPayload.files.map((file) => file.data);
+
+		try {
+			await sendWorkerRequest(
+				active,
+				'loadModel',
+				workerPayload,
+				timeouts.loadModel,
+				'MODEL_LOAD_FAILED',
+				undefined,
+				transfer,
+				(requestId) => {
+					active.lateResponses.set(requestId, {
+						modelId: payload.modelId,
+						revision: payload.revision,
+					});
+				},
+			);
+		} catch (error) {
+			loadedModels.delete(payload.modelId);
+			throw error;
+		}
+
+		loadedModels.set(payload.modelId, payload.revision);
+
+		return { modelId: payload.modelId, reused: false };
+	}
+
+	function requireStillActiveWorker(active: ActiveWorker): void {
+		if (activeWorker !== active || state !== 'ready') {
+			throw createProtocolError('ENGINE_NOT_READY', 'The engine was stopped while loading.', {
+				retryable: true,
+			});
+		}
+	}
+
+	// Loads of one model are single-flight: the lock spans the file read and the
+	// worker exchange, so a concurrent caller waits and reuses the completed load
+	// instead of racing it with an unload.
+	function withLoadLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
+		const previous = modelLoadLocks.get(modelId) ?? Promise.resolve();
+		const run = previous.then(task, task);
+
+		modelLoadLocks.set(
+			modelId,
+			run.then(
+				() => undefined,
+				() => undefined,
+			),
+		);
+
+		return run;
+	}
+
+	async function unloadModel(payload: EngineUnloadModelPayload): Promise<EngineUnloadModelResult> {
+		const active = requireReadyWorker();
+
+		const result = await sendWorkerRequest(
+			active,
+			'unloadModel',
+			payload,
+			timeouts.unloadModel,
+			'ENGINE_NOT_READY',
+		);
+
+		// unloaded:false means the worker never knew the model; the host stops tracking it either way.
+		loadedModels.delete(payload.modelId);
+
+		return result;
+	}
+
+	async function translate(
+		payload: WorkerTranslatePayload,
+		options?: { requestId?: string },
+	): Promise<WorkerTranslateResult> {
+		const active = requireReadyWorker();
+
+		return sendWorkerRequest(
+			active,
+			'translate',
+			payload,
+			timeouts.translate,
+			'ENGINE_NOT_READY',
+			options?.requestId,
+		);
+	}
+
+	async function cancelTranslation(
+		payload: EngineCancelTranslationPayload,
+	): Promise<EngineCancelTranslationResult> {
+		if (destroyed) {
+			throw createDisposedError();
+		}
+
+		if (state !== 'ready' || !activeWorker) {
+			return { cancelled: false };
+		}
+
+		return sendWorkerRequest(activeWorker, 'cancel', payload, timeouts.cancel, 'ENGINE_NOT_READY');
 	}
 
 	function onStatusChanged(listener: (event: EngineStatusChangedEvent) => void): () => void {
@@ -119,6 +336,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		destroyed = true;
 		joinableInitialize = null;
 		statusListeners.clear();
+		loadedModels.clear();
 		setStatus('uninitialized');
 
 		const active = activeWorker;
@@ -144,7 +362,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 
 		if (state === 'ready') {
-			return { initialized: true, loadedModelIds: [] };
+			return { initialized: true, loadedModelIds: [...loadedModels.keys()] };
 		}
 
 		if (state !== 'uninitialized' && state !== 'error') {
@@ -158,6 +376,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		// starts from a fresh worker (bergamot.md §8.3).
 		const previousWorker = activeWorker;
 		activeWorker = null;
+		loadedModels.clear();
 		if (previousWorker) {
 			settlePendingRequests(previousWorker, createDisposedError());
 			previousWorker.worker.terminate();
@@ -176,7 +395,11 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			);
 		}
 
-		const active: ActiveWorker = { worker, pending: new Map() };
+		const active: ActiveWorker = {
+			worker,
+			pending: new Map(),
+			lateResponses: new Map(),
+		};
 		attachWorkerHandlers(active);
 		activeWorker = active;
 
@@ -221,6 +444,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 
 		if (!active) {
 			if (!destroyed) {
+				loadedModels.clear();
 				setStatus('uninitialized');
 			}
 			return { disposed: true };
@@ -236,16 +460,19 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				if (activeWorker === active) {
 					activeWorker = null;
 				}
+				loadedModels.clear();
 				setStatus('uninitialized');
 			}
 			return { disposed: true };
 		}
 
 		terminateWorker(active);
+		settlePendingRequests(active, createDisposedError());
 		if (activeWorker === active) {
 			activeWorker = null;
 		}
 		if (!destroyed) {
+			loadedModels.clear();
 			setStatus('uninitialized');
 		}
 
@@ -297,7 +524,22 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		}
 
 		const pending = active.pending.get(data.requestId);
-		if (!pending || pending.requestType !== data.requestType) {
+
+		if (!pending) {
+			const timedOutLoad = active.lateResponses.get(data.requestId);
+
+			if (timedOutLoad && data.requestType === 'loadModel') {
+				active.lateResponses.delete(data.requestId);
+
+				if (data.result.success) {
+					loadedModels.set(timedOutLoad.modelId, timedOutLoad.revision);
+				}
+			}
+
+			return;
+		}
+
+		if (pending.requestType !== data.requestType) {
 			return;
 		}
 
@@ -315,15 +557,15 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			return;
 		}
 
-		const hadPending = settlePendingRequests(active, error);
+		settlePendingRequests(active, error);
 		terminateWorker(active);
 
 		if (!destroyed) {
 			activeWorker = null;
+			loadedModels.clear();
 
-			if (!hadPending && state === 'ready') {
-				setStatus('error');
-			}
+			// A dispose in flight still resolves its own forced termination as uninitialized.
+			setStatus('error');
 		}
 	}
 
@@ -333,11 +575,15 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		payload: WorkerRequestMap[T]['payload'],
 		timeoutMs: number,
 		deliveryFailureCode: WorkerErrorCode,
+		requestId?: string,
+		transfer?: Transferable[],
+		onTimeout?: (requestId: string) => void,
 	): Promise<WorkerRequestMap[T]['result']> {
 		return new Promise((resolve, reject) => {
-			const requestId = crypto.randomUUID();
+			const requestIdValue = requestId ?? crypto.randomUUID();
 			const timeoutId = setTimeout(() => {
-				active.pending.delete(requestId);
+				active.pending.delete(requestIdValue);
+				onTimeout?.(requestIdValue);
 				reject(
 					createProtocolError(
 						'REQUEST_TIMEOUT',
@@ -346,7 +592,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				);
 			}, timeoutMs);
 
-			active.pending.set(requestId, {
+			active.pending.set(requestIdValue, {
 				requestType: type,
 				resolve: (data: unknown) => {
 					clearTimeout(timeoutId);
@@ -359,9 +605,9 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			});
 
 			try {
-				active.worker.postMessage({ type, requestId, payload });
+				active.worker.postMessage({ type, requestId: requestIdValue, payload }, transfer ?? []);
 			} catch (error) {
-				active.pending.delete(requestId);
+				active.pending.delete(requestIdValue);
 				clearTimeout(timeoutId);
 				reject(
 					createWorkerError(
@@ -371,6 +617,44 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				);
 			}
 		});
+	}
+
+	function buildWorkerLoadPayload(
+		payload: EngineLoadModelPayload,
+		files: EngineModelFile[],
+	): WorkerModelLoadPayload {
+		let totalBytes = 0;
+
+		for (const file of files) {
+			if (file.data.byteLength > MAX_MODEL_FILE_BYTES) {
+				throw createProtocolError(
+					'MODEL_LOAD_FAILED',
+					`The "${file.role}" file of model "${payload.modelId}" exceeds the ${MAX_MODEL_FILE_BYTES} byte limit.`,
+					{ details: { modelId: payload.modelId, revision: payload.revision }, retryable: false },
+				);
+			}
+
+			totalBytes += file.data.byteLength;
+		}
+
+		if (totalBytes > MAX_MODEL_TOTAL_FILES_BYTES) {
+			throw createProtocolError(
+				'MODEL_LOAD_FAILED',
+				`The files of model "${payload.modelId}" exceed the ${MAX_MODEL_TOTAL_FILES_BYTES} byte total limit.`,
+				{ details: { modelId: payload.modelId, revision: payload.revision }, retryable: false },
+			);
+		}
+
+		return {
+			modelId: payload.modelId,
+			sourceLanguage: payload.sourceLanguage,
+			targetLanguage: payload.targetLanguage,
+			files: files.map((file) => ({
+				role: file.role,
+				data: file.data,
+				alignment: MODEL_FILE_ALIGNMENTS[file.role],
+			})),
+		};
 	}
 
 	function terminateWorker(active: ActiveWorker): void {
@@ -402,7 +686,10 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	}
 
 	function notifyStatusListeners(): void {
-		const event: EngineStatusChangedEvent = { status: state, loadedModelIds: [] };
+		const event: EngineStatusChangedEvent = {
+			status: state,
+			loadedModelIds: [...loadedModels.keys()],
+		};
 
 		for (const listener of [...statusListeners]) {
 			try {
@@ -416,6 +703,10 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 	return {
 		initialize,
 		dispose,
+		loadModel,
+		unloadModel,
+		translate,
+		cancelTranslation,
 		getStatus,
 		onStatusChanged,
 		destroy,

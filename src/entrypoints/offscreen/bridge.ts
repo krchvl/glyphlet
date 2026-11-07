@@ -43,6 +43,20 @@ export function setupEngineHostBridge(options: EngineHostBridgeOptions): void {
 	transport.onRequest('engine.status', () =>
 		Promise.resolve().then(() => getEngineHost().getStatus()),
 	);
+	transport.onRequest('engine.loadModel', (payload) =>
+		Promise.resolve().then(() => getEngineHost().loadModel(payload)),
+	);
+	transport.onRequest('engine.unloadModel', (payload) =>
+		Promise.resolve().then(() => getEngineHost().unloadModel(payload)),
+	);
+	transport.onRequest('engine.translate', (payload, context) =>
+		Promise.resolve().then(() =>
+			getEngineHost().translate(payload, { requestId: context.requestId }),
+		),
+	);
+	transport.onRequest('engine.cancelTranslation', (payload) =>
+		Promise.resolve().then(() => getEngineHost().cancelTranslation(payload)),
+	);
 
 	options.registerHandlers?.(transport);
 }

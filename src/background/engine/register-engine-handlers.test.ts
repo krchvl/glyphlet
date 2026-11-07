@@ -11,6 +11,15 @@ function createFakeAdapter(): EngineHostAdapter {
 	return {
 		initialize: vi.fn(async () => ({ initialized: true, loadedModelIds: [] })),
 		dispose: vi.fn(async () => ({ disposed: true })),
+		loadModel: vi.fn(async (payload: { modelId: string }) => ({
+			modelId: payload.modelId,
+			reused: false,
+		})),
+		unloadModel: vi.fn(async () => ({ unloaded: true })),
+		translate: vi.fn(async (payload: { segments: string[] }) => ({
+			segments: payload.segments.map((text, index) => ({ index, text, sentences: [] })),
+		})),
+		cancelTranslation: vi.fn(async () => ({ cancelled: true })),
 		getStatus: vi.fn(async (): Promise<EngineStatusResult> => ({
 			status: 'ready',
 			loadedModelIds: [],

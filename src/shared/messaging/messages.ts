@@ -1,5 +1,19 @@
 import type { ProtocolError } from './errors';
 
+import type {
+	TranslationCancelReason,
+	WorkerCancelPayload,
+	WorkerCancelResult,
+	WorkerModelLoadResult,
+	WorkerModelUnloadPayload,
+	WorkerModelUnloadResult,
+	WorkerTranslatePayload,
+	WorkerTranslateResult,
+} from '@/shared/engine-contracts';
+
+export { TRANSLATION_CANCEL_REASONS } from '@/shared/engine-contracts';
+export type { TranslationCancelReason };
+
 export const MODEL_STATUSES = ['not_installed', 'downloading', 'installed', 'corrupted'] as const;
 
 export type ModelStatus = (typeof MODEL_STATUSES)[number];
@@ -26,10 +40,6 @@ export const ENGINE_STATUSES = [
 ] as const;
 
 export type EngineStatus = (typeof ENGINE_STATUSES)[number];
-
-export const TRANSLATION_CANCEL_REASONS = ['user', 'navigation', 'superseded'] as const;
-
-export type TranslationCancelReason = (typeof TRANSLATION_CANCEL_REASONS)[number];
 
 export const ENGINE_DISPOSE_REASONS = ['idle', 'shutdown', 'reconfiguration'] as const;
 
@@ -169,6 +179,27 @@ export type EngineStatusResult = {
 	loadedModelIds: string[];
 };
 
+export type EngineLoadModelPayload = {
+	modelId: string;
+	revision: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type EngineLoadModelResult = WorkerModelLoadResult;
+
+export type EngineUnloadModelPayload = WorkerModelUnloadPayload;
+
+export type EngineUnloadModelResult = WorkerModelUnloadResult;
+
+export type EngineTranslatePayload = WorkerTranslatePayload;
+
+export type EngineTranslateResult = WorkerTranslateResult;
+
+export type EngineCancelTranslationPayload = WorkerCancelPayload;
+
+export type EngineCancelTranslationResult = WorkerCancelResult;
+
 export const REQUEST_TYPES = [
 	'translation.start',
 	'translation.cancel',
@@ -181,6 +212,10 @@ export const REQUEST_TYPES = [
 	'engine.initialize',
 	'engine.dispose',
 	'engine.status',
+	'engine.loadModel',
+	'engine.unloadModel',
+	'engine.translate',
+	'engine.cancelTranslation',
 	'zstd.push',
 	'zstd.close',
 ] as const;
@@ -241,6 +276,26 @@ export type RequestMap = {
 	'engine.status': {
 		request: EngineStatusPayload;
 		response: EngineStatusResult;
+	};
+
+	'engine.loadModel': {
+		request: EngineLoadModelPayload;
+		response: EngineLoadModelResult;
+	};
+
+	'engine.unloadModel': {
+		request: EngineUnloadModelPayload;
+		response: EngineUnloadModelResult;
+	};
+
+	'engine.translate': {
+		request: EngineTranslatePayload;
+		response: EngineTranslateResult;
+	};
+
+	'engine.cancelTranslation': {
+		request: EngineCancelTranslationPayload;
+		response: EngineCancelTranslationResult;
 	};
 
 	'zstd.push': {

@@ -24,6 +24,28 @@ function createFakeEngineHost() {
 			disposeReasons.push(payload.reason);
 			return { disposed: true } satisfies EngineDisposeResult;
 		},
+		loadModel: async (payload) => {
+			calls.push(`loadModel:${payload.modelId}`);
+			return { modelId: payload.modelId, reused: false };
+		},
+		unloadModel: async (payload) => {
+			calls.push(`unloadModel:${payload.modelId}`);
+			return { unloaded: true };
+		},
+		translate: async (payload, options) => {
+			calls.push(`translate:${options?.requestId ?? 'none'}`);
+			return {
+				segments: payload.segments.map((text, index) => ({
+					index,
+					text,
+					sentences: [],
+				})),
+			};
+		},
+		cancelTranslation: async (payload) => {
+			calls.push(`cancelTranslation:${payload.targetRequestId}`);
+			return { cancelled: true };
+		},
 		getStatus: () => {
 			calls.push('getStatus');
 			return { status: 'ready', loadedModelIds: [] } satisfies EngineStatusResult;
@@ -73,8 +95,31 @@ describe('createInProcessEngineHostAdapter', () => {
 		await expect(adapter.initialize()).resolves.toEqual({ initialized: true, loadedModelIds: [] });
 		await expect(adapter.dispose({ reason: 'idle' })).resolves.toEqual({ disposed: true });
 		await expect(adapter.getStatus()).resolves.toEqual({ status: 'ready', loadedModelIds: [] });
+		await expect(
+			adapter.loadModel({
+				modelId: 'en-es',
+				revision: 'rev-1',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+			}),
+		).resolves.toEqual({ modelId: 'en-es', reused: false });
+		await expect(adapter.unloadModel({ modelId: 'en-es' })).resolves.toEqual({ unloaded: true });
+		await expect(
+			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }, { requestId: 'req-1' }),
+		).resolves.toEqual({ segments: [{ index: 0, text: 'Hello', sentences: [] }] });
+		await expect(adapter.cancelTranslation({ targetRequestId: 'req-1' })).resolves.toEqual({
+			cancelled: true,
+		});
 
-		expect(calls).toEqual(['initialize', 'dispose:idle', 'getStatus']);
+		expect(calls).toEqual([
+			'initialize',
+			'dispose:idle',
+			'getStatus',
+			'loadModel:en-es',
+			'unloadModel:en-es',
+			'translate:req-1',
+			'cancelTranslation:req-1',
+		]);
 	});
 
 	it('propagates engine host failures without wrapping', async () => {
@@ -85,6 +130,10 @@ describe('createInProcessEngineHostAdapter', () => {
 						createProtocolError('ENGINE_INITIALIZATION_FAILED', 'The worker failed to start.'),
 					),
 				dispose: async () => ({ disposed: true }),
+				loadModel: async () => ({ modelId: 'deen', reused: false }),
+				unloadModel: async () => ({ unloaded: false }),
+				translate: async () => ({ segments: [] }),
+				cancelTranslation: async () => ({ cancelled: false }),
 				getStatus: () => ({ status: 'error', loadedModelIds: [] }),
 				onStatusChanged: () => () => {},
 				destroy: async () => {},

@@ -88,6 +88,9 @@ type MessagingAdapter = {
 
 - `timeoutMs` — explicit timeout; `null` disables the timeout. Default: `DEFAULT_REQUEST_TIMEOUTS_MS[type]`.
 - `signal` — `AbortSignal`. An already-aborted signal rejects with `REQUEST_CANCELLED` before anything is sent.
+- `requestId` — overrides the generated envelope requestId. Used when the receiver must correlate the request with an earlier one by identity — e.g. `engine.translate` carries the originating `translation.start` requestId so the worker-side cancel can target it (`docs/protocol.md` §6.3). The value must be unique among the sending transport's pending requests.
+
+Handlers receive a request context as their second argument: `{ requestId }` — the envelope requestId of the incoming request. Handlers that start long-running work correlated by identity (a translation started by `translation.start` and cancelled via `translation.cancel` with `targetRequestId`) read it from the context instead of duplicating the id into the payload (`docs/protocol.md` §3.2).
 
 ## 4. Timeouts
 

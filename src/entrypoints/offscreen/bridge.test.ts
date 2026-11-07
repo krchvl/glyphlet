@@ -17,6 +17,28 @@ function createFakeEngineHost() {
 			calls.push(`dispose:${payload.reason ?? 'none'}`);
 			return { disposed: true };
 		},
+		loadModel: async (payload) => {
+			calls.push(`loadModel:${payload.modelId}:${payload.revision}`);
+			return { modelId: payload.modelId, reused: false };
+		},
+		unloadModel: async (payload) => {
+			calls.push(`unloadModel:${payload.modelId}`);
+			return { unloaded: true };
+		},
+		translate: async (payload, options) => {
+			calls.push(`translate:${options?.requestId ?? 'none'}`);
+			return {
+				segments: payload.segments.map((text, index) => ({
+					index,
+					text,
+					sentences: [],
+				})),
+			};
+		},
+		cancelTranslation: async (payload) => {
+			calls.push(`cancelTranslation:${payload.targetRequestId}`);
+			return { cancelled: true };
+		},
 		getStatus: () => {
 			calls.push('getStatus');
 			return { status: 'uninitialized', loadedModelIds: [] };
@@ -168,5 +190,46 @@ describe('setupEngineHostBridge', () => {
 
 		expect(response).toBeUndefined();
 		expect(harness.calls).toEqual([]);
+	});
+});
+
+describe('setupEngineHostBridge model operations', () => {
+	it('passes the envelope requestId to the engine host for translation correlation', async () => {
+		const harness = createBridgeHarness(isInternalExtensionSender);
+
+		const request = createRequestMessage('engine.translate', {
+			modelIds: ['en-es'],
+			segments: ['Hello'],
+		});
+
+		await harness.deliver(
+			{ ...request, requestId: 'translation-req-1' },
+			{
+				id: browser.runtime.id,
+				origin: extensionOrigin(),
+				url: `${extensionOrigin()}/background.js`,
+			},
+		);
+
+		expect(harness.calls).toEqual(['translate:translation-req-1']);
+	});
+
+	it('forwards loadModel with the byte-free reference payload', async () => {
+		const harness = createBridgeHarness(isInternalExtensionSender);
+
+		const request = createRequestMessage('engine.loadModel', {
+			modelId: 'en-es',
+			revision: 'rev-1',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		await harness.deliver(request, {
+			id: browser.runtime.id,
+			origin: extensionOrigin(),
+			url: `${extensionOrigin()}/background.js`,
+		});
+
+		expect(harness.calls).toEqual(['loadModel:en-es:rev-1']);
 	});
 });
