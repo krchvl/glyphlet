@@ -292,7 +292,7 @@ If `route` is omitted, Background resolves an appropriate translation route. A s
 
 If the language pair is only routable via pivoting while the Worker accepts a single model (issues #44–46, pivot execution deferred to issue #60), the request fails with `UNSUPPORTED_ROUTE`. When a direct route exists but its models are not installed, the request fails with `MODEL_NOT_FOUND` listing the models and their statuses; Background does not start downloads implicitly (models.md §6.2).
 
-Implementation status (issue #47): the TranslationService and its handlers are implemented, but the handlers are not yet registered behind the background router — registration waits for sender authorization (issue #57) per background.md §3. `translation.restore` additionally waits for Background→Content delivery with tab/frame addressing (background.md §5).
+Implementation status (issue #47): the TranslationService and its handlers are implemented, but the handlers are not yet registered behind the background router — sender authorization exists (issue #57), and registration waits for the product decision on which contexts may start a translation, expressed as `translation.*` entries in the background sender policy (background.md §3). `translation.restore` additionally waits for Background→Content delivery with tab/frame addressing (background.md §5).
 
 Translation operations must not modify webpage DOM directly. DOM updates remain the responsibility of the Content Script.
 
@@ -1026,7 +1026,11 @@ An invalid envelope must be rejected with `INVALID_MESSAGE`. An invalid payload 
 
 A validation failure is answered with the corresponding error only if the transport allows a response, as defined in §12.1, and the message can be correlated with a request. A message without a usable request identifier must be ignored because a correlated response is not possible.
 
-### 12.3. Failed Operations
+### 12.3. Senders Not Permitted by Authorization
+
+A request from a sender that is not permitted by the receiver's per-request authorization policy (`background.md` §3, `transport.md` §3) must not be executed and must receive no response. The sender observes a missing response, mirroring §12.1's silence rule; authorization denials are deliberately not protocol errors, so a denied sender cannot distinguish a policy rejection from an unregistered handler. This is distinct from §12.4: a permitted request whose handler fails is answered with a structured error.
+
+### 12.4. Failed Operations
 
 When an operation fails, the responsible component must:
 - Return one terminal error response or emit the appropriate failure event for a long-running operation.

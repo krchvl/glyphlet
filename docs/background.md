@@ -26,7 +26,7 @@ The controller lifecycle contract:
 
 The background context may be terminated and recreated at any time (`architecture.md` §2.3). The runtime holds no state that must survive a restart: every context start rebuilds the router and re-registers handlers. In-memory state must not be treated as persistent.
 
-Handler registration is the single extension point: `createBackgroundController({ registerHandlers })` receives the router and registers request handlers for the request types the background owns. The engine handlers (`engine.*`, `register-engine-handlers.ts`) and the model handlers (`model.*`, `register-model-handlers.ts`) are registered through this point. The TranslationService (`src/background/translation/translation-service.ts`, issue #47) is implemented together with its handler registration module (`register-translation-handlers.ts`), but the module is deliberately **not wired** here: registration behind the public router waits for sender authorization (§3, issue #57). SettingsService, and DictionaryService will follow when implemented.
+Handler registration is the single extension point: `createBackgroundController({ registerHandlers, senderPolicy })` receives the router and registers request handlers for the request types the background owns. The engine handlers (`engine.*`, `register-engine-handlers.ts`) and the model handlers (`model.*`, `register-model-handlers.ts`) are registered through this point. The TranslationService (`src/background/translation/translation-service.ts`, issue #47) is implemented together with its handler registration module (`register-translation-handlers.ts`), but the module is deliberately **not wired** here: the sender policy has no entries for `translation.*` because the product decision on which contexts may start a translation is still open (§3). SettingsService, and DictionaryService will follow when implemented.
 
 The entrypoint additionally wires the shared `ModelUsageCoordinator`: translation acquires leases on the models it uses, and `model.delete` marks the model as deleting, drains the leases and unloads it through a composed EngineHost hook inside the per-model lock (`models.md` §10.1). Model file reading for the engine is composed at the engine contexts: the offscreen document injects `createModelFileReader` directly, and the Firefox background factory composes it through `createBackgroundEngineHost` (`bergamot.md` §15.7).
 
@@ -36,13 +36,21 @@ Domain components that must emit events publish them through the router: `Messag
 
 ## 3. Sender Metadata and Authorization
 
-The current implementation does not provide sender-aware authorization. Sender metadata provided by the browser is not propagated to handlers.
+Sender metadata provided by the browser is propagated to the handler boundary: the transport normalizes the raw `runtime.MessageSender` and every handler receives `{ requestId, sender }` (`transport.md` §3). Authorization is enforced by a per-request-type sender policy at the transport boundary, after message validation and before handler invocation.
+
+The background policy (`src/background/sender-policy.ts`, `transport.md` §3) is **fail-closed**: the router is created with the policy map, and a request type without an explicit entry is denied for every sender. Denied requests are not executed and receive no response (`protocol.md` §12). The current allowlist:
+
+| Request types | Allowed senders |
+|---|---|
+| `engine.initialize`, `engine.dispose`, `engine.status` | Extension-internal contexts only (`isInternalExtensionSender`: the browser-provided sender id must match the extension, and a present `origin` must equal the extension origin; the URL is a fallback only when no origin is provided). Content scripts share the extension id but carry the page origin, so they are denied. |
+| `model.download`, `model.cancelDownload`, `model.delete` | Extension-internal contexts only — a content script must not trigger network downloads or storage mutations (`security.md` §3.2). |
+| `model.check`, `model.operation.status` | Any sender. Content scripts use them to check model availability and recover operation state. |
 
 Consequences for current and future handlers:
 
-- Handlers must not treat incoming messages as trusted only because they passed protocol validation (`security.md` §3.2).
-- Until sender verification exists, no operations whose access depends on the initiating context (popup, content script, internal context) may be implemented behind the router.
-- The TranslationService follows this rule: its handlers exist and are tested (`register-translation-handlers.ts`) but are not registered, so no context can reach translation through the router yet (issue #57). The internal `engine.loadModel`/`engine.translate`/`engine.unloadModel`/`engine.cancelTranslation` requests are likewise not registered behind the router; they travel only between the background adapter and the trusted-sender-guarded offscreen bridge (`protocol.md` §6.3, `bergamot.md` §15.5).
+- Handlers must not treat incoming messages as trusted only because they passed protocol validation (`security.md` §3.2); the policy decides whether a sender may invoke a type at all.
+- A newly implemented request type is unreachable behind the router until its policy entry is added deliberately. New context-dependent operations must state their allowed senders in `createBackgroundSenderPolicy`.
+- The TranslationService follows this rule: its handlers exist and are tested (`register-translation-handlers.ts`) but are not registered, and the policy has no `translation.*` entries — wiring awaits the product decision on which contexts may start a translation. The internal `engine.loadModel`/`engine.translate`/`engine.unloadModel`/`engine.cancelTranslation` requests are likewise not registered behind the router and deliberately have no policy entries; they travel only between the background adapter and the trusted-sender-guarded offscreen bridge (`protocol.md` §6.3, `bergamot.md` §15.5).
 
 ## 4. Unknown Messages
 
@@ -56,6 +64,6 @@ Unknown requests are rejected and invalid messages are handled at the transport 
 
 ## 5. Deferred
 
-- Sender metadata propagation and per-sender authorization (`security.md` §3.2). This gates the registration of the translation handlers: the TranslationService and its registration module are implemented (issue #47) but not wired into the router until senders can be authorized.
-- Addressing events to specific tabs and frames (`transport.md` §1). This gates `translation.restore` and `translation.progress` publishing: without tab/frame addressing the restore request cannot be routed and progress events would broadcast to every context.
+- Registration of the translation handlers. Sender metadata propagation and per-sender authorization are implemented (issue #57); what remains is the product decision on which contexts may start a translation, expressed as `translation.*` entries in `createBackgroundSenderPolicy`.
+- Addressing events to specific tabs and frames (`transport.md` §1). This gates `translation.restore` and `translation.progress` publishing: without tab/frame addressing the restore request cannot be routed and progress events would broadcast to every context. Document-scoped authorization will also need `documentId` — a tab/frame pair does not identify a document across navigations (`transport.md` §3).
 - Registration of the remaining domain services (SettingsService, DictionaryService). Operation recovery orchestration arrived with the ModelManager (`protocol.md` §11.3): the manager reconciles unfinished operations during its lazy initialization, before any `model.*` handler is served.
