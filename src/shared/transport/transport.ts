@@ -23,6 +23,7 @@ import type {
 	ValidatedRequestMessage,
 } from '@/shared/messaging';
 import { createRequestCancelledError, toTransportError } from './errors';
+import type { RequestSender } from './sender';
 import { DEFAULT_REQUEST_TIMEOUTS_MS } from './timeouts';
 import type {
 	EventListener,
@@ -244,7 +245,11 @@ export function createTransport(channel: TransportChannel): Transport {
 		handleResponseMessage(response);
 	}
 
-	function dispatchMessage(message: unknown, respond: (response: unknown) => void): boolean | void {
+	function dispatchMessage(
+		message: unknown,
+		sender: RequestSender | undefined,
+		respond: (response: unknown) => void,
+	): boolean | void {
 		if (!isRecord(message)) {
 			return false;
 		}
@@ -259,7 +264,7 @@ export function createTransport(channel: TransportChannel): Transport {
 			return false;
 		}
 
-		return handleRequestMessage(message, respond);
+		return handleRequestMessage(message, sender, respond);
 	}
 
 	function handleResponseMessage(rawResponse: Record<string, unknown>): void {
@@ -318,6 +323,7 @@ export function createTransport(channel: TransportChannel): Transport {
 
 	function handleRequestMessage(
 		rawMessage: Record<string, unknown>,
+		sender: RequestSender | undefined,
 		respond: (response: unknown) => void,
 	): boolean | void {
 		const validated = validateRequestMessage(rawMessage);
@@ -341,7 +347,7 @@ export function createTransport(channel: TransportChannel): Transport {
 			return false;
 		}
 
-		void invokeRequestHandler(validated.data, handler, respond);
+		void invokeRequestHandler(validated.data, handler, respond, sender);
 		return true;
 	}
 
@@ -349,9 +355,10 @@ export function createTransport(channel: TransportChannel): Transport {
 		message: ValidatedRequestMessage,
 		handler: RequestHandler<RequestType>,
 		respond: (response: unknown) => void,
+		sender: RequestSender | undefined,
 	): Promise<void> {
 		try {
-			const data = await handler(message.payload, { requestId: message.requestId });
+			const data = await handler(message.payload, { requestId: message.requestId, sender });
 
 			respond(createResponseMessage(message.requestId, createSuccessResult(data)));
 		} catch (error) {

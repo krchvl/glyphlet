@@ -45,19 +45,23 @@ function createFakeChannel(options: { sendResult?: Promise<unknown> } = {}) {
 		},
 	};
 
-	function dispatch(message: unknown, respond: (response: unknown) => void = () => {}): boolean {
+	function dispatch(
+		message: unknown,
+		sender?: unknown,
+		respond: (response: unknown) => void = () => {},
+	): boolean {
 		const listener = listeners[0];
 
 		if (!listener) {
 			return false;
 		}
 
-		return listener(message, respond) === true;
+		return listener(message, sender ?? undefined, respond) === true;
 	}
 
 	function deliver(message: unknown, respond: (response: unknown) => void = () => {}): void {
 		for (const listener of [...listeners]) {
-			listener(message, respond);
+			listener(message, undefined, respond);
 		}
 	}
 
@@ -167,6 +171,7 @@ describe('createTransport', () => {
 			for (const requestId of requestIds) {
 				clientListener(
 					createResponse(requestId, { modelId: 'stale', available: false, status: 'missing' }),
+					undefined,
 					() => {},
 				);
 			}
@@ -199,7 +204,7 @@ describe('createTransport', () => {
 			const client = createTransport(bus.connect());
 			const rogue = bus.connect();
 
-			rogue.onMessage((message, respond) => {
+			rogue.onMessage((message, _sender, respond) => {
 				const requestId = (message as { requestId?: unknown }).requestId;
 
 				if (typeof requestId === 'string') {

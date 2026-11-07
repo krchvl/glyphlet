@@ -1,4 +1,6 @@
 import { TransportDeliveryError } from '../errors';
+import { normalizeMessageSender } from '../sender';
+import type { RequestSender } from '../sender';
 import type { DeliveryFailureKind, MessagingAdapterId, TransportChannel } from '../types';
 
 export type MessagingAdapter = {
@@ -17,8 +19,9 @@ export type RawRuntimeListener = (
 export type AdapterChannelOptions = {
 	// The browser-provided sender is unforgeable; private channels can use it to
 	// accept only known senders. Untrusted messages are not forwarded and stay
-	// unanswered, which the sender observes as a missing response.
-	isTrustedSender?: (sender: unknown) => boolean;
+	// unanswered, which the sender observes as a missing response. The predicate
+	// receives the normalized sender extracted from the raw runtime metadata.
+	isTrustedSender?: (sender: RequestSender | undefined) => boolean;
 };
 
 export function createAdapterChannel(
@@ -34,9 +37,11 @@ export function createAdapterChannel(
 		onMessage(listener) {
 			const runtimeListener: RawRuntimeListener = (
 				rawMessage: unknown,
-				sender: unknown,
+				rawSender: unknown,
 				sendResponse: (response: unknown) => void,
 			): boolean => {
+				const sender = normalizeMessageSender(rawSender);
+
 				if (options.isTrustedSender && !options.isTrustedSender(sender)) {
 					return false;
 				}
@@ -55,7 +60,7 @@ export function createAdapterChannel(
 				let willRespond = false;
 
 				try {
-					willRespond = listener(rawMessage, respond) === true;
+					willRespond = listener(rawMessage, sender, respond) === true;
 				} catch {
 					// A failing listener must not claim the response channel: the sender
 					// observes the missing response instead of a hanging request.

@@ -5,9 +5,11 @@ import type {
 	RequestType,
 	ResponseData,
 } from '@/shared/messaging';
+import type { RequestSender } from './sender';
 
 export type TransportChannelListener = (
 	message: unknown,
+	sender: RequestSender | undefined,
 	respond: (response: unknown) => void,
 ) => boolean | void;
 
@@ -18,6 +20,7 @@ export type TransportChannel = {
 
 export type RequestContext = {
 	requestId: string;
+	sender: RequestSender | undefined;
 };
 
 export type RequestHandler<T extends RequestType> = (

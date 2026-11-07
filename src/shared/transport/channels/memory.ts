@@ -1,18 +1,20 @@
+import type { RequestSender } from '../sender';
 import type { TransportChannel, TransportChannelListener } from '../types';
 
 type BusConnection = {
 	listeners: Set<TransportChannelListener>;
+	sender: RequestSender | undefined;
 };
 
 export type MemoryBus = {
-	connect: () => TransportChannel;
+	connect: (options?: { sender?: RequestSender }) => TransportChannel;
 };
 
 export function createMemoryBus(): MemoryBus {
 	const connections: BusConnection[] = [];
 
-	function connect(): TransportChannel {
-		const connection: BusConnection = { listeners: new Set() };
+	function connect(options: { sender?: RequestSender } = {}): TransportChannel {
+		const connection: BusConnection = { listeners: new Set(), sender: options.sender };
 		connections.push(connection);
 
 		return {
@@ -49,7 +51,7 @@ export function createMemoryBus(): MemoryBus {
 									settle(response);
 								};
 
-								const willRespond = listener(message, respond) === true;
+								const willRespond = listener(message, connection.sender, respond) === true;
 
 								if (willRespond || responded) {
 									anyListenerClaimedResponse = true;
