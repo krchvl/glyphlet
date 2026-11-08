@@ -792,7 +792,8 @@ src/
   shared/
     engine-contracts.ts       Serializable messaging/engine contracts (dependency leaf)
     messaging/                protocol.ts (envelope, errors), messages.ts (requests, events),
-                              schemas.ts (validation), index.ts (barrel)
+                              schemas/ (validation: common, requests, events, responses,
+                              index barrel), index.ts (barrel)
     transport/                transport.ts (channel types, delivery errors, timeouts, core),
                               delivery-recovery.ts, sender.ts (browser sender identification),
                               channels/ (adapter, chrome, firefox, runtime),
@@ -807,10 +808,10 @@ src/
     engine/                   engine-host-adapter.ts (browser choice + background host factory),
                               in-process/offscreen adapters, offscreen-document-session.ts,
                               register-engine-handlers.ts
-    models/                   model-manager.ts, model-repository.ts, download-manager.ts,
-                              model-usage-coordinator.ts, model-file-reader.ts,
+    models/                   model-manager.ts, model-usage-coordinator.ts,
                               register-model-handlers.ts,
-                              zstd/ (decode worker family)
+                              download/ (download-manager.ts, zstd/ decode worker family),
+                              persistence/ (model-repository.ts, model-file-reader.ts)
     operations/               operation.repository.ts (records, transition graph, persistence)
     storage/                  model-database.ts (IndexedDB helpers + schema), storage-errors.ts
     translation/              translation-service.ts, register-translation-handlers.ts
@@ -835,4 +836,4 @@ Layout rules:
 - The `@/shared/messaging` and `@/shared/transport` barrels are the primary import surface for their layers; deep imports are acceptable where a file needs one specific module.
 - The only permitted import cycle is the type-only `protocol.ts` ⇄ `messages.ts` pair in `shared/messaging` (both edges are `import type` and erased at compile time); runtime (value) cycles are not allowed.
 - Test-support modules (`testing.ts`) are never exported from production barrels.
-- Worker entrypoints (`engine/worker/bergamot-worker.ts`, `background/models/zstd-decode-worker.ts`) are standalone files instantiated through `?worker` imports and stay separate from the testable implementations they wire.
+- Worker entrypoints (`engine/worker/bergamot-worker.ts`, `background/models/download/zstd/zstd-decode-worker.ts`) are standalone files instantiated through `?worker` imports and stay separate from the testable implementations they wire.
