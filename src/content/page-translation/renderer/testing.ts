@@ -14,7 +14,10 @@ export type RendererSegmentFixture = {
 	segment: TranslationSegment;
 };
 
-export function createSegmentFixture(containerHtml: string): RendererSegmentFixture {
+export function createSegmentFixture(
+	containerHtml: string,
+	maxSegmentLength?: number,
+): RendererSegmentFixture {
 	const doc = createTestDocument(`<div id="renderer-root">${containerHtml}</div>`);
 	const root = doc.getElementById('renderer-root');
 
@@ -22,7 +25,8 @@ export function createSegmentFixture(containerHtml: string): RendererSegmentFixt
 		throw new Error('Renderer test root is missing.');
 	}
 
-	const segments = createSegmenter().segmentRoot(root);
+	const segmenter = createSegmenter(maxSegmentLength === undefined ? {} : { maxSegmentLength });
+	const segments = segmenter.segmentRoot(root);
 
 	if (segments.length !== 1) {
 		throw new Error(`Expected exactly one segment, received ${segments.length}.`);
