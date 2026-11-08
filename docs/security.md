@@ -139,7 +139,7 @@ const fragment = purifier.sanitize(untrustedHtml, {
 });
 ```
 
-The concrete configuration must be verified with the selected DOMPurify version. After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, and one-to-one source-element mapping must also be checked.
+The concrete configuration must be verified with the selected DOMPurify version. After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, one-to-one source-element mapping, and compatibility of the marked elements' relative nesting must also be checked.
 
 The sanitized `DocumentFragment` is consumed directly through DOM APIs. It must not be serialized and reparsed through `innerHTML`, or modified afterward in a way that can reintroduce untrusted markup.
 
