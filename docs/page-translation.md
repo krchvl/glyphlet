@@ -10,23 +10,23 @@ This document complements `architecture.md`, `protocol.md`, `bergamot.md`, and `
 
 Core principles:
 
-- The original DOM is treated as website-owned content.
-- The extension modifies the page only through explicitly defined operations.
-- Translation is performed on logical text blocks, not arbitrary individual Text nodes.
-- Translation output is always treated as plain text, never as HTML.
-- Website mutations must not be lost during restoration.
-- Stale translation results must not be applied to updated content.
+- The original DOM is website-owned and is never replaced wholesale.
+- Translation is performed on logical text blocks, not individual Text nodes.
+- Structured page segments use a constrained inline-markup representation and Bergamot HTML processing.
+- Page attributes and arbitrary source HTML are never sent to the translation engine.
+- Translation output is untrusted, even when it comes from the local engine.
+- The renderer accepts only validated output with an unambiguous mapping to original DOM elements.
+- Unsupported or ambiguous segments remain unchanged; no adjacent translated copy is inserted.
+- The page-translation experience has one user-facing mode: Translated.
+- Website mutations must not be lost during restoration, and stale results must not be applied.
 - All translation is performed locally through Bergamot.
-- Translated is the default user-facing rendering mode.
-- Bilingual is the non-destructive alternative and the fallback for segments that cannot be safely replaced.
-- Translated rendering is restricted to segments that can be safely replaced without reconstructing HTML.
 
 ### 1.1. Component Responsibilities
 
 | Component | Responsibility |
 |---|---|
 | DOM Traversal | DOM traversal and discovery of candidate text content |
-| Segmenter | Logical text segment construction |
+| Segmenter | Logical text segment construction and constrained markup serialization |
 | LanguageDetector | Source language detection |
 | TranslationScheduler | Queueing, prioritization, batching, and request dispatch |
 | TranslationService | Request coordination in Background |
@@ -121,30 +121,29 @@ For example:
 </p>
 ```
 
-In bilingual mode, the text is treated as one logical segment:
+The text and supported inline markup are sent to the translator as one structured segment. The sentence is not split into independent requests merely because it crosses a `strong` element.
 
-```text
-Read this important paragraph.
-```
+The serializer emits only approved inline tag names. It escapes Text node content and strips all source attributes; it adds a generated opaque reference attribute to each serialized source element. The reference maps back to the original DOM element inside the Content Script and is not a page-provided identifier.
 
-The original formatting remains in the source DOM.
+Anchor text is part of the same logical segment. The `a` tag is represented to Bergamot without `href`, `target`, `rel`, event handlers, classes, styles, or any other source attribute. The live anchor can later be reused by the renderer if the returned structure maps to it exactly once.
 
-Text collection preserves the order and original values of Text nodes. Whitespace must not be added or removed arbitrarily.
+Text collection preserves source order and meaningful whitespace. The serializer must not concatenate raw `outerHTML` or normalize whitespace across inline boundaries.
 
-Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation.
+Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
 
 ### 2.4. Text Node References
 
-Each segment retains references to the source Text nodes from which it was assembled.
+Each segment retains references to:
 
-These references are required for:
+- the root DOM container;
+- all contributing source Text nodes;
+- every serialized inline element and its generated reference;
+- the original text and relevant element structure;
+- relevant link attributes that must remain unchanged while the request is pending.
 
-- checking whether the source content is still current;
-- detecting page mutations;
-- safe restoration;
-- determining whether Translated rendering is allowed.
+These references are used only inside the Content Script. They are not sent through extension messaging.
 
-A stored text snapshot alone is insufficient because the DOM may change before translation completes.
+The renderer uses element references to rebuild the translated inline structure, not to distribute translated words across source Text nodes. A stored text snapshot alone is insufficient because the DOM may change before translation completes.
 
 ### 2.5. Text Normalization
 
@@ -198,15 +197,15 @@ Visibility must not be determined only by the presence of the `hidden` attribute
 
 ### 3.2. Interactive Elements
 
-Interactive elements require special handling.
+Interactive elements require an explicit policy.
 
-`input`, `textarea`, `select`, buttons, and editable regions are not translated by the regular webpage translation pipeline.
+`input`, `textarea`, `select`, buttons, form controls, and editable regions remain excluded from automatic page translation. Their behavior is not approximated by translating their visible labels or values.
 
-Anchor text (`a`) may be included in a logical segment in bilingual mode: the original link remains in place and retains its behavior, while the translation is displayed separately.
+Anchor text (`a`) may be translated as part of its surrounding logical segment. The source `a` element is represented with a generated reference, but its URL and other attributes are not passed to Bergamot. The renderer must reuse the original anchor node, preserving its attributes and event listeners.
 
-In Translated mode, a segment containing links, formatting, nested elements, or interactive components is not considered safe to replace. Glyphlet uses Bilingual fallback for that segment.
+An inline element is renderable only when the validated Bergamot output contains exactly one compatible occurrence of its reference. If an anchor or another source element is missing, duplicated, changed to a different tag, or otherwise ambiguous, the entire segment remains unchanged.
 
-Interactive elements must not be removed, cloned, or rebuilt to render translated text.
+Interactive nodes must never be cloned to imitate an original link or control. A segment that cannot preserve the original interactive node is unsupported; it does not receive a second translation block.
 
 ### 3.3. Visibility and Hidden Content
 
@@ -291,15 +290,18 @@ Each logical segment contains:
 
 - `segmentId`;
 - a reference to its root DOM container;
-- references to source Text nodes;
-- original text;
-- normalized text;
+- references to source Text nodes and serialized inline elements;
+- original text and source-structure snapshot;
+- constrained serialized input (plain text or inline HTML);
+- in-memory reference map for original elements;
 - detected source language;
 - target language;
 - generation/version;
 - current status;
 - priority;
-- selected translation mode.
+- internal input format (`text` or `html`).
+
+The input format is an implementation detail, not a user-selectable translation mode.
 
 `segmentId` must be unique within the current document and translation session.
 
@@ -323,6 +325,10 @@ Sentences within one logical block should retain as much context as the request 
 
 Individual Text nodes must not be translated separately: HTML can split a single sentence across multiple inline elements, and translating those fragments independently reduces translation quality.
 
+For a structured segment, the serialized inline markup is submitted as one string and the worker receives `options.html: true`. For a plain-text segment, HTML processing remains disabled. The format must be explicit in the typed request contract; it must never be inferred by inspecting whether a string happens to contain angle brackets.
+
+The generated markup is a narrow transport representation, not a copy of the page's HTML. DOM references and source attributes remain in the Content Script.
+
 ### 5.4. Payload Contract
 
 A translation request contains:
@@ -336,7 +342,9 @@ A translation request contains:
 
 Transport message contracts are defined in `protocol.md`.
 
-The Content Script must not send arbitrary DOM objects through runtime messaging. Only text and necessary metadata are transmitted. DOM node references remain inside the Content Script.
+The Content Script must not send arbitrary DOM objects through runtime messaging. Only the serialized segment string and necessary metadata are transmitted. DOM node references and the element-reference map remain inside the Content Script.
+
+The current `translation.start` contract does not yet expose a structured-HTML discriminator. The page-translation integration must add and validate that distinction before it forwards an HTML segment to the engine; it must not silently enable HTML processing for every text-translation request.
 
 ## 6. Translation Scheduling and Batching
 
@@ -418,116 +426,75 @@ Segments currently visible to the user are translated first.
 
 Pending segment priorities are recalculated during scrolling.
 
-An active translation is not cancelled merely because its segment leaves the viewport. Cancellation is reserved for stale data, mode changes, or an explicit stop action.
+An active translation is not cancelled merely because its segment leaves the viewport. Cancellation is reserved for stale data, translation-configuration changes, or an explicit stop action.
 
 ### 7.4. Fallback
 
 If IntersectionObserver is unavailable or cannot be used for a particular element, the Scheduler uses document order with bounded processing.
 
-## 8. Rendering and Inline HTML Preservation
 
-### 8.1. Rendering Strategy and MVP Priority
+## 8. Single-Mode Rendering and Inline Markup
 
-Glyphlet supports two rendering modes:
+### 8.1. One User-Facing Mode
 
-- **Bilingual mode:** preserves the original content and displays the translation separately.
-- **Translated mode:** replaces eligible source text with its translation.
+Page translation has one user-facing rendering mode: **Translated**. It replaces eligible source content in place while preserving supported inline structure and original interactive elements.
 
-Translated is the default mode presented to users and the default preference for page translation. It displays translated text in place of eligible original text while retaining enough source state to restore the page safely.
+A segment is not classified as unsupported merely because it contains formatting or a link. Eligibility and renderability are separate checks:
 
-Bilingual is the alternative mode. It preserves the original DOM and displays translations in separate extension-owned elements. It is also the default fallback for segments that cannot safely use Translated mode.
+- eligibility determines whether the source content should be translated;
+- renderability determines whether the returned structure can be applied without losing source semantics or DOM behavior.
 
-Translated mode is deliberately restricted; it is not a general-purpose HTML replacement mechanism. The implementation must prioritize preserving website functionality over applying the selected mode to every segment. A segment that cannot be safely translated in the selected mode must use the documented fallback or remain unchanged.
+A segment that fails either check remains unchanged. Glyphlet does not append an adjacent translation, hide the source text, or switch to another display mode. Partial page translation is preferable to displaying duplicate content or corrupting a segment.
 
-### 8.2. General Rendering Rules
+### 8.2. Plain-Text Rendering
 
-Renderer is responsible only for displaying translated text. It must not rebuild arbitrary source page markup.
+A segment consisting only of plain text may use the existing text-only path. The original Text node reference, original value, generation, and last applied value are recorded. The result is inserted as a Text node, never interpreted as HTML.
 
-Rules:
+### 8.3. Structured Inline Rendering
 
-- original nodes are preserved whenever possible;
-- bilingual translations are inserted into separate extension-owned elements;
-- Bergamot output is inserted as plain text through `textContent` or Text nodes;
-- translation output is never interpreted as HTML;
-- original links, images, event handlers, and interactive elements are not cloned;
-- Renderer avoids changing original element attributes unless required.
+Segments containing supported inline elements use Bergamot's HTML processing mode. Bergamot parses the source markup, translates the text, and reconstructs inline tags using its internal source-to-target hard alignment. Glyphlet must not create its own word-to-Text-node alignment or distribute a translated string across original Text nodes.
 
-Translation output uses Glyphlet-prefixed CSS classes to reduce the likelihood of conflicts with website styles.
+The structured path follows this contract:
 
-### 8.3. Bilingual Rendering
+1. Segmenter serializes only a narrow allowlist of inline tags. Text is escaped; source attributes are removed. Every serialized source element receives a unique opaque reference marker. The marker is generated by Glyphlet and exists only in the translation payload, not on the live page.
+2. The original element references and their tag names remain in a Content Script registry. Source attributes such as link URLs, targets, relations, classes, styles, and event handlers are never sent to Bergamot.
+3. The worker translates the serialized string with `options.html: true`. The pinned build's handling of the marker attribute must be verified with real-engine tests before this path is enabled.
+4. Renderer sanitizes the returned markup into an inert `DocumentFragment` using the strict allowlist in `security.md`. It does not use `innerHTML`, `outerHTML`, or `insertAdjacentHTML`.
+5. Renderer validates every returned element, attribute, and reference marker. Every marker must resolve to a source element of the same tag name and must occur exactly once. The relative ancestor/descendant relationships between marked source elements must also remain compatible with the original structure; a marker cannot be moved under a different marked ancestor merely because it is unique. Unknown, missing, duplicated, malformed, or structurally incompatible references invalidate the entire segment.
+6. After source freshness and generation checks pass, Renderer builds the translated child structure with DOM APIs. It reuses the original referenced elements rather than cloning them, preserving their identity, attributes, and event listeners. Translated words remain new Text nodes; they are not heuristically assigned to source Text nodes.
+7. The source block is committed only after all validation succeeds. Any failed check leaves the whole segment unchanged.
 
-Bilingual mode is the non-destructive alternative and safest rendering mode for arbitrary webpage segments. It is not the default user preference.
+The exact marker format is an internal implementation detail. It must not be exposed as a stable page attribute or accepted from page-controlled DOM.
 
-Process:
+### 8.4. Links and Other Interactive Content
 
-1. The original DOM remains unchanged.
-2. The complete logical text segment is translated.
-3. Renderer creates a separate translation container.
-4. The container is placed next to the original block.
-5. Original inline markup remains intact.
+Links are supported only through identity-preserving reuse of the original `a` node. This preserves the real `href`, target, relation, event listeners, and application behavior without exposing those attributes to the translation engine.
 
-Example:
+Bergamot may reopen or split a source tag when target-word alignment is discontinuous. If that produces more than one output occurrence for the same link marker, Glyphlet cannot safely reuse one live anchor in multiple positions. The whole segment must remain untranslated; Renderer must not clone the link or invent replacement behavior.
 
-```html
-<p>
-  Read <strong>this important</strong> paragraph.
-</p>
+The same conservative rule applies to other source elements whose identity or behavior must be preserved. Buttons, form controls, editors, custom elements, media, and arbitrary interactive widgets remain excluded.
 
-<div class="glyphlet-translation">
-  Прочитайте этот важный абзац.
-</div>
-```
+### 8.5. Limits of HTML Alignment
 
-This approach preserves the original structure, formatting, and behavior of the source elements.
+Bergamot's HTML processing is a useful alignment mechanism, not a guarantee of perfect semantic reconstruction. It transfers source tag stacks to target subwords using hard alignment, handles some empty and void tags separately, and may introduce sentence boundaries around block-like tags. Its own documentation describes HTML restoration as imperfect.
 
-Bilingual mode may change the vertical geometry of the page because it adds extra text. This is expected behavior.
+Consequently:
 
-The translation container must be associated with its source segment so that it can be updated, removed, or restored independently.
+- only explicitly supported inline tags are serialized;
+- block boundaries are handled by Segmenter, not embedded as arbitrary nested page markup;
+- empty, void, custom, and non-text elements remain excluded unless separately tested;
+- marker preservation, nested tags, reordered phrases, discontinuous formatting, and links require real-runtime regression tests;
+- ambiguous output is rejected instead of being repaired with position-based or text-similarity heuristics.
 
-### 8.4. Translated Rendering
-
-Translated mode substitutes the displayed source text with its translation. In implementation terms, this is restricted replacement rendering.
-
-However, an arbitrary translated string cannot be reliably distributed back across the original Text nodes while preserving inline formatting. Translation may change word order, phrase length, and sentence structure.
-
-Therefore, the MVP only applies Translated rendering to simple segments containing exactly one standalone Text node with no descendant elements or interactive content.
-
-For eligible segments:
-
-1. The original Text node value is saved.
-2. The translation result is checked for freshness.
-3. The Text node content is replaced with the translated string.
-4. The exact value applied by Glyphlet is saved for later restoration.
-
-If a segment contains links, formatting, nested elements, or interactive components, Translated mode is not applied.
-
-The segment uses Bilingual fallback. The original segment must never be silently removed or hidden.
-
-### 8.5. Inline HTML Preservation
-
-Bilingual mode preserves original inline HTML because it does not modify source Text nodes or elements.
-
-Translated mode supports only simple text-only segments. Inline HTML is not reconstructed from a translated string.
-
-Full replacement of arbitrary formatted HTML is explicitly outside the MVP scope.
-
-Supporting it in the future would require a source-to-target alignment mechanism capable of mapping translated fragments to their original DOM positions. Ordinary translation output from Bergamot does not guarantee such alignment.
-
-Even word-level alignment may be insufficient for perfect formatting preservation when translation changes word order, merges or splits phrases, or restructures sentences.
-
-Any future implementation must be evaluated separately and must not weaken the safety guarantees of bilingual rendering.
+Bergamot's JavaScript bindings expose sentence ranges, but not the internal word-level alignment map. Glyphlet must rely on the engine's reconstructed markup and structural markers, not invent a second alignment algorithm.
 
 ### 8.6. Renderer Ownership
 
-All extension-generated elements must have an unambiguous ownership marker, for example:
+Renderer does not insert a parallel translation container. It records the original DOM nodes and the exact child structure it applies to each modified parent.
 
-```html
-<div data-glyphlet-owned="translation">
-```
+No ownership marker is added to live website elements. Internal WeakMaps or equivalent private records track renderer-owned mutations and prevent the MutationObserver from treating them as new source content.
 
-Renderer must be able to locate and remove only its own elements.
-
-It must not use broad CSS selectors or modify existing page elements to locate its output.
+Renderer never replaces the entire page, reparses a saved page snapshot, or uses broad selectors to locate output.
 
 ## 9. MutationObserver and Dynamic Content
 
@@ -619,7 +586,7 @@ RestorationManager restores the original page presentation when:
 
 - translation is disabled;
 - the language pair changes;
-- the translation mode changes;
+- translation configuration changes;
 - the page is rescanned;
 - SPA navigation occurs;
 - translation is stopped or fails.
@@ -628,52 +595,38 @@ The main rule is that Glyphlet only reverts changes it made and that have not su
 
 An outdated snapshot must never overwrite newer page data.
 
-### 10.2. Bilingual Restoration
 
-In bilingual mode, the source DOM remains unchanged.
+### 10.2. Structured DOM Restoration
 
-Restoration only requires removing extension-owned translation elements and clearing their internal records.
+For each parent whose child structure is modified, Renderer records:
 
-Removal is restricted to elements with a verified Glyphlet ownership marker.
+- the parent node reference;
+- the original child-node references and their order;
+- the exact child-node sequence applied by Glyphlet;
+- the segment generation and source snapshot;
+- the original references of inline elements moved into the translated structure.
 
-### 10.3. Translated Mode Restoration
+Restoration proceeds from the deepest modified parent toward the segment root. A parent is restored only if it is still connected to the expected document context and its current child structure still matches the structure applied by Glyphlet. The original child nodes are reattached by reference; a saved HTML string is never used.
 
-For each modified Text node, Translated mode stores:
+If the website or user modifies a translated subtree, Glyphlet must not overwrite that change with an outdated snapshot. The conflicting parent is left as-is and reported as a partial restoration conflict. Ancestors and unrelated segments may still be restored when their own ownership checks pass.
 
-- the Text node reference;
-- the original value;
-- the last value applied by Glyphlet;
-- generation/version.
+The implementation must define how conflicts propagate across nested modified parents and test cases where a framework replaces, moves, or edits an inline element during translation.
 
-During restoration:
+### 10.3. Plain-Text Restoration
 
-1. Verify that the Text node is still connected to the expected DOM context.
-2. Verify that its current value matches the last value applied by Glyphlet.
-3. Restore the original value only when the values match.
-4. If the website changed the Text node after translation, do not apply the old snapshot.
-5. Clear the internal records.
+For a plain-text segment, the existing conditional Text-node restoration remains sufficient:
 
-This prevents an old source snapshot from overwriting newer website content.
+- verify that the original Text node is still connected to the expected parent;
+- verify that its current value still equals the last value applied by Glyphlet;
+- restore the original value only when both checks pass;
+- otherwise leave the page's newer value untouched;
+- clear the internal record after the restoration decision.
 
 ### 10.4. Partial Restoration
 
-If part of the page has changed since translation, restoration applies only to elements that remain under Glyphlet's control.
+If part of the page has changed since translation, restoration applies only to parents that remain under Glyphlet's control.
 
-The entire page DOM must never be rolled back using a saved HTML snapshot or by replacing `innerHTML`.
-
-Such operations can remove event handlers, invalidate DOM references, lose user changes, and break SPA behavior.
-
-### 10.5. Mode Switching
-
-When switching between Bilingual and Translated modes:
-
-1. Stop applying new results.
-2. Invalidate active segment generations.
-3. Safely restore the current mode.
-4. Rebuild segments if necessary.
-5. Start rendering in the new mode.
-
-A segment must not have both translation modes applied simultaneously.
+The entire page DOM must never be rolled back using a saved HTML snapshot or by replacing `innerHTML`. Such operations can remove event handlers, invalidate DOM references, lose user changes, and break SPA behavior.
 
 ## 11. Selection and Editable Field Translation
 
@@ -757,12 +710,12 @@ A request carries the generation that existed when it was submitted.
 A result may only be applied if:
 
 - the source DOM container still exists;
-- the source Text nodes remain connected to the expected document;
-- the text still matches the submitted snapshot;
+- the captured source nodes and their relevant parent/child relationships still match the submitted snapshot;
+- the source text and relevant link attributes have not changed;
 - the generation has not changed;
 - source and target languages have not changed;
 - the model and route remain compatible;
-- the rendering mode has not changed.
+- the requested input format and renderer policy are unchanged.
 
 ### 12.2. Stale Result Rejection
 
@@ -785,7 +738,7 @@ Cancellation is triggered by:
 - changing source or target language;
 - changing or removing a segment;
 - SPA navigation;
-- switching translation mode;
+- changing the translation configuration;
 - an explicit user action.
 
 The Scheduler removes pending tasks. Active requests are cancelled through the messaging protocol defined in `protocol.md`.
@@ -835,13 +788,14 @@ The `translated` state means all eligible segments known at the time of evaluati
 
 Page state does not replace individual segment statuses or long-running model download operation states.
 
+
 ## 14. MVP Decisions Summary
 
 | Area | Decision |
 |---|---|
 | DOM traversal | TreeWalker with element and text filtering |
 | Translation unit | Logical text block |
-| Inline elements | Combined into a single segment where appropriate |
+| Inline elements | Supported inline markup is serialized with opaque element references |
 | Block boundaries | Paragraphs, headings, list items, table cells, and nested blocks |
 | Hard exclusions | Scripts, styles, code, forms, editable content, media, and hidden subtrees |
 | Language resolution | User setting, inherited `lang`, document language, local detection |
@@ -850,19 +804,18 @@ Page state does not replace individual segment statuses or long-running model do
 | Batching | Same language pair and compatible route |
 | Worker concurrency | Sequential translation queue |
 | Visibility | IntersectionObserver-based prioritization |
-| Default user-facing mode | Translated |
-| Alternative rendering mode | Bilingual |
-| Bilingual rendering | Adjacent extension-owned text container; source DOM remains unchanged |
-| Translated rendering | Restricted to a single standalone Text node |
-| Complex-segment fallback in Translated mode | Bilingual |
-| Full formatted HTML replacement | Out of MVP scope |
-| HTML handling | Plain text insertion; never interpret translation as HTML |
+| User-facing page mode | One Translated mode |
+| Plain-text rendering | Replace text through Text nodes with conditional restoration |
+| Structured rendering | Bergamot HTML processing plus strict sanitization and element-reference validation |
+| Links | Reuse original anchor only when its output reference is unique |
+| Unsupported segment | Leave original segment unchanged; no adjacent translation fallback |
+| HTML input | Constrained inline markup only; arbitrary page HTML is never sent |
 | Dynamic content | MutationObserver for childList and characterData |
-| Own DOM mutations | Marked and excluded from reprocessing |
-| Restoration | Remove owned output; restore source only if unchanged |
+| Own DOM mutations | Tracked by private renderer records and excluded from reprocessing |
+| Restoration | Restore saved node references only while Glyphlet still owns the applied structure |
 | Selection translation | Explicit user action, result displayed separately |
 | Editable fields | Excluded from automatic page translation |
 | Editable field replacement | Explicit and conditional |
-| Stale results | Reject using DOM identity, text snapshot, and generation |
+| Stale results | Reject using DOM identity, source snapshot, and generation |
 | Cancellation | Queue removal and request cancellation |
 | Output cache | Bounded in-memory cache |
