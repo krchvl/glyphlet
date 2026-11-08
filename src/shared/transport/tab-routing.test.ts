@@ -45,7 +45,7 @@ describe('createTabChannel', () => {
 		await expect(channel.send({ type: 'test' })).rejects.toMatchObject({
 			name: 'TransportDeliveryError',
 			browser: 'chrome',
-			kind: 'context-unavailable',
+			kind: 'unknown',
 		});
 	});
 
@@ -135,7 +135,7 @@ describe('createTabTransport', () => {
 		transport.destroy();
 	});
 
-	it('maps delivery failures to TRANSPORT_ERROR with a failure kind', async () => {
+	it('maps a missing tab to a non-retryable TRANSPORT_ERROR', async () => {
 		vi.stubEnv('BROWSER', 'chrome');
 		const sendMessage = vi.fn(async () => {
 			throw new Error('No tab with id: 42.');
@@ -144,6 +144,21 @@ describe('createTabTransport', () => {
 
 		await expect(transport.send('translation.restore', { tabId: 42 })).rejects.toMatchObject({
 			code: 'TRANSPORT_ERROR',
+			retryable: false,
+			details: { failureKind: 'unknown' },
+		});
+	});
+
+	it('maps a missing receiver on an existing tab to a retryable TRANSPORT_ERROR', async () => {
+		vi.stubEnv('BROWSER', 'chrome');
+		const sendMessage = vi.fn(async () => {
+			throw new Error('Could not establish connection. Receiving end does not exist.');
+		});
+		const transport = createTabTransport({ tabId: 42 }, { sendMessage });
+
+		await expect(transport.send('translation.restore', { tabId: 42 })).rejects.toMatchObject({
+			code: 'TRANSPORT_ERROR',
+			retryable: true,
 			details: { failureKind: 'context-unavailable' },
 		});
 	});

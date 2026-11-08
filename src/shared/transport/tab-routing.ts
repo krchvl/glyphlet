@@ -1,7 +1,7 @@
 import { validateTabFrameFields } from '@/shared/messaging';
 import type { MessagingAdapterId, Transport, TransportChannel } from './transport';
 import { TransportDeliveryError, createTransport } from './transport';
-import { createTabDeliveryFailureClassifier } from './channels/delivery-failures';
+import { createDeliveryFailureClassifier } from './channels/delivery-failures';
 
 export type MessageTarget = {
 	tabId: number;
@@ -33,7 +33,7 @@ export function createTabChannel(
 ): TransportChannel {
 	const validTarget = validateMessageTarget(target);
 	const browserId = selectBrowserId();
-	const classifyDeliveryError = createTabDeliveryFailureClassifier(browserId);
+	const classifyDeliveryError = createDeliveryFailureClassifier(browserId);
 	const sendMessage = options.sendMessage ?? defaultTabsMessageSender;
 
 	return {
