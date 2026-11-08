@@ -39,7 +39,7 @@ export type ValidatedRequestMessage = {
 	};
 }[RequestType];
 
-function validateTabFrameFields(
+export function validateTabFrameFields(
 	value: Record<string, unknown>,
 ): Result<{ tabId: number; frameId?: number }> {
 	if (!isNonNegativeInteger(value.tabId)) {
