@@ -339,19 +339,27 @@ Very small batches increase API and messaging overhead. Very large batches reduc
 
 ### 6.5. HTML Processing
 
-Bergamot's HTML processing mode is not enabled by default.
+Bergamot exposes HTML processing through the per-segment `VectorResponseOptions.html` flag. The pinned worker binding already accepts this option, and the real-engine integration test currently exercises a minimal `<b>` example with `html: true`.
 
-For the MVP, the Content Script extracts text segments from the DOM and submits them to the translation engine.
+For page translation, the target policy is:
 
-This allows Glyphlet to control:
+- plain-text segments use the text-only path;
+- structured segments use `html: true` with a constrained inline-markup string produced by Segmenter;
+- arbitrary page HTML, source attributes, and live DOM objects are never passed to the engine;
+- selected-text translation remains plain text.
 
-- Which page elements are translated.
-- Which elements are excluded.
-- How the original DOM structure is preserved.
-- How translated content is applied.
-- How the original content is restored.
+Bergamot's HTML processor removes tags before translation, associates source tag stacks with source subwords, transfers those stacks to target subwords using hard alignment, and reconstructs inline markup around the translated words. Some block-like tags act as sentence boundaries; empty and void elements require separate handling. This is the mechanism Glyphlet should evaluate instead of implementing its own word-to-Text-node alignment.
 
-Bergamot's built-in HTML processing must not be treated as a complete solution for arbitrary web markup. It has requirements regarding HTML validity and does not replace Glyphlet's DOM processing logic.
+This facility is not a general DOM-preservation layer. The upstream HTML class documentation explicitly describes reconstruction as imperfect. A tag may be reopened in multiple places when target alignment is discontinuous, and empty or void elements do not have ordinary word alignment. The JavaScript bindings used by Glyphlet expose sentence ranges but do not expose the internal word-level alignment map.
+
+Glyphlet must therefore serialize only an explicit inline allowlist, remove source attributes, validate the returned structure, and require a unique reference mapping back to every original element it intends to reuse. If the pinned build does not preserve the generated marker attribute, or if a tag marker is missing, duplicated, or malformed, the segment must remain unchanged. No heuristic mapping or cloning of live links is permitted.
+
+The feature must not be enabled for page translation until real-engine tests cover nested inline markup, anchors, tag reordering, discontinuous tag spans, multi-sentence content, empty elements, malformed input, and both supported browser runtimes.
+
+References:
+- [Mozilla's Bergamot integration documentation](https://firefox-source-docs.mozilla.org/toolkit/components/translations/resources/03_bergamot.html)
+- [Bergamot HTML class documentation](https://browser.mt/docs/main/api/classmarian_1_1bergamot_1_1HTML.html)
+
 
 ## 7. Memory Management
 
