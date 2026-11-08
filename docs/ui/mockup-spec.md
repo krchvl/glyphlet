@@ -72,25 +72,7 @@ A compact loading indicator inside the button is acceptable while translation is
 
 A separate technical progress panel is not required.
 
-### 3.4. Translation Mode
 
-A translation mode selector is positioned below the primary action.
-
-Two modes are supported:
-
-**Translated**
-- Replaces the visible original text with its translation.
-- Primarily displays the target language.
-- The original text must remain recoverable.
-
-**Bilingual**
-- Displays the original text and its translation simultaneously.
-- Visually distinguishes translated content from the original.
-- Allows users to compare both versions.
-
-`Translated` is the default mode.
-
-The selected mode should persist and be applied to subsequent translations.
 
 ## 4. Popup States
 
@@ -104,7 +86,6 @@ Displays:
 - Source Language.
 - Target Language.
 - Translate page button.
-- Translation Mode selector.
 
 ### 4.2. Translating
 
@@ -125,7 +106,6 @@ Displayed after successful translation.
 Behavior:
 - The primary button changes to `Restore original`.
 - Selected languages remain visible.
-- The current translation mode is preserved.
 - Reopening the popup must correctly reflect the current page state.
 
 ### 4.4. Error
@@ -186,7 +166,6 @@ Language preferences:
 ### 6.3. Translation
 
 Translation behavior settings:
-- Default translation mode.
 - Automatic translation of new pages.
 - Selected-text translation availability.
 
@@ -234,10 +213,9 @@ A persistent browser sidebar is not planned.
 
 1. The user opens the popup.
 2. Selects the source and target languages.
-3. Changes the translation mode if necessary.
-4. Clicks Translate page.
-5. The extension translates the page.
-6. The translated content becomes visible.
+3. Clicks Translate page.
+4. The extension translates supported page segments.
+5. The translated content becomes visible; unsupported segments remain unchanged.
 
 ### 9.2. Restore Original
 

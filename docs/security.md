@@ -26,7 +26,7 @@ The main threats are:
 |---|---|---|
 | Malicious webpage | Crafted DOM, deceptive elements, hostile attributes, DOM mutation | Safe DOM traversal, text-only rendering, isolated content script |
 | Compromised or malformed message | Forged message type, oversized payload, spoofed identifiers | Runtime schema validation, sender checks, message allowlists |
-| Malicious translation output | HTML or script-like content returned by a future translation backend | Text-only rendering; DOMPurify if HTML support is introduced |
+| Malicious translation output | HTML or script-like content in structured translation output | Strict input serialization, DOMPurify allowlist, marker validation, DOM-API rendering |
 | Malicious dictionary import | Invalid JSON, oversized files, pathological terms, duplicate entries | Strict schema validation, limits, atomic import |
 | Compromised model source or mirror | Modified model file, incorrect metadata, malicious redirect | HTTPS, source allowlist, SHA-256 verification |
 | Malicious or compromised dependency | Supply-chain compromise, vulnerable sanitizer or parser | Dependency review, lockfile, updates, minimal dependency set |
@@ -73,7 +73,7 @@ Runtime validation is required even where TypeScript interfaces exist. TypeScrip
 
 ### 3.3 Data ownership
 
-The page owns its original DOM. Glyphlet may add extension-owned translation nodes and, in the restricted replacement mode, update an eligible standalone Text node.
+The page owns its original DOM. Glyphlet may replace the child structure of an eligible text block, but only through the documented renderer transaction. Original inline elements are reused where their reference mapping is unambiguous; page-owned elements are never cloned or replaced wholesale.
 
 Restoration must follow the ownership and equality checks defined in `page-translation.md`. Glyphlet must not replace page subtrees with saved `innerHTML` snapshots or overwrite page changes that occurred after translation.
 
@@ -81,56 +81,69 @@ Extension-owned DOM markers are implementation metadata, not proof that a node i
 
 ## 4. DOM rendering and sanitizer decision
 
-### 4.1 MVP: no HTML rendering
 
-Bergamot translation output is plain text. Glyphlet must insert it using `document.createTextNode()`, `textContent`, or framework text interpolation.
+### 4.1 Translation Output Formats
 
-The MVP must not:
-- Assign translation output to `innerHTML` or `outerHTML`.
-- Use `insertAdjacentHTML()` with translation or page content.
-- Parse translation output as HTML.
-- Generate executable scripts, event handlers, or styles from page text.
-- Treat translated markup-like strings as formatting instructions.
+Glyphlet uses two internal input formats, neither of which is user-selectable:
 
-A string containing `<script>`, an event handler, or an HTML element name remains ordinary text.
+- Plain text for selected-text translation and simple page segments. The result is inserted as a Text node.
+- Constrained inline HTML for structured page segments. The worker enables Bergamot HTML processing, and the returned markup is treated as untrusted until it has been sanitized and structurally validated.
 
-Because the MVP does not render untrusted HTML, it does not need an HTML sanitizer in the translation path. Escaping or sanitizing plain text as if it were HTML adds complexity without replacing the correct text-rendering API.
+Enabling Bergamot's HTML option does not make its output trusted. It only asks the engine to reconstruct the inline tags carried by the input. Page-provided attributes and arbitrary HTML are not part of that input.
 
-### 4.2 Selected sanitizer for a future HTML mode: DOMPurify
+The renderer must not:
 
-If a future feature requires rendering translated rich text, DOMPurify is the selected HTML sanitizer.
+- assign translation output to `innerHTML` or `outerHTML`;
+- use `insertAdjacentHTML()` with translation or page content;
+- insert a parsed fragment before sanitization and validation;
+- allow scripts, event handlers, dangerous URLs, inline styles, custom elements, or unapproved tags;
+- accept arbitrary reference markers from page-controlled DOM.
 
-The choice is based on its focused purpose, browser support, configurable allowlists, DOM-based sanitization, and support for returning a `DocumentFragment`. It is an HTML sanitizer, not a sandbox for arbitrary JavaScript.
+The structured path must sanitize the returned HTML into an inert `DocumentFragment`, validate its element-reference markers against the Content Script's private registry, and build the final structure through DOM APIs. Plain-text output remains ordinary text and must never be reinterpreted as markup.
 
-The future HTML renderer must use an explicit restrictive allowlist. The initial allowed tags are:
+### 4.2 Sanitizer for Structured Page Translation: DOMPurify
 
-`p`, `br`, `strong`, `b`, `em`, `i`, `ul`, `ol`, `li`, `code`, `span`
+DOMPurify is the selected sanitizer for Bergamot's structured HTML output. It is not a sandbox for arbitrary JavaScript and does not replace the need for a constrained serializer or post-sanitization structural validation.
 
-No attributes are allowed by default. Links, images, forms, media, embedded content, custom elements, inline styles, SVG, and MathML are excluded.
+The initial tag allowlist is limited to inline elements that the page-translation serializer explicitly supports:
 
-The intended configuration is equivalent to:
+`abbr`, `a`, `b`, `del`, `em`, `i`, `ins`, `mark`, `q`, `small`, `span`, `strong`, `sub`, `sup`, `time`, and `u`.
+
+The only permitted attribute is the generated `data-glyphlet-ref` marker. Its value must resolve to an element reference created by the current Content Script segment. No `href`, `target`, `rel`, event handler, class, style, ARIA, or arbitrary data attributes are accepted from the translator. Links regain their real attributes only by reusing the original source anchor node after validation.
+
+The sanitizer must keep general data and ARIA attributes disabled. A narrowly scoped `uponSanitizeAttribute` hook may retain `data-glyphlet-ref` only when the current tag is in the inline allowlist and the marker value exists in the current segment's private reference registry. It must not retain arbitrary values or attributes. The hook and returned `DocumentFragment` behavior must be covered by tests against the pinned DOMPurify version.
+
+The sanitizer policy is conceptually equivalent to:
 
 ```ts
-const fragment = DOMPurify.sanitize(untrustedHtml, {
-  ALLOWED_TAGS: [
-    "p", "br", "strong", "b", "em", "i",
-    "ul", "ol", "li", "code", "span"
-  ],
+const purifier = createDOMPurify(window);
+
+purifier.addHook("uponSanitizeAttribute", (node, data) => {
+  const tagName = node.nodeName.toLowerCase();
+
+  if (
+    data.attrName === "data-glyphlet-ref" &&
+    ALLOWED_INLINE_TAGS.has(tagName) &&
+    referenceRegistry.has(data.attrValue)
+  ) {
+    data.forceKeepAttr = true;
+  }
+});
+
+const fragment = purifier.sanitize(untrustedHtml, {
+  ALLOWED_TAGS: [...ALLOWED_INLINE_TAGS],
   ALLOWED_ATTR: [],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
-  SANITIZE_NAMED_PROPS: true,
   RETURN_DOM_FRAGMENT: true
 });
 ```
 
-The sanitized `DocumentFragment` must be appended directly to the extension-owned translation container. It must not be serialized and reparsed through `innerHTML`, or modified afterward in a way that can reintroduce untrusted markup.
+The concrete configuration must be verified with the selected DOMPurify version. After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, and one-to-one source-element mapping must also be checked.
 
-The allowlist must be reviewed whenever a new rendering feature requires additional elements or attributes. Adding an attribute or URL-bearing element requires a separate security review.
+The sanitized `DocumentFragment` is consumed directly through DOM APIs. It must not be serialized and reparsed through `innerHTML`, or modified afterward in a way that can reintroduce untrusted markup.
 
 DOMPurify must be kept up to date. A sanitizer does not make arbitrary post-processing safe, and it must not be used as a substitute for avoiding dangerous DOM APIs.
-
-DOMPurify is not required as an MVP dependency. It should be added only in the same change that introduces a genuine HTML-rendering requirement.
 
 ## 5. Content Security Policy and executable code
 
@@ -263,7 +276,7 @@ The security test suite must cover:
 - Failed or interrupted model installation.
 - Attempts to modify or delete built-in dictionaries.
 - DOM mutation during translation and restoration.
-- Sanitizer allowlist behavior before any future HTML mode is enabled.
+- Sanitizer allowlist and reference-marker behavior before structured page rendering is enabled.
 
 Security checks must be run against both Chrome and Firefox builds. A passing unit test suite does not replace validation of the generated manifests and runtime behavior in each target browser.
 

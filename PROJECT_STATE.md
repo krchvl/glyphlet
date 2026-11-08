@@ -72,16 +72,14 @@ Its main responsibilities are:
 - Restore the original page when translation is active.
 - Display relevant errors and actionable states.
 
-### Translation Modes
 
-Two translation modes are defined:
+### Page Translation Rendering
 
-- **Translated** — translated text replaces the visible original text. Original content must remain recoverable.
-- **Bilingual** — original and translated text are displayed together.
+Page translation has one user-facing mode: **Translated**. Eligible logical blocks are replaced in place; supported inline markup and links are handled through constrained Bergamot HTML processing and identity-preserving DOM reconstruction.
 
-Translated is the default mode.
+Segments whose output cannot be mapped unambiguously to their original elements remain unchanged. There is no Bilingual mode or adjacent-translation fallback.
 
-Replacement mode is restricted to standalone text nodes without nested elements or interactive content.
+This is a documented target architecture, not an implemented capability. Page translation, structured rendering, and restoration remain unimplemented and must be verified against the actual runtime before their status is changed.
 
 ### UI Constraints
 
@@ -156,7 +154,7 @@ Use the following priorities as a general direction, not as a substitute for che
 2. Complete the MVP translation pipeline.
 3. Integrate and validate Bergamot in the target browser environments.
 4. Implement reliable model loading and lifecycle management.
-5. Implement page translation, restoration, and the agreed translation modes.
+5. Implement page translation, structured rendering, and restoration for the single Translated mode.
 6. Complete the popup and essential settings.
 7. Validate security, browser compatibility, and translation correctness.
 8. Add automated tests for critical functionality.

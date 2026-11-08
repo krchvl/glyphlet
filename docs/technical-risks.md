@@ -51,6 +51,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
 | R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
 | R-17 | Model source access policy for non-Firefox clients | High | High | High | Mitigation implemented |
+| R-18 | Imperfect or ambiguous Bergamot HTML tag alignment | Medium | High | High | Open |
 
 ## 4. Risk Details and Mitigation
 
@@ -273,64 +274,66 @@ A translation request may finish after the source content has changed, causing a
 
 **Related documents:** `page-translation.md`, `protocol.md`.
 
+
 ### R-08: Incorrect Restoration of Original Page Content
 
 **Description**
 
-Translated mode modifies the content of eligible original Text nodes. If the website or user changes the same content while translation is active, restoration may overwrite those changes.
+The single Translated page mode replaces child structures inside eligible source blocks. Rich segments may move original inline elements into a translated child structure. If the website or user mutates those parents while translation is active, restoring a stale child-node snapshot may overwrite newer content.
 
 **Potential impact**
-- Loss of user edits.
-- Loss of website-generated updates.
-- Broken page content.
-- Unexpected DOM behavior.
+- Loss of website-generated updates or user changes.
+- Detached or incorrectly reattached inline elements.
+- Broken application state or event behavior.
+- A page that is only partially restored.
 
 **Mitigation**
-- Keep Translated as the default user-facing mode.
-- Restrict Translated rendering to standalone Text nodes without nested elements or interactive content.
-- Use Bilingual rendering as the default fallback for segments that are not eligible for Translated mode.
-- Store the original text value and the last value applied by the extension.
-- Restore the original value only if the current node value still matches the extension-applied value.
-- Remove only extension-owned translation elements.
-- Avoid replacing the entire page HTML or using `innerHTML` snapshots.
+- Keep references to the original nodes and their original parent/child relationships; never save or restore page HTML strings.
+- Record the exact child-node sequence applied by Glyphlet for every modified parent.
+- Restore a parent only while its current structure still matches the exact structure applied by Glyphlet.
+- Preserve original element identity instead of cloning links or interactive nodes.
+- Track page mutations and invalidate stale segment generations.
+- On a restoration conflict, preserve the current page state rather than forcing an old snapshot over it.
+- Keep restoration granular and make conflict propagation across nested modified parents explicit.
 
 **Validation**
-- Test restoration after website content changes.
-- Test restoration after user modifications.
-- Test repeated translation and restoration cycles.
-- Verify that unrelated DOM changes remain untouched.
+- Test changes to translated Text nodes and nested inline elements.
+- Test page frameworks replacing, moving, or editing original links while translation is active.
+- Test restoration after partial subtree mutations.
+- Verify that repeated translation/restoration cycles do not detach source nodes or overwrite newer page data.
 
 **Related documents:** `page-translation.md`.
+
 
 ### R-09: Unsafe Translated HTML and XSS Vulnerabilities
 
 **Description**
 
-Translation output must be treated as untrusted data. If translated content is inserted into the page as HTML without strict sanitization, malicious or malformed markup could introduce cross-site scripting vulnerabilities.
+Structured page translation uses Bergamot's HTML-processing output. The output remains untrusted: page text is translated locally, but may contain attacker-controlled markup-like content, malformed structures, or unexpected attributes.
 
 **Potential impact**
 - Script execution in the context of the visited website.
 - Unauthorized DOM manipulation.
 - Exposure of page data.
-- Compromise of user privacy.
+- Corruption of the source DOM or renderer-owned state.
 
 **Mitigation**
-- Prefer rendering translation output as text.
-- If HTML output is required, use a dedicated sanitizer with a strict allowlist.
-- Remove scripts, event handler attributes, dangerous URLs, and unsupported elements.
-- Avoid direct use of `innerHTML`.
-- Validate translation output before insertion.
-- Keep extension-owned UI isolated from page-provided content.
+- Serialize only a strict allowlist of inline elements; escape Text nodes and remove all source attributes before translation.
+- Use DOMPurify with an explicit allowlist for returned tags and the single internal reference attribute.
+- Do not allow URL-bearing attributes, event handlers, styles, custom elements, or arbitrary data/ARIA attributes in the returned fragment.
+- Validate each marker against the in-memory source-node registry and require a one-to-one mapping.
+- Build the final DOM through DOM APIs; never assign translation output to `innerHTML`.
+- Reject the whole segment if sanitization or structural validation changes or removes a required marker.
+
+**Validation**
+- Test script-like translated text and malicious markup-shaped input.
+- Test event handler attributes, dangerous URL schemes, namespace tricks, malformed nesting, and unknown tags.
+- Test unknown, missing, duplicated, and mismatched reference markers.
+- Verify that the sanitized fragment cannot execute scripts or change link destinations.
 
 **Open question**
 
-The final sanitizer library and exact allowlist policy must be selected and documented in `security.md`.
-
-**Validation**
-- Test malicious HTML payloads.
-- Test event handler attributes and dangerous URL schemes.
-- Test malformed and deeply nested markup.
-- Verify that sanitized output cannot execute scripts or modify extension-owned UI.
+The exact DOMPurify configuration for retaining only Glyphlet's generated reference marker while rejecting all source-controlled attributes must be validated against the pinned DOMPurify version.
 
 **Related documents:** `security.md`, `page-translation.md`.
 
@@ -573,6 +576,32 @@ Mozilla's attachment CDN (`firefox-settings-attachments.cdn.mozilla.net`) applie
 
 **Related documents:** `models.md` §7.3, §9.5, `security.md` §7.
 
+### R-18: Imperfect or Ambiguous Bergamot HTML Tag Alignment
+
+**Description**
+
+Bergamot reconstructs inline markup using internal source-to-target hard alignment. This is more suitable than application-level matching of translated words to source Text nodes, but the reconstruction is not guaranteed to be perfect. Translation can reorder words, make a tagged phrase discontinuous, split one source tag into multiple output occurrences, or produce output that cannot be mapped back to a single original DOM element.
+
+**Potential impact**
+- A link or emphasis element may cover the wrong target words.
+- Reconstructing a source element more than once may break link identity or event behavior.
+- Empty or void elements may be moved or lost.
+- A malformed or ambiguous result may corrupt the source segment if accepted.
+
+**Mitigation**
+- Send only a constrained inline-markup representation to Bergamot with source attributes removed.
+- Require the pinned build to preserve the generated reference marker.
+- Reuse an original source element only when its returned marker is present exactly once and the tag name matches.
+- Reject the whole segment on missing, duplicate, unknown, or malformed markers; do not clone live links or repair output with heuristics.
+- Leave unsupported segments unchanged, without an adjacent translation fallback.
+
+**Validation**
+- Run real-engine tests against the pinned glue/WASM artifacts for nested inline elements, link labels, reordered phrases, discontinuous tag spans, empty elements, malformed markup, and multi-sentence segments.
+- Inspect output structure, not only translated text quality.
+- Verify the original anchor node, attributes, and event listeners are preserved on accepted segments.
+
+**Related documents:** `bergamot.md`, `page-translation.md`, `security.md`.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.
@@ -582,13 +611,14 @@ The following questions require additional investigation or implementation-level
 | Q-01 | Which minimum Chrome and Firefox versions will be officially supported? | `compatibility.md` | High |
 | Q-02 | ~~Which exact Bergamot JS/WASM build and API revision will be used?~~ Resolved (2026-11-01): Bergamot Translator v0.6.0 from Remote Settings `translations-wasm-v2` paired with the mozilla-central glue; see `bergamot.md` §14. | `bergamot.md`, `license.md` | High |
 | Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
-| Q-04 | Which sanitizer library and HTML allowlist will be used? | `security.md` | High |
+| Q-04 | Which DOMPurify configuration will preserve only the generated element-reference marker while rejecting source attributes? | `security.md`, `page-translation.md` | High |
 | Q-05 | ~~Which model sources, revisions, and integrity verification rules will be included in the initial catalog?~~ Resolved (2026-11-02): the source is Mozilla Remote Settings `translations-models-v2` (official attachment CDN); the catalog is an auto-generated snapshot of every model compatible with the pinned runtime (`models.md` §2.5) — selection is by capability checks (executed publication-version profiles, weight-format/GEMM mapping, file-set and role rules, digests) and the desktop publication-filter policy, not by a language, architecture, or version list. New upstream models reach users with a catalog regeneration shipped in an extension update. Per-artifact integrity is verified by decompressed SHA-256 from the records; each supported compatibility profile (3.0 shared-vocab base-memory, 3.0 tiny, 3.0 split-vocab, 3.1, base) is verified by a real integration fixture rather than per language pair. | `models.md`, `license.md` | High |
 | Q-06 | ~~What is the exact lifecycle strategy for EngineHost in Firefox?~~ Resolved (2026-11-01): EngineHost and the Worker run in-process in the background Event Page context, created lazily on the first engine operation; no state survives context termination and the next context start rebuilds everything (`bergamot.md` §15.6). | `compatibility.md`, `bergamot.md` | High |
 | Q-07 | Will Shadow DOM and iframe translation be supported, and under which restrictions? | `compatibility.md`, `page-translation.md` | Medium |
 | Q-08 | What batch size and queue limits provide acceptable performance? | `bergamot.md`, `page-translation.md` | Medium |
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
 | Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
+| Q-11 | Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links? | `bergamot.md`, `page-translation.md` | High |
 
 An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
 
@@ -598,8 +628,8 @@ The following decisions are already reflected in the technical specifications. T
 
 | Area | Current decision | Main trade-off | Reference |
 |---|---|---|---|
-| Page translation | Translated is the default user-facing mode; Bilingual is the alternative and the default fallback for ineligible segments | Translated provides the expected translated-page experience but is restricted to safe standalone Text nodes; Bilingual preserves arbitrary source markup | `page-translation.md` |
-| Translated mode | Restricted to standalone Text nodes | Limits coverage but makes restoration safer | `page-translation.md` |
+| Page translation | One Translated user-facing mode; constrained inline markup is handled through Bergamot HTML processing and strict DOM validation | Ineligible or ambiguous segments remain unchanged; no second copy is displayed | `page-translation.md` |
+| Translated rendering | Supports plain text and approved inline elements when source-node mapping is unambiguous | Broader coverage depends on imperfect engine alignment and conflict-aware restoration | `page-translation.md` |
 | Translation execution | Bergamot runs in a Worker | Adds messaging and lifecycle complexity but isolates WASM from DOM operations | `bergamot.md` |
 | Translation concurrency | One sequential queue in the MVP | Limits throughput but simplifies runtime safety | `bergamot.md` |
 | Model storage | IndexedDB for binary files | Requires quota and transaction handling but supports persistent storage | `models.md` |
