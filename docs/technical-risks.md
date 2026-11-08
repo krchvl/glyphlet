@@ -592,6 +592,7 @@ Bergamot reconstructs inline markup using internal source-to-target hard alignme
 - Send only a constrained inline-markup representation to Bergamot with source attributes removed.
 - Require the pinned build to preserve the generated reference marker.
 - Reuse an original source element only when its returned marker is present exactly once and the tag name matches.
+- Require the relative nesting of marked elements to remain compatible with the original DOM; reject unexpected reparenting.
 - Reject the whole segment on missing, duplicate, unknown, or malformed markers; do not clone live links or repair output with heuristics.
 - Leave unsupported segments unchanged, without an adjacent translation fallback.
 
