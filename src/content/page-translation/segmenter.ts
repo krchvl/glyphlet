@@ -1,6 +1,6 @@
 import { generateIdentifier } from '@/shared/messaging';
 
-import { discoverTextRuns, isContentText } from './dom-discovery';
+import { discoverTextRuns, isMeaningfulText } from './dom-discovery';
 import type { TextRun } from './dom-discovery';
 import { buildSegmentInput, normalizeRun } from './segment-serializer';
 import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segment-serializer';
@@ -8,41 +8,44 @@ import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segm
 // Initial default pending per-model measurements (page-translation.md §5.2).
 export const DEFAULT_MAX_SEGMENT_LENGTH = 2000;
 
-export type SegmentInput = { format: 'text'; text: string } | { format: 'html'; html: string };
+export type SegmentInput =
+	| { readonly format: 'text'; readonly text: string }
+	| { readonly format: 'html'; readonly html: string };
 
 export type SegmentLinkAttributes = {
-	href: string | null;
-	target: string | null;
-	rel: string | null;
+	readonly href: string | null;
+	readonly target: string | null;
+	readonly rel: string | null;
 };
 
 export type SegmentInlineElementSnapshot = {
-	element: Element;
-	tagName: string;
-	marker: string;
-	linkAttributes: SegmentLinkAttributes | null;
+	readonly element: Element;
+	readonly tagName: string;
+	readonly marker: string;
+	readonly linkAttributes: SegmentLinkAttributes | null;
 };
 
 export type SegmentTextRange = {
-	node: Text;
-	startOffset: number;
-	endOffset: number;
-	originalText: string;
+	readonly node: Text;
+	readonly startOffset: number;
+	readonly endOffset: number;
+	readonly originalText: string;
 };
 
 export type TranslationSegmentSnapshot = {
-	container: Element;
-	textRanges: SegmentTextRange[];
-	inlineElements: SegmentInlineElementSnapshot[];
+	readonly container: Element;
+	readonly containerLinkAttributes: SegmentLinkAttributes | null;
+	readonly textRanges: readonly SegmentTextRange[];
+	readonly inlineElements: readonly SegmentInlineElementSnapshot[];
 };
 
 export type TranslationSegment = {
-	segmentId: string;
-	rootContainer: Element;
-	input: SegmentInput;
-	lang: string | null;
-	generation: number;
-	snapshot: TranslationSegmentSnapshot;
+	readonly segmentId: string;
+	readonly rootContainer: Element;
+	readonly input: SegmentInput;
+	readonly lang: string | null;
+	readonly generation: number;
+	readonly snapshot: TranslationSegmentSnapshot;
 };
 
 export type SegmenterOptions = {
@@ -87,7 +90,7 @@ export function createSegmenter(options: SegmenterOptions = {}): Segmenter {
 
 function buildRunSegments(run: TextRun, maxSegmentLength: number): TranslationSegment[] {
 	const normalized = normalizeRun(run);
-	if (!isContentText(normalized.normalizedText)) {
+	if (!isMeaningfulText(normalized.normalizedText)) {
 		return [];
 	}
 
@@ -192,15 +195,24 @@ function narrowTextToken(
 
 		const from = overlapStart - pieceStart;
 		const to = overlapEnd - pieceStart;
+
+		// Piece source ranges may be longer than their normalized text (a CRLF
+		// break normalizes to one "\n"), so source positions scale proportionally.
+		const pieceSourceLength = piece.sourceEnd - piece.sourceStart;
+		const sliceSourceStart =
+			piece.sourceStart + Math.round((from / piece.text.length) * pieceSourceLength);
+		const sliceSourceEnd =
+			piece.sourceStart + Math.round((to / piece.text.length) * pieceSourceLength);
+
 		if (sourceStart < 0) {
-			sourceStart = piece.sourceStart + from;
+			sourceStart = sliceSourceStart;
 		}
-		sourceEnd = piece.sourceStart + to;
+		sourceEnd = sliceSourceEnd;
 
 		pieces.push({
 			text: piece.text.slice(from, to),
-			sourceStart: piece.sourceStart + from,
-			sourceEnd: piece.sourceStart + to,
+			sourceStart: sliceSourceStart,
+			sourceEnd: sliceSourceEnd,
 			trimmable: piece.trimmable,
 		});
 	}
@@ -224,7 +236,23 @@ function measureChunk(normalized: NormalizedRun, start: number, end: number): nu
 }
 
 function chunkHasContent(normalized: NormalizedRun, chunk: ChunkRange): boolean {
-	return isContentText(normalized.normalizedText.slice(chunk.start, chunk.end));
+	return isMeaningfulText(normalized.normalizedText.slice(chunk.start, chunk.end));
+}
+
+function pushChunk(
+	chunks: ChunkRange[],
+	normalized: NormalizedRun,
+	start: number,
+	end: number,
+): void {
+	if (end <= start) {
+		return;
+	}
+
+	const chunk: ChunkRange = { start, end };
+	if (chunkHasContent(normalized, chunk)) {
+		chunks.push(chunk);
+	}
 }
 
 function splitIntoChunks(normalized: NormalizedRun, maxSegmentLength: number): ChunkRange[] {
@@ -248,17 +276,22 @@ function splitIntoChunks(normalized: NormalizedRun, maxSegmentLength: number): C
 		}
 
 		if (acceptedEnd !== null && acceptedEnd > chunkStart) {
-			const chunk = { start: chunkStart, end: acceptedEnd };
-			if (chunkHasContent(normalized, chunk)) {
-				chunks.push(chunk);
-			}
+			pushChunk(chunks, normalized, chunkStart, acceptedEnd);
 			chunkStart = acceptedEnd;
 			acceptedEnd = null;
 
 			if (measureChunk(normalized, chunkStart, point) <= maxSegmentLength) {
 				acceptedEnd = point;
+				continue;
 			}
 		}
+
+		// The point is the first valid boundary after chunkStart, so the region
+		// [chunkStart..point] is a single sentence that alone exceeds the limit:
+		// it is isolated as an oversized chunk and splitting continues after it.
+		pushChunk(chunks, normalized, chunkStart, point);
+		chunkStart = point;
+		acceptedEnd = null;
 	}
 
 	if (
@@ -266,17 +299,11 @@ function splitIntoChunks(normalized: NormalizedRun, maxSegmentLength: number): C
 		acceptedEnd > chunkStart &&
 		measureChunk(normalized, chunkStart, total) > maxSegmentLength
 	) {
-		const chunk = { start: chunkStart, end: acceptedEnd };
-		if (chunkHasContent(normalized, chunk)) {
-			chunks.push(chunk);
-		}
+		pushChunk(chunks, normalized, chunkStart, acceptedEnd);
 		chunkStart = acceptedEnd;
 	}
 
-	const tail = { start: chunkStart, end: total };
-	if (chunkHasContent(normalized, tail)) {
-		chunks.push(tail);
-	}
+	pushChunk(chunks, normalized, chunkStart, total);
 
 	return chunks;
 }
@@ -332,6 +359,12 @@ function buildSegment(
 				: { format: 'html', html: input.payload },
 		lang: run.lang,
 		generation: 0,
-		snapshot: { container: run.container, textRanges, inlineElements },
+		snapshot: {
+			container: run.container,
+			containerLinkAttributes:
+				run.container.localName === 'a' ? captureLinkAttributes(run.container) : null,
+			textRanges,
+			inlineElements,
+		},
 	};
 }

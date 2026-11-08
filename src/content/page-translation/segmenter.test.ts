@@ -49,6 +49,7 @@ describe('createSegmenter', () => {
 		expect(segment.input.format === 'html' && segment.input.html).toBe(
 			'Read <a data-glyphlet-ref="1">this important</a> page.',
 		);
+		expect(segment.snapshot.containerLinkAttributes).toBeNull();
 
 		const [inline] = segment.snapshot.inlineElements;
 		expect(inline?.tagName).toBe('a');
@@ -56,6 +57,23 @@ describe('createSegmenter', () => {
 		expect(inline?.element.getAttribute('href')).toBe('https://example.com/page');
 		expect(inline?.linkAttributes).toEqual({
 			href: 'https://example.com/page',
+			target: '_blank',
+			rel: 'noopener',
+		});
+	});
+
+	it('captures link attributes for a lang-carrying anchor that acts as the run container', () => {
+		const doc = createTestDocument(
+			'<p lang="en"><a lang="de" href="/de" target="_blank" rel="noopener">Deutscher Link</a></p>',
+		);
+		const segments = buildSegmenter(2000).segmentRoot(doc.body);
+
+		expect(segments).toHaveLength(1);
+		const segment = segments[0] as TranslationSegment;
+
+		expect(segment.snapshot.inlineElements).toEqual([]);
+		expect(segment.snapshot.containerLinkAttributes).toEqual({
+			href: '/de',
 			target: '_blank',
 			rel: 'noopener',
 		});
@@ -170,6 +188,48 @@ describe('createSegmenter', () => {
 			for (const segment of segments) {
 				expect(segmentText(segment).trim().length).toBeGreaterThan(0);
 			}
+		});
+
+		it('isolates an oversized first sentence and keeps splitting the rest', () => {
+			const doc = createTestDocument(`<p>${LONG_SENTENCE} Short two. Short three.</p>`);
+			const segments = buildSegmenter(20).segmentRoot(doc.body);
+
+			expect(segments.length).toBeGreaterThan(1);
+
+			const first = segmentText(segments[0] as TranslationSegment);
+			expect(first.startsWith(LONG_SENTENCE)).toBe(true);
+			expect(first.length).toBeLessThanOrEqual(LONG_SENTENCE.length + 1);
+
+			const rest = segments.slice(1).map(segmentText);
+			expect(rest.join(' ')).toContain('Short two.');
+			expect(rest.join(' ')).toContain('Short three.');
+			for (const payload of rest) {
+				expect(payload.length).toBeLessThanOrEqual(20);
+			}
+		});
+
+		it('maps a CRLF segment break onto the full source range', () => {
+			const doc = createTestDocument('');
+			const p = doc.createElement('p');
+			p.style.whiteSpace = 'pre-line';
+			p.append('A\r\nB. C.');
+			doc.body.append(p);
+
+			const segments = buildSegmenter(3).segmentRoot(doc.body);
+			expect(segments.length).toBeGreaterThan(1);
+
+			const first = segments[0] as TranslationSegment;
+			expect(segmentText(first)).toBe('A\n');
+			expect(first.snapshot.textRanges[0]?.originalText).toBe('A\r\n');
+
+			const ranges = segments.flatMap((segment) => segment.snapshot.textRanges);
+			const sorted = [...ranges].sort((a, b) => a.startOffset - b.startOffset);
+			for (let index = 1; index < sorted.length; index += 1) {
+				const previous = sorted[index - 1];
+				const current = sorted[index];
+				expect(current?.startOffset).toBeGreaterThanOrEqual(previous?.endOffset ?? 0);
+			}
+			expect(sorted.map((range) => range?.originalText).join('')).toBe('A\r\nB. C.');
 		});
 	});
 });

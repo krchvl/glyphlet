@@ -42,8 +42,8 @@ export type DiscoveryOptions = {
 	signal?: AbortSignal;
 };
 
-export function isContentText(text: string): boolean {
-	return /[^\t\n\f\r ]/.test(text);
+export function isMeaningfulText(text: string): boolean {
+	return /\S/.test(text);
 }
 
 type LanguageState = { kind: 'explicit'; value: string } | { kind: 'unknown' };
@@ -60,13 +60,18 @@ type RunBuffer = {
 
 type ScopeKind = 'block' | 'inline' | 'passthrough';
 
+type LanguageRegion = {
+	buffer: RunBuffer;
+	contentTokensAtEntry: number;
+};
+
 type ScopeEntry = {
 	element: Element;
 	kind: ScopeKind;
 	pushedContainer: boolean;
 	prevLangState: LanguageState | null;
 	prevWhitespaceMode: WhitespaceMode;
-	conflictBuffer: RunBuffer | null;
+	languageRegion: LanguageRegion | null;
 };
 
 type StyleSnapshot = {
@@ -271,7 +276,14 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 	}
 
 	function hasRunContent(buffer: RunBuffer): boolean {
-		return buffer.tokens.some((token) => token.kind === 'text' && isContentText(token.text));
+		return buffer.tokens.some((token) => token.kind === 'text' && isMeaningfulText(token.text));
+	}
+
+	function countContentTokens(buffer: RunBuffer): number {
+		return buffer.tokens.reduce(
+			(count, token) => (token.kind === 'text' && isMeaningfulText(token.text) ? count + 1 : count),
+			0,
+		);
 	}
 
 	function toRun(buffer: RunBuffer): TextRun {
@@ -335,7 +347,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			}
 
 			const migratable =
-				last.kind === 'inline-open' || (last.kind === 'text' && !isContentText(last.text));
+				last.kind === 'inline-open' || (last.kind === 'text' && !isMeaningfulText(last.text));
 			if (!migratable) {
 				break;
 			}
@@ -361,7 +373,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 		if (
 			token.kind === 'text' &&
-			isContentText(token.text) &&
+			isMeaningfulText(token.text) &&
 			buffer.suppressedLanguageSplits === 0 &&
 			!languageStatesEqual(currentLangState, buffer.langState)
 		) {
@@ -375,7 +387,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		element: Element,
 		kind: ScopeKind,
 		pushedContainer: boolean,
-		conflictBuffer: RunBuffer | null,
+		languageRegion: LanguageRegion | null,
 	): void {
 		const elementLangState = languageStateForElement(element);
 		const prevLangState = elementLangState ? currentLangState : null;
@@ -392,7 +404,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			pushedContainer,
 			prevLangState,
 			prevWhitespaceMode,
-			conflictBuffer,
+			languageRegion,
 		});
 	}
 
@@ -402,8 +414,12 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			throw new Error('Discovery invariant broken: the scope stack is empty.');
 		}
 
-		if (entry.conflictBuffer) {
-			entry.conflictBuffer.suppressedLanguageSplits -= 1;
+		if (entry.languageRegion) {
+			const region = entry.languageRegion;
+			if (countContentTokens(region.buffer) > region.contentTokensAtEntry) {
+				addConflict(region.buffer, 'language');
+			}
+			region.buffer.suppressedLanguageSplits -= 1;
 		}
 
 		if (entry.kind === 'inline') {
@@ -451,7 +467,12 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 	function drainBoundaryEvents(): void {
 		while (boundaryElements.length > 0) {
-			boundaryElements.shift();
+			const element = boundaryElements.shift();
+			if (!element) {
+				continue;
+			}
+
+			syncScopes(element);
 			handleBoundary();
 		}
 	}
@@ -470,18 +491,22 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		const langChanged =
 			elementLangState !== null && !languageStatesEqual(elementLangState, currentLangState);
 
-		let conflictBuffer: RunBuffer | null = null;
+		let languageRegion: LanguageRegion | null = null;
 		if (langChanged && insideSerializedInline) {
 			const buffer = topBuffer();
 			if (buffer) {
-				addConflict(buffer, 'language');
 				buffer.suppressedLanguageSplits += 1;
-				conflictBuffer = buffer;
+				languageRegion = { buffer, contentTokensAtEntry: countContentTokens(buffer) };
 			}
 		}
 
 		if (style.display === 'contents') {
-			enterScope(element, 'passthrough', false, conflictBuffer);
+			let pushedContainer = false;
+			if (langChanged && !insideSerializedInline) {
+				containerStack.push(element);
+				pushedContainer = true;
+			}
+			enterScope(element, 'passthrough', pushedContainer, languageRegion);
 			return;
 		}
 
@@ -492,7 +517,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			if (buffer) {
 				addConflict(buffer, 'structure');
 			}
-			enterScope(element, 'passthrough', false, conflictBuffer);
+			enterScope(element, 'passthrough', false, languageRegion);
 			return;
 		}
 
@@ -512,7 +537,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			element,
 			serializedInline ? 'inline' : 'passthrough',
 			pushedContainer,
-			conflictBuffer,
+			languageRegion,
 		);
 
 		if (serializedInline) {

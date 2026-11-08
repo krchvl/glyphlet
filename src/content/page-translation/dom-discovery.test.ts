@@ -122,6 +122,19 @@ describe('discoverTextRuns', () => {
 			expect(runs).toHaveLength(1);
 			expect(runText(runs[0] as TextRun)).toBe('text');
 		});
+
+		it('drops runs that contain only preserved Unicode whitespace', () => {
+			const doc = createTestDocument('<p>\u00A0\u202F</p>');
+			expect(discoverTextRuns(doc.body)).toEqual([]);
+		});
+
+		it('does not create a language boundary for a Unicode-whitespace-only lang element', () => {
+			const doc = createTestDocument('<p lang="en">First <em lang="de">\u00A0</em> second</p>');
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.lang).toBe('en');
+		});
 	});
 
 	describe('structural conflicts', () => {
@@ -169,6 +182,17 @@ describe('discoverTextRuns', () => {
 
 			expect(runs).toHaveLength(1);
 			expect(runText(runs[0] as TextRun)).toBe('Before ');
+		});
+
+		it('does not mark a structural conflict for an excluded sibling after a closed inline element', () => {
+			const doc = createTestDocument(
+				'<p>Before <a href="/page">link</a><button>Skip</button>after</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(2);
+			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
+			expect(runs.map(runText)).toEqual(['Before link', 'after']);
 		});
 	});
 
@@ -275,7 +299,7 @@ describe('discoverTextRuns', () => {
 			expect(runs.map((run) => run.container.localName)).toEqual(['p', 'p', 'p']);
 		});
 
-		it('keeps the language semantics of a display:contents element', () => {
+		it('keeps the language semantics and container of a display:contents element', () => {
 			const doc = createTestDocument(
 				'<p lang="en">Start <span lang="de" style="display: contents">Deutscher Text</span> End</p>',
 			);
@@ -284,6 +308,7 @@ describe('discoverTextRuns', () => {
 			expect(runs).toHaveLength(3);
 			expect(runs.map((run) => run.lang)).toEqual(['en', 'de', 'en']);
 			expect(runText(runs[1] as TextRun)).toBe('Deutscher Text');
+			expect(runs[1]?.container.localName).toBe('span');
 		});
 
 		it('uses a lang-carrying allowlist inline element as the run container without serializing it', () => {
@@ -309,6 +334,29 @@ describe('discoverTextRuns', () => {
 			expect(runs[0]?.conflicts).toEqual(['language']);
 			expect(runs[0]?.lang).toBeNull();
 			expect(runText(runs[0] as TextRun)).toBe('English Deutsch more');
+		});
+
+		it('does not mark a language conflict for an empty lang element inside serialized inline markup', () => {
+			const doc = createTestDocument(
+				'<p lang="en"><strong>English <em lang="de"></em> more English</strong></p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runs[0]?.lang).toBe('en');
+		});
+
+		it('does not mark a language conflict for whitespace-only or invisible lang content inside inline markup', () => {
+			const whitespaceOnly = createTestDocument(
+				'<p lang="en"><strong>English <em lang="de">   </em> more</strong></p>',
+			);
+			expect(discoverTextRuns(whitespaceOnly.body)[0]?.conflicts).toEqual([]);
+
+			const invisible = createTestDocument(
+				'<p lang="en"><strong>English <em lang="de"><span style="visibility: hidden">x</span></em> more</strong></p>',
+			);
+			expect(discoverTextRuns(invisible.body)[0]?.conflicts).toEqual([]);
 		});
 	});
 

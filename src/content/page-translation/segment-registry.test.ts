@@ -10,7 +10,12 @@ function createSegment(segmentId: string): TranslationSegment {
 		input: { format: 'text', text: `payload of ${segmentId}` },
 		lang: null,
 		generation: 0,
-		snapshot: { container: {} as Element, textRanges: [], inlineElements: [] },
+		snapshot: {
+			container: {} as Element,
+			containerLinkAttributes: null,
+			textRanges: [],
+			inlineElements: [],
+		},
 	};
 }
 

@@ -1,5 +1,4 @@
 import { REFERENCE_MARKER_ATTRIBUTE } from './element-policy';
-import { isContentText } from './dom-discovery';
 import type { InlineCloseToken, InlineOpenToken, TextRun, TextToken } from './dom-discovery';
 
 export type SegmentTextPiece = {
@@ -127,7 +126,9 @@ function normalizePreLineText(
 
 		if (char === '\n' || char === '\r') {
 			const breakStart = index;
-			index = char === '\r' && source[index + 1] === '\n' ? index + 2 : index + 1;
+			const breakEnd =
+				char === '\r' && source[index + 1] === '\n' ? breakStart + 2 : breakStart + 1;
+			index = breakEnd;
 
 			while (index < source.length && PRE_LINE_SPACE_PATTERN.test(source[index] ?? '')) {
 				index += 1;
@@ -136,7 +137,7 @@ function normalizePreLineText(
 			pieces.push({
 				text: '\n',
 				sourceStart: breakStart,
-				sourceEnd: breakStart + 1,
+				sourceEnd: breakEnd,
 				trimmable: true,
 			});
 			state.pendingSpace = false;
@@ -265,7 +266,7 @@ function removeEmptyInlinePairs(tokens: NormalizedTokenList): NormalizedTokenLis
 		const parent = stack[stack.length - 1];
 		if (parent) {
 			parent.children.push(token);
-			if (isContentText(token.text)) {
+			if (token.text.length > 0) {
 				parent.hasContent = true;
 			}
 		} else {
@@ -280,52 +281,52 @@ function removeEmptyInlinePairs(tokens: NormalizedTokenList): NormalizedTokenLis
 	return output;
 }
 
-function depthBefore(tokens: NormalizedTokenList, index: number): number {
-	let depth = 0;
-	for (let position = 0; position < index; position += 1) {
-		const token = tokens[position];
-		if (!token) {
-			continue;
+function trimLeadingPieces(token: NormalizedTextToken): void {
+	while (token.pieces.length > 0) {
+		const first = token.pieces[0];
+		if (!first || !first.trimmable) {
+			break;
 		}
-
-		if (token.kind === 'inline-open') {
-			depth += 1;
-		} else if (token.kind === 'inline-close') {
-			depth -= 1;
-		}
+		token.pieces.shift();
 	}
+	token.text = token.pieces.map((piece) => piece.text).join('');
+}
 
-	return depth;
+function trimTrailingPieces(token: NormalizedTextToken): void {
+	while (token.pieces.length > 0) {
+		const last = token.pieces[token.pieces.length - 1];
+		if (!last || !last.trimmable) {
+			break;
+		}
+		token.pieces.pop();
+	}
+	token.text = token.pieces.map((piece) => piece.text).join('');
 }
 
 function trimTokenEdges(tokens: NormalizedTokenList): void {
-	const firstTextIndex = tokens.findIndex((token) => token.kind === 'text');
-	if (firstTextIndex >= 0) {
-		const token = tokens[firstTextIndex];
-		if (token && token.kind === 'text' && depthBefore(tokens, firstTextIndex) === 0) {
-			while (token.pieces.length > 0) {
-				const first = token.pieces[0];
-				if (!first || !first.trimmable) {
-					break;
-				}
-				token.pieces.shift();
-			}
-			token.text = token.pieces.map((piece) => piece.text).join('');
+	// The run edges extend through inline wrappers: leading and trailing
+	// collapsible whitespace is trimmed across structural tokens until the first
+	// text that survives trimming, mirroring CSS collapsing at block edges.
+	for (const token of tokens) {
+		if (token.kind !== 'text') {
+			continue;
+		}
+
+		trimLeadingPieces(token);
+		if (token.text.length > 0) {
+			break;
 		}
 	}
 
-	const lastTextIndex = tokens.findLastIndex((token) => token.kind === 'text');
-	if (lastTextIndex >= 0) {
-		const token = tokens[lastTextIndex];
-		if (token && token.kind === 'text' && depthBefore(tokens, lastTextIndex) === 0) {
-			while (token.pieces.length > 0) {
-				const last = token.pieces[token.pieces.length - 1];
-				if (!last || !last.trimmable) {
-					break;
-				}
-				token.pieces.pop();
-			}
-			token.text = token.pieces.map((piece) => piece.text).join('');
+	for (let index = tokens.length - 1; index >= 0; index -= 1) {
+		const token = tokens[index];
+		if (!token || token.kind !== 'text') {
+			continue;
+		}
+
+		trimTrailingPieces(token);
+		if (token.text.length > 0) {
+			break;
 		}
 	}
 }
@@ -361,8 +362,10 @@ export function normalizeRun(run: TextRun): NormalizedRun {
 
 	removeSpacesBeforeBreaks(tokens);
 
+	// Trimming runs before the empty-pair cleanup so that a pair emptied by the
+	// edge trim is removed instead of surviving as a markerless empty element.
+	trimTokenEdges(tokens);
 	const cleaned = removeEmptyInlinePairs(tokens);
-	trimTokenEdges(cleaned);
 	const normalizedText = assignNormOffsets(cleaned);
 
 	return { tokens: cleaned, normalizedText };

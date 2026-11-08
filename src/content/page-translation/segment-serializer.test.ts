@@ -101,6 +101,12 @@ describe('normalizeRun', () => {
 		expect(normalized.normalizedText).toBe('\u00A0word');
 	});
 
+	it('trims collapsible edges through inline wrappers', () => {
+		const normalized = serializeBody('<p><strong>  Hello  </strong></p>');
+
+		expect(normalized.normalizedText).toBe('Hello');
+	});
+
 	it('removes empty inline pairs left after normalization', () => {
 		const normalized = serializeBody('<p>A <strong>   </strong> B</p>');
 
@@ -193,5 +199,13 @@ describe('buildSegmentInput', () => {
 
 		expect(input.format).toBe('text');
 		expect(input.payload).toBe('A B');
+	});
+
+	it('keeps a pair whose preserved Unicode whitespace renders visibly', () => {
+		const normalized = serializeBody('<p>A <strong>\u00A0</strong> B</p>');
+		const input = buildSegmentInput(normalized.tokens);
+
+		expect(input.format).toBe('html');
+		expect(input.payload).toBe('A <strong data-glyphlet-ref="1">\u00A0</strong> B');
 	});
 });
