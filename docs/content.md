@@ -68,6 +68,6 @@ Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script 
 
 ## 6. Deferred
 
-- Registration of domain handlers (`translation.restore`) together with the page translation components. Tab/frame-addressed Background → Content delivery exists (`transport.md` §9); the handler itself waits for the page translation work and the `translation.*` sender-policy decision (`background.md` §5).
+- Registration of domain handlers (`translation.restore`) together with the page translation components. Tab/frame-addressed Background → Content delivery exists (`transport.md` §9); registering the handler is part of the page translation work, not of the sender-policy decision (`background.md` §5), which gates the incoming `translation.start`/`translation.cancel` registration on the background side.
 - Sender metadata propagation and authorization for content-routed operations (`background.md` §3).
 - Content script lifecycle cleanup on navigation and document unload, including `pageshow` handling for restored pages.
