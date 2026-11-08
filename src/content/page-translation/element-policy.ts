@@ -1,0 +1,144 @@
+export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+export const REFERENCE_MARKER_ATTRIBUTE = 'data-glyphlet-ref';
+
+export const IGNORE_ATTRIBUTE = 'data-glyphlet-ignore';
+
+export const HIDDEN_ATTRIBUTE = 'hidden';
+
+export const INERT_ATTRIBUTE = 'inert';
+
+export const CONTENTEDITABLE_ATTRIBUTE = 'contenteditable';
+
+export const ARIA_HIDDEN_ATTRIBUTE = 'aria-hidden';
+
+export const LANG_ATTRIBUTE = 'lang';
+
+export const INLINE_ALLOWLIST: ReadonlySet<string> = new Set([
+	'a',
+	'abbr',
+	'b',
+	'del',
+	'em',
+	'i',
+	'ins',
+	'mark',
+	'q',
+	'small',
+	'span',
+	'strong',
+	'sub',
+	'sup',
+	'time',
+	'u',
+]);
+
+export const EXCLUDED_ELEMENTS: ReadonlySet<string> = new Set([
+	'applet',
+	'audio',
+	'button',
+	'canvas',
+	'code',
+	'datalist',
+	'embed',
+	'frame',
+	'frameset',
+	'hr',
+	'iframe',
+	'img',
+	'input',
+	'kbd',
+	'math',
+	'noscript',
+	'object',
+	'option',
+	'picture',
+	'pre',
+	'samp',
+	'script',
+	'select',
+	'source',
+	'style',
+	'svg',
+	'template',
+	'textarea',
+	'track',
+	'video',
+]);
+
+export const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
+	'address',
+	'article',
+	'aside',
+	'blockquote',
+	'caption',
+	'dd',
+	'details',
+	'div',
+	'dl',
+	'dt',
+	'fieldset',
+	'figcaption',
+	'figure',
+	'footer',
+	'form',
+	'h1',
+	'h2',
+	'h3',
+	'h4',
+	'h5',
+	'h6',
+	'header',
+	'legend',
+	'li',
+	'main',
+	'menu',
+	'nav',
+	'ol',
+	'p',
+	'section',
+	'summary',
+	'table',
+	'tbody',
+	'td',
+	'tfoot',
+	'th',
+	'thead',
+	'tr',
+	'ul',
+]);
+
+export const BLOCK_LEVEL_DISPLAYS: ReadonlySet<string> = new Set([
+	'block',
+	'flex',
+	'flow-root',
+	'grid',
+	'list-item',
+	'table',
+	'table-caption',
+	'table-cell',
+	'table-footer-group',
+	'table-header-group',
+	'table-row',
+	'table-row-group',
+]);
+
+export type WhitespaceMode = 'collapse' | 'collapse-keep-newlines' | 'preserve';
+
+const PRESERVE_WHITESPACE_VALUES: ReadonlySet<string> = new Set([
+	'pre',
+	'pre-wrap',
+	'break-spaces',
+]);
+
+export function whitespaceModeFor(cssValue: string): WhitespaceMode {
+	if (PRESERVE_WHITESPACE_VALUES.has(cssValue)) {
+		return 'preserve';
+	}
+
+	if (cssValue === 'pre-line') {
+		return 'collapse-keep-newlines';
+	}
+
+	return 'collapse';
+}
