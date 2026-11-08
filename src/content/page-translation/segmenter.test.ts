@@ -33,6 +33,9 @@ describe('createSegmenter', () => {
 		const range = segment.snapshot.textRanges[0];
 		expect(range?.originalText).toBe('One paragraph.');
 		expect(range?.node.data.slice(range.startOffset, range.endOffset)).toBe(range?.originalText);
+		expect(range?.nodeText).toBe('One paragraph.');
+		expect(range?.parent).toBe(segment.snapshot.container);
+		expect(range?.ancestorChain).toEqual([]);
 		expect(segment.snapshot.inlineElements).toEqual([]);
 	});
 
@@ -60,6 +63,45 @@ describe('createSegmenter', () => {
 			target: '_blank',
 			rel: 'noopener',
 		});
+		expect(inline?.ancestorChain).toEqual([]);
+
+		const [leadingRange, trailingRange] = segment.snapshot.textRanges;
+		expect(leadingRange?.parent).toBe(segment.snapshot.container);
+		expect(leadingRange?.ancestorChain).toEqual([]);
+		expect(leadingRange?.nodeText).toBe(leadingRange?.node.data);
+		expect(trailingRange?.nodeText).toBe(trailingRange?.node.data);
+	});
+
+	it('captures ancestor chains for nested inline elements and their text', () => {
+		const doc = createTestDocument('<p id="root">Keep <b>bold <i>nested</i> text</b> here.</p>');
+		const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+		expect(segments).toHaveLength(1);
+		const segment = segments[0] as TranslationSegment;
+
+		expect(segment.input.format === 'html' && segment.input.html).toBe(
+			'Keep <b data-glyphlet-ref="1">bold <i data-glyphlet-ref="2">nested</i> text</b> here.',
+		);
+
+		const [bold, italic] = segment.snapshot.inlineElements;
+		expect(bold?.marker).toBe('1');
+		expect(bold?.ancestorChain).toEqual([]);
+
+		expect(italic?.marker).toBe('2');
+		expect(italic?.ancestorChain).toHaveLength(1);
+		expect(italic?.ancestorChain[0]?.element).toBe(bold?.element);
+		expect(italic?.ancestorChain[0]?.marker).toBe('1');
+
+		const ranges = segment.snapshot.textRanges;
+		const boldText = ranges.find((range) => range.originalText === 'bold ');
+		const nestedText = ranges.find((range) => range.originalText === 'nested');
+		expect(boldText?.parent).toBe(bold?.element);
+		expect(boldText?.ancestorChain.map((entry) => entry.element)).toEqual([bold?.element]);
+		expect(nestedText?.parent).toBe(italic?.element);
+		expect(nestedText?.ancestorChain.map((entry) => entry.element)).toEqual([
+			italic?.element,
+			bold?.element,
+		]);
 	});
 
 	it('captures link attributes for a lang-carrying anchor that acts as the run container', () => {
