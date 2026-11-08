@@ -796,8 +796,9 @@ src/
                               index barrel), index.ts (barrel)
     transport/                transport.ts (channel types, delivery errors, timeouts, core),
                               delivery-recovery.ts, sender.ts (browser sender identification),
-                              channels/ (adapter, chrome, firefox, runtime),
-                              testing.ts (test memory bus; not in the barrel)
+                              tab-routing.ts (tab/frame addressing for background-to-content
+                              delivery), channels/ (adapter, chrome, firefox, runtime,
+                              delivery-failures), testing.ts (test memory bus; not in the barrel)
   content/
     content-controller.ts
   background/

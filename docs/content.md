@@ -57,7 +57,7 @@ Handler registration is the extension point: `createContentController({ register
 
 Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script and must be answered by a content-side handler once page translation exists. No domain handlers are registered yet.
 
-`onEvent()` is implemented at the transport level, but this does not mean events reach content scripts today: `runtime.sendMessage` broadcasts do not deliver to content scripts (`transport.md` §1), so no Background events arrive until tab/frame-addressed delivery exists. The same applies to incoming requests from Background: routing requests to a specific tab or frame (`tabs.sendMessage`) is part of the future routing layer (`background.md` §5).
+`onEvent()` is implemented at the transport level, but events only reach a content script when they are delivered to its tab and frame: `runtime.sendMessage` broadcasts do not deliver to content scripts (`transport.md` §1), so Background sends requests and events through tab/frame-addressed delivery (`tabs.sendMessage`, `transport.md` §9). Delivery reaches only content scripts that already exist in the addressed frame — `tabs.sendMessage` does not inject scripts, and frame coverage depends on the manifest and host permissions (`compatibility.md` §6.3).
 
 ## 5. Security Boundaries
 
@@ -68,7 +68,6 @@ Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script 
 
 ## 6. Deferred
 
-- Routing layer: delivery of requests and events from Background to specific tabs and frames (`transport.md` §1).
-- Registration of domain handlers (`translation.restore`) together with the page translation components.
+- Registration of domain handlers (`translation.restore`) together with the page translation components. Tab/frame-addressed Background → Content delivery exists (`transport.md` §9); the handler itself waits for the page translation work and the `translation.*` sender-policy decision (`background.md` §5).
 - Sender metadata propagation and authorization for content-routed operations (`background.md` §3).
 - Content script lifecycle cleanup on navigation and document unload, including `pageshow` handling for restored pages.
