@@ -9,6 +9,11 @@ This document describes the implementation of the content script runtime: the Co
 | Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
 | ContentController | `src/content/content-controller.ts` | Owns the content script transport instance, exposes typed requests to Background, incoming handler registration, and event subscription. |
 | Content entrypoint | `src/entrypoints/content.ts` | Starts the controller when the browser injects the content script into a page. |
+| Element policy | `src/content/page-translation/element-policy.ts` | Classification tables: inline allowlist (security.md §4.2), excluded elements, block boundaries, marker attribute names. |
+| DOM Discovery | `src/content/page-translation/dom-discovery.ts` | TreeWalker traversal producing flat token runs (page-translation.md §2): eligibility, visibility, language states, structural boundaries. |
+| Segment serializer | `src/content/page-translation/segment-serializer.ts` | Whitespace normalization, `text`/`html` payload building with reference markers, empty-pair cleanup (page-translation.md §2.3, §5.3). |
+| Segmenter | `src/content/page-translation/segmenter.ts` | Composes discovery and serialization into translation-ready `TranslationSegment`s with oversized splitting (page-translation.md §5). |
+| Segment registry | `src/content/page-translation/segment-registry.ts` | Content-script-owned segment store with immutable generation-based invalidation (page-translation.md §12.1). |
 
 The ContentController adds ownership and a single registration point. Sending, correlation, validation, dispatching, and error mapping stay at the transport boundary (`transport.md` §5); the controller must not duplicate transport behavior.
 
@@ -71,3 +76,21 @@ Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script 
 - Registration of domain handlers (`translation.restore`) together with the page translation components. Tab/frame-addressed Background → Content delivery exists (`transport.md` §9); registering the handler is part of the page translation work, not of the sender-policy decision (`background.md` §5), which gates the incoming `translation.start`/`translation.cancel` registration on the background side.
 - Sender metadata propagation and authorization for content-routed operations (`background.md` §3).
 - Content script lifecycle cleanup on navigation and document unload, including `pageshow` handling for restored pages.
+
+## 7. Page Translation Discovery and Segmentation
+
+The `src/content/page-translation/` modules implement `page-translation.md` §2–§5 discovery and segmentation. They are standalone components: nothing wires them into the content entrypoint yet, and no translation request leaves the content script through them.
+
+The discovery output is a flat token run: text tokens reference their source `Text` node and offset range, inline tokens mark allowlist element boundaries in source order. Every serialized payload is rebuilt from tokens; `outerHTML` is never used. Segments reference their source nodes exclusively through the in-memory snapshot; DOM nodes, source attributes, and page HTML never cross messaging.
+
+Key semantics, each aligned with `page-translation.md`:
+
+- **Language states** (§4.1–4.2): absence of `lang` inherits; a non-empty value sets the state; `lang=""` means unknown and does not inherit. State changes split runs at inline depth 0 and mark a `language` conflict inside serialized inline markup, where a clean split would reference one element from two segments. A lang element without non-whitespace content creates no boundary. A lang-carrying allowlist element becomes the run container and is never serialized; splits inside it produce chunks sharing that container.
+- **Structural conflicts**: excluded elements, `br`, and block boundaries inside open serialized inline markup cannot split the run without unbalanced markup, so the run is flagged `structure` and the segmenter drops conflicted runs entirely.
+- **Visibility** (§3.3): `display: none` and `[hidden]` reject the subtree; `visibility: hidden` skips invisible text while the traversal continues, so allowlist markup stays intact and visible descendants (explicit `visibility: visible`) are included. Invisible inline pairs without visible content are removed before payload building.
+- **Whitespace** (§2.5): normalization is a stream state carried across inline boundaries. Only HTML-collapsible ASCII whitespace collapses; NBSP, NNBSP, and other Unicode spaces are preserved; `pre-line` keeps newlines and drops spaces adjacent to a segment break; `pre`-like contexts are preserved verbatim; edge trimming follows the mode of the edge tokens.
+- **Oversized splitting** (§5.2): `Intl.Segmenter` sentence boundaries are valid split points only at inline depth 0; chunk size is measured on the serialized payload; a chunk without a valid boundary stays oversized. Markers are renumbered per chunk, so an inline element never spans two segments.
+- **Registry** (§12.1): `invalidate()` replaces the stored segment with a new immutable version (`generation + 1`); previously obtained references stay usable as older snapshots; `delete()` makes pending results inapplicable. The registry provides the invalidation mechanism only — DOM change detection belongs to the MutationObserver component (page-translation.md §9).
+- **Cancellation**: the API is synchronous. An `AbortSignal` is honored before each phase; a pre-aborted signal rejects the pass without traversal. Mid-traversal interruption is impossible for a synchronous pass and is not claimed; chunked traversal is deferred until the scheduler integration defines backpressure requirements (page-translation.md §6.4).
+
+These modules are unit-tested against jsdom. jsdom does not prove real-browser CSS visibility, computed-style inheritance, or `lang` resolution; verifying them in live Chrome and Firefox is part of the first page-translation integration task (compatibility.md §11).
