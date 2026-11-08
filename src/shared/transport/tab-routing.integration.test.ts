@@ -14,38 +14,39 @@ const BACKGROUND_SENDER: RequestSender = {
 };
 
 // Simulates the delivery half of tabs.sendMessage: the message reaches only the
-// listeners registered for the addressed tab, and the response the content side
-// hands to sendResponse resolves the sender's promise.
+// listener registered for the addressed tab and frame pair, and the response the
+// content side hands to sendResponse resolves the sender's promise.
 function createTabBridge(): {
-	addTab: (tabId: number) => TransportChannel;
+	addTab: (tabId: number, frameId: number) => TransportChannel;
 	tabsSendMessage: TabsMessageSender;
 } {
-	const tabs = new Map<number, Set<TransportChannelListener>>();
+	const frames = new Map<string, Set<TransportChannelListener>>();
 
-	function listenersFor(tabId: number): Set<TransportChannelListener> {
-		const listeners = tabs.get(tabId) ?? new Set<TransportChannelListener>();
+	function listenersFor(tabId: number, frameId: number): Set<TransportChannelListener> {
+		const key = `${tabId}:${frameId}`;
+		const listeners = frames.get(key) ?? new Set<TransportChannelListener>();
 
-		tabs.set(tabId, listeners);
+		frames.set(key, listeners);
 
 		return listeners;
 	}
 
 	return {
-		addTab: (tabId) => ({
+		addTab: (tabId, frameId) => ({
 			send: () =>
 				Promise.reject(
 					new Error('Content-to-background delivery is out of scope for this bridge.'),
 				),
 			onMessage(listener) {
-				listenersFor(tabId).add(listener);
+				listenersFor(tabId, frameId).add(listener);
 
 				return () => {
-					listenersFor(tabId).delete(listener);
+					listenersFor(tabId, frameId).delete(listener);
 				};
 			},
 		}),
-		tabsSendMessage: (tabId, message) => {
-			const listeners = tabs.get(tabId);
+		tabsSendMessage: (tabId, message, options) => {
+			const listeners = frames.get(`${tabId}:${options.frameId}`);
 
 			if (!listeners || listeners.size === 0) {
 				return Promise.reject(
@@ -87,7 +88,7 @@ function createTabBridge(): {
 describe('tab routing integration', () => {
 	it('delivers a request to the addressed tab and correlates the response', async () => {
 		const bridge = createTabBridge();
-		const content = createTransport(bridge.addTab(42));
+		const content = createTransport(bridge.addTab(42, 0));
 		let senderSeen: RequestSender | undefined;
 
 		content.onRequest('translation.restore', (_payload, context) => {
@@ -112,8 +113,8 @@ describe('tab routing integration', () => {
 
 	it('does not deliver tab A messages to tab B', async () => {
 		const bridge = createTabBridge();
-		const tabA = createTransport(bridge.addTab(42));
-		const tabB = createTransport(bridge.addTab(7));
+		const tabA = createTransport(bridge.addTab(42, 0));
+		const tabB = createTransport(bridge.addTab(7, 0));
 		const handlerA = vi.fn((): TranslationRestoreResult => ({ restored: true }));
 		const handlerB = vi.fn((): TranslationRestoreResult => ({ restored: false }));
 
@@ -134,10 +135,42 @@ describe('tab routing integration', () => {
 		tabB.destroy();
 	});
 
+	it('delivers to the addressed frame only within a tab', async () => {
+		const bridge = createTabBridge();
+		const frame0 = createTransport(bridge.addTab(42, 0));
+		const frame1 = createTransport(bridge.addTab(42, 1));
+		const frame2 = createTransport(bridge.addTab(42, 2));
+		const handler0 = vi.fn((): TranslationRestoreResult => ({ restored: true }));
+		const handler1 = vi.fn((): TranslationRestoreResult => ({ restored: true }));
+		const handler2 = vi.fn((): TranslationRestoreResult => ({ restored: true }));
+
+		frame0.onRequest('translation.restore', handler0);
+		frame1.onRequest('translation.restore', handler1);
+		frame2.onRequest('translation.restore', handler2);
+
+		const background = createTabTransport(
+			{ tabId: 42, frameId: 1 },
+			{ sendMessage: bridge.tabsSendMessage },
+		);
+
+		await expect(
+			background.send('translation.restore', { tabId: 42, frameId: 1 }),
+		).resolves.toEqual({ restored: true });
+
+		expect(handler1).toHaveBeenCalledTimes(1);
+		expect(handler0).not.toHaveBeenCalled();
+		expect(handler2).not.toHaveBeenCalled();
+
+		background.destroy();
+		frame0.destroy();
+		frame1.destroy();
+		frame2.destroy();
+	});
+
 	it('delivers a targeted event to the addressed tab only', async () => {
 		const bridge = createTabBridge();
-		const tabA = createTransport(bridge.addTab(42));
-		const tabB = createTransport(bridge.addTab(7));
+		const tabA = createTransport(bridge.addTab(42, 0));
+		const tabB = createTransport(bridge.addTab(7, 0));
 		const listenerA = vi.fn();
 		const listenerB = vi.fn();
 
