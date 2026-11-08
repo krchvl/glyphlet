@@ -2,10 +2,10 @@ import type { MessageRouter } from './message-router';
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createEngineHandlerRegistration } from './engine/register-engine-handlers';
 import { createModelUsageCoordinator } from './models/model-usage-coordinator';
-import { createDownloadManager } from './models/download-manager';
+import { createDownloadManager } from './models/download/download-manager';
 import type { ModelManager, ModelManagerOptions } from './models/model-manager';
 import { createModelHandlerRegistration } from './models/register-model-handlers';
-import type { ZstdDecoder } from './models/zstd/zstd-decoder';
+import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createModelCatalog } from '@/models/catalog';
 
 type ActiveBackgroundServices = {

@@ -1,6 +1,6 @@
 import { createEngineHost } from '@/engine/host/engine-host';
 import type { EngineHost, EngineHostOptions } from '@/engine/host/engine-host';
-import { createModelFileReader } from '@/background/models/model-file-reader';
+import { createModelFileReader } from '@/background/models/persistence/model-file-reader';
 import type { TransportChannel } from '@/shared/transport';
 import type {
 	EngineCancelTranslationPayload,

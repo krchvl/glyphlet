@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { createModelManager } from './model-manager';
 import type { EventPublisher } from './model-manager';
-import { createModelRepository } from './model-repository';
+import { createModelRepository } from './persistence/model-repository';
 import { createModelUsageCoordinator } from './model-usage-coordinator';
 import type { ModelUsageCoordinator } from './model-usage-coordinator';
-import type { DownloadFileInput, DownloadManager } from './download-manager';
+import type { DownloadFileInput, DownloadManager } from './download/download-manager';
 import { createModelCatalog } from '@/models/catalog';
 import { createTestCatalogRaw, createTestFileRaw, createTestModelRaw } from '@/models/testing';
 import { createProtocolError } from '@/shared/messaging';

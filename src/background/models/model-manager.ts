@@ -11,16 +11,16 @@ import { isTerminalOperationStatus } from '@/background/operations/operation.rep
 import type { OperationRepository } from '@/background/operations/operation.repository';
 import { isStorageError } from '@/background/storage/storage-errors';
 
-import { createModelRepository } from './model-repository';
-import type { ModelRepository, StagedFileSpec } from './model-repository';
+import { createModelRepository } from './persistence/model-repository';
+import type { ModelRepository, StagedFileSpec } from './persistence/model-repository';
 import type { ModelUsageCoordinator } from './model-usage-coordinator';
-import { isAbortError } from './download-manager';
+import { isAbortError } from './download/download-manager';
 import type {
 	DownloadManager,
 	DownloadAttemptFailure,
 	DownloadFileInput,
-} from './download-manager';
-import { isDownloadAttemptFailure } from './download-manager';
+} from './download/download-manager';
+import { isDownloadAttemptFailure } from './download/download-manager';
 
 const TERMINAL_OPERATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 

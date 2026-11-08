@@ -1051,7 +1051,12 @@ src/
     messaging/
       protocol.ts
       messages.ts
-      schemas.ts
+      schemas/
+        index.ts
+        common.ts
+        requests.ts
+        events.ts
+        responses.ts
       index.ts
 
   background/
@@ -1063,7 +1068,7 @@ src/
 |---|---|
 | `protocol.ts` | Common envelopes, request and response types, error codes and error representation. |
 | `messages.ts` | Request payloads, response data contracts, and event types and payloads. |
-| `schemas.ts` | Runtime message validation schemas. |
+| `schemas/` | Runtime message validation, split by contract kind: `common.ts` (shared checks and helpers), `requests.ts`, `events.ts`, `responses.ts`, with `index.ts` preserving the public export surface. |
 | `index.ts` | Public module exports. |
 | `operation.repository.ts` | Internal operation record types and persistence. |
 

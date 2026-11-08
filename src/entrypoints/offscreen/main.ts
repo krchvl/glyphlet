@@ -1,8 +1,8 @@
 import { createEngineHost } from '@/engine/host/engine-host';
 import BergamotWorker from '@/engine/worker/bergamot-worker?worker';
-import { createModelFileReader } from '@/background/models/model-file-reader';
-import { setupZstdDecodeRelay } from '@/background/models/zstd/zstd-decode-relay';
-import { createDefaultZstdDecoder } from '@/background/models/zstd/zstd-decoder-factory';
+import { createModelFileReader } from '@/background/models/persistence/model-file-reader';
+import { setupZstdDecodeRelay } from '@/background/models/download/zstd/zstd-decode-relay';
+import { createDefaultZstdDecoder } from '@/background/models/download/zstd/zstd-decoder-factory';
 import { setupEngineHostBridge } from './bridge';
 
 setupEngineHostBridge({
