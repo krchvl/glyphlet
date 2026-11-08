@@ -385,7 +385,7 @@ function buildSegment(
 			textRanges.push({
 				node: token.node,
 				parent,
-				ancestorChain: [...openAncestors].reverse(),
+				ancestorChain: [...openAncestors.slice(0, -1)].reverse(),
 				startOffset: token.startOffset,
 				endOffset: token.endOffset,
 				originalText: token.node.data.slice(token.startOffset, token.endOffset),

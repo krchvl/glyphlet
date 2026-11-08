@@ -1,6 +1,11 @@
 import { isMeaningfulText } from '../dom-discovery';
 import type { SegmentTextRange, TranslationSegment } from '../segmenter';
-import type { RenderOutcome, RenderRejectionReason } from './renderer-types';
+import type {
+	RenderOutcome,
+	RenderRejectionReason,
+	RestorationResult,
+	RestorationStatus,
+} from './renderer-types';
 
 export type TextSpan = {
 	readonly segmentId: string;
@@ -22,13 +27,6 @@ export type TextNodeTombstone = {
 	readonly segmentIds: ReadonlySet<string>;
 };
 
-export type TextRestoreStatus = 'restored' | 'conflicted' | 'discarded' | 'not-applied';
-
-export type TextRestoreResult = {
-	readonly status: TextRestoreStatus;
-	readonly unrestorableSegmentIds: readonly string[];
-};
-
 type MutableTextNodeRecord = {
 	node: Text;
 	parent: Element;
@@ -43,12 +41,13 @@ export type TextApplicationEngine = {
 	applyTextSegment: (segment: TranslationSegment, text: string) => RenderOutcome;
 	recordConsumedSpan: (segmentId: string, range: SegmentTextRange) => RenderOutcome;
 	isTextNodeSourceUnchanged: (range: SegmentTextRange) => boolean;
-	restoreTextSegment: (segmentId: string) => TextRestoreResult;
-	restoreAllTextSpans: () => TextRestoreResult;
+	undoConsumedSpans: (segmentId: string, nodes: readonly Text[]) => void;
+	restoreTextSegment: (segmentId: string) => RestorationResult;
+	restoreAllTextSpans: () => RestorationResult;
 	discardTextSegment: (segmentId: string) => void;
 };
 
-const STATUS_PRECEDENCE: Record<TextRestoreStatus, number> = {
+const STATUS_PRECEDENCE: Record<RestorationStatus, number> = {
 	'not-applied': 0,
 	restored: 1,
 	discarded: 2,
@@ -62,7 +61,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		return { status: 'rejected', reason, detail };
 	}
 
-	function worse(current: TextRestoreStatus, next: TextRestoreStatus): TextRestoreStatus {
+	function worse(current: RestorationStatus, next: RestorationStatus): RestorationStatus {
 		return STATUS_PRECEDENCE[next] > STATUS_PRECEDENCE[current] ? next : current;
 	}
 
@@ -238,9 +237,34 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		);
 	}
 
-	function restoreTextSegment(segmentId: string): TextRestoreResult {
+	function undoConsumedSpans(segmentId: string, nodes: readonly Text[]): void {
+		for (const node of nodes) {
+			const record = activeRecord(node);
+
+			if (!record) {
+				continue;
+			}
+
+			const remaining = record.spans.filter((span) => span.segmentId !== segmentId);
+
+			if (remaining.length === record.spans.length) {
+				continue;
+			}
+
+			if (remaining.length === 0) {
+				records.delete(node);
+				node.data = record.originalValue;
+			} else {
+				record.spans = remaining;
+				record.expectedValue = assembleValue(record.originalValue, remaining);
+				node.data = record.expectedValue;
+			}
+		}
+	}
+
+	function restoreTextSegment(segmentId: string): RestorationResult {
 		const unrestorable = new Set<string>();
-		let status: TextRestoreStatus = 'not-applied';
+		let status: RestorationStatus = 'not-applied';
 
 		for (const record of records.values()) {
 			if ('kind' in record) {
@@ -287,9 +311,9 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		return { status, unrestorableSegmentIds: [...unrestorable] };
 	}
 
-	function restoreAllTextSpans(): TextRestoreResult {
+	function restoreAllTextSpans(): RestorationResult {
 		const unrestorable = new Set<string>();
-		let status: TextRestoreStatus = 'not-applied';
+		let status: RestorationStatus = 'not-applied';
 
 		for (const record of [...records.values()]) {
 			if ('kind' in record) {
@@ -345,6 +369,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		applyTextSegment,
 		recordConsumedSpan,
 		isTextNodeSourceUnchanged,
+		undoConsumedSpans,
 		restoreTextSegment,
 		restoreAllTextSpans,
 		discardTextSegment,

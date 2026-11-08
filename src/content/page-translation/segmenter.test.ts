@@ -96,12 +96,9 @@ describe('createSegmenter', () => {
 		const boldText = ranges.find((range) => range.originalText === 'bold ');
 		const nestedText = ranges.find((range) => range.originalText === 'nested');
 		expect(boldText?.parent).toBe(bold?.element);
-		expect(boldText?.ancestorChain.map((entry) => entry.element)).toEqual([bold?.element]);
+		expect(boldText?.ancestorChain).toEqual([]);
 		expect(nestedText?.parent).toBe(italic?.element);
-		expect(nestedText?.ancestorChain.map((entry) => entry.element)).toEqual([
-			italic?.element,
-			bold?.element,
-		]);
+		expect(nestedText?.ancestorChain.map((entry) => entry.element)).toEqual([bold?.element]);
 	});
 
 	it('captures link attributes for a lang-carrying anchor that acts as the run container', () => {

@@ -8,7 +8,7 @@ export type RenderRejectionReason =
 	| 'already-applied'
 	| 'stale-source'
 	| 'noncontiguous-range'
-	| 'partial-inline-coverage'
+	| 'unsupported-source-shape'
 	| 'invalid-output';
 
 export type RenderOutcome =
@@ -18,3 +18,25 @@ export type RenderOutcome =
 			readonly reason: RenderRejectionReason;
 			readonly detail: string;
 	  };
+
+export type ConsumedSpan = {
+	readonly node: Text;
+	readonly start: number;
+	readonly end: number;
+};
+
+export type AppliedTransaction = {
+	readonly segmentId: string;
+	readonly parent: Element;
+	readonly removedChildren: readonly ChildNode[];
+	readonly appliedChildren: readonly ChildNode[];
+	readonly expectedTextValues: ReadonlyMap<Text, string>;
+	readonly consumedSpans: readonly ConsumedSpan[];
+};
+
+export type RestorationStatus = 'restored' | 'conflicted' | 'discarded' | 'not-applied';
+
+export type RestorationResult = {
+	readonly status: RestorationStatus;
+	readonly unrestorableSegmentIds: readonly string[];
+};
