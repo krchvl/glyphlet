@@ -8,14 +8,14 @@ Implementation: `src/shared/transport/`.
 
 The transport layer is responsible for delivery, validation at the transport boundary, request-response correlation, timeouts and cancellation, event fan-out, and cleanup.
 
-The transport layer is **not** responsible for addressing. It does not choose a recipient: `runtime.sendMessage` is a broadcast medium that reaches every extension context except the sender. Addressing specific contexts, tabs, or frames (for example `tabs.sendMessage` for content scripts) belongs to the routing layer built on top of the transport.
+The transport layer is **not** responsible for addressing. It does not choose a recipient: `runtime.sendMessage` is a broadcast medium that reaches every extension context except the sender. Addressing specific contexts, tabs, or frames (for example `tabs.sendMessage` for content scripts) belongs to the routing layer built on top of the transport (§9).
 
 Consequences of the broadcast model, and the rules that keep it deterministic:
 
 - A context answers a request only if it has registered a handler for that request type. A known request type without a registered handler is answered with **silence** so that only the intended recipient responds.
 - A request type outside `REQUEST_TYPES` is answered with `UNKNOWN_MESSAGE_TYPE`, as required by `docs/protocol.md` §12.1.
 - If no context claims a request, the sending promise resolves without a response and the sender receives `TRANSPORT_ERROR` ("Received no response for the request."). This is faster feedback than a timeout and does not depend on any timeout value.
-- Events are delivered to every context that has subscribed listeners. Content scripts do not receive `runtime.sendMessage` events; tab-targeted event delivery is part of the future routing layer.
+- Events are delivered to every context that has subscribed listeners. Content scripts do not receive `runtime.sendMessage` events; tab-targeted event delivery is part of the routing layer (§9).
 
 ## 2. Delivery Mechanism
 
@@ -45,6 +45,7 @@ Adapters:
 - `channels/chrome.ts` — `createChromeAdapter()` over the native `browser.runtime` messaging APIs in Chromium builds.
 - `channels/firefox.ts` — `createFirefoxAdapter()` over the native `browser.runtime` messaging APIs in Firefox builds.
 - `channels/runtime.ts` — `createRuntimeChannel()` selects the adapter for the WXT build target (`import.meta.env.BROWSER`). An unknown build target throws instead of silently falling back to another adapter.
+- `channels/delivery-failures.ts` — the per-browser delivery-failure pattern tables and classifier factories shared by the runtime adapters and the tab routing channel (§9). The tables stay internal to this module.
 - `testing.ts` — `createMemoryBus()` / `createMemoryChannelPair()` for tests. Not exported from the module barrel.
 
 ### 2.2. MessagingAdapter
@@ -192,7 +193,28 @@ Deadline and timing:
 - Adapter channels accept an optional `isTrustedSender` predicate that filters incoming messages by the browser-provided sender before they reach the transport. Private channels (for example, the engine host bridge in the offscreen document, see `bergamot.md` §15.5) use it to accept only known senders. Per-request authorization is a separate, router-level concern: the transport sender policy (`§3`) decides which senders may invoke which request types.
 - The adapters cover platform messaging and delivery-failure classification. The remaining browser-adapter responsibilities from compatibility.md §4.3 (EngineHost context discovery, Offscreen Document management, reinitialization) are implemented by the engine host adapters (`src/background/engine/`, see `bergamot.md` §15); `MessagingAdapter` remains the extension point for the platform messaging half.
 
-## 9. Test Coverage
+## 9. Tab and Frame Routing (Background → Content Scripts)
+
+Implementation: `src/shared/transport/tab-routing.ts`.
+
+Content scripts never receive `runtime.sendMessage` broadcasts (§1), so Background → Content Script delivery goes through `tabs.sendMessage`. The routing layer addresses a message to a tab and frame while reusing the transport core for everything else (envelope creation, correlation, validation, timeouts, cancellation, cleanup). The transport core itself stays addressing-agnostic.
+
+`MessageTarget = { tabId, frameId? }` identifies a **browsing context**, not a document: the browser keeps `frameId` stable across navigations while the document changes. Document-level identity (`documentId`) is not addressed by this layer — see the `documentId` note in §3.
+
+- `createTabChannel(target, options?)` — a send-only `TransportChannel` over `browser.tabs.sendMessage`. `frameId` is always sent explicitly and defaults to the top frame (`0`): the browser default without `frameId` delivers to **all** frames of the tab, which an addressed channel must never do. Delivery failures are classified with the same per-browser tables as runtime messaging (`channels/delivery-failures.ts`); a confirmed missing tab falls to non-retryable `unknown` (see the delivery semantics below). The channel has no receiving half: background contexts cannot receive `tabs.sendMessage` messages, and responses arrive through the send promise.
+- `createTabTransport(target, options?)` — composes the channel with `createTransport` and returns an `OutboundTransport` (`Pick<Transport, 'send' | 'publish' | 'destroy'>`). The receiving members (`onRequest`, `onEvent`) are absent at the type level, and no sender policy is accepted because the channel never receives requests.
+- `TabsMessageSender` — the injected delivery function `(tabId, message, options) => Promise<unknown>`. Production wiring calls `browser.tabs.sendMessage`; tests inject a stub instead of relying on a fake-browser implementation of `tabs.sendMessage`.
+
+Target and payload consistency: addressable payloads carry their own tab/frame fields (`translation.start`, `translation.restore`, `translation.progress` — `protocol.md` §6.1, §7.1). `send` and `publish` fail fast (a synchronous `Error`, not a protocol error) when a payload carrying a `tabId` disagrees with the channel target; payloads without addressing fields pass through unchanged. Moving the address out of payloads to the transport level is a future protocol revision, not part of this layer.
+
+Lifecycle and delivery semantics:
+
+- The transport core provides request-response correlation, per-type default timeouts (`translation.restore` — 30 s), `AbortSignal` cancellation, best-effort `publish` (delivery failures suppressed, §3), and `destroy()` (pending requests rejected with `REQUEST_CANCELLED`).
+- The owner destroys the transport when the target is gone (translation finished, tab closed). There is no tab registry and no `tabs.onRemoved` observation; a stale target surfaces as `TRANSPORT_ERROR` on the next send — retryable `context-unavailable` while the tab exists without a receiver, non-retryable `unknown` once the browser reports the missing tab.
+- Delivery reaches only the content script of the addressed tab and frame. The content script must already exist there: `tabs.sendMessage` does not inject scripts, and frame coverage depends on the manifest (`all_frames`) and host permissions (`compatibility.md` §6.3). Content script injection is not part of this layer.
+- A missing receiver on an existing target ("Receiving end does not exist") maps to retryable `context-unavailable`; whether a retry can help is a caller decision via the delivery recovery allowlist (§6.1). A confirmed missing tab maps to non-retryable `unknown` in both browsers: redelivery to the same `tabId` cannot recover a closed tab, and this keeps Chrome and Firefox symmetric. Real-browser wordings for the remaining failure modes (missing frame, tab closed mid-delivery) should be verified before the routing layer gets its first consumer.
+
+## 10. Test Coverage
 
 Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 
@@ -215,7 +237,9 @@ Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 - Runtime channel roundtrip and event delivery against the WXT test fake.
 - Retryable mapping and `details.failureKind` of `context-unavailable` / `response-channel-closed` / `context-invalidated` / `unknown` delivery failures.
 - Delivery recovery (`delivery-recovery.test.ts`): retry until success, attempt exhaustion, non-retryable errors (including `REQUEST_TIMEOUT` and domain errors) never retried, per-attempt remaining budget, deadline exhaustion, cancellation via signal and `cancelAll()`, exponential backoff with jitter bounds, policy validation.
+- Tab routing (`tab-routing.test.ts`, `tab-routing.integration.test.ts`): send arguments and the top-frame default, target validation, the injected sender, delivery-failure classification through `TransportDeliveryError` (missing tab non-retryable, missing receiver retryable); the `OutboundTransport` lifecycle (typed roundtrip, per-type default timeout, abort-signal cancellation, `destroy()` semantics, best-effort publish); target/payload consistency (mismatched `tabId`/`frameId` rejected synchronously, addressless payloads untouched); and a roundtrip into a second transport over a simulated `tabs.sendMessage` bridge covering tab isolation, frame isolation within a tab, the missing-receiver error mapping, and the content side observing a background sender without target tab metadata.
+- Delivery-failure classifier extraction (`channels/delivery-failures.test.ts`): shared per-browser tables, the missing-tab wording falling back to `unknown` symmetrically in both browsers, and unsupported build targets rejected at classifier creation.
 
 Content-side recovery and idempotent controller `start()` are covered in the controller test suites (`content.md`, `background.md`).
 
-Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), operation status reconciliation after a background restart (operation persistence layer), event routing to a specific tab and frame (routing layer).
+Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), operation status reconciliation after a background restart (operation persistence layer).

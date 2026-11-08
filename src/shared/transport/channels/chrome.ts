@@ -1,13 +1,5 @@
-import type { DeliveryFailureKind } from '../transport';
-import { matchDeliveryFailureKind } from './adapter';
 import type { MessagingAdapter } from './adapter';
-
-const DELIVERY_FAILURE_PATTERNS: ReadonlyArray<readonly [RegExp, DeliveryFailureKind]> = [
-	[/extension context invalidated/, 'context-invalidated'],
-	[/receiving end does not exist/, 'context-unavailable'],
-	[/message port closed/, 'response-channel-closed'],
-	[/message channel closed/, 'response-channel-closed'],
-];
+import { createDeliveryFailureClassifier } from './delivery-failures';
 
 export function createChromeAdapter(): MessagingAdapter {
 	return {
@@ -22,8 +14,6 @@ export function createChromeAdapter(): MessagingAdapter {
 				browser.runtime.onMessage.removeListener(listener);
 			};
 		},
-		classifyDeliveryError(cause) {
-			return matchDeliveryFailureKind(cause, DELIVERY_FAILURE_PATTERNS);
-		},
+		classifyDeliveryError: createDeliveryFailureClassifier('chrome'),
 	};
 }
