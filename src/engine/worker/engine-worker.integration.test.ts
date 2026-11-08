@@ -74,6 +74,10 @@ const artifactsAvailable =
 		Object.values(model.files).every((path) => existsSync(join(process.cwd(), path))),
 	);
 
+const enEsArtifactsAvailable =
+	Object.values(ARTIFACT_PATHS).every((path) => existsSync(join(process.cwd(), path))) &&
+	Object.values(TEST_MODELS['en-es'].files).every((path) => existsSync(join(process.cwd(), path)));
+
 function flushAsync() {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -127,6 +131,69 @@ function createController(
 		runtimeDeps,
 	);
 }
+
+describe.skipIf(!enEsArtifactsAvailable)('Bergamot reference marker preservation (en-es)', () => {
+	it('preserves the generated reference marker through HTML translation', async () => {
+		const repoRoot = process.cwd();
+		const [glueSource, wasmBinary, modelBuffer, vocabBuffer, lexBuffer] = await Promise.all([
+			readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
+			readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.model)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.vocab)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.lex)),
+		]);
+
+		const messages: WorkerOutboundMessage[] = [];
+		const controller = createController(glueSource, toArrayBuffer(wasmBinary), messages);
+
+		controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
+		const initResponse = await waitForResponse(messages, 'init-1');
+		expect(initResponse.result).toMatchObject({ success: true, data: { status: 'ready' } });
+
+		controller.handleMessage({
+			type: 'loadModel',
+			requestId: 'load-1',
+			payload: {
+				modelId: 'en-es',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				files: [
+					{ role: 'model', data: toArrayBuffer(modelBuffer), alignment: 256 },
+					{ role: 'lex', data: toArrayBuffer(lexBuffer), alignment: 64 },
+					{ role: 'vocab', data: toArrayBuffer(vocabBuffer), alignment: 64 },
+				],
+			},
+		});
+		const loadResponse = await waitForResponse(messages, 'load-1');
+		expect(loadResponse.result, JSON.stringify(loadResponse.result)).toMatchObject({
+			success: true,
+			data: { modelId: 'en-es', reused: false },
+		});
+
+		controller.handleMessage({
+			type: 'translate',
+			requestId: 't-1',
+			payload: {
+				modelIds: ['en-es'],
+				segments: ['Read <a data-glyphlet-ref="1">this important</a> page.'],
+				options: { html: true },
+			},
+		});
+		const markerResponse = await waitForResponse(messages, 't-1');
+		if (!markerResponse.result.success) {
+			throw new Error(markerResponse.result.error.message);
+		}
+
+		const markerData = markerResponse.result.data as WorkerTranslateResult;
+		const markerText = markerData.segments[0]?.text ?? '';
+
+		const openTags = markerText.match(/<a[^>]*>/g) ?? [];
+		expect(openTags).toEqual(['<a data-glyphlet-ref="1">']);
+		expect(markerText.match(/<\/a>/g)).toEqual(['</a>']);
+		expect(markerText.startsWith('Lea ')).toBe(true);
+		expect(markerText).toContain('importante');
+	}, 120_000);
+});
 
 describe.skipIf(!artifactsAvailable)('Bergamot engine runtime integration', () => {
 	it('initializes the pinned build, loads the en-es model and translates real text', async () => {
