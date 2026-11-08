@@ -5,8 +5,8 @@ import { createEngineHostAdapter } from '@/background/engine/engine-host-adapter
 import { createBackgroundEngineHost } from '@/background/engine/engine-host-adapter';
 import { createOffscreenDocumentSession } from '@/background/engine/offscreen-document-session';
 import { createModelManager } from '@/background/models/model-manager';
-import { createDefaultZstdDecoder } from '@/background/models/zstd/zstd-decoder-factory';
-import { createOffscreenZstdDecoderFactory } from '@/background/models/zstd/offscreen-zstd-decoder-host';
+import { createDefaultZstdDecoder } from '@/background/models/download/zstd/zstd-decoder-factory';
+import { createOffscreenZstdDecoderFactory } from '@/background/models/download/zstd/offscreen-zstd-decoder-host';
 import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { openModelDatabase } from '@/background/storage/model-database';
 import catalogData from '@/models/catalog.json';

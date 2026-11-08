@@ -9,9 +9,9 @@ import { createInProcessEngineHostAdapter } from './engine/in-process-engine-hos
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createModelManager } from './models/model-manager';
 import type { ModelManager } from './models/model-manager';
-import { createModelRepository } from './models/model-repository';
+import { createModelRepository } from './models/persistence/model-repository';
 import type { MessageRouter } from './message-router';
-import { createDefaultZstdDecoder } from './models/zstd/zstd-decoder-factory';
+import { createDefaultZstdDecoder } from './models/download/zstd/zstd-decoder-factory';
 import { createOperationRepository } from '@/background/operations/operation.repository';
 import { openDatabase, requestToPromise } from '@/background/storage/model-database';
 import {
