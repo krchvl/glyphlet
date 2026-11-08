@@ -40,3 +40,19 @@ export type RestorationResult = {
 	readonly status: RestorationStatus;
 	readonly unrestorableSegmentIds: readonly string[];
 };
+
+const RESTORATION_STATUS_PRECEDENCE: Record<RestorationStatus, number> = {
+	'not-applied': 0,
+	restored: 1,
+	discarded: 2,
+	conflicted: 3,
+};
+
+export function worstRestorationStatus(
+	current: RestorationStatus,
+	next: RestorationStatus,
+): RestorationStatus {
+	return RESTORATION_STATUS_PRECEDENCE[next] > RESTORATION_STATUS_PRECEDENCE[current]
+		? next
+		: current;
+}

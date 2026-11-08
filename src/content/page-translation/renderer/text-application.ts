@@ -6,6 +6,7 @@ import type {
 	RestorationResult,
 	RestorationStatus,
 } from './renderer-types';
+import { worstRestorationStatus } from './renderer-types';
 
 export type TextSpan = {
 	readonly segmentId: string;
@@ -47,22 +48,11 @@ export type TextApplicationEngine = {
 	discardTextSegment: (segmentId: string) => void;
 };
 
-const STATUS_PRECEDENCE: Record<RestorationStatus, number> = {
-	'not-applied': 0,
-	restored: 1,
-	discarded: 2,
-	conflicted: 3,
-};
-
 export function createTextApplicationEngine(): TextApplicationEngine {
 	const records = new Map<Text, TextRecord>();
 
 	function reject(reason: RenderRejectionReason, detail: string): RenderOutcome {
 		return { status: 'rejected', reason, detail };
-	}
-
-	function worse(current: RestorationStatus, next: RestorationStatus): RestorationStatus {
-		return STATUS_PRECEDENCE[next] > STATUS_PRECEDENCE[current] ? next : current;
 	}
 
 	function activeRecord(node: Text): MutableTextNodeRecord | undefined {
@@ -269,7 +259,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		for (const record of records.values()) {
 			if ('kind' in record) {
 				if (record.segmentIds.has(segmentId)) {
-					status = worse(status, record.kind);
+					status = worstRestorationStatus(status, record.kind);
 					for (const id of record.segmentIds) {
 						unrestorable.add(id);
 					}
@@ -284,13 +274,13 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 
 			if (!record.node.isConnected) {
 				tombstoneRecord(record.node, record, 'discarded', unrestorable);
-				status = worse(status, 'discarded');
+				status = worstRestorationStatus(status, 'discarded');
 				continue;
 			}
 
 			if (record.node.parentNode !== record.parent || record.node.data !== record.expectedValue) {
 				tombstoneRecord(record.node, record, 'conflicted', unrestorable);
-				status = worse(status, 'conflicted');
+				status = worstRestorationStatus(status, 'conflicted');
 				continue;
 			}
 
@@ -305,7 +295,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 				record.node.data = record.expectedValue;
 			}
 
-			status = worse(status, 'restored');
+			status = worstRestorationStatus(status, 'restored');
 		}
 
 		return { status, unrestorableSegmentIds: [...unrestorable] };
@@ -321,25 +311,25 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 					unrestorable.add(id);
 				}
 
-				status = worse(status, record.kind);
+				status = worstRestorationStatus(status, record.kind);
 				continue;
 			}
 
 			if (!record.node.isConnected) {
 				tombstoneRecord(record.node, record, 'discarded', unrestorable);
-				status = worse(status, 'discarded');
+				status = worstRestorationStatus(status, 'discarded');
 				continue;
 			}
 
 			if (record.node.parentNode !== record.parent || record.node.data !== record.expectedValue) {
 				tombstoneRecord(record.node, record, 'conflicted', unrestorable);
-				status = worse(status, 'conflicted');
+				status = worstRestorationStatus(status, 'conflicted');
 				continue;
 			}
 
 			records.delete(record.node);
 			record.node.data = record.originalValue;
-			status = worse(status, 'restored');
+			status = worstRestorationStatus(status, 'restored');
 		}
 
 		return { status, unrestorableSegmentIds: [...unrestorable] };

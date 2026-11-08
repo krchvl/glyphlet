@@ -13,6 +13,7 @@ import type {
 	RestorationResult,
 	RestorationStatus,
 } from './renderer-types';
+import { worstRestorationStatus } from './renderer-types';
 import type { TextApplicationEngine } from './text-application';
 
 type PlanTextNode = { readonly kind: 'create-text'; readonly node: Text };
@@ -71,13 +72,6 @@ type CommitOp =
 	| { readonly kind: 'insert'; readonly node: ChildNode; readonly parent: Element }
 	| { readonly kind: 'text-value'; readonly node: Text; readonly previousValue: string };
 
-const STATUS_PRECEDENCE: Record<RestorationStatus, number> = {
-	'not-applied': 0,
-	restored: 1,
-	discarded: 2,
-	conflicted: 3,
-};
-
 export type StructuredBuilder = {
 	buildPlan: (
 		fragment: DocumentFragment,
@@ -110,10 +104,6 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 	function activeRecord(parent: Element): ParentRecord | undefined {
 		const entry = ledger.get(parent);
 		return entry && 'ranges' in entry ? entry : undefined;
-	}
-
-	function worse(current: RestorationStatus, next: RestorationStatus): RestorationStatus {
-		return STATUS_PRECEDENCE[next] > STATUS_PRECEDENCE[current] ? next : current;
 	}
 
 	function isSegmentSourceUnchanged(segment: TranslationSegment): boolean {
@@ -804,7 +794,7 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		for (const record of recordsByDepth()) {
 			if ('kind' in record) {
 				if (record.segmentIds.has(segmentId)) {
-					status = worse(status, record.kind);
+					status = worstRestorationStatus(status, record.kind);
 
 					for (const id of record.segmentIds) {
 						unrestorable.add(id);
@@ -819,7 +809,7 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 					continue;
 				}
 
-				status = worse(status, undoTransaction(record, transaction, unrestorable));
+				status = worstRestorationStatus(status, undoTransaction(record, transaction, unrestorable));
 			}
 		}
 
@@ -836,12 +826,12 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 					unrestorable.add(id);
 				}
 
-				status = worse(status, record.kind);
+				status = worstRestorationStatus(status, record.kind);
 				continue;
 			}
 
 			for (const transaction of [...record.transactions].reverse()) {
-				status = worse(status, undoTransaction(record, transaction, unrestorable));
+				status = worstRestorationStatus(status, undoTransaction(record, transaction, unrestorable));
 			}
 		}
 
@@ -895,7 +885,7 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 
 		for (const [node, value] of transaction.expectedTextValues) {
 			if (node.data !== value) {
-				tombstoneRecord(record, 'conflicted', unrestorable);
+				releaseTransaction(record, transaction);
 				return 'conflicted';
 			}
 		}
@@ -975,6 +965,22 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		mergeLeadingIntactRanges(record);
 	}
 
+	function releaseTransaction(record: ParentRecord, transaction: AppliedTransaction): void {
+		const rangeIndex = record.ranges.findIndex(
+			(range) => range.kind === 'txn' && range.transaction === transaction,
+		);
+
+		if (rangeIndex >= 0) {
+			record.ranges.splice(rangeIndex, 1, {
+				kind: 'intact',
+				nodes: [...transaction.appliedChildren],
+			});
+		}
+
+		record.transactions = record.transactions.filter((entry) => entry !== transaction);
+		mergeLeadingIntactRanges(record);
+	}
+
 	function discardSegment(segmentId: string): void {
 		for (const [parent, entry] of [...ledger]) {
 			if ('kind' in entry) {
@@ -988,16 +994,7 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 			for (const transaction of entry.transactions.filter(
 				(candidate) => candidate.segmentId === segmentId,
 			)) {
-				const rangeIndex = entry.ranges.findIndex(
-					(range) => range.kind === 'txn' && range.transaction === transaction,
-				);
-
-				if (rangeIndex >= 0) {
-					entry.ranges.splice(rangeIndex, 1, {
-						kind: 'intact',
-						nodes: [...transaction.appliedChildren],
-					});
-				}
+				releaseTransaction(entry, transaction);
 			}
 
 			entry.transactions = entry.transactions.filter(

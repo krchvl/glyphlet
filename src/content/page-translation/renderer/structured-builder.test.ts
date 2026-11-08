@@ -306,7 +306,7 @@ describe('createStructuredBuilder', () => {
 
 		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
 			status: 'conflicted',
-			unrestorableSegmentIds: [fixture.segment.segmentId],
+			unrestorableSegmentIds: [],
 		});
 		expect(translated.data).toBe('Lea! ');
 	});
@@ -373,7 +373,7 @@ describe('createStructuredBuilder', () => {
 
 		expect(builder.restoreSegmentTransactions(first.segmentId)).toEqual({
 			status: 'conflicted',
-			unrestorableSegmentIds: [first.segmentId],
+			unrestorableSegmentIds: [],
 		});
 		expect(translatedFirst.data).toBe('Algunas! ');
 	});
