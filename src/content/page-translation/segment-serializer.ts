@@ -138,7 +138,9 @@ function normalizePreLineText(
 				text: '\n',
 				sourceStart: breakStart,
 				sourceEnd: breakEnd,
-				trimmable: true,
+				// A pre-line segment break is a forced line break (CSS Text §4.1.3),
+				// not collapsible whitespace: it survives run edge trimming.
+				trimmable: false,
 			});
 			state.pendingSpace = false;
 			state.afterBreak = true;
@@ -197,7 +199,9 @@ function removeSpacesBeforeBreaks(tokens: NormalizedTokenList): void {
 	const removed = new Set<SegmentTextPiece>();
 	for (let index = 0; index < flat.length; index += 1) {
 		const ref = flat[index];
-		if (!ref || ref.piece.text !== '\n' || !ref.piece.trimmable) {
+		// "\n" pieces only originate from pre-line segment breaks: collapse modes
+		// turn newlines into spaces, preserve modes copy them into content runs.
+		if (!ref || ref.piece.text !== '\n') {
 			continue;
 		}
 

@@ -89,6 +89,36 @@ describe('normalizeRun', () => {
 		expect(normalized.normalizedText).toBe('A\nB');
 	});
 
+	it('preserves leading and trailing segment breaks in pre-line contexts', () => {
+		const doc = createTestDocument('');
+		const p = doc.createElement('p');
+		p.style.whiteSpace = 'pre-line';
+		p.append('\n  First line  \n');
+		doc.body.append(p);
+
+		const [run] = discoverTextRuns(doc.body);
+		const normalized = normalizeRun(run as NonNullable<typeof run>);
+
+		expect(normalized.normalizedText).toBe('\nFirst line\n');
+	});
+
+	it('preserves segment breaks at run edges inside inline wrappers', () => {
+		const doc = createTestDocument('');
+		const p = doc.createElement('p');
+		const b = doc.createElement('b');
+		b.style.whiteSpace = 'pre-line';
+		b.append('\nFirst line\n');
+		p.append(b);
+		doc.body.append(p);
+
+		const [run] = discoverTextRuns(doc.body);
+		const normalized = normalizeRun(run as NonNullable<typeof run>);
+		const input = buildSegmentInput(normalized.tokens);
+
+		expect(normalized.normalizedText).toBe('\nFirst line\n');
+		expect(input.payload).toBe('<b data-glyphlet-ref="1">\nFirst line\n</b>');
+	});
+
 	it('trims collapsible edges but stops at a non-breaking space', () => {
 		const doc = createTestDocument('');
 		const p = doc.createElement('p');

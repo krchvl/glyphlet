@@ -208,6 +208,16 @@ describe('createSegmenter', () => {
 			}
 		});
 
+		it('falls back to the default locale for a structurally invalid lang tag', () => {
+			const doc = createTestDocument('<p lang="!!invalid!!">One. Two. Three.</p>');
+			const segments = buildSegmenter(10).segmentRoot(doc.body);
+
+			expect(segments.length).toBeGreaterThan(1);
+			for (const segment of segments) {
+				expect(segmentText(segment).trimEnd().endsWith('.')).toBe(true);
+			}
+		});
+
 		it('maps a CRLF segment break onto the full source range', () => {
 			const doc = createTestDocument('');
 			const p = doc.createElement('p');

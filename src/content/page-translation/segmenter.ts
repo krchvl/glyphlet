@@ -95,7 +95,7 @@ function buildRunSegments(run: TextRun, maxSegmentLength: number): TranslationSe
 	}
 
 	const segments: TranslationSegment[] = [];
-	for (const chunk of splitIntoChunks(normalized, maxSegmentLength)) {
+	for (const chunk of splitIntoChunks(normalized, maxSegmentLength, run.lang)) {
 		const segment = buildSegment(run, normalized, chunk);
 		if (segment) {
 			segments.push(segment);
@@ -105,8 +105,8 @@ function buildRunSegments(run: TextRun, maxSegmentLength: number): TranslationSe
 	return segments;
 }
 
-function collectSentenceBoundaries(text: string): number[] {
-	const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+function collectSentenceBoundaries(text: string, locale: string | null): number[] {
+	const segmenter = createSentenceSegmenter(locale);
 	const boundaries: number[] = [];
 
 	for (const { index, segment } of segmenter.segment(text)) {
@@ -117,6 +117,20 @@ function collectSentenceBoundaries(text: string): number[] {
 	}
 
 	return boundaries;
+}
+
+function createSentenceSegmenter(locale: string | null): Intl.Segmenter {
+	if (!locale) {
+		return new Intl.Segmenter(undefined, { granularity: 'sentence' });
+	}
+
+	try {
+		return new Intl.Segmenter(locale, { granularity: 'sentence' });
+	} catch {
+		// The lang attribute is page-controlled and can be a structurally invalid
+		// tag; the runtime default locale is the only safe fallback.
+		return new Intl.Segmenter(undefined, { granularity: 'sentence' });
+	}
 }
 
 function isValidSplitPoint(normalized: NormalizedRun, offset: number): boolean {
@@ -255,9 +269,13 @@ function pushChunk(
 	}
 }
 
-function splitIntoChunks(normalized: NormalizedRun, maxSegmentLength: number): ChunkRange[] {
+function splitIntoChunks(
+	normalized: NormalizedRun,
+	maxSegmentLength: number,
+	locale: string | null,
+): ChunkRange[] {
 	const total = normalized.normalizedText.length;
-	const validPoints = collectSentenceBoundaries(normalized.normalizedText).filter((point) =>
+	const validPoints = collectSentenceBoundaries(normalized.normalizedText, locale).filter((point) =>
 		isValidSplitPoint(normalized, point),
 	);
 
