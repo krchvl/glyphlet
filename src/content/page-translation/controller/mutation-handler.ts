@@ -61,7 +61,7 @@ export type MutationHandler = {
 	runOwnedDomOperation: <T>(operation: () => T) => T;
 };
 
-const DEFAULT_URL_CHANGE_EVENT_NAME = 'glyphlet:url-change';
+export const DEFAULT_URL_CHANGE_EVENT_NAME = 'glyphlet:url-change';
 
 // The DOM lib types these NodeList members loosely; cast once here.
 function nodesOf(list: NodeList): readonly Node[] {
