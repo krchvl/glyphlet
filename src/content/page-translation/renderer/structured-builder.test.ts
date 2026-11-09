@@ -1,0 +1,566 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+
+import { createSegmenter } from '../segmenter';
+import type { TranslationSegment } from '../segmenter';
+import { createTestDocument } from '../testing';
+import { createTranslationSanitizer } from './sanitizer';
+import type { RenderOutcome } from './renderer-types';
+import { createStructuredBuilder } from './structured-builder';
+import type { StructuredBuildPlan } from './structured-builder';
+import { validateSanitizedFragment } from './structured-validation';
+import { createRendererTestView } from './testing';
+import { createTextApplicationEngine } from './text-application';
+
+function createStructuredFixture(
+	containerHtml: string,
+	engineOutputHtml: string,
+	maxSegmentLength?: number,
+) {
+	const doc = createTestDocument(`<div id="root"><p id="block">${containerHtml}</p></div>`);
+	const block = doc.getElementById('block');
+	const root = doc.getElementById('root');
+	const view = doc.defaultView;
+
+	if (!block || !root || !view) {
+		throw new Error('Fixture document is incomplete.');
+	}
+
+	const segmenter = createSegmenter(maxSegmentLength === undefined ? {} : { maxSegmentLength });
+	const segments = segmenter.segmentRoot(root);
+	const segment = segments[0] as TranslationSegment;
+
+	if (segments.length !== 1) {
+		throw new Error(`Expected exactly one segment, received ${segments.length}.`);
+	}
+
+	const textEngine = createTextApplicationEngine();
+	const builder = createStructuredBuilder(textEngine);
+	const { sanitize } = createTranslationSanitizer(createRendererTestView(doc));
+	const registry = new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
+	const fragment = sanitize(engineOutputHtml, registry);
+
+	if (!fragment) {
+		throw new Error('Fixture engine output failed sanitization.');
+	}
+
+	const validation = validateSanitizedFragment(fragment, segment);
+
+	if (!validation.valid) {
+		throw new Error(`Fixture engine output is invalid: ${validation.detail}`);
+	}
+
+	return { doc, view, block, root, segment, textEngine, builder, fragment };
+}
+
+function requirePlan(
+	result:
+		| { readonly ok: true; readonly plan: StructuredBuildPlan }
+		| { readonly ok: false; readonly outcome: RenderOutcome },
+): StructuredBuildPlan {
+	if (!result.ok) {
+		const detail = result.outcome.status === 'rejected' ? result.outcome.detail : 'unknown';
+		throw new Error(`buildPlan rejected: ${detail}`);
+	}
+
+	return result.plan;
+}
+
+function appliedTextNode(block: Element, value: string): Text {
+	for (const child of block.childNodes) {
+		if (child.nodeType === Node.TEXT_NODE && child.nodeValue === value) {
+			return child as Text;
+		}
+	}
+
+	throw new Error(`Applied text node "${value}" not found.`);
+}
+
+describe('createStructuredBuilder', () => {
+	it('applies the plan preserving element identity, attributes, and listeners', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page" target="_blank">this important</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto importante</a> página.',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+		const leadingOriginal = fixture.block.childNodes[0];
+
+		if (!anchor || !leadingOriginal) {
+			throw new Error('Fixture is missing the anchor or the leading text node.');
+		}
+
+		let clicks = 0;
+		anchor.addEventListener('click', () => {
+			clicks += 1;
+		});
+
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+
+		expect(fixture.block.querySelector('a')).toBe(anchor);
+		expect(anchor.getAttribute('href')).toBe('/page');
+		expect(anchor.getAttribute('target')).toBe('_blank');
+
+		const firstChild = fixture.block.firstChild;
+		expect(firstChild?.nodeType).toBe(Node.TEXT_NODE);
+		expect(firstChild).not.toBe(leadingOriginal);
+		expect(fixture.block.textContent).toBe('Lea esto importante página.');
+
+		anchor.dispatchEvent(new fixture.view.Event('click'));
+		expect(clicks).toBe(1);
+	});
+
+	it('restores the original structure by reference after a clean apply', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this important</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto importante</a> página.',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+		const originalChildren = [...fixture.block.childNodes];
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		fixture.builder.commitPlan(
+			requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+		);
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+
+		expect(fixture.block.textContent).toBe(originalText);
+		expect([...fixture.block.childNodes]).toEqual(originalChildren);
+		expect(anchor.parentNode).toBe(fixture.block);
+		expect(fixture.block.querySelector('a')).toBe(anchor);
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+	});
+
+	it('rejects a second commit of the same segment', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+		expect(fixture.builder.commitPlan(plan)).toEqual({
+			status: 'rejected',
+			reason: 'already-applied',
+			detail: 'Segment has already been applied.',
+		});
+	});
+
+	it('rejects the commit when an inline element left its captured parent', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		const otherList = fixture.doc.createElement('div');
+		fixture.doc.body.appendChild(otherList);
+		otherList.appendChild(anchor);
+
+		const plan = fixture.builder.buildPlan(fixture.fragment, fixture.segment);
+
+		expect(plan).toEqual({
+			ok: false,
+			outcome: {
+				status: 'rejected',
+				reason: 'stale-source',
+				detail: 'Inline element left its captured parent.',
+			},
+		});
+	});
+
+	it('rejects the commit when the source element gained an untracked child', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		const injected = fixture.doc.createElement('span');
+		injected.textContent = 'site content';
+		anchor.appendChild(injected);
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({
+			status: 'rejected',
+			reason: 'stale-source',
+			detail: 'Source element contains untracked child nodes.',
+		});
+		expect(anchor.childNodes).toHaveLength(2);
+	});
+
+	it('rejects an unrepresented node inside the replaced range', () => {
+		const fixture = createStructuredFixture(
+			'First words.<!-- framework marker --> <a href="/x">link text</a> tail.',
+			'<a data-glyphlet-ref="1">enlace</a> final.',
+		);
+
+		expect(fixture.builder.buildPlan(fixture.fragment, fixture.segment)).toEqual({
+			ok: false,
+			outcome: {
+				status: 'rejected',
+				reason: 'noncontiguous-range',
+				detail: 'Unrepresented node inside the replaced range.',
+			},
+		});
+	});
+
+	it('rolls back all mutations when the commit fails midway', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		const originalChildren = [...fixture.block.childNodes];
+		const originalText = fixture.block.textContent ?? '';
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		const spy = vi.spyOn(fixture.block, 'insertBefore').mockImplementationOnce(() => {
+			throw new Error('simulated DOM failure');
+		});
+
+		const outcome = fixture.builder.commitPlan(plan);
+		spy.mockRestore();
+
+		expect(outcome).toEqual({
+			status: 'rejected',
+			reason: 'invalid-output',
+			detail: 'Commit failed: simulated DOM failure',
+		});
+		expect([...fixture.block.childNodes]).toEqual(originalChildren);
+		expect(fixture.block.textContent).toBe(originalText);
+	});
+
+	it('restores nested element transactions deepest first with preserved identity', () => {
+		const fixture = createStructuredFixture(
+			'Keep <b>bold <i>nested</i> text</b> here.',
+			'Guardar <b data-glyphlet-ref="1">negrita <i data-glyphlet-ref="2">anidada</i> texto</b> aquí.',
+		);
+		const bold = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'b',
+		)?.element;
+		const italic = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'i',
+		)?.element;
+		const originalChildren = [...fixture.block.childNodes];
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!bold || !italic) {
+			throw new Error('Fixture is missing inline elements.');
+		}
+
+		expect(
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			),
+		).toEqual({
+			status: 'applied',
+		});
+
+		expect(fixture.block.textContent).toBe('Guardar negrita anidada texto aquí.');
+		expect(fixture.block.querySelector('b')).toBe(bold);
+		expect(italic.parentElement).toBe(bold);
+
+		expect(fixture.builder.restoreAllTransactions()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+
+		expect(fixture.block.textContent).toBe(originalText);
+		expect([...fixture.block.childNodes]).toEqual(originalChildren);
+		expect(bold.parentElement).toBe(fixture.block);
+		expect(italic.parentElement).toBe(bold);
+	});
+
+	it('conflicts the transaction when the site edits an applied text node', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+
+		fixture.builder.commitPlan(
+			requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+		);
+
+		const translated = appliedTextNode(fixture.block, 'Lea ');
+		translated.data = 'Lea! ';
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [],
+		});
+		expect(translated.data).toBe('Lea! ');
+	});
+
+	it('isolates conflicts between two segments of the same container', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p id="block">Some <b>bold words</b> first sentence. More text here <i>italic words</i> final sentence.</p></div>',
+		);
+		const root = doc.getElementById('root');
+		const block = doc.getElementById('block');
+		const view = doc.defaultView;
+
+		if (!root || !block || !view) {
+			throw new Error('Fixture document is incomplete.');
+		}
+
+		const segments = createSegmenter({ maxSegmentLength: 70 }).segmentRoot(root);
+		const [first, second] = segments as TranslationSegment[];
+		const builder = createStructuredBuilder(createTextApplicationEngine());
+		const { sanitize } = createTranslationSanitizer(createRendererTestView(doc));
+		const registryFor = (segment: TranslationSegment) =>
+			new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
+
+		if (!first || !second) {
+			throw new Error('Expected two segments.');
+		}
+
+		expect(first.input.format).toBe('html');
+		expect(second.input.format).toBe('html');
+
+		const sharedNode = first.snapshot.textRanges[first.snapshot.textRanges.length - 1]?.node;
+		expect(sharedNode).toBe(second.snapshot.textRanges[0]?.node);
+		expect(sharedNode?.parentNode).toBe(block);
+
+		const firstFragment = sanitize(
+			'Algunas <b data-glyphlet-ref="1">palabras</b> primera frase.',
+			registryFor(first),
+		);
+		const secondFragment = sanitize(
+			' Más texto aquí <i data-glyphlet-ref="1">palabras</i> frase final.',
+			registryFor(second),
+		);
+
+		if (!firstFragment || !secondFragment) {
+			throw new Error('Fixture fragments failed sanitization.');
+		}
+
+		expect(builder.commitPlan(requirePlan(builder.buildPlan(firstFragment, first)))).toEqual({
+			status: 'applied',
+		});
+		expect(builder.commitPlan(requirePlan(builder.buildPlan(secondFragment, second)))).toEqual({
+			status: 'applied',
+		});
+
+		expect(sharedNode?.data).toBe('');
+
+		const translatedFirst = appliedTextNode(block, 'Algunas ');
+		translatedFirst.data = 'Algunas! ';
+
+		expect(builder.restoreSegmentTransactions(second.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+
+		expect(builder.restoreSegmentTransactions(first.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [],
+		});
+		expect(translatedFirst.data).toBe('Algunas! ');
+	});
+
+	it('consumes shared boundary nodes across chunks and restores them', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p id="block">Some <b>bold words</b> first sentence. More text here <i>italic words</i> final sentence.</p></div>',
+		);
+		const root = doc.getElementById('root');
+		const block = doc.getElementById('block');
+		const view = doc.defaultView;
+
+		if (!root || !block || !view) {
+			throw new Error('Fixture document is incomplete.');
+		}
+
+		const segments = createSegmenter({ maxSegmentLength: 70 }).segmentRoot(root);
+		const [first, second] = segments as TranslationSegment[];
+
+		if (!first || !second) {
+			throw new Error('Expected two segments.');
+		}
+
+		const textEngine = createTextApplicationEngine();
+		const builder = createStructuredBuilder(textEngine);
+		const { sanitize } = createTranslationSanitizer(createRendererTestView(doc));
+		const registryFor = (segment: TranslationSegment) =>
+			new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
+
+		const originalText = block.textContent ?? '';
+
+		const firstFragment = sanitize(
+			'Algunas <b data-glyphlet-ref="1">palabras</b> primera frase.',
+			registryFor(first),
+		);
+		const secondFragment = sanitize(
+			' Más texto aquí <i data-glyphlet-ref="1">palabras</i> frase final.',
+			registryFor(second),
+		);
+
+		if (!firstFragment || !secondFragment) {
+			throw new Error('Fixture fragments failed sanitization.');
+		}
+
+		expect(builder.commitPlan(requirePlan(builder.buildPlan(secondFragment, second)))).toEqual({
+			status: 'applied',
+		});
+		expect(builder.commitPlan(requirePlan(builder.buildPlan(firstFragment, first)))).toEqual({
+			status: 'applied',
+		});
+
+		expect(block.textContent).toBe(
+			'Algunas palabras primera frase. Más texto aquí palabras frase final.',
+		);
+
+		expect(textEngine.restoreAllTextSpans()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(builder.restoreAllTransactions()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+
+		expect(block.textContent).toBe(originalText);
+	});
+
+	it('keeps applied content in the DOM and stops managing it after discard', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		fixture.builder.commitPlan(plan);
+		fixture.builder.discardSegment(fixture.segment.segmentId);
+
+		expect(fixture.block.textContent).toBe('Lea esto página.');
+		expect(fixture.block.querySelector('a')).toBe(anchor);
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+	});
+
+	it('applies and restores a segment that is entirely one inline element', () => {
+		const fixture = createStructuredFixture(
+			'<strong>Entire paragraph is bold.</strong>',
+			'<strong data-glyphlet-ref="1">Весь абзац жирный.</strong>',
+		);
+		const strong = fixture.segment.snapshot.inlineElements[0]?.element;
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!strong) {
+			throw new Error('Fixture is missing the strong element.');
+		}
+
+		expect(fixture.block.childNodes).toHaveLength(1);
+
+		expect(
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			),
+		).toEqual({
+			status: 'applied',
+		});
+
+		expect(fixture.block.textContent).toBe('Весь абзац жирный.');
+		expect(fixture.block.querySelector('strong')).toBe(strong);
+		expect(fixture.builder.trackedParentCount()).toBe(2);
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.block.textContent).toBe(originalText);
+		expect(strong.parentElement).toBe(fixture.block);
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+	});
+
+	it('applies and restores a segment that is entirely nested inline markup', () => {
+		const fixture = createStructuredFixture(
+			'<b><i>Deeply nested text.</i></b>',
+			'<b data-glyphlet-ref="1"><i data-glyphlet-ref="2">Глубоко вложенный текст.</i></b>',
+		);
+		const bold = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'b',
+		)?.element;
+		const italic = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'i',
+		)?.element;
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!bold || !italic) {
+			throw new Error('Fixture is missing inline elements.');
+		}
+
+		expect(
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			),
+		).toEqual({
+			status: 'applied',
+		});
+
+		expect(fixture.block.textContent).toBe('Глубоко вложенный текст.');
+		expect(italic.parentElement).toBe(bold);
+		expect(bold.parentElement).toBe(fixture.block);
+
+		expect(fixture.builder.restoreAllTransactions()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.block.textContent).toBe(originalText);
+		expect(italic.parentElement).toBe(bold);
+		expect(bold.parentElement).toBe(fixture.block);
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+	});
+
+	it('releases parent records after a per-transaction conflict', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+
+		fixture.builder.commitPlan(
+			requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+		);
+
+		expect(fixture.builder.trackedParentCount()).toBe(2);
+
+		appliedTextNode(fixture.block, 'Lea ').data = 'Lea! ';
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+	});
+});

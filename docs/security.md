@@ -111,7 +111,7 @@ The initial tag allowlist is limited to inline elements that the page-translatio
 
 The only permitted attribute is the generated `data-glyphlet-ref` marker. Its value must resolve to an element reference created by the current Content Script segment. No `href`, `target`, `rel`, event handler, class, style, ARIA, or arbitrary data attributes are accepted from the translator. Links regain their real attributes only by reusing the original source anchor node after validation.
 
-The sanitizer must keep general data and ARIA attributes disabled. A narrowly scoped `uponSanitizeAttribute` hook may retain `data-glyphlet-ref` only when the current tag is in the inline allowlist and the marker value exists in the current segment's private reference registry. It must not retain arbitrary values or attributes. The hook and returned `DocumentFragment` behavior must be covered by tests against the pinned DOMPurify version.
+The sanitizer must keep general data and ARIA attributes disabled. A narrowly scoped `uponSanitizeAttribute` hook may retain `data-glyphlet-ref` only when the current tag is in the inline allowlist and the marker value exists in the current segment's private reference registry. It must not retain arbitrary values or attributes. The hook and returned `DocumentFragment` behavior are covered by tests against the pinned DOMPurify version.
 
 The sanitizer policy is conceptually equivalent to:
 
@@ -139,7 +139,7 @@ const fragment = purifier.sanitize(untrustedHtml, {
 });
 ```
 
-The concrete configuration must be verified with the selected DOMPurify version. After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, one-to-one source-element mapping, and compatibility of the marked elements' relative nesting must also be checked.
+The configuration is verified against the pinned DOMPurify 3.4.17: the marker survives the empty attribute allowlist only through the `forceKeepAttr` hook, source-controlled attributes and script content are stripped, and the returned `DocumentFragment` is parsed into an inert internal document that the renderer only reads from (it rebuilds page-owned nodes instead of inserting sanitized ones). After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, one-to-one source-element mapping, and compatibility of the marked elements' relative nesting must also be checked.
 
 The sanitized `DocumentFragment` is consumed directly through DOM APIs. It must not be serialized and reparsed through `innerHTML`, or modified afterward in a way that can reintroduce untrusted markup.
 
@@ -284,10 +284,9 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 
 | Area | Decision |
 |---|---|
-| Translation rendering | Plain text only |
+| Translation rendering | Plain text and validated structured inline rendering (single Translated mode) |
 | `innerHTML` for untrusted data | Prohibited |
-| HTML sanitizer in MVP | Not required |
-| Future HTML sanitizer | DOMPurify, strict allowlist |
+| HTML sanitizer | DOMPurify 3.4.17, strict allowlist, post-sanitization structural validation |
 | Content Script trust | Less trusted than Background |
 | Message validation | Required at every boundary |
 | Network model sources | Explicit HTTPS allowlist |

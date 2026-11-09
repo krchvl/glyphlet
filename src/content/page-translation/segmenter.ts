@@ -5,7 +5,6 @@ import type { TextRun } from './dom-discovery';
 import { buildSegmentInput, normalizeRun } from './segment-serializer';
 import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segment-serializer';
 
-// Initial default pending per-model measurements (page-translation.md §5.2).
 export const DEFAULT_MAX_SEGMENT_LENGTH = 2000;
 
 export type SegmentInput =
@@ -18,18 +17,27 @@ export type SegmentLinkAttributes = {
 	readonly rel: string | null;
 };
 
+export type InlineAncestorSnapshot = {
+	readonly element: Element;
+	readonly marker: string;
+};
+
 export type SegmentInlineElementSnapshot = {
 	readonly element: Element;
 	readonly tagName: string;
 	readonly marker: string;
 	readonly linkAttributes: SegmentLinkAttributes | null;
+	readonly ancestorChain: readonly InlineAncestorSnapshot[];
 };
 
 export type SegmentTextRange = {
 	readonly node: Text;
+	readonly parent: Element;
+	readonly ancestorChain: readonly InlineAncestorSnapshot[];
 	readonly startOffset: number;
 	readonly endOffset: number;
 	readonly originalText: string;
+	readonly nodeText: string;
 };
 
 export type TranslationSegmentSnapshot = {
@@ -127,8 +135,6 @@ function createSentenceSegmenter(locale: string | null): Intl.Segmenter {
 	try {
 		return new Intl.Segmenter(locale, { granularity: 'sentence' });
 	} catch {
-		// The lang attribute is page-controlled and can be a structurally invalid
-		// tag; the runtime default locale is the only safe fallback.
 		return new Intl.Segmenter(undefined, { granularity: 'sentence' });
 	}
 }
@@ -210,8 +216,6 @@ function narrowTextToken(
 		const from = overlapStart - pieceStart;
 		const to = overlapEnd - pieceStart;
 
-		// Piece source ranges may be longer than their normalized text (a CRLF
-		// break normalizes to one "\n"), so source positions scale proportionally.
 		const pieceSourceLength = piece.sourceEnd - piece.sourceStart;
 		const sliceSourceStart =
 			piece.sourceStart + Math.round((from / piece.text.length) * pieceSourceLength);
@@ -304,9 +308,6 @@ function splitIntoChunks(
 			}
 		}
 
-		// The point is the first valid boundary after chunkStart, so the region
-		// [chunkStart..point] is a single sentence that alone exceeds the limit:
-		// it is isolated as an oversized chunk and splitting continues after it.
 		pushChunk(chunks, normalized, chunkStart, point);
 		chunkStart = point;
 		acceptedEnd = null;
@@ -342,31 +343,50 @@ function buildSegment(
 	const chunkTokens = sliceTokens(normalized, chunk.start, chunk.end);
 	const input = buildSegmentInput(chunkTokens);
 
-	const textRanges = chunkTokens.flatMap((token) => {
-		if (token.kind !== 'text' || token.text.length === 0) {
-			return [];
-		}
+	const textRanges: SegmentTextRange[] = [];
+	const inlineElements: SegmentInlineElementSnapshot[] = [];
 
-		return [
-			{
+	const openAncestors: InlineAncestorSnapshot[] = [];
+	const markerByElement = new Map(
+		input.inlineElements.map((entry) => [entry.element, entry.marker] as const),
+	);
+
+	for (const token of chunkTokens) {
+		if (token.kind === 'inline-open') {
+			const marker = markerByElement.get(token.element);
+			if (marker === undefined) {
+				throw new Error('Serialized inline element is missing its reference marker.');
+			}
+
+			inlineElements.push({
+				element: token.element,
+				tagName: token.element.localName,
+				marker,
+				linkAttributes:
+					token.element.localName === 'a' ? captureLinkAttributes(token.element) : null,
+				ancestorChain: [...openAncestors].reverse(),
+			});
+			openAncestors.push({ element: token.element, marker });
+		} else if (token.kind === 'inline-close') {
+			openAncestors.pop();
+		} else if (token.text.length > 0) {
+			const parent = openAncestors[openAncestors.length - 1]?.element ?? run.container;
+
+			textRanges.push({
 				node: token.node,
+				parent,
+				ancestorChain: [...openAncestors.slice(0, -1)].reverse(),
 				startOffset: token.startOffset,
 				endOffset: token.endOffset,
 				originalText: token.node.data.slice(token.startOffset, token.endOffset),
-			},
-		];
-	});
-
-	if (textRanges.length === 0 && input.inlineElements.length === 0) {
-		return null;
+				nodeText: token.node.data,
+			});
+		}
 	}
 
-	const inlineElements = input.inlineElements.map((entry) => ({
-		element: entry.element,
-		tagName: entry.tagName,
-		marker: entry.marker,
-		linkAttributes: entry.tagName === 'a' ? captureLinkAttributes(entry.element) : null,
-	}));
+	if (textRanges.length === 0 && inlineElements.length === 0) {
+		return null;
+	}
 
 	return {
 		segmentId: generateIdentifier(),

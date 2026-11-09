@@ -41,8 +41,8 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-05 | Interrupted model downloads | High | Medium | Medium | Accepted for MVP |
 | R-06 | Model artifact integrity and provenance | Medium | High | High | Open |
 | R-07 | Stale translation results caused by DOM mutations | High | Medium | High | Mitigation designed |
-| R-08 | Incorrect restoration of original page content | Medium | High | High | Mitigation designed |
-| R-09 | Unsafe translated HTML and XSS vulnerabilities | Medium | Critical | High | Open |
+| R-08 | Incorrect restoration of original page content | Medium | High | High | Mitigation implemented |
+| R-09 | Unsafe translated HTML and XSS vulnerabilities | Medium | Critical | High | Mitigation implemented |
 | R-10 | Translation queue performance bottlenecks | High | Medium | Medium | Accepted for MVP |
 | R-11 | Unsupported or unavailable translation routes | Medium | High | High | Open |
 | R-12 | Incorrect text segmentation and language detection | Medium | Medium | Medium | Open |
@@ -51,7 +51,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-15 | Browser API and content script limitations | Medium | Medium | Medium | Open |
 | R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
 | R-17 | Model source access policy for non-Firefox clients | High | High | High | Mitigation implemented |
-| R-18 | Imperfect or ambiguous Bergamot HTML tag alignment | Medium | High | High | Open |
+| R-18 | Imperfect or ambiguous Bergamot HTML tag alignment | Medium | High | High | Mitigation implemented; residual risk open |
 
 ## 4. Risk Details and Mitigation
 
@@ -302,6 +302,10 @@ The single Translated page mode replaces child structures inside eligible source
 - Test restoration after partial subtree mutations.
 - Verify that repeated translation/restoration cycles do not detach source nodes or overwrite newer page data.
 
+**Implementation status (2026-11-09)**
+
+The renderer and restoration are implemented in `src/content/page-translation/renderer/` (issue #51): node span records for plain text, per-parent transaction records with canonical range verification for structured content, expected-content checks for renderer-created Text nodes, terminal conflict decisions, and rollback on commit failure. MutationObserver-driven invalidation (`page-translation.md` §9) is not implemented yet, so the mutation-tracking part of the mitigation awaits the scheduling integration.
+
 **Related documents:** `page-translation.md`.
 
 
@@ -331,9 +335,9 @@ Structured page translation uses Bergamot's HTML-processing output. The output r
 - Test unknown, missing, duplicated, and mismatched reference markers.
 - Verify that the sanitized fragment cannot execute scripts or change link destinations.
 
-**Open question**
+**Implementation status (2026-11-09)**
 
-The exact DOMPurify configuration for retaining only Glyphlet's generated reference marker while rejecting all source-controlled attributes must be validated against the pinned DOMPurify version.
+Implemented in `src/content/page-translation/renderer/`: the sanitizer runs DOMPurify 3.4.17 with the validated configuration from `security.md` §4.2, structural validation enforces one-to-one marker mapping and nesting parity, and the final structure is built through DOM APIs only. The mitigation items are covered by unit tests; live-browser verification remains part of the page-translation integration task.
 
 **Related documents:** `security.md`, `page-translation.md`.
 
@@ -601,6 +605,10 @@ Bergamot reconstructs inline markup using internal source-to-target hard alignme
 - Inspect output structure, not only translated text quality.
 - Verify the original anchor node, attributes, and event listeners are preserved on accepted segments.
 
+**Implementation status (2026-11-09)**
+
+Marker preservation and identity-preserving reuse are implemented and verified against the pinned runtime for a link and nested formatting through the en-es HTML-mode integration test (`engine-worker.integration.test.ts`). Discontinuous tag spans, empty or void elements, and long multi-sentence outputs are not covered by fixtures yet; the renderer's conservative rejection rules handle them by leaving such segments unchanged, so the residual alignment risk stays open.
+
 **Related documents:** `bergamot.md`, `page-translation.md`, `security.md`.
 
 ## 5. Unresolved Architectural Questions
@@ -612,14 +620,14 @@ The following questions require additional investigation or implementation-level
 | Q-01 | Which minimum Chrome and Firefox versions will be officially supported? | `compatibility.md` | High |
 | Q-02 | ~~Which exact Bergamot JS/WASM build and API revision will be used?~~ Resolved (2026-11-01): Bergamot Translator v0.6.0 from Remote Settings `translations-wasm-v2` paired with the mozilla-central glue; see `bergamot.md` §14. | `bergamot.md`, `license.md` | High |
 | Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
-| Q-04 | Which DOMPurify configuration will preserve only the generated element-reference marker while rejecting source attributes? | `security.md`, `page-translation.md` | High |
+| Q-04 | ~~Which DOMPurify configuration will preserve only the generated element-reference marker while rejecting source attributes?~~ Resolved (2026-11-09): DOMPurify 3.4.17 with an empty attribute allowlist and the `uponSanitizeAttribute` `forceKeepAttr` hook retains only the generated marker for allowlisted tags whose value is in the current segment registry (`security.md` §4.2). | `security.md`, `page-translation.md` | High |
 | Q-05 | ~~Which model sources, revisions, and integrity verification rules will be included in the initial catalog?~~ Resolved (2026-11-02): the source is Mozilla Remote Settings `translations-models-v2` (official attachment CDN); the catalog is an auto-generated snapshot of every model compatible with the pinned runtime (`models.md` §2.5) — selection is by capability checks (executed publication-version profiles, weight-format/GEMM mapping, file-set and role rules, digests) and the desktop publication-filter policy, not by a language, architecture, or version list. New upstream models reach users with a catalog regeneration shipped in an extension update. Per-artifact integrity is verified by decompressed SHA-256 from the records; each supported compatibility profile (3.0 shared-vocab base-memory, 3.0 tiny, 3.0 split-vocab, 3.1, base) is verified by a real integration fixture rather than per language pair. | `models.md`, `license.md` | High |
 | Q-06 | ~~What is the exact lifecycle strategy for EngineHost in Firefox?~~ Resolved (2026-11-01): EngineHost and the Worker run in-process in the background Event Page context, created lazily on the first engine operation; no state survives context termination and the next context start rebuilds everything (`bergamot.md` §15.6). | `compatibility.md`, `bergamot.md` | High |
 | Q-07 | Will Shadow DOM and iframe translation be supported, and under which restrictions? | `compatibility.md`, `page-translation.md` | Medium |
 | Q-08 | What batch size and queue limits provide acceptable performance? | `bergamot.md`, `page-translation.md` | Medium |
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
 | Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
-| Q-11 | Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links? | `bergamot.md`, `page-translation.md` | High |
+| Q-11 | ~~Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links?~~ Resolved (2026-11-09) for the verified scenarios: the pinned v0.6.0 build keeps the `data-glyphlet-ref` marker exactly once with the source tag and nesting for a link and for nested formatting in HTML mode; ambiguous outputs are rejected by the renderer, and R-18 remains open for broader alignment cases. | `bergamot.md`, `page-translation.md` | High |
 
 An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
 

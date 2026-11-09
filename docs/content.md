@@ -14,6 +14,7 @@ This document describes the implementation of the content script runtime: the Co
 | Segment serializer | `src/content/page-translation/segment-serializer.ts` | Whitespace normalization, `text`/`html` payload building with reference markers, empty-pair cleanup (page-translation.md §2.3, §5.3). |
 | Segmenter | `src/content/page-translation/segmenter.ts` | Composes discovery and serialization into translation-ready `TranslationSegment`s with oversized splitting (page-translation.md §5). |
 | Segment registry | `src/content/page-translation/segment-registry.ts` | Content-script-owned segment store with immutable generation-based invalidation (page-translation.md §12.1). |
+| Renderer | `src/content/page-translation/renderer/` | Applies translated segments to the DOM and restores them: plain-text span records, sanitized structured rebuild, conflict-aware restoration (page-translation.md §8, §10). |
 
 The ContentController adds ownership and a single registration point. Sending, correlation, validation, dispatching, and error mapping stay at the transport boundary (`transport.md` §5); the controller must not duplicate transport behavior.
 
@@ -95,3 +96,29 @@ Key semantics, each aligned with `page-translation.md`:
 - **Cancellation**: the API is synchronous. An `AbortSignal` is honored before each phase; a pre-aborted signal rejects the pass without traversal. Mid-traversal interruption is impossible for a synchronous pass and is not claimed; chunked traversal is deferred until the scheduler integration defines backpressure requirements (page-translation.md §6.4).
 
 These modules are unit-tested against jsdom. jsdom does not prove real-browser CSS visibility, computed-style inheritance, or `lang` resolution; verifying them in live Chrome and Firefox is part of the first page-translation integration task (compatibility.md §11).
+
+## 8. Page Translation Renderer and Restoration
+
+The `src/content/page-translation/renderer/` modules implement `page-translation.md` §8 (single Translated mode) and §10 (restoration). Like the segmentation modules they are standalone: nothing wires them into the content entrypoint, and no translation request reaches them yet.
+
+| Module | Responsibility |
+|---|---|
+| `renderer.ts` | `createSegmentRenderer(view)`: dispatches by segment format, tracks applied segments in application order, exposes `apply`, `isSourceUnchanged`, `restoreSegment`, `restoreAll`, `discardSegment`. |
+| `sanitizer.ts` | DOMPurify wrapper with the `security.md` §4.2 configuration; keeps the reference marker only for allowlisted tags whose marker value is in the current segment registry. |
+| `structured-validation.ts` | Validates the sanitized fragment: allowlisted tags, exactly one resolvable marker per element, tag-name parity, no extra attributes, marker nesting compatible with the captured ancestor chains. |
+| `text-application.ts` | Plain-text span engine: per-node records with the original value and per-segment spans in original-value coordinates, value assembly, freshness, restoration, tombstones. |
+| `structured-builder.ts` | `buildPlan`/`commitPlan` split: a declarative plan created without DOM mutation, a journaled commit with rollback, and per-parent canonical range records. |
+| `restoration.ts` | Combines structured and text restoration per segment, remembers terminal conflicts, aggregates `restoreAll` reports. |
+
+Key semantics, each aligned with `page-translation.md`:
+
+- **Plain-text application** (§8.2): only `Text` node values are mutated; the translation becomes a span on the first touched node and the remaining touched nodes are consumed as empty spans, assembled from the original value in original-value coordinates. Multi-node segments require adjacent ranges — an unrepresented node between them makes the segment unsupported. The renderer never moves a `Text` node on this path, so restoration needs no positional anchors.
+- **Structured application** (§8.3): sanitize → validate → source-freshness → `buildPlan` → `commitPlan`. Original marked elements are moved by identity (attributes and listeners stay page-owned); translated words are new `Text` nodes created in the page document; the sanitized fragment itself is only read. The spanned container children must be exactly the segment's token children — an unrepresented node inside the range rejects the segment. A partially covered boundary `Text` node is kept in place and consumed through the span engine, so two chunks of one oversized run can share it.
+- **Commit** (§8.6): freshness and the untracked-children check run immediately before mutation; every DOM and text-value operation is journaled with its inverse and rolled back in reverse order on a synchronous failure; records are registered only after success. A committed transaction records the removed children, the applied children, and the expected content of every renderer-created `Text` node.
+- **Ownership records** (§10.2): each modified parent has a canonical ordered range list describing all of its current children (`intact` nodes and applied transactions). Restoration verifies the full projection against the live `childNodes`, plus the expected text values of the transactions being restored, before reattaching originals by reference.
+- **Restoration** (§10): parents are restored deepest first and, within a parent, in reverse application order. A canonical-structure mismatch or a detached parent tombstones the whole record (all of its segments become unrestorable); an edited translated `Text` node conflicts only its own transaction, whose applied content becomes unmanaged. Conflict decisions are terminal: the restoration executor remembers conflicted segments and reports them on every later attempt without touching the DOM. `discardSegment` releases all references and forgets the conflict memory. Partial restoration is per parent: ancestors and unrelated segments restore when their own checks pass.
+- **Generation contract**: the renderer checks DOM-level source freshness only. Verifying the segment's generation against the SegmentRegistry before `apply()` is the caller's responsibility (the future page-translation controller); the renderer never reads the registry.
+- **Verified dependencies**: DOMPurify 3.4.17 (sanitizer tests pin the hook behavior, attribute stripping, and the inert fragment), and the pinned Bergamot v0.6.0 build preserves the reference marker through HTML translation for links and nested formatting (engine integration test).
+
+These modules are unit-tested against jsdom with the same caveats as §7; live-browser verification is part of the first page-translation integration task (compatibility.md §11).
+

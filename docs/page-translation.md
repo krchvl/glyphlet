@@ -448,7 +448,9 @@ A segment that fails either check remains unchanged. Glyphlet does not append an
 
 ### 8.2. Plain-Text Rendering
 
-A segment consisting only of plain text may use the existing text-only path. The original Text node reference, original value, generation, and last applied value are recorded. The result is inserted as a Text node, never interpreted as HTML.
+A segment consisting only of plain text is applied in place by mutating `Text` node values. No `Text` node is removed, inserted, or moved. For every touched node the renderer keeps a record with the node's original value and the applied spans in original-value coordinates: the translation becomes a span on the first touched node, and the remaining touched nodes are consumed as empty spans. The node value is assembled from the original value and the applied spans, so the segments of one oversized run can be applied in any order, partially, and with translations of any length. A multi-node segment is accepted only when its ranges are adjacent siblings; an unrepresented node between the ranges makes the segment unsupported, because the renderer cannot distinguish a harmless comment from a framework-controlled DOM marker.
+
+The result is always applied as `Text` node content, never interpreted as HTML.
 
 ### 8.3. Structured Inline Rendering
 
@@ -614,13 +616,16 @@ The implementation must define how conflicts propagate across nested modified pa
 
 ### 10.3. Plain-Text Restoration
 
-For a plain-text segment, the existing conditional Text-node restoration remains sufficient:
+Restoring a plain-text segment reverts the applied spans of that segment and reassembles the node value from the original value and the remaining spans. The restoration is conditional:
 
-- verify that the original Text node is still connected to the expected parent;
-- verify that its current value still equals the last value applied by Glyphlet;
-- restore the original value only when both checks pass;
-- otherwise leave the page's newer value untouched;
-- clear the internal record after the restoration decision.
+- verify that the Text node is still connected and still has the parent recorded at capture time; the renderer never moves these nodes, so no positional anchors are required on this path;
+- verify that its current value still equals the assembled expected value of all applied spans;
+- apply the restoration only when both checks pass;
+- otherwise leave the page's newer value untouched.
+
+A failed verification is a final decision. The node record is replaced by a tombstone that keeps no DOM references, the decision applies to every segment sharing that node, and later restoration attempts report the conflict without re-checking or rewriting the node. Conflict granularity is the whole node: the renderer cannot attribute an external edit to a single span.
+
+When a segment is explicitly discarded, its spans remain part of the assembled value as unmanaged content: the page keeps showing the discarded translation, and restoration of the remaining segments reassembles the node around it. A tombstone holds the node only through a weak reference and is dropped once the segment's conflict is explicitly forgotten.
 
 ### 10.4. Partial Restoration
 
