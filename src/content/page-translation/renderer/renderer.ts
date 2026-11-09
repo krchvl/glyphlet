@@ -17,11 +17,21 @@ export type SegmentRenderer = {
 	restoreSegment: (segmentId: string) => SegmentRestorationReport;
 	restoreAll: () => RestorationReport;
 	discardSegment: (segmentId: string) => void;
+	hasAppliedContent: () => boolean;
+	hasRestorationConflicts: () => boolean;
+	isRendererManagedNode: (node: Node) => boolean;
+	isExpectedRendererMutation: (record: MutationRecord) => boolean;
+	takeOwnedDomTargets: () => ReadonlySet<Node>;
 };
 
 export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
-	const textEngine = createTextApplicationEngine();
-	const structured = createStructuredBuilder(textEngine);
+	const ownedDomTargets = new Set<Node>();
+	const reportDomWrite = (node: Node): void => {
+		ownedDomTargets.add(node);
+	};
+
+	const textEngine = createTextApplicationEngine({ onDomWrite: reportDomWrite });
+	const structured = createStructuredBuilder(textEngine, { onDomWrite: reportDomWrite });
 	const { sanitize } = createTranslationSanitizer(view);
 	const restoration = createRestorationExecutor(structured, textEngine);
 
@@ -137,11 +147,49 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		}
 	}
 
+	// A mutation record counts as renderer-owned when the renderer wrote the
+	// affected node during the operation the caller just performed, or when the
+	// observed state still matches the renderer's tracked expectation.
+	function isExpectedRendererMutation(record: MutationRecord): boolean {
+		if (record.type === 'characterData') {
+			const target = record.target;
+
+			return (
+				target.nodeType === Node.TEXT_NODE &&
+				textEngine.isExpectedTextValue(target as Text, target.nodeValue ?? '')
+			);
+		}
+
+		if (record.type === 'childList') {
+			const target = record.target;
+
+			return (
+				target.nodeType === Node.ELEMENT_NODE &&
+				structured.isExpectedChildStructure(target as Element)
+			);
+		}
+
+		return false;
+	}
+
+	function isRendererManagedNode(node: Node): boolean {
+		return textEngine.isNodeOwned(node) || structured.isNodeManaged(node);
+	}
+
 	return {
 		apply,
 		isSourceUnchanged,
 		restoreSegment,
 		restoreAll,
 		discardSegment,
+		hasAppliedContent: () => appliedOrder.length > 0,
+		hasRestorationConflicts: () => restoration.hasConflicts(),
+		isRendererManagedNode,
+		isExpectedRendererMutation,
+		takeOwnedDomTargets: () => {
+			const targets = new Set(ownedDomTargets);
+			ownedDomTargets.clear();
+			return targets;
+		},
 	};
 }

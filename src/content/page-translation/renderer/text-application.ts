@@ -48,11 +48,23 @@ export type TextApplicationEngine = {
 	restoreAllTextSpans: () => RestorationResult;
 	discardTextSegment: (segmentId: string) => void;
 	trackedNodeCount: () => number;
+	isNodeOwned: (node: Node) => boolean;
+	isExpectedTextValue: (node: Text, value: string) => boolean;
 };
 
-export function createTextApplicationEngine(): TextApplicationEngine {
+export type TextApplicationEngineOptions = {
+	// Every DOM write performed by the engine reports the mutated node, so the
+	// page-translation controller can attribute MutationObserver records drained
+	// during a renderer operation to Glyphlet instead of the website.
+	onDomWrite?: (node: Node) => void;
+};
+
+export function createTextApplicationEngine(
+	options: TextApplicationEngineOptions = {},
+): TextApplicationEngine {
 	const records = new Map<Text, MutableTextNodeRecord>();
 	const tombstones: TextTombstone[] = [];
+	const reportDomWrite = options.onDomWrite ?? (() => {});
 
 	function reject(reason: RenderRejectionReason, detail: string): RenderOutcome {
 		return { status: 'rejected', reason, detail };
@@ -182,7 +194,12 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			});
 		}
 
-		range.node.data = activeRecord(range.node)?.expectedValue ?? range.node.data;
+		const expected = activeRecord(range.node)?.expectedValue;
+
+		if (expected !== undefined && range.node.data !== expected) {
+			range.node.data = expected;
+			reportDomWrite(range.node);
+		}
 	}
 
 	function verifyContiguousRanges(ranges: readonly SegmentTextRange[]): RenderOutcome | null {
@@ -280,12 +297,14 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			record.spans = remaining;
 			record.expectedValue = assembleRecord(record);
 
-			if (record.spans.length === 0 && record.discardedSpans.length === 0) {
+			if (remaining.length === 0 && record.discardedSpans.length === 0) {
 				records.delete(node);
 				node.data = record.originalValue;
-			} else {
+			} else if (node.data !== record.expectedValue) {
 				node.data = record.expectedValue;
 			}
+
+			reportDomWrite(node);
 		}
 	}
 
@@ -329,10 +348,11 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			if (remaining.length === 0 && record.discardedSpans.length === 0) {
 				records.delete(record.node);
 				record.node.data = record.originalValue;
-			} else {
+			} else if (record.node.data !== record.expectedValue) {
 				record.node.data = record.expectedValue;
 			}
 
+			reportDomWrite(record.node);
 			status = worstRestorationStatus(status, 'restored');
 		}
 
@@ -376,10 +396,11 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			if (record.discardedSpans.length === 0) {
 				records.delete(record.node);
 				record.node.data = record.originalValue;
-			} else {
+			} else if (record.node.data !== record.expectedValue) {
 				record.node.data = record.expectedValue;
 			}
 
+			reportDomWrite(record.node);
 			status = worstRestorationStatus(status, 'restored');
 		}
 
@@ -428,5 +449,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		restoreAllTextSpans,
 		discardTextSegment,
 		trackedNodeCount: () => records.size,
+		isNodeOwned: (node) => (records.get(node as Text)?.spans.length ?? 0) > 0,
+		isExpectedTextValue: (node, value) => records.get(node)?.expectedValue === value,
 	};
 }

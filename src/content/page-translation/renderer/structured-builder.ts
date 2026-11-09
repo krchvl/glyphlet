@@ -85,11 +85,24 @@ export type StructuredBuilder = {
 	restoreAllTransactions: () => RestorationResult;
 	discardSegment: (segmentId: string) => void;
 	trackedParentCount: () => number;
+	isNodeManaged: (node: Node) => boolean;
+	isExpectedChildStructure: (parent: Element) => boolean;
 };
 
-export function createStructuredBuilder(textEngine: TextApplicationEngine): StructuredBuilder {
+export type StructuredBuilderOptions = {
+	// Every DOM write performed by the builder reports the mutated node, so the
+	// page-translation controller can attribute MutationObserver records drained
+	// during a renderer operation to Glyphlet instead of the website.
+	onDomWrite?: (node: Node) => void;
+};
+
+export function createStructuredBuilder(
+	textEngine: TextApplicationEngine,
+	options: StructuredBuilderOptions = {},
+): StructuredBuilder {
 	const ledger = new Map<Element, ParentRecord>();
 	const tombstones: ParentTombstone[] = [];
+	const reportDomWrite = options.onDomWrite ?? (() => {});
 
 	function outcomeOf(reason: RenderRejectionReason, detail: string): RenderOutcome {
 		return { status: 'rejected', reason, detail };
@@ -608,12 +621,16 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 			const nextSibling = child.nextSibling;
 			parent.removeChild(child);
 			journal.push({ kind: 'remove', node: child, parent, nextSibling });
+			reportDomWrite(child);
+			reportDomWrite(parent);
 		}
 
 		for (const applied of parentPlan.appliedChildren) {
 			const node = applied.kind === 'create-text' ? applied.node : applied.element;
 			parent.insertBefore(node, parentPlan.anchor);
 			journal.push({ kind: 'insert', node, parent });
+			reportDomWrite(node);
+			reportDomWrite(parent);
 		}
 	}
 
@@ -628,10 +645,15 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 			try {
 				if (op.kind === 'insert') {
 					op.parent.removeChild(op.node);
+					reportDomWrite(op.node);
+					reportDomWrite(op.parent);
 				} else if (op.kind === 'remove') {
 					op.parent.insertBefore(op.node, op.nextSibling);
+					reportDomWrite(op.node);
+					reportDomWrite(op.parent);
 				} else {
 					op.node.data = op.previousValue;
+					reportDomWrite(op.node);
 				}
 			} catch (rollbackError) {
 				throw new Error(`Commit rollback failed: ${(rollbackError as Error).message}`);
@@ -896,11 +918,15 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		for (const applied of transaction.appliedChildren) {
 			if (!movedNodes.has(applied)) {
 				transaction.parent.removeChild(applied);
+				reportDomWrite(applied);
+				reportDomWrite(transaction.parent);
 			}
 		}
 
 		for (const child of transaction.removedChildren) {
 			transaction.parent.insertBefore(child, reference);
+			reportDomWrite(child);
+			reportDomWrite(transaction.parent);
 		}
 
 		replaceTransactionRange(record, transaction);
@@ -1039,5 +1065,19 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		restoreAllTransactions,
 		discardSegment,
 		trackedParentCount: () => ledger.size,
+		isNodeManaged: (node) =>
+			ledger.has(node as Element) ||
+			[...ledger.values()].some((record) =>
+				record.transactions.some(
+					(transaction) =>
+						transaction.appliedChildren.includes(node as ChildNode) ||
+						transaction.expectedTextValues.has(node as Text),
+				),
+			),
+		isExpectedChildStructure: (parent) => {
+			const record = ledger.get(parent);
+
+			return record !== undefined && canonicalChildrenMatch(record);
+		},
 	};
 }
