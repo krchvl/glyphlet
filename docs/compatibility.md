@@ -283,6 +283,8 @@ This prevents direct access to the webpage's JavaScript scope and reduces interf
 
 The `MAIN` execution world should only be used when a clearly documented feature requires it.
 
+The page translation SPA detection uses one deliberately documented `world: "MAIN"` content script (`src/entrypoints/content-spa.ts`): page JavaScript calls the History API in the main world, so an isolated-world wrapper never sees `pushState`/`replaceState` calls. The hook only wraps `history.pushState`/`history.replaceState` and dispatches a contentless DOM event after a successful call; it sends no data across worlds and exposes no extension surface, and the isolated controller reads `location.href` itself before acting. A page can spoof the event, which costs it only spurious re-scans of its own page. The hook carries a double-install guard, and runtimes below the `world: "MAIN"` support floor (Chrome 111+, Firefox 128+) run it in the isolated world where it has no effect — SPA detection then degrades to `popstate`, `hashchange` and the URL comparison performed on every mutation batch (content.md §9).
+
 Content Scripts are responsible for DOM interaction and must communicate with background services through extension messaging.
 
 ### 6.2. Programmatic Injection

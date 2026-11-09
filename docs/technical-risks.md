@@ -52,6 +52,9 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-16 | Zstd decoding of model artifacts | Medium | High | Medium | Mitigation implemented |
 | R-17 | Model source access policy for non-Firefox clients | High | High | High | Mitigation implemented |
 | R-18 | Imperfect or ambiguous Bergamot HTML tag alignment | Medium | High | High | Mitigation implemented; residual risk open |
+| R-19 | Output cache cannot key on the model revision | Low | Medium | Medium | Accepted MVP limitation |
+| R-20 | Duplicate-request joining resolves a route before the background resolves it | Low | Medium | Low | Accepted MVP limitation |
+| R-21 | Website edits inside translated content are not re-translated | Low | Medium | Medium | Accepted MVP limitation |
 
 ## 4. Risk Details and Mitigation
 
@@ -610,6 +613,48 @@ Bergamot reconstructs inline markup using internal source-to-target hard alignme
 Marker preservation and identity-preserving reuse are implemented and verified against the pinned runtime for a link and nested formatting through the en-es HTML-mode integration test (`engine-worker.integration.test.ts`). Discontinuous tag spans, empty or void elements, and long multi-sentence outputs are not covered by fixtures yet; the renderer's conservative rejection rules handle them by leaving such segments unchanged, so the residual alignment risk stays open.
 
 **Related documents:** `bergamot.md`, `page-translation.md`, `security.md`.
+
+### R-19: Output Cache Cannot Key on the Model Revision
+
+**Description**
+
+`page-translation.md` §12.5 lists the model revision as part of the output cache key, but the resolved route (and therefore the revisions it uses) is a background-side fact: the content script learns it only from the response. The content-side cache keys on the request inputs (languages, format, serialized payload) and stores the used route as metadata.
+
+**Impact**
+
+If a model binary is updated (staged-and-committed) while a page session lives, cached translations produced by the old revision remain valid answers for the same input but are not re-fetched. The cache is session-scoped (page lifetime), so the window is the current page only.
+
+**Mitigation**
+
+Accepted for the MVP: the cache is bounded and session-scoped, and model updates are rare user-initiated operations. A future protocol extension can carry the model revision in `TranslationResult` if the impact proves material (`page-translation.md` §12.5, `content.md` §9).
+
+### R-20: In-Flight Join Resolves Before the Background Route
+
+**Description**
+
+Identical translation payloads join one in-flight request before any route exists content-side; the route is pinned by the background lease at dispatch. A model deletion that lands between the join and the settlement gives the joined subscriber a result produced by the earlier route.
+
+**Impact**
+
+The joined result is still a valid translation for the same language pair produced by a supported route; the user-visible effect is at most a different model variant for one page session.
+
+**Mitigation**
+
+Accepted for the MVP: model deletion is a rare user-initiated operation and the background route resolution is deterministic within a background session. Content-side tests pin the fan-out behavior (`content.md` §9).
+
+### R-21: Website Edits Inside Translated Content Are Not Re-Translated
+
+**Description**
+
+When the website edits a node the renderer owns, the change is not re-segmented into a new source segment (page-translation.md §9.4): the edit surfaces as a restoration conflict instead. The same applies to newly added content inside a region that intersects renderer-owned content or existing segments — it is skipped conservatively, because re-segmenting it would capture translated text.
+
+**Impact**
+
+Translated regions edited by the website keep their stale translation until the next full translation run; newly appended text next to applied content stays untranslated until then.
+
+**Mitigation**
+
+Accepted for the MVP under the mutation-handler invariant: own operations never damage the page, foreign changes are never destroyed, and conflicting segments are safely skipped. Extending re-segmentation into managed parents requires renderer record-model work beyond the MVP (content.md §9, issue #51 contract).
 
 ## 5. Unresolved Architectural Questions
 

@@ -358,6 +358,8 @@ Glyphlet must serialize only an explicit inline allowlist, remove source attribu
 
 The feature must not be enabled for page translation until real-engine tests cover nested inline markup, anchors, tag reordering, discontinuous tag spans, multi-sentence content, empty elements, malformed input, and both supported browser runtimes.
 
+Status (issue #52): the real-engine integration tests cover the reference marker through anchors and nested formatting (§8 reference), plus discontinuous reworded spans, sentence-spanning markup, empty elements and multi-anchor reordering — the marker survives each exactly once. Malformed markup aborts the pinned build fatally (a native abort, not a structured failure): the worker reports the disposed state for later requests, which is why the page pipeline never produces such input (page-translation.md §5.3) and the controller classifies an engine abort as a request-level failure. The runtime part of the gate was verified by the browser engine smokes running `html: true` translations in Chrome and Firefox; the page-level flow smoke follows with the translation trigger (content.md §9).
+
 References:
 - [Mozilla's Bergamot integration documentation](https://firefox-source-docs.mozilla.org/toolkit/components/translations/resources/03_bergamot.html)
 - [Bergamot HTML class documentation](https://browser.mt/docs/main/api/classmarian_1_1bergamot_1_1HTML.html)

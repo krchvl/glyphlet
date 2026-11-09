@@ -261,21 +261,18 @@ Request payload:
 
 ```ts
 type TranslationStartPayload = {
-  tabId: number;
-  frameId?: number;
   sourceLanguage: string;
   targetLanguage: string;
+  segmentId: string;
+  format: "text" | "html";
+  generation: number;
   text: string;
-  route?: TranslationRoute;
 };
 ```
 
-```ts
-type TranslationRoute = {
-  languages: string[];
-  modelIds: string[];
-};
-```
+The payload is sender-authoritative: the request carries no tab or frame fields because the background reads them from the sender metadata, and a content script cannot forge its own sender. `segmentId` and `generation` are content-script metadata (page-translation.md §5.4, §12.4) that identify the logical page segment and its version; they are not part of the envelope identifiers (§3.2).
+
+The `format` field is the explicit internal input-format discriminator (page-translation.md §5.4, security.md §4.1): `"html"` segments are serialized inline markup with Glyphlet-generated reference markers, and the background enables Bergamot HTML processing (`options.html`, §6.3) only for them. `"text"` segments are never interpreted as markup.
 
 Successful response data:
 
@@ -288,11 +285,18 @@ type TranslationResult = {
 };
 ```
 
-If `route` is omitted, Background resolves an appropriate translation route. A supplied `route` is never trusted as-is: it must exactly match a supported direct route resolved from the catalog for the normalized language pair (languages sequence and `modelIds` order), otherwise the request fails with `INVALID_PAYLOAD`.
+```ts
+type TranslationRoute = {
+  languages: string[];
+  modelIds: string[];
+};
+```
+
+Background resolves an appropriate translation route for the normalized language pair. The resolved route and model availability are background responsibilities; the payload carries no route field.
 
 If the language pair is only routable via pivoting while the Worker accepts a single model (issues #44–46, pivot execution deferred to issue #60), the request fails with `UNSUPPORTED_ROUTE`. When a direct route exists but its models are not installed, the request fails with `MODEL_NOT_FOUND` listing the models and their statuses; Background does not start downloads implicitly (models.md §6.2).
 
-Implementation status (issue #47): the TranslationService and its handlers are implemented, but the handlers are not yet registered behind the background router — sender authorization exists (issue #57), and registration waits for the product decision on which contexts may start a translation, expressed as `translation.*` entries in the background sender policy (background.md §3). `translation.restore` additionally waits for Background→Content delivery with tab/frame addressing (background.md §5).
+Implementation status (issue #52): the TranslationService handlers are registered behind the background router. `translation.start`/`translation.cancel` are restricted to content script senders and `translation.restore` to extension-internal senders by the background sender policy (background.md §3).
 
 Translation operations must not modify webpage DOM directly. DOM updates remain the responsibility of the Content Script.
 
@@ -344,7 +348,7 @@ type TranslationRestoreResult = {
 };
 ```
 
-Restoration is handled by the Content Script. Background routes the request to the corresponding tab and frame.
+Restoration is handled by the Content Script. Background routes the request to the corresponding tab and frame; an omitted `frameId` addresses the top frame (frameId 0, transport.md §9). Page translation runs in the top frame only (content.md §9), so the current content script answers for its own document. `restored` is `false` when any segment could not be restored (page-translation.md §10.4); the background relays the content-side verdict unchanged, and a delivery failure propagates to the caller rather than being masked as a successful restore.
 
 ### 6.2. Model Management Messages
 

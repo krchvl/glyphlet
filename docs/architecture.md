@@ -43,7 +43,7 @@ Responsible for interacting with the active webpage.
 
 Main components:
 
-- **PageTranslator** — coordinates page translation, language detection requests, and translation state.
+- **PageTranslator** — coordinates page translation, language detection requests, and translation state. Implemented as the PageTranslationController (content.md §9); automatic language detection is deferred, so `translate()` takes the explicit language pair.
 - **Segmenter** — identifies translatable text and divides it into independent segments.
 - **Scheduler** — prioritizes visible content and manages translation batches.
 - **Renderer** — applies translated content to the DOM and tracks modifications for restoration.
@@ -809,7 +809,13 @@ src/
                               segment-serializer.ts (whitespace normalization,
                               escaping, empty-pair cleanup, payload building),
                               segmenter.ts (oversized splitting, TranslationSegment),
-                              segment-registry.ts (immutable segment versions)
+                              segment-registry.ts (immutable segment versions),
+                              renderer/ (sanitizer, structured validation,
+                              build/commit split, span records, restoration),
+                              controller/ (page-translation-controller.ts state
+                              machine and result validation, translation-scheduler.ts,
+                              mutation-handler.ts, output-cache.ts,
+                              language-compatibility.ts, content-wiring.ts)
   background/
     background-controller.ts  Start/destroy lifecycle
     background-wiring.ts      Testable service composition extracted from the entrypoint
@@ -824,8 +830,8 @@ src/
                               persistence/ (model-repository.ts, model-file-reader.ts)
     operations/               operation.repository.ts (records, transition graph, persistence)
     storage/                  model-database.ts (IndexedDB helpers + schema), storage-errors.ts
-    translation/              translation-service.ts, register-translation-handlers.ts
-                              (deliberately unwired, see background.md §5)
+    translation/              translation-service.ts, register-translation-handlers.ts,
+                              register-translation-restore-forwarder.ts
   engine/
     protocol.ts               Worker request types, config limits, worker error vocabulary
     schemas.ts                Worker request validation
@@ -836,8 +842,9 @@ src/
   models/
     catalog.ts                createModelCatalog factory
     catalog-schema.ts, types.ts, language.ts, route-planner.ts, canonical-json.ts, sha256.ts
-  entrypoints/                WXT entrypoints: background.ts, content.ts, offscreen/,
-                              popup/, engine-smoke/ (dev-only)
+  entrypoints/                WXT entrypoints: background.ts, content.ts,
+                              content-spa.ts (MAIN-world history hook, content.md §9),
+                              offscreen/, popup/, engine-smoke/ (dev-only)
 ```
 
 Layout rules:
