@@ -3,18 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTranslationHandlerRegistration } from './register-translation-handlers';
 import type { TranslationService } from './translation-service';
 import { createBackgroundController } from '@/background/background-controller';
-import { allowAnySender } from '@/background/sender-policy';
+import { createBackgroundSenderPolicy } from '@/background/sender-policy';
 import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
-import type { SenderPolicyMap } from '@/shared/transport';
 import { createProtocolError } from '@/shared/messaging';
-
-// The translation registration is not wired behind the background router yet,
-// so its policy entries do not exist; the tests use a permissive stand-in.
-const TEST_SENDER_POLICY = {
-	'translation.start': allowAnySender,
-	'translation.cancel': allowAnySender,
-} satisfies SenderPolicyMap;
 
 function createFakeService(): TranslationService {
 	return {
@@ -28,16 +20,26 @@ function createFakeService(): TranslationService {
 	};
 }
 
+function contentScriptSender() {
+	return {
+		extensionId: browser.runtime.id,
+		origin: 'https://page.example',
+		url: 'https://page.example/article',
+		tabId: 7,
+		frameId: 0,
+	};
+}
+
 function createConnectedClient(service: TranslationService) {
 	const bus = createMemoryBus();
 	const controller = createBackgroundController({
 		channel: bus.connect(),
 		registerHandlers: createTranslationHandlerRegistration(service),
-		senderPolicy: TEST_SENDER_POLICY,
+		senderPolicy: createBackgroundSenderPolicy(),
 	});
 	controller.start();
 
-	const client = createTransport(bus.connect());
+	const client = createTransport(bus.connect({ sender: contentScriptSender() }));
 
 	return { client, controller };
 }
@@ -112,12 +114,12 @@ describe('createTranslationHandlerRegistration', () => {
 		await controller.destroy();
 	});
 
-	it('leaves translation.restore unregistered', async () => {
+	it('leaves translation.restore to the dedicated forwarder registration', async () => {
 		const service = createFakeService();
 		const { client, controller } = createConnectedClient(service);
 
-		// A valid request type with no registered handler fails delivery instead of
-		// producing a response.
+		// This harness registers only translation.start/cancel; the restore
+		// forwarder is a separate registration (register-translation-restore-forwarder).
 		await expect(client.send('translation.restore', { tabId: 1 })).rejects.toMatchObject({
 			code: 'TRANSPORT_ERROR',
 		});
