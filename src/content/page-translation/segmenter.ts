@@ -5,7 +5,6 @@ import type { TextRun } from './dom-discovery';
 import { buildSegmentInput, normalizeRun } from './segment-serializer';
 import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segment-serializer';
 
-// Initial default pending per-model measurements (page-translation.md §5.2).
 export const DEFAULT_MAX_SEGMENT_LENGTH = 2000;
 
 export type SegmentInput =
@@ -136,8 +135,6 @@ function createSentenceSegmenter(locale: string | null): Intl.Segmenter {
 	try {
 		return new Intl.Segmenter(locale, { granularity: 'sentence' });
 	} catch {
-		// The lang attribute is page-controlled and can be a structurally invalid
-		// tag; the runtime default locale is the only safe fallback.
 		return new Intl.Segmenter(undefined, { granularity: 'sentence' });
 	}
 }
@@ -219,8 +216,6 @@ function narrowTextToken(
 		const from = overlapStart - pieceStart;
 		const to = overlapEnd - pieceStart;
 
-		// Piece source ranges may be longer than their normalized text (a CRLF
-		// break normalizes to one "\n"), so source positions scale proportionally.
 		const pieceSourceLength = piece.sourceEnd - piece.sourceStart;
 		const sliceSourceStart =
 			piece.sourceStart + Math.round((from / piece.text.length) * pieceSourceLength);
@@ -313,9 +308,6 @@ function splitIntoChunks(
 			}
 		}
 
-		// The point is the first valid boundary after chunkStart, so the region
-		// [chunkStart..point] is a single sentence that alone exceeds the limit:
-		// it is isolated as an oversized chunk and splitting continues after it.
 		pushChunk(chunks, normalized, chunkStart, point);
 		chunkStart = point;
 		acceptedEnd = null;
