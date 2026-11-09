@@ -9,6 +9,7 @@ import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
 import { createTranslationService } from './translation/translation-service';
+import type { TabsMessageSender } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
 
 type ActiveBackgroundServices = {
@@ -22,6 +23,9 @@ export type BackgroundServicesDependencies = {
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	createEngineAdapter: () => EngineHostAdapter;
 	createModelManager: (options: ModelManagerOptions) => ModelManager;
+	// Injectable for tests; production uses browser.tabs.sendMessage
+	// (background.md §5, tab-routing.md).
+	translationRestoreSendMessage?: TabsMessageSender;
 };
 
 export type BackgroundServices = {
@@ -83,7 +87,9 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			});
 
 			createTranslationHandlerRegistration(translationService)(router);
-			createTranslationRestoreForwarder()(router);
+			createTranslationRestoreForwarder({
+				sendMessage: deps.translationRestoreSendMessage,
+			})(router);
 		} catch (error) {
 			void rollbackServices(modelManager, engineAdapter);
 			throw error;
