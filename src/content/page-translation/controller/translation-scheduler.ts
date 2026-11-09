@@ -21,6 +21,10 @@ export type DispatchContext = {
 	readonly segmentId: string;
 	readonly segmentGeneration: number;
 	readonly documentGeneration: number;
+	// Result-acceptance epoch captured at dispatch time; the controller
+	// invalidates every outstanding result by bumping it before any
+	// destructive transition (restore, stop, dispose, SPA navigation).
+	readonly epoch: number;
 	readonly sourceLanguage: string;
 	readonly targetLanguage: string;
 	readonly format: TranslationInputFormat;

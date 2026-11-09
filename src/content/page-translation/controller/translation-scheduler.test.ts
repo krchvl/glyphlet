@@ -18,6 +18,7 @@ function context(overrides: Partial<DispatchContext> = {}): DispatchContext {
 		segmentId: 'seg-1',
 		segmentGeneration: 0,
 		documentGeneration: 0,
+		epoch: 0,
 		sourceLanguage: 'en',
 		targetLanguage: 'es',
 		format: 'text',
