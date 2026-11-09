@@ -354,8 +354,6 @@ function buildSegment(
 	const textRanges: SegmentTextRange[] = [];
 	const inlineElements: SegmentInlineElementSnapshot[] = [];
 
-	// The open-element stack mirrors the serialized token stream, so the captured
-	// ancestor chains are exactly the nesting the translation payload carries.
 	const openAncestors: InlineAncestorSnapshot[] = [];
 	const markerByElement = new Map(
 		input.inlineElements.map((entry) => [entry.element, entry.marker] as const),
