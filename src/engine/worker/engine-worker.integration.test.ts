@@ -206,6 +206,133 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot reference marker preservation
 	}, 120_000);
 });
 
+describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () => {
+	it('preserves markers through discontinuous spans, sentences, empty elements and reordering', async () => {
+		const repoRoot = process.cwd();
+		const [glueSource, wasmBinary, modelBuffer, vocabBuffer, lexBuffer] = await Promise.all([
+			readFile(join(repoRoot, ARTIFACT_PATHS.glue), 'utf8'),
+			readFile(join(repoRoot, ARTIFACT_PATHS.wasm)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.model)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.vocab)),
+			readFile(join(repoRoot, TEST_MODELS['en-es'].files.lex)),
+		]);
+
+		const messages: WorkerOutboundMessage[] = [];
+		const controller = createController(glueSource, toArrayBuffer(wasmBinary), messages);
+
+		controller.handleMessage({ type: 'init', requestId: 'init-1', payload: {} });
+		const initResponse = await waitForResponse(messages, 'init-1');
+		expect(initResponse.result).toMatchObject({ success: true, data: { status: 'ready' } });
+
+		controller.handleMessage({
+			type: 'loadModel',
+			requestId: 'load-1',
+			payload: {
+				modelId: 'en-es',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				files: [
+					{ role: 'model', data: toArrayBuffer(modelBuffer), alignment: 256 },
+					{ role: 'lex', data: toArrayBuffer(lexBuffer), alignment: 64 },
+					{ role: 'vocab', data: toArrayBuffer(vocabBuffer), alignment: 64 },
+				],
+			},
+		});
+		const loadResponse = await waitForResponse(messages, 'load-1');
+		expect(loadResponse.result).toMatchObject({ success: true });
+
+		async function translateHtml(requestId: string, segment: string): Promise<string> {
+			controller.handleMessage({
+				type: 'translate',
+				requestId,
+				payload: {
+					modelIds: ['en-es'],
+					segments: [segment],
+					options: { html: true },
+				},
+			});
+
+			const response = await waitForResponse(messages, requestId);
+
+			if (!response.result.success) {
+				throw new Error((response.result as { error: { message: string } }).error.message);
+			}
+
+			return (response.result.data as WorkerTranslateResult).segments[0]?.text ?? '';
+		}
+
+		// A source element whose translation the model may reword across the
+		// sentence: the marker must survive exactly once around the phrase.
+		const discontinuous = await translateHtml(
+			't-discontinuous',
+			'This is <b data-glyphlet-ref="1">very</b> important information for you.',
+		);
+		expect(discontinuous.match(/<b data-glyphlet-ref="1">/g)).toEqual([
+			'<b data-glyphlet-ref="1">',
+		]);
+		expect(discontinuous.match(/<\/b>/g)).toEqual(['</b>']);
+
+		// Inline markup spanning a sentence boundary.
+		const multiSentence = await translateHtml(
+			't-multi-sentence',
+			'<b data-glyphlet-ref="1">First sentence.</b> Second sentence follows here.',
+		);
+		expect(multiSentence.match(/<b data-glyphlet-ref="1">/g)).toEqual([
+			'<b data-glyphlet-ref="1">',
+		]);
+		expect(multiSentence.match(/<\/b>/g)).toEqual(['</b>']);
+		expect(multiSentence.startsWith('<b data-glyphlet-ref="1">')).toBe(true);
+
+		// An empty inline element keeps its marker pairing.
+		const emptyElement = await translateHtml(
+			't-empty',
+			'Keep this <em data-glyphlet-ref="1"></em> marker intact.',
+		);
+		expect(emptyElement.match(/<em data-glyphlet-ref="1"><\/em>/g)).toEqual([
+			'<em data-glyphlet-ref="1"></em>',
+		]);
+
+		// Multiple independent markers keep their one-to-one association.
+		const reordered = await translateHtml(
+			't-reordering',
+			'<a data-glyphlet-ref="1">Click here</a> to read <a data-glyphlet-ref="2">the whole story</a>.',
+		);
+		expect(reordered.match(/<a data-glyphlet-ref="1">/g)).toEqual(['<a data-glyphlet-ref="1">']);
+		expect(reordered.match(/<a data-glyphlet-ref="2">/g)).toEqual(['<a data-glyphlet-ref="2">']);
+		expect(reordered.match(/<\/a>/g)).toEqual(['</a>', '</a>']);
+
+		// page-translation.md §5.3: the pipeline never sends malformed markup.
+		// The pinned build reacts fatally: the native translation aborts and
+		// the worker reports the disposed state for any later request, so the
+		// controller treats this as a request-level failure (bergamot.md §6.5).
+		controller.handleMessage({
+			type: 'translate',
+			requestId: 't-malformed',
+			payload: {
+				modelIds: ['en-es'],
+				segments: ['Broken <b data-glyphlet-ref="1">unclosed markup here.'],
+				options: { html: true },
+			},
+		});
+		const malformedResponse = await waitForResponse(messages, 't-malformed');
+
+		expect(malformedResponse.result.success).toBe(false);
+
+		controller.handleMessage({
+			type: 'translate',
+			requestId: 't-after-abort',
+			payload: {
+				modelIds: ['en-es'],
+				segments: ['Plain recovery probe.'],
+				options: { html: true },
+			},
+		});
+		const afterAbortResponse = await waitForResponse(messages, 't-after-abort');
+
+		expect(afterAbortResponse.result.success).toBe(false);
+	}, 120_000);
+});
+
 describe.skipIf(!artifactsAvailable)('Bergamot engine runtime integration', () => {
 	it('initializes the pinned build, loads the en-es model and translates real text', async () => {
 		const repoRoot = process.cwd();
