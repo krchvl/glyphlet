@@ -48,9 +48,11 @@ describe('createRequestMessage', () => {
 
 	it('infers payload and response types from the message name', () => {
 		const message = createRequestMessage('translation.start', {
-			tabId: 1,
 			sourceLanguage: 'en',
 			targetLanguage: 'de',
+			segmentId: 'seg-1',
+			format: 'text',
+			generation: 0,
 			text: 'Hello',
 		});
 

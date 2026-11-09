@@ -62,3 +62,13 @@ export function isInternalExtensionSender(sender: RequestSender | undefined): bo
 
 	return sender.url !== undefined && sender.url.startsWith(`${extensionOrigin}/`);
 }
+
+export function isContentScriptSender(sender: RequestSender | undefined): boolean {
+	if (!sender || sender.tabId === undefined) {
+		return false;
+	}
+
+	// An extension context hosted inside a tab (web-accessible iframe) also carries a
+	// tabId but is an extension-internal context, not a content script.
+	return !isInternalExtensionSender(sender);
+}

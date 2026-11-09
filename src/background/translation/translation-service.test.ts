@@ -117,9 +117,11 @@ function createHarness(
 
 function startPayload(overrides: Partial<TranslationStartPayload> = {}): TranslationStartPayload {
 	return {
-		tabId: 1,
 		sourceLanguage: 'en',
 		targetLanguage: 'es',
+		segmentId: 'seg-1',
+		format: 'text',
+		generation: 0,
 		text: 'Hello, world!',
 		...overrides,
 	};
@@ -157,7 +159,11 @@ describe('createTranslationService', () => {
 			targetLanguage: 'es',
 		});
 		expect(engineAdapter.translate).toHaveBeenCalledWith(
-			{ modelIds: ['en-es'], segments: ['Hello, world!'] },
+			{
+				modelIds: ['en-es'],
+				segments: ['Hello, world!'],
+				options: { html: false },
+			},
 			{ requestId: 'req-1' },
 		);
 		expect(result).toEqual({
@@ -166,6 +172,21 @@ describe('createTranslationService', () => {
 			targetLanguage: 'es',
 			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 		});
+	});
+
+	it('enables Bergamot HTML processing only for html segments', async () => {
+		const { service, engineAdapter } = createHarness();
+
+		await service.start(startPayload({ format: 'html' }), { requestId: 'req-html' });
+
+		expect(engineAdapter.translate).toHaveBeenCalledWith(
+			{
+				modelIds: ['en-es'],
+				segments: ['Hello, world!'],
+				options: { html: true },
+			},
+			{ requestId: 'req-html' },
+		);
 	});
 
 	it('correlates the result segment by explicit index, not array order', async () => {
@@ -243,34 +264,6 @@ describe('createTranslationService', () => {
 			code: 'UNSUPPORTED_ROUTE',
 			details: { reason: 'pivot' },
 		});
-	});
-
-	it('rejects INVALID_PAYLOAD when the supplied route does not match a candidate', async () => {
-		const { service } = createHarness();
-
-		await expect(
-			service.start(
-				startPayload({
-					route: { languages: ['en', 'es'], modelIds: ['fr-de'] },
-				}),
-				{ requestId: 'req-1' },
-			),
-		).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
-	});
-
-	it('accepts a supplied route that exactly matches the resolved candidate', async () => {
-		const { service, engineAdapter } = createHarness();
-
-		const result = await service.start(
-			startPayload({ route: { languages: ['en', 'es'], modelIds: ['en-es'] } }),
-			{ requestId: 'req-1' },
-		);
-
-		expect(engineAdapter.translate).toHaveBeenCalledWith(
-			{ modelIds: ['en-es'], segments: ['Hello, world!'] },
-			{ requestId: 'req-1' },
-		);
-		expect(result.route).toEqual({ languages: ['en', 'es'], modelIds: ['en-es'] });
 	});
 
 	it('rejects REQUEST_CANCELLED when cancelled during engine initialization', async () => {

@@ -7,13 +7,19 @@ import type { RequestSender } from '@/shared/transport';
 import { createMemoryBus } from '@/shared/transport/testing';
 import type { RequestType } from '@/shared/messaging';
 
-const RESTRICTED_TYPES = [
+const INTERNAL_ONLY_TYPES = [
 	'engine.initialize',
 	'engine.dispose',
 	'engine.status',
 	'model.download',
 	'model.cancelDownload',
 	'model.delete',
+	'translation.restore',
+] as const satisfies readonly RequestType[];
+
+const CONTENT_ONLY_TYPES = [
+	'translation.start',
+	'translation.cancel',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -41,7 +47,7 @@ function contentScriptSender(): RequestSender {
 }
 
 describe('createBackgroundSenderPolicy', () => {
-	it.each([...RESTRICTED_TYPES])('restricts %s to internal senders', (type) => {
+	it.each([...INTERNAL_ONLY_TYPES])('restricts %s to internal senders', (type) => {
 		const policy = createBackgroundSenderPolicy();
 		const entry = policy[type];
 
@@ -49,6 +55,30 @@ describe('createBackgroundSenderPolicy', () => {
 		expect(entry!(internalSender())).toBe(true);
 		expect(entry!(contentScriptSender())).toBe(false);
 		expect(entry!(undefined)).toBe(false);
+	});
+
+	it.each([...CONTENT_ONLY_TYPES])('restricts %s to content script senders', (type) => {
+		const policy = createBackgroundSenderPolicy();
+		const entry = policy[type];
+
+		expect(entry).toBeDefined();
+		expect(entry!(contentScriptSender())).toBe(true);
+		expect(entry!(internalSender())).toBe(false);
+		expect(entry!(undefined)).toBe(false);
+	});
+
+	it('denies a tab-hosted extension iframe for content-script-only types', () => {
+		const policy = createBackgroundSenderPolicy();
+		const extensionOrigin = new URL(browser.runtime.getURL('/offscreen.html')).origin;
+		const iframeSender: RequestSender = {
+			extensionId: browser.runtime.id,
+			origin: extensionOrigin,
+			url: `${extensionOrigin}/popup.html`,
+			tabId: 7,
+			frameId: 1,
+		};
+
+		expect(policy['translation.start']!(iframeSender)).toBe(false);
 	});
 
 	it.each([...PUBLIC_TYPES])('allows any sender for %s', (type) => {
@@ -59,9 +89,11 @@ describe('createBackgroundSenderPolicy', () => {
 type MatrixSenderKind = 'extension page' | 'content script';
 
 const MATRIX_CASES: ReadonlyArray<readonly [RequestType, MatrixSenderKind]> = [
-	...RESTRICTED_TYPES.map((type) => [type, 'content script'] as const),
+	...INTERNAL_ONLY_TYPES.map((type) => [type, 'content script'] as const),
+	...CONTENT_ONLY_TYPES.map((type) => [type, 'content script'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'content script'] as const),
-	...RESTRICTED_TYPES.map((type) => [type, 'extension page'] as const),
+	...INTERNAL_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
+	...CONTENT_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'extension page'] as const),
 ];
 
@@ -83,8 +115,15 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'model.cancelDownload': { operationId: 'op-1' },
 	'model.delete': { modelId: 'en-es' },
 	'model.operation.status': { operationId: 'op-1' },
-	'translation.start': { tabId: 1, sourceLanguage: 'en', targetLanguage: 'es', text: 'Hello' },
-	'translation.cancel': { tabId: 1 },
+	'translation.start': {
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		segmentId: 'seg-1',
+		format: 'text',
+		generation: 0,
+		text: 'Hello',
+	},
+	'translation.cancel': { targetRequestId: 'req-1' },
 	'translation.restore': { tabId: 1 },
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
@@ -105,6 +144,14 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		downloadedBytes: 1024,
 		totalBytes: 4096,
 	},
+	'translation.start': {
+		translatedText: 'Hola',
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+	},
+	'translation.cancel': { cancelled: true },
+	'translation.restore': { restored: true },
 };
 
 function createPolicyHarness(sender: RequestSender) {
@@ -129,7 +176,9 @@ function createPolicyHarness(sender: RequestSender) {
 
 describe('background sender policy end-to-end', () => {
 	it.each(MATRIX_CASES)('%s × %s', async (type, senderKind) => {
-		const denied = senderKind === 'content script' && RESTRICTED_TYPES.includes(type as never);
+		const denied =
+			(senderKind === 'content script' && INTERNAL_ONLY_TYPES.includes(type as never)) ||
+			(senderKind === 'extension page' && CONTENT_ONLY_TYPES.includes(type as never));
 		const { router, client, handlers } = createPolicyHarness(
 			senderKind === 'content script' ? contentScriptSender() : internalSender(),
 		);

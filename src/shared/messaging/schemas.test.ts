@@ -25,9 +25,11 @@ import {
 
 const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.start': {
-		tabId: 1,
 		sourceLanguage: 'en',
 		targetLanguage: 'de',
+		segmentId: 'seg-1',
+		format: 'text',
+		generation: 0,
 		text: 'Hello',
 	},
 	'translation.cancel': {
@@ -193,7 +195,7 @@ describe('validateRequestMessage', () => {
 		const result = validateRequestMessage({
 			protocolVersion: 1,
 			type: 'translation.start',
-			payload: { tabId: 1, sourceLanguage: 'en', text: 'Hello' },
+			payload: { sourceLanguage: 'en', targetLanguage: 'de', text: 'Hello' },
 			requestId: 'req-1',
 		});
 
@@ -204,16 +206,61 @@ describe('validateRequestMessage', () => {
 		}
 	});
 
-	it('rejects a translation.start payload with an invalid route', () => {
+	it('rejects a translation.start payload with an unknown input format', () => {
 		const result = validateRequestMessage({
 			protocolVersion: 1,
 			type: 'translation.start',
 			payload: {
-				tabId: 1,
 				sourceLanguage: 'en',
 				targetLanguage: 'de',
+				segmentId: 'seg-1',
+				format: 'markdown',
+				generation: 0,
 				text: 'Hello',
-				route: { languages: 'en>de', modelIds: [] },
+			},
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a translation.start payload with a negative generation', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'translation.start',
+			payload: {
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				segmentId: 'seg-1',
+				format: 'text',
+				generation: -1,
+				text: 'Hello',
+			},
+			requestId: 'req-1',
+		});
+
+		expect(result.success).toBe(false);
+
+		if (!result.success) {
+			expect(result.error.code).toBe('INVALID_PAYLOAD');
+		}
+	});
+
+	it('rejects a translation.start payload with an empty segmentId', () => {
+		const result = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'translation.start',
+			payload: {
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				segmentId: '',
+				format: 'text',
+				generation: 0,
+				text: 'Hello',
 			},
 			requestId: 'req-1',
 		});

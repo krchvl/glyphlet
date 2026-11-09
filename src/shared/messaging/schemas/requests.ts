@@ -8,13 +8,17 @@ import {
 	isOneOf,
 	isRecord,
 	isString,
-	isTranslationRoute,
 	unknownMessageType,
 	unsupportedProtocolVersion,
 } from './common';
 import { createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { Result } from '../protocol';
-import { ENGINE_DISPOSE_REASONS, REQUEST_TYPES, TRANSLATION_CANCEL_REASONS } from '../messages';
+import {
+	ENGINE_DISPOSE_REASONS,
+	REQUEST_TYPES,
+	TRANSLATION_CANCEL_REASONS,
+	TRANSLATION_INPUT_FORMATS,
+} from '../messages';
 import type {
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
@@ -89,12 +93,6 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 		return invalidPayload('Payload must be an object.');
 	}
 
-	const tabFrame = validateTabFrameFields(value);
-
-	if (!tabFrame.success) {
-		return tabFrame;
-	}
-
 	if (!isNonEmptyString(value.sourceLanguage)) {
 		return invalidPayload('sourceLanguage must be a non-empty string.');
 	}
@@ -103,28 +101,30 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 		return invalidPayload('targetLanguage must be a non-empty string.');
 	}
 
+	if (!isNonEmptyString(value.segmentId)) {
+		return invalidPayload('segmentId must be a non-empty string.');
+	}
+
+	if (!isOneOf(value.format, TRANSLATION_INPUT_FORMATS)) {
+		return invalidPayload('format must be either "text" or "html".');
+	}
+
+	if (!isNonNegativeInteger(value.generation)) {
+		return invalidPayload('generation must be a non-negative integer.');
+	}
+
 	if (!isString(value.text)) {
 		return invalidPayload('text must be a string.');
 	}
 
-	if (value.route !== undefined && !isTranslationRoute(value.route)) {
-		return invalidPayload('route must contain languages and modelIds string arrays.');
-	}
-
 	const payload: TranslationStartPayload = {
-		tabId: tabFrame.data.tabId,
 		sourceLanguage: value.sourceLanguage,
 		targetLanguage: value.targetLanguage,
+		segmentId: value.segmentId,
+		format: value.format,
+		generation: value.generation,
 		text: value.text,
 	};
-
-	if (tabFrame.data.frameId !== undefined) {
-		payload.frameId = tabFrame.data.frameId;
-	}
-
-	if (value.route !== undefined) {
-		payload.route = value.route;
-	}
 
 	return createSuccessResult(payload);
 }

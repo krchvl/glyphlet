@@ -14,7 +14,6 @@ import type {
 	TranslationCancelReason,
 	TranslationCancelResult,
 	TranslationResult,
-	TranslationRoute,
 	TranslationStartPayload,
 } from '@/shared/messaging/messages';
 
@@ -116,9 +115,8 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			);
 		}
 
-		const candidates = selectRequestedRoute(directCandidates, payload.route);
 		const { candidate: selected, lease } = await selectAvailableCandidate(
-			candidates,
+			directCandidates,
 			operation,
 			requestId,
 		);
@@ -152,7 +150,11 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			operation.stage = 'translating';
 
 			const translatePromise = engineAdapter.translate(
-				{ modelIds: [...selected.route.modelIds], segments: [payload.text] },
+				{
+					modelIds: [...selected.route.modelIds],
+					segments: [payload.text],
+					options: { html: payload.format === 'html' },
+				},
 				{ requestId },
 			);
 
@@ -190,31 +192,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 
 	function identityLanguage(tag: string): string {
 		return catalog.normalizeLanguage(tag) ?? normalizeLanguageTag(tag) ?? tag;
-	}
-
-	function selectRequestedRoute(
-		directCandidates: RouteCandidate[],
-		route: TranslationRoute | undefined,
-	): RouteCandidate[] {
-		if (route === undefined) {
-			return directCandidates;
-		}
-
-		const matching = directCandidates.find(
-			(candidate) =>
-				arraysEqual(candidate.route.languages, route.languages) &&
-				arraysEqual(candidate.route.modelIds, route.modelIds),
-		);
-
-		if (!matching) {
-			throw createProtocolError(
-				'INVALID_PAYLOAD',
-				'The supplied route does not match a supported direct route for the requested language pair.',
-				{ details: { route }, retryable: false },
-			);
-		}
-
-		return [matching];
 	}
 
 	async function selectAvailableCandidate(
@@ -373,8 +350,4 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		start,
 		cancel,
 	};
-}
-
-function arraysEqual(left: readonly string[], right: readonly string[]): boolean {
-	return left.length === right.length && left.every((value, index) => value === right[index]);
 }

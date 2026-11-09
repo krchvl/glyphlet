@@ -48,9 +48,11 @@ describe('createTranslationHandlerRegistration', () => {
 		const { client, controller } = createConnectedClient(service);
 
 		const result = await client.send('translation.start', {
-			tabId: 1,
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
+			segmentId: 'seg-1',
+			format: 'text',
+			generation: 0,
 			text: 'Hello',
 		});
 
@@ -61,7 +63,14 @@ describe('createTranslationHandlerRegistration', () => {
 			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 		});
 		expect(service.start).toHaveBeenCalledWith(
-			{ tabId: 1, sourceLanguage: 'en', targetLanguage: 'es', text: 'Hello' },
+			{
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				segmentId: 'seg-1',
+				format: 'text',
+				generation: 0,
+				text: 'Hello',
+			},
 			{ requestId: expect.any(String) },
 		);
 
@@ -91,9 +100,11 @@ describe('createTranslationHandlerRegistration', () => {
 
 		await expect(
 			client.send('translation.start', {
-				tabId: 1,
 				sourceLanguage: 'en',
 				targetLanguage: 'zz',
+				segmentId: 'seg-1',
+				format: 'text',
+				generation: 0,
 				text: 'Hello',
 			}),
 		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });

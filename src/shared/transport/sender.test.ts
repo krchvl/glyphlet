@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isInternalExtensionSender, normalizeMessageSender } from './sender';
+import { isContentScriptSender, isInternalExtensionSender, normalizeMessageSender } from './sender';
 
 // The guard compares against the extension origin computed from runtime.getURL.
 // The stub pins that origin to a special-scheme URL so the assertions do not
@@ -128,5 +128,50 @@ describe('isInternalExtensionSender', () => {
 			}),
 		).toBe(false);
 		expect(isInternalExtensionSender(undefined)).toBe(false);
+	});
+});
+
+describe('isContentScriptSender', () => {
+	beforeEach(() => {
+		vi.spyOn(browser.runtime, 'getURL').mockReturnValue(`${STUB_EXTENSION_ORIGIN}/offscreen.html`);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('accepts a sender from a tab with a page origin', () => {
+		expect(
+			isContentScriptSender({
+				extensionId: browser.runtime.id,
+				origin: 'https://page.example',
+				url: 'https://page.example/article',
+				tabId: 7,
+			}),
+		).toBe(true);
+	});
+
+	it('rejects a tab-hosted extension context (web-accessible iframe)', () => {
+		expect(
+			isContentScriptSender({
+				extensionId: browser.runtime.id,
+				origin: extensionOrigin(),
+				url: `${extensionOrigin()}/popup.html`,
+				tabId: 7,
+			}),
+		).toBe(false);
+	});
+
+	it('rejects page-origin senders without a tab (extension workers, external pages)', () => {
+		expect(
+			isContentScriptSender({
+				extensionId: browser.runtime.id,
+				origin: 'https://page.example',
+			}),
+		).toBe(false);
+	});
+
+	it('rejects undefined senders', () => {
+		expect(isContentScriptSender(undefined)).toBe(false);
 	});
 });
