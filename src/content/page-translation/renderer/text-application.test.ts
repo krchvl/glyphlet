@@ -405,4 +405,57 @@ describe('createTextApplicationEngine', () => {
 		});
 		expect(fixture.node.data).toBe(editedValue);
 	});
+
+	it('keeps discarded segments out of later conflict reporting', () => {
+		const { segments } = segmentSharedTextNode();
+		const engine = createTextApplicationEngine();
+		const node = textNodeOf(requireSegment(segments, 0));
+		const first = requireSegment(segments, 0);
+		const second = requireSegment(segments, 1);
+
+		engine.applyTextSegment(first, 'T1');
+		engine.applyTextSegment(second, 'T2');
+		engine.discardTextSegment(first.segmentId);
+
+		const editedValue = `${node.data} (edited by site)`;
+		node.data = editedValue;
+
+		expect(engine.restoreTextSegment(second.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [second.segmentId],
+		});
+		expect(engine.restoreTextSegment(first.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+		expect(node.data).toBe(editedValue);
+	});
+
+	it('drops discarded-only records when the node is detached', () => {
+		const fixture = createAppliedSegment('Just a sentence.');
+
+		fixture.engine.discardTextSegment(fixture.segment.segmentId);
+		fixture.node.remove();
+
+		expect(fixture.engine.trackedNodeCount()).toBe(1);
+
+		fixture.engine.restoreAllTextSpans();
+
+		expect(fixture.engine.trackedNodeCount()).toBe(0);
+	});
+
+	it('keeps a connected discarded-only overlay record for pending siblings', () => {
+		const { segments } = segmentSharedTextNode();
+		const engine = createTextApplicationEngine();
+		const first = requireSegment(segments, 0);
+
+		engine.applyTextSegment(first, 'T1');
+		engine.discardTextSegment(first.segmentId);
+
+		expect(engine.trackedNodeCount()).toBe(1);
+
+		engine.restoreAllTextSpans();
+
+		expect(engine.trackedNodeCount()).toBe(1);
+	});
 });

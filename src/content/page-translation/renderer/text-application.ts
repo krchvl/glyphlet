@@ -86,7 +86,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		kind: TextTombstone['kind'],
 		reported: Set<string>,
 	): void {
-		const segmentIds = new Set(allSpans(record).map((span) => span.segmentId));
+		const segmentIds = new Set(record.spans.map((span) => span.segmentId));
 		records.delete(node);
 		tombstones.push({ nodeRef: new WeakRef(node), kind, segmentIds });
 		pruneTombstones();
@@ -98,6 +98,14 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 
 	function tombstoneForSegment(segmentId: string): TextTombstone | undefined {
 		return tombstones.find((tombstone) => tombstone.segmentIds.has(segmentId));
+	}
+
+	function sweepDetachedDiscardedRecords(): void {
+		for (const [node, record] of [...records]) {
+			if (record.spans.length === 0 && !node.isConnected) {
+				records.delete(node);
+			}
+		}
 	}
 
 	function assembleValue(originalValue: string, spans: readonly TextSpan[]): string {
@@ -285,6 +293,8 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
 
+		sweepDetachedDiscardedRecords();
+
 		const tombstone = tombstoneForSegment(segmentId);
 
 		if (tombstone) {
@@ -332,6 +342,8 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 	function restoreAllTextSpans(): RestorationResult {
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
+
+		sweepDetachedDiscardedRecords();
 
 		for (const tombstone of tombstones) {
 			for (const id of tombstone.segmentIds) {
@@ -386,6 +398,8 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			record.discardedSpans.push(...own);
 			record.expectedValue = assembleRecord(record);
 		}
+
+		sweepDetachedDiscardedRecords();
 
 		for (let index = tombstones.length - 1; index >= 0; index -= 1) {
 			const tombstone = tombstones[index];
