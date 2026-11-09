@@ -254,10 +254,12 @@ async function runAutostart(modelBaseUrl: string, reportUrl: string | null): Pro
 		);
 		log('model loaded');
 
+		const autostartText =
+			new URLSearchParams(window.location.search).get('text') ?? 'Hello, world!';
 		const data = expectSuccess(
 			await sendRequest('translate', 'auto-translate', {
 				modelIds: ['smoke-en-es'],
-				segments: ['Hello, world!'],
+				segments: [autostartText],
 				options: { html: true, alignment: true },
 			}),
 			'translate',
