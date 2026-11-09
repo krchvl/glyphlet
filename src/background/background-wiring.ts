@@ -23,8 +23,6 @@ export type BackgroundServicesDependencies = {
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	createEngineAdapter: () => EngineHostAdapter;
 	createModelManager: (options: ModelManagerOptions) => ModelManager;
-	// Injectable for tests; production uses browser.tabs.sendMessage
-	// (background.md §5, tab-routing.md).
 	translationRestoreSendMessage?: TabsMessageSender;
 };
 

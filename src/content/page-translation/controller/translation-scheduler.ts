@@ -14,16 +14,10 @@ export const TRANSLATION_PRIORITIES: readonly TranslationPriority[] = [
 	'document',
 ];
 
-// Everything the controller needs to validate a result for one subscribed
-// segment. The scheduler fans a settled operation out to every subscriber;
-// each subscriber is validated independently by the controller.
 export type DispatchContext = {
 	readonly segmentId: string;
 	readonly segmentGeneration: number;
 	readonly documentGeneration: number;
-	// Result-acceptance epoch captured at dispatch time; the controller
-	// invalidates every outstanding result by bumping it before any
-	// destructive transition (restore, stop, dispose, SPA navigation).
 	readonly epoch: number;
 	readonly sourceLanguage: string;
 	readonly targetLanguage: string;
@@ -56,8 +50,6 @@ export type SchedulerDependencies = {
 };
 
 export type SchedulerOptions = {
-	// Both limits count subscribed segments, not unique operations: merged
-	// duplicates still occupy the page memory their subscribers represent.
 	maxQueuedSegments?: number;
 	maxQueuedChars?: number;
 	maxSubscribersPerOperation?: number;
@@ -191,9 +183,8 @@ export function createTranslationScheduler(
 		pumping = true;
 
 		try {
-			// The worker queue is sequential (page-translation.md §6.3): one
-			// dispatched request at a time, including operations that are already
-			// being cancelled but have not settled yet.
+			// One dispatched request at a time, including operations that are
+			// already being cancelled but have not settled yet.
 			while (queue.length > 0 && activeOperationCount() < 1) {
 				const entry = takeHighestPriorityEntry();
 				const operation: InFlightOperation = {
@@ -326,10 +317,6 @@ export function createTranslationScheduler(
 			callbacks.onDropped(dropped, 'cancelled');
 		}
 	}
-
-	// A cancellation only reaches the worker once no subscriber still waits for
-	// the result: cancelling the request must not take it away from segments
-	// that are still live.
 	function markCancelling(operation: InFlightOperation, reason: TranslationCancelReason): void {
 		if (operation.subscriptions.length > 0 || operation.state === 'cancelling') {
 			return;

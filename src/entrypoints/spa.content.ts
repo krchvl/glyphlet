@@ -9,10 +9,6 @@ export default defineContentScript({
 	},
 });
 
-// Content scripts run in the ISOLATED world and cannot observe History API
-// calls made by page JavaScript (compatibility.md). This MAIN-world hook only
-// dispatches a contentless DOM event after a successful state change; the
-// isolated controller reads location.href itself and owns every decision.
 const INSTALLED_FLAG = '__glyphletHistoryHookInstalled' as const;
 
 type HookedWindow = Window & { [INSTALLED_FLAG]?: boolean };

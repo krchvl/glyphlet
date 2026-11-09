@@ -2,9 +2,6 @@ import type { TranslationInputFormat } from '@/shared/messaging';
 
 export type OutputCacheEntry = {
 	readonly translatedText: string;
-	// The route the background actually used. It is metadata only: the cache key
-	// is built from the request inputs because the resolved route is unknown to
-	// the content script until the response arrives (page-translation.md §12.5).
 	readonly routeModelIds: readonly string[];
 };
 
@@ -25,9 +22,6 @@ export type OutputCacheKey = {
 	readonly sourceLanguage: string;
 	readonly targetLanguage: string;
 	readonly format: TranslationInputFormat;
-	// The serialized segment payload. It is already the canonical text form
-	// produced by the segment serializer (page-translation.md §2.5), so no
-	// additional normalization layer is applied here.
 	readonly payload: string;
 };
 

@@ -1,12 +1,3 @@
-// The mechanism side of dynamic-content handling (page-translation.md §9):
-// observation, batching, owned-operation attribution and SPA URL signals.
-// The page-translation controller owns the policy decisions on top of the
-// classified batches (re-segmentation, invalidation, restoration).
-//
-// Ownership invariant: Glyphlet's own DOM writes are never reported as website
-// changes, website changes are never silently dropped, and conflicting
-// segments are left to the renderer's restoration checks.
-
 export type RendererMutationContract = {
 	isRendererManagedNode: (node: Node) => boolean;
 	isExpectedRendererMutation: (record: MutationRecord) => boolean;
@@ -14,12 +5,8 @@ export type RendererMutationContract = {
 };
 
 export type MutationBatch = {
-	// External characterData changes on nodes the renderer does not own.
 	readonly changedTextNodes: readonly Text[];
-	// External added nodes, including moved nodes re-added elsewhere.
 	readonly addedNodes: readonly Node[];
-	// External removed nodes. The consumer checks connectivity: a node that is
-	// still connected at flush time was moved, not removed.
 	readonly removedNodes: readonly Node[];
 };
 
@@ -43,21 +30,12 @@ export type MutationHandlerOptions = {
 	MutationObserver: MutationObserverLike;
 	renderer: RendererMutationContract;
 	callbacks: MutationHandlerCallbacks;
-	// The MAIN-world history hook dispatches this event; any runtime below the
-	// world:'MAIN' support floor falls back to popstate/hashchange plus the URL
-	// comparison performed on every batch.
 	urlChangeEventName?: string;
 };
 
 export type MutationHandler = {
 	start: () => void;
 	stop: () => void;
-	// Runs a synchronous renderer operation (apply/restore) without losing
-	// website changes that happen in the same task: website mutations queued
-	// before the operation are flushed first, the operation's own records are
-	// drained and attributed via the renderer contract, and unexpected records
-	// (for example from a custom element lifecycle callback) are classified as
-	// website changes instead of being dropped.
 	runOwnedDomOperation: <T>(operation: () => T) => T;
 };
 
@@ -197,14 +175,9 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		if (record.type !== 'characterData') {
 			return false;
 		}
-
-		// Glyphlet's own text updates match the renderer's tracked expectation.
 		if (renderer.isExpectedRendererMutation(record)) {
 			return false;
 		}
-
-		// A website edit inside renderer-owned content is a restoration conflict;
-		// it must not be re-segmented into a new source segment.
 		if (renderer.isRendererManagedNode(record.target)) {
 			return false;
 		}

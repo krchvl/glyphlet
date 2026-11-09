@@ -26,10 +26,6 @@ export type PageTranslationState =
 	| 'restoring'
 	| 'error';
 
-// States per page-translation.md §13. `detecting` is reserved for the deferred
-// language detector. DOM state is tracked separately from the public state
-// machine: `idle` means translation is inactive, not that the page is back to
-// its original content.
 export type SegmentOutcome = 'applied' | 'failed' | 'skipped' | 'deferred';
 
 export type TranslateOptions = {
@@ -72,8 +68,6 @@ export type PageTranslationController = {
 	restorationReport: () => RestorationReport | null;
 };
 
-// Failures that stop the queue instead of failing a single segment
-// (page-translation.md §13: an error prevents the operation from continuing).
 const REQUEST_LEVEL_ERROR_CODES = new Set([
 	'MODEL_NOT_FOUND',
 	'UNSUPPORTED_ROUTE',
@@ -108,7 +102,6 @@ export function createPageTranslationController(
 
 	const outcomes = new Map<string, SegmentOutcome>();
 
-	// Reverse indexes for mutation-driven invalidation (page-translation.md §9.3).
 	const segmentsByContainer = new Map<Element, Set<string>>();
 	const segmentsByTextNode = new Map<Text, Set<string>>();
 
@@ -226,9 +219,6 @@ export function createPageTranslationController(
 		if (state === 'translating' || state === 'restoring') {
 			return;
 		}
-
-		// A repeat request for the pair that is already on the page does not
-		// restart the run: a partial page only retries its unprocessed segments.
 		if (
 			(state === 'translated' || state === 'partially_translated') &&
 			isSameLanguagePair(options)
@@ -239,12 +229,6 @@ export function createPageTranslationController(
 
 			return;
 		}
-
-		// Applied content is restored before any re-translation
-		// (page-translation.md §10.1): re-segmenting translated regions would
-		// double-translate them. Restoration conflicts are not blocking — the
-		// conflicted regions become unmanaged page content and are discovered
-		// again like any other text.
 		if (renderer.hasAppliedContent()) {
 			restore();
 		}
@@ -394,9 +378,6 @@ export function createPageTranslationController(
 		}
 
 		if (!halted && !cancelled && isRequestLevelError(settlement.error)) {
-			// A request-level failure prevents the operation from continuing
-			// (page-translation.md §13). Applied segments stay translated and
-			// restorable; unprocessed work becomes deferred for retry().
 			halted = true;
 			setState('error');
 			scheduler.cancelAll('superseded');
@@ -412,10 +393,6 @@ export function createPageTranslationController(
 	function isRequestLevelError(error: unknown): boolean {
 		return isProtocolError(error) && REQUEST_LEVEL_ERROR_CODES.has(error.code);
 	}
-
-	// page-translation.md §12.1: generation, languages and document identity
-	// must all match the state the request was submitted with. The renderer
-	// independently verifies DOM-level source freshness in apply().
 	function isStaleContext(context: DispatchContext): boolean {
 		if (context.epoch !== acceptanceEpoch || context.documentGeneration !== documentGeneration) {
 			return true;
@@ -440,9 +417,6 @@ export function createPageTranslationController(
 			if (isStaleContext(context)) {
 				continue;
 			}
-
-			// Segments invalidated before the drop (mutation, SPA) are dead
-			// versions; only live segments stay retryable.
 			const segment = registry.get(context.segmentId);
 
 			if (segment && segment.generation === context.segmentGeneration) {
@@ -466,9 +440,6 @@ export function createPageTranslationController(
 
 		return unprocessed > 0 ? 'partially_translated' : 'translated';
 	}
-
-	// Architecture §6.3: a retry processes failed or skipped work without
-	// retranslating successful segments.
 	function retry(): void {
 		if (state !== 'translated' && state !== 'partially_translated' && state !== 'error') {
 			return;
@@ -525,8 +496,6 @@ export function createPageTranslationController(
 		outputCache.clear();
 	}
 
-	// page-translation.md §10.4: partial restoration conflicts are reported
-	// through the restoration report, not silently collapsed into a boolean.
 	function restorationReport(): RestorationReport | null {
 		return lastRestorationReport;
 	}
@@ -549,10 +518,6 @@ export function createPageTranslationController(
 		}
 	}
 
-	// page-translation.md §9.3: the affected segment is invalidated, its
-	// generation incremented, pending requests cancelled and the updated text
-	// queued again. Nodes the renderer owns are restoration-conflict territory
-	// and are never re-segmented.
 	function handleTextChanged(node: Text): void {
 		if (renderer.isRendererManagedNode(node)) {
 			return;
@@ -613,10 +578,6 @@ export function createPageTranslationController(
 		}
 	}
 
-	// page-translation.md §9.2: added nodes are segmented without a full
-	// document traversal. Regions that intersect renderer-owned content or
-	// existing segments are skipped conservatively — re-segmenting them would
-	// capture translated text.
 	function handleNodeAdded(node: Node): void {
 		if (!node.isConnected || renderer.isRendererManagedNode(node)) {
 			return;
@@ -679,8 +640,6 @@ export function createPageTranslationController(
 		}
 	}
 
-	// page-translation.md §9.6. Applied segments are not re-segmented on moves:
-	// their restorability is governed by the renderer's own ownership checks.
 	function handleNodeRemoved(node: Node): void {
 		if (node.isConnected) {
 			return;
@@ -718,9 +677,6 @@ export function createPageTranslationController(
 		forgetSegments(affected);
 	}
 
-	// page-translation.md §9.7: requests are invalidated, extension output is
-	// removed, a new document generation is created and the changed area is
-	// scanned again when a translation was active.
 	function handleUrlChange(): void {
 		const wasActive =
 			state === 'translating' || state === 'translated' || state === 'partially_translated';

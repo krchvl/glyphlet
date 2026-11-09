@@ -90,9 +90,6 @@ export type StructuredBuilder = {
 };
 
 export type StructuredBuilderOptions = {
-	// Every DOM write performed by the builder reports the mutated node, so the
-	// page-translation controller can attribute MutationObserver records drained
-	// during a renderer operation to Glyphlet instead of the website.
 	onDomWrite?: (node: Node) => void;
 };
 

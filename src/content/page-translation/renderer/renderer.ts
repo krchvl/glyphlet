@@ -147,9 +147,6 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		}
 	}
 
-	// A mutation record counts as renderer-owned when the renderer wrote the
-	// affected node during the operation the caller just performed, or when the
-	// observed state still matches the renderer's tracked expectation.
 	function isExpectedRendererMutation(record: MutationRecord): boolean {
 		if (record.type === 'characterData') {
 			const target = record.target;

@@ -261,8 +261,6 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () 
 			return (response.result.data as WorkerTranslateResult).segments[0]?.text ?? '';
 		}
 
-		// A source element whose translation the model may reword across the
-		// sentence: the marker must survive exactly once around the phrase.
 		const discontinuous = await translateHtml(
 			't-discontinuous',
 			'This is <b data-glyphlet-ref="1">very</b> important information for you.',
@@ -272,7 +270,6 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () 
 		]);
 		expect(discontinuous.match(/<\/b>/g)).toEqual(['</b>']);
 
-		// Inline markup spanning a sentence boundary.
 		const multiSentence = await translateHtml(
 			't-multi-sentence',
 			'<b data-glyphlet-ref="1">First sentence.</b> Second sentence follows here.',
@@ -283,7 +280,6 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () 
 		expect(multiSentence.match(/<\/b>/g)).toEqual(['</b>']);
 		expect(multiSentence.startsWith('<b data-glyphlet-ref="1">')).toBe(true);
 
-		// An empty inline element keeps its marker pairing.
 		const emptyElement = await translateHtml(
 			't-empty',
 			'Keep this <em data-glyphlet-ref="1"></em> marker intact.',
@@ -292,7 +288,6 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () 
 			'<em data-glyphlet-ref="1"></em>',
 		]);
 
-		// Multiple independent markers keep their one-to-one association.
 		const reordered = await translateHtml(
 			't-reordering',
 			'<a data-glyphlet-ref="1">Click here</a> to read <a data-glyphlet-ref="2">the whole story</a>.',
@@ -301,10 +296,6 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot HTML edge cases (en-es)', () 
 		expect(reordered.match(/<a data-glyphlet-ref="2">/g)).toEqual(['<a data-glyphlet-ref="2">']);
 		expect(reordered.match(/<\/a>/g)).toEqual(['</a>', '</a>']);
 
-		// page-translation.md §5.3: the pipeline never sends malformed markup.
-		// The pinned build reacts fatally: the native translation aborts and
-		// the worker reports the disposed state for any later request, so the
-		// controller treats this as a request-level failure (bergamot.md §6.5).
 		controller.handleMessage({
 			type: 'translate',
 			requestId: 't-malformed',

@@ -537,7 +537,7 @@ describe('createPageTranslationController', () => {
 
 		// The website replaces the whole paragraph content after translation:
 		// the recorded source node is detached, so the segment is discarded
-		// (page-translation.md §10.3) while the untouched segment restores.
+		// while the untouched segment restores.
 		const paragraph = harness.root.querySelector('#first')!;
 		paragraph.textContent = 'Website replaced everything.';
 
