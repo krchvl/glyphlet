@@ -55,11 +55,10 @@ type ParentRecord = {
 	transactions: AppliedTransaction[];
 };
 
-type ParentLedgerEntry = ParentRecord | ParentLedgerTombstone;
-
-type ParentLedgerTombstone = {
-	readonly kind: 'conflicted' | 'discarded';
-	readonly segmentIds: ReadonlySet<string>;
+type ParentTombstone = {
+	parentRef: WeakRef<Element>;
+	kind: 'conflicted' | 'discarded';
+	segmentIds: ReadonlySet<string>;
 };
 
 type CommitOp =
@@ -85,10 +84,12 @@ export type StructuredBuilder = {
 	restoreSegmentTransactions: (segmentId: string) => RestorationResult;
 	restoreAllTransactions: () => RestorationResult;
 	discardSegment: (segmentId: string) => void;
+	trackedParentCount: () => number;
 };
 
 export function createStructuredBuilder(textEngine: TextApplicationEngine): StructuredBuilder {
-	const ledger = new Map<Element, ParentLedgerEntry>();
+	const ledger = new Map<Element, ParentRecord>();
+	const tombstones: ParentTombstone[] = [];
 
 	function outcomeOf(reason: RenderRejectionReason, detail: string): RenderOutcome {
 		return { status: 'rejected', reason, detail };
@@ -102,8 +103,21 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 	}
 
 	function activeRecord(parent: Element): ParentRecord | undefined {
-		const entry = ledger.get(parent);
-		return entry && 'ranges' in entry ? entry : undefined;
+		return ledger.get(parent);
+	}
+
+	function tombstoneForParent(parent: Element): ParentTombstone | undefined {
+		return tombstones.find((tombstone) => tombstone.parentRef.deref() === parent);
+	}
+
+	function pruneTombstones(): void {
+		for (let index = tombstones.length - 1; index >= 0; index -= 1) {
+			const tombstone = tombstones[index];
+
+			if (tombstone && tombstone.parentRef.deref() === undefined) {
+				tombstones.splice(index, 1);
+			}
+		}
 	}
 
 	function isSegmentSourceUnchanged(segment: TranslationSegment): boolean {
@@ -383,10 +397,7 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		const last = ranges[ranges.length - 1];
 
 		if (!first || !last) {
-			return {
-				ok: false,
-				outcome: outcomeOf('invalid-output', 'Structured segment has no top-level text ranges.'),
-			};
+			return { ok: true, value: { keptHead: null, keptTail: null } };
 		}
 
 		const keptHead = first.startOffset > 0 ? first : null;
@@ -770,40 +781,32 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 	}
 
 	function hasAppliedTransaction(segmentId: string): boolean {
-		for (const entry of ledger.values()) {
-			if ('kind' in entry) {
-				if (entry.segmentIds.has(segmentId)) {
-					return true;
-				}
-
-				continue;
-			}
-
-			if (entry.transactions.some((transaction) => transaction.segmentId === segmentId)) {
-				return true;
-			}
+		if (tombstones.some((tombstone) => tombstone.segmentIds.has(segmentId))) {
+			return true;
 		}
 
-		return false;
+		return [...ledger.values()].some((record) =>
+			record.transactions.some((transaction) => transaction.segmentId === segmentId),
+		);
 	}
 
 	function restoreSegmentTransactions(segmentId: string): RestorationResult {
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
 
-		for (const record of recordsByDepth()) {
-			if ('kind' in record) {
-				if (record.segmentIds.has(segmentId)) {
-					status = worstRestorationStatus(status, record.kind);
-
-					for (const id of record.segmentIds) {
-						unrestorable.add(id);
-					}
-				}
-
+		for (const tombstone of tombstones) {
+			if (!tombstone.segmentIds.has(segmentId)) {
 				continue;
 			}
 
+			status = worstRestorationStatus(status, tombstone.kind);
+
+			for (const id of tombstone.segmentIds) {
+				unrestorable.add(id);
+			}
+		}
+
+		for (const record of recordsByDepth()) {
 			for (const transaction of [...record.transactions].reverse()) {
 				if (transaction.segmentId !== segmentId) {
 					continue;
@@ -820,16 +823,15 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
 
-		for (const record of recordsByDepth()) {
-			if ('kind' in record) {
-				for (const id of record.segmentIds) {
-					unrestorable.add(id);
-				}
-
-				status = worstRestorationStatus(status, record.kind);
-				continue;
+		for (const tombstone of tombstones) {
+			for (const id of tombstone.segmentIds) {
+				unrestorable.add(id);
 			}
 
+			status = worstRestorationStatus(status, tombstone.kind);
+		}
+
+		for (const record of recordsByDepth()) {
 			for (const transaction of [...record.transactions].reverse()) {
 				status = worstRestorationStatus(status, undoTransaction(record, transaction, unrestorable));
 			}
@@ -838,12 +840,8 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		return { status, unrestorableSegmentIds: [...unrestorable] };
 	}
 
-	function recordsByDepth(): ParentLedgerEntry[] {
-		return [...ledger.values()].sort((a, b) => {
-			const depthA = 'ranges' in a ? elementDepth(a.parent) : Number.MAX_SAFE_INTEGER;
-			const depthB = 'ranges' in b ? elementDepth(b.parent) : Number.MAX_SAFE_INTEGER;
-			return depthB - depthA;
-		});
+	function recordsByDepth(): ParentRecord[] {
+		return [...ledger.values()].sort((a, b) => elementDepth(b.parent) - elementDepth(a.parent));
 	}
 
 	function elementDepth(element: Element): number {
@@ -863,14 +861,14 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		transaction: AppliedTransaction,
 		unrestorable: Set<string>,
 	): RestorationStatus {
-		const current = ledger.get(transaction.parent);
+		const tombstone = tombstoneForParent(transaction.parent);
 
-		if (current && 'kind' in current) {
-			for (const id of current.segmentIds) {
+		if (tombstone) {
+			for (const id of tombstone.segmentIds) {
 				unrestorable.add(id);
 			}
 
-			return current.kind;
+			return tombstone.kind;
 		}
 
 		if (!transaction.parent.isConnected) {
@@ -908,6 +906,10 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		replaceTransactionRange(record, transaction);
 		record.transactions = record.transactions.filter((entry) => entry !== transaction);
 
+		if (record.transactions.length === 0) {
+			ledger.delete(record.parent);
+		}
+
 		return 'restored';
 	}
 
@@ -936,7 +938,9 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		unrestorable: Set<string>,
 	): void {
 		const segmentIds = new Set(record.transactions.map((transaction) => transaction.segmentId));
-		ledger.set(record.parent, { kind, segmentIds });
+		ledger.delete(record.parent);
+		tombstones.push({ parentRef: new WeakRef(record.parent), kind, segmentIds });
+		pruneTombstones();
 
 		for (const id of segmentIds) {
 			unrestorable.add(id);
@@ -979,14 +983,31 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 
 		record.transactions = record.transactions.filter((entry) => entry !== transaction);
 		mergeLeadingIntactRanges(record);
+
+		if (record.transactions.length === 0) {
+			ledger.delete(record.parent);
+		}
 	}
 
 	function discardSegment(segmentId: string): void {
-		for (const [parent, entry] of [...ledger]) {
-			if ('kind' in entry) {
+		for (let index = tombstones.length - 1; index >= 0; index -= 1) {
+			const tombstone = tombstones[index];
+
+			if (!tombstone || !tombstone.segmentIds.has(segmentId)) {
 				continue;
 			}
 
+			const segmentIds = new Set(tombstone.segmentIds);
+			segmentIds.delete(segmentId);
+
+			if (segmentIds.size === 0) {
+				tombstones.splice(index, 1);
+			} else {
+				tombstones[index] = { ...tombstone, segmentIds };
+			}
+		}
+
+		for (const [parent, entry] of [...ledger]) {
 			if (!entry.transactions.some((transaction) => transaction.segmentId === segmentId)) {
 				continue;
 			}
@@ -1017,5 +1038,6 @@ export function createStructuredBuilder(textEngine: TextApplicationEngine): Stru
 		restoreSegmentTransactions,
 		restoreAllTransactions,
 		discardSegment,
+		trackedParentCount: () => ledger.size,
 	};
 }

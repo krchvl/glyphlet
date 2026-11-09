@@ -53,6 +53,14 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 			};
 		}
 
+		if (!structured.isSegmentSourceUnchanged(segment)) {
+			return {
+				status: 'rejected',
+				reason: 'stale-source',
+				detail: 'Source DOM changed since segmentation.',
+			};
+		}
+
 		const outcome =
 			output.format === 'text'
 				? textEngine.applyTextSegment(segment, output.text)
@@ -77,14 +85,6 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 
 		if (!validation.valid) {
 			return { status: 'rejected', reason: 'invalid-output', detail: validation.detail };
-		}
-
-		if (!structured.isSegmentSourceUnchanged(segment)) {
-			return {
-				status: 'rejected',
-				reason: 'stale-source',
-				detail: 'Source DOM changed since segmentation.',
-			};
 		}
 
 		const plan = structured.buildPlan(fragment, segment);

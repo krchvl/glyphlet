@@ -625,6 +625,8 @@ Restoring a plain-text segment reverts the applied spans of that segment and rea
 
 A failed verification is a final decision. The node record is replaced by a tombstone that keeps no DOM references, the decision applies to every segment sharing that node, and later restoration attempts report the conflict without re-checking or rewriting the node. Conflict granularity is the whole node: the renderer cannot attribute an external edit to a single span.
 
+When a segment is explicitly discarded, its spans remain part of the assembled value as unmanaged content: the page keeps showing the discarded translation, and restoration of the remaining segments reassembles the node around it. A tombstone holds the node only through a weak reference and is dropped once the segment's conflict is explicitly forgotten.
+
 ### 10.4. Partial Restoration
 
 If part of the page has changed since translation, restoration applies only to parents that remain under Glyphlet's control.

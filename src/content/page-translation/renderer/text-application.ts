@@ -20,12 +20,8 @@ export type TextNodeRecord = {
 	readonly parent: Element;
 	readonly originalValue: string;
 	readonly spans: readonly TextSpan[];
+	readonly discardedSpans: readonly TextSpan[];
 	readonly expectedValue: string;
-};
-
-export type TextNodeTombstone = {
-	readonly kind: 'conflicted' | 'discarded';
-	readonly segmentIds: ReadonlySet<string>;
 };
 
 type MutableTextNodeRecord = {
@@ -33,10 +29,15 @@ type MutableTextNodeRecord = {
 	parent: Element;
 	originalValue: string;
 	spans: TextSpan[];
+	discardedSpans: TextSpan[];
 	expectedValue: string;
 };
 
-type TextRecord = MutableTextNodeRecord | TextNodeTombstone;
+type TextTombstone = {
+	nodeRef: WeakRef<Text>;
+	kind: 'conflicted' | 'discarded';
+	segmentIds: ReadonlySet<string>;
+};
 
 export type TextApplicationEngine = {
 	applyTextSegment: (segment: TranslationSegment, text: string) => RenderOutcome;
@@ -46,32 +47,57 @@ export type TextApplicationEngine = {
 	restoreTextSegment: (segmentId: string) => RestorationResult;
 	restoreAllTextSpans: () => RestorationResult;
 	discardTextSegment: (segmentId: string) => void;
+	trackedNodeCount: () => number;
 };
 
 export function createTextApplicationEngine(): TextApplicationEngine {
-	const records = new Map<Text, TextRecord>();
+	const records = new Map<Text, MutableTextNodeRecord>();
+	const tombstones: TextTombstone[] = [];
 
 	function reject(reason: RenderRejectionReason, detail: string): RenderOutcome {
 		return { status: 'rejected', reason, detail };
 	}
 
 	function activeRecord(node: Text): MutableTextNodeRecord | undefined {
-		const record = records.get(node);
-		return record && 'spans' in record ? record : undefined;
+		return records.get(node);
+	}
+
+	function allSpans(record: MutableTextNodeRecord): TextSpan[] {
+		return [...record.spans, ...record.discardedSpans];
+	}
+
+	function assembleRecord(record: MutableTextNodeRecord): string {
+		return assembleValue(record.originalValue, allSpans(record));
+	}
+
+	function pruneTombstones(): void {
+		for (let index = tombstones.length - 1; index >= 0; index -= 1) {
+			const tombstone = tombstones[index];
+
+			if (tombstone && tombstone.nodeRef.deref() === undefined) {
+				tombstones.splice(index, 1);
+			}
+		}
 	}
 
 	function tombstoneRecord(
 		node: Text,
 		record: MutableTextNodeRecord,
-		kind: TextNodeTombstone['kind'],
+		kind: TextTombstone['kind'],
 		reported: Set<string>,
 	): void {
-		const segmentIds = new Set(record.spans.map((span) => span.segmentId));
-		records.set(node, { kind, segmentIds });
+		const segmentIds = new Set(allSpans(record).map((span) => span.segmentId));
+		records.delete(node);
+		tombstones.push({ nodeRef: new WeakRef(node), kind, segmentIds });
+		pruneTombstones();
 
 		for (const segmentId of segmentIds) {
 			reported.add(segmentId);
 		}
+	}
+
+	function tombstoneForSegment(segmentId: string): TextTombstone | undefined {
+		return tombstones.find((tombstone) => tombstone.segmentIds.has(segmentId));
 	}
 
 	function assembleValue(originalValue: string, spans: readonly TextSpan[]): string {
@@ -114,9 +140,7 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			}
 		}
 
-		const overlapping = record?.spans.find(
-			(span) => span.start < range.endOffset && range.startOffset < span.end,
-		);
+		const overlapping = record ? allSpans(record).find(overlapsRange(range)) : undefined;
 
 		if (overlapping) {
 			return overlapping.segmentId === segmentId
@@ -127,26 +151,30 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		return null;
 	}
 
+	function overlapsRange(range: SegmentTextRange): (span: TextSpan) => boolean {
+		return (span) => span.start < range.endOffset && range.startOffset < span.end;
+	}
+
 	function addSpan(range: SegmentTextRange, span: TextSpan): void {
 		const record = activeRecord(range.node);
 		const originalValue = record?.originalValue ?? range.nodeText;
 		const spans = [...(record?.spans ?? []), span];
-		const expectedValue = assembleValue(originalValue, spans);
 
 		if (record) {
 			record.spans = spans;
-			record.expectedValue = expectedValue;
+			record.expectedValue = assembleRecord(record);
 		} else {
 			records.set(range.node, {
 				node: range.node,
 				parent: range.parent,
 				originalValue,
 				spans,
-				expectedValue,
+				discardedSpans: [],
+				expectedValue: assembleValue(originalValue, spans),
 			});
 		}
 
-		range.node.data = expectedValue;
+		range.node.data = activeRecord(range.node)?.expectedValue ?? range.node.data;
 	}
 
 	function verifyContiguousRanges(ranges: readonly SegmentTextRange[]): RenderOutcome | null {
@@ -241,12 +269,13 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 				continue;
 			}
 
-			if (remaining.length === 0) {
+			record.spans = remaining;
+			record.expectedValue = assembleRecord(record);
+
+			if (record.spans.length === 0 && record.discardedSpans.length === 0) {
 				records.delete(node);
 				node.data = record.originalValue;
 			} else {
-				record.spans = remaining;
-				record.expectedValue = assembleValue(record.originalValue, remaining);
 				node.data = record.expectedValue;
 			}
 		}
@@ -256,18 +285,17 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
 
-		for (const record of records.values()) {
-			if ('kind' in record) {
-				if (record.segmentIds.has(segmentId)) {
-					status = worstRestorationStatus(status, record.kind);
-					for (const id of record.segmentIds) {
-						unrestorable.add(id);
-					}
-				}
+		const tombstone = tombstoneForSegment(segmentId);
 
-				continue;
+		if (tombstone) {
+			status = worstRestorationStatus(status, tombstone.kind);
+
+			for (const id of tombstone.segmentIds) {
+				unrestorable.add(id);
 			}
+		}
 
+		for (const record of [...records.values()]) {
 			if (!record.spans.some((span) => span.segmentId === segmentId)) {
 				continue;
 			}
@@ -285,13 +313,13 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 			}
 
 			const remaining = record.spans.filter((span) => span.segmentId !== segmentId);
+			record.spans = remaining;
+			record.expectedValue = assembleRecord(record);
 
-			if (remaining.length === 0) {
+			if (remaining.length === 0 && record.discardedSpans.length === 0) {
 				records.delete(record.node);
 				record.node.data = record.originalValue;
 			} else {
-				record.spans = remaining;
-				record.expectedValue = assembleValue(record.originalValue, remaining);
 				record.node.data = record.expectedValue;
 			}
 
@@ -305,13 +333,16 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		const unrestorable = new Set<string>();
 		let status: RestorationStatus = 'not-applied';
 
-		for (const record of [...records.values()]) {
-			if ('kind' in record) {
-				for (const id of record.segmentIds) {
-					unrestorable.add(id);
-				}
+		for (const tombstone of tombstones) {
+			for (const id of tombstone.segmentIds) {
+				unrestorable.add(id);
+			}
 
-				status = worstRestorationStatus(status, record.kind);
+			status = worstRestorationStatus(status, tombstone.kind);
+		}
+
+		for (const record of [...records.values()]) {
+			if (record.spans.length === 0) {
 				continue;
 			}
 
@@ -327,8 +358,16 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 				continue;
 			}
 
-			records.delete(record.node);
-			record.node.data = record.originalValue;
+			record.spans = [];
+			record.expectedValue = assembleRecord(record);
+
+			if (record.discardedSpans.length === 0) {
+				records.delete(record.node);
+				record.node.data = record.originalValue;
+			} else {
+				record.node.data = record.expectedValue;
+			}
+
 			status = worstRestorationStatus(status, 'restored');
 		}
 
@@ -337,20 +376,31 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 
 	function discardTextSegment(segmentId: string): void {
 		for (const record of records.values()) {
-			if ('kind' in record) {
+			const own = record.spans.filter((span) => span.segmentId === segmentId);
+
+			if (own.length === 0) {
 				continue;
 			}
 
-			const remaining = record.spans.filter((span) => span.segmentId !== segmentId);
-			if (remaining.length === record.spans.length) {
+			record.spans = record.spans.filter((span) => span.segmentId !== segmentId);
+			record.discardedSpans.push(...own);
+			record.expectedValue = assembleRecord(record);
+		}
+
+		for (let index = tombstones.length - 1; index >= 0; index -= 1) {
+			const tombstone = tombstones[index];
+
+			if (!tombstone || !tombstone.segmentIds.has(segmentId)) {
 				continue;
 			}
 
-			if (remaining.length === 0) {
-				records.delete(record.node);
+			const segmentIds = new Set(tombstone.segmentIds);
+			segmentIds.delete(segmentId);
+
+			if (segmentIds.size === 0) {
+				tombstones.splice(index, 1);
 			} else {
-				record.spans = remaining;
-				record.expectedValue = assembleValue(record.originalValue, remaining);
+				tombstones[index] = { ...tombstone, segmentIds };
 			}
 		}
 	}
@@ -363,5 +413,6 @@ export function createTextApplicationEngine(): TextApplicationEngine {
 		restoreTextSegment,
 		restoreAllTextSpans,
 		discardTextSegment,
+		trackedNodeCount: () => records.size,
 	};
 }

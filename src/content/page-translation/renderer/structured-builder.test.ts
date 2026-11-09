@@ -464,4 +464,103 @@ describe('createStructuredBuilder', () => {
 			unrestorableSegmentIds: [],
 		});
 	});
+
+	it('applies and restores a segment that is entirely one inline element', () => {
+		const fixture = createStructuredFixture(
+			'<strong>Entire paragraph is bold.</strong>',
+			'<strong data-glyphlet-ref="1">Весь абзац жирный.</strong>',
+		);
+		const strong = fixture.segment.snapshot.inlineElements[0]?.element;
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!strong) {
+			throw new Error('Fixture is missing the strong element.');
+		}
+
+		expect(fixture.block.childNodes).toHaveLength(1);
+
+		expect(
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			),
+		).toEqual({
+			status: 'applied',
+		});
+
+		expect(fixture.block.textContent).toBe('Весь абзац жирный.');
+		expect(fixture.block.querySelector('strong')).toBe(strong);
+		expect(fixture.builder.trackedParentCount()).toBe(2);
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.block.textContent).toBe(originalText);
+		expect(strong.parentElement).toBe(fixture.block);
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+	});
+
+	it('applies and restores a segment that is entirely nested inline markup', () => {
+		const fixture = createStructuredFixture(
+			'<b><i>Deeply nested text.</i></b>',
+			'<b data-glyphlet-ref="1"><i data-glyphlet-ref="2">Глубоко вложенный текст.</i></b>',
+		);
+		const bold = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'b',
+		)?.element;
+		const italic = fixture.segment.snapshot.inlineElements.find(
+			(entry) => entry.tagName === 'i',
+		)?.element;
+		const originalText = fixture.block.textContent ?? '';
+
+		if (!bold || !italic) {
+			throw new Error('Fixture is missing inline elements.');
+		}
+
+		expect(
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			),
+		).toEqual({
+			status: 'applied',
+		});
+
+		expect(fixture.block.textContent).toBe('Глубоко вложенный текст.');
+		expect(italic.parentElement).toBe(bold);
+		expect(bold.parentElement).toBe(fixture.block);
+
+		expect(fixture.builder.restoreAllTransactions()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.block.textContent).toBe(originalText);
+		expect(italic.parentElement).toBe(bold);
+		expect(bold.parentElement).toBe(fixture.block);
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+	});
+
+	it('releases parent records after a per-transaction conflict', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+
+		fixture.builder.commitPlan(
+			requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+		);
+
+		expect(fixture.builder.trackedParentCount()).toBe(2);
+
+		appliedTextNode(fixture.block, 'Lea ').data = 'Lea! ';
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+	});
 });

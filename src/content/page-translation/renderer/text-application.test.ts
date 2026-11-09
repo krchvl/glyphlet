@@ -330,4 +330,79 @@ describe('createTextApplicationEngine', () => {
 			expect(engine.isTextNodeSourceUnchanged(range)).toBe(false);
 		}
 	});
+
+	it('restores remaining segments after a partial discard of a shared node', () => {
+		const { segments } = segmentSharedTextNode();
+		const engine = createTextApplicationEngine();
+		const node = textNodeOf(requireSegment(segments, 0));
+		const first = requireSegment(segments, 0);
+		const second = requireSegment(segments, 1);
+
+		engine.applyTextSegment(first, 'T1');
+		engine.applyTextSegment(second, 'T2');
+		const afterBoth = node.data;
+
+		engine.discardTextSegment(first.segmentId);
+		expect(node.data).toBe(afterBoth);
+
+		expect(engine.restoreTextSegment(second.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(node.data).toBe(`T1Three. Four. Five. Six.`);
+	});
+
+	it('keeps discarded translations as an unmanaged overlay through restoreAll', () => {
+		const { segments } = segmentSharedTextNode();
+		const engine = createTextApplicationEngine();
+		const node = textNodeOf(requireSegment(segments, 0));
+		const first = requireSegment(segments, 0);
+
+		for (const [index, segment] of segments.entries()) {
+			engine.applyTextSegment(segment, `T${index + 1}`);
+		}
+
+		engine.discardTextSegment(first.segmentId);
+
+		expect(engine.restoreAllTextSpans()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(node.data).toBe(`T1Three. Four. Five. Six.`);
+		expect(engine.trackedNodeCount()).toBe(1);
+		expect(engine.restoreTextSegment(first.segmentId)).toEqual({
+			status: 'not-applied',
+			unrestorableSegmentIds: [],
+		});
+		expect(engine.trackedNodeCount()).toBe(1);
+	});
+
+	it('releases the node record after the final successful restore', () => {
+		const fixture = createAppliedSegment('Just a sentence.');
+
+		expect(fixture.engine.trackedNodeCount()).toBe(1);
+		expect(fixture.engine.restoreTextSegment(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.engine.trackedNodeCount()).toBe(0);
+	});
+
+	it('releases the node record on a conflict while keeping the terminal outcome', () => {
+		const fixture = createAppliedSegment('Just a sentence.');
+		const editedValue = 'site content';
+
+		fixture.node.data = editedValue;
+
+		expect(fixture.engine.restoreTextSegment(fixture.segment.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [fixture.segment.segmentId],
+		});
+		expect(fixture.engine.trackedNodeCount()).toBe(0);
+		expect(fixture.engine.restoreTextSegment(fixture.segment.segmentId)).toEqual({
+			status: 'conflicted',
+			unrestorableSegmentIds: [fixture.segment.segmentId],
+		});
+		expect(fixture.node.data).toBe(editedValue);
+	});
 });

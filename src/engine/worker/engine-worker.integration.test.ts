@@ -175,7 +175,10 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot reference marker preservation
 			requestId: 't-1',
 			payload: {
 				modelIds: ['en-es'],
-				segments: ['Read <a data-glyphlet-ref="1">this important</a> page.'],
+				segments: [
+					'Read <a data-glyphlet-ref="1">this important</a> page.',
+					'Keep <b data-glyphlet-ref="1">bold <i data-glyphlet-ref="2">nested</i> text</b> here.',
+				],
 				options: { html: true },
 			},
 		});
@@ -192,6 +195,14 @@ describe.skipIf(!enEsArtifactsAvailable)('Bergamot reference marker preservation
 		expect(markerText.match(/<\/a>/g)).toEqual(['</a>']);
 		expect(markerText.startsWith('Lea ')).toBe(true);
 		expect(markerText).toContain('importante');
+
+		const nestedText = markerData.segments[1]?.text ?? '';
+		const nestedOpenTags = nestedText.match(/<(?:b|i)[^>]*>/g) ?? [];
+		expect(nestedOpenTags).toEqual(['<b data-glyphlet-ref="1">', '<i data-glyphlet-ref="2">']);
+		expect(nestedText.match(/<\/(?:b|i)>/g) ?? []).toEqual(['</i>', '</b>']);
+		expect(nestedText.indexOf('<i ')).toBeGreaterThan(nestedText.indexOf('<b '));
+		expect(nestedText.indexOf('</i>')).toBeLessThan(nestedText.indexOf('</b>'));
+		expect(nestedText).toContain('anidado');
 	}, 120_000);
 });
 
