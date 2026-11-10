@@ -157,10 +157,12 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 				}
 			}
 
+			// Removals are reported regardless of ownership: a website removing
+			// Glyphlet-owned content is a conflict the controller must see, and
+			// Glyphlet's own writes never reach this path (owned operations drain
+			// their records in the same task).
 			for (const node of nodesOf(record.removedNodes)) {
-				if (!isRendererOwnedNode(node)) {
-					removedNodes.add(node);
-				}
+				removedNodes.add(node);
 			}
 		}
 

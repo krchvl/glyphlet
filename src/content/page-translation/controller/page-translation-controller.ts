@@ -343,17 +343,49 @@ export function createPageTranslationController(
 				continue;
 			}
 
-			outputCache.set(
-				{
-					sourceLanguage: context.sourceLanguage,
-					targetLanguage: context.targetLanguage,
-					format: context.format,
-					payload: context.text,
-				},
-				{ translatedText: result.translatedText, routeModelIds: result.route.modelIds },
-			);
+			const output: SegmentOutput =
+				context.format === 'text'
+					? { format: 'text', text: result.translatedText }
+					: { format: 'html', html: result.translatedText };
 
-			applyTranslation(segment, result.translatedText);
+			const outcome = mutationHandler.runOwnedDomOperation(() => {
+				// The operation flushes pending website mutations first, and that
+				// flush may detect an SPA navigation which invalidates this epoch
+				// and re-translates the page — so the result is re-validated
+				// immediately before the DOM write.
+				if (isStaleContext(context)) {
+					return undefined;
+				}
+
+				const current = registry.get(context.segmentId);
+
+				if (!current || current.generation !== context.segmentGeneration) {
+					return undefined;
+				}
+
+				return renderer.apply(current, output);
+			});
+
+			if (outcome === undefined) {
+				continue;
+			}
+
+			setOutcome(context.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
+
+			// Only applied results enter the cache: a renderer rejection must
+			// stay retryable through a fresh request instead of being replayed
+			// from the cache.
+			if (outcome.status === 'applied') {
+				outputCache.set(
+					{
+						sourceLanguage: context.sourceLanguage,
+						targetLanguage: context.targetLanguage,
+						format: context.format,
+						payload: context.text,
+					},
+					{ translatedText: result.translatedText, routeModelIds: result.route.modelIds },
+				);
+			}
 		}
 
 		evaluateCompletion();
@@ -509,12 +541,15 @@ export function createPageTranslationController(
 			handleTextChanged(node);
 		}
 
-		for (const node of batch.addedNodes) {
-			handleNodeAdded(node);
-		}
-
+		// Removals first: replacing a block reports its old nodes as removed and
+		// its new nodes as added in one batch, and the dead segments must leave
+		// the registry before the new region is tested for cleanliness.
 		for (const node of batch.removedNodes) {
 			handleNodeRemoved(node);
+		}
+
+		for (const node of batch.addedNodes) {
+			handleNodeAdded(node);
 		}
 	}
 

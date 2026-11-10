@@ -144,6 +144,22 @@ describe('createMutationHandler', () => {
 		expect(batches[0]!.addedNodes).toEqual([website]);
 	});
 
+	it('reports removed renderer-owned nodes so the consumer can reconcile them', async () => {
+		const { handler, root, batches, managed } = createHarness(
+			'<div id="mutation-root"><p id="a">Translated text</p></div>',
+		);
+		handler.start();
+
+		const applied = root.querySelector('#a')!.firstChild!;
+		managed.add(applied);
+		applied.remove();
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.removedNodes).toEqual([applied]);
+	});
+
 	it('reports moved nodes on both sides and leaves connectivity to the consumer', async () => {
 		const { handler, root, batches } = createHarness(
 			'<div id="mutation-root"><div id="a"><p id="moved">Text</p></div><div id="b"></div></div>',

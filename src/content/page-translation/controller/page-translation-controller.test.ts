@@ -47,6 +47,7 @@ type Harness = {
 		(targetRequestId: string, reason: TranslationCancelReason) => Promise<void>
 	>;
 	settleAll: (translate: (payload: DeferredSend['payload']) => string) => Promise<void>;
+	releaseCurrent: (translate: (payload: DeferredSend['payload']) => string) => Promise<void>;
 	snapshot: () => PageTranslationSnapshot;
 };
 
@@ -115,6 +116,19 @@ function createHarness(bodyHtml: string = PAGE_BODY): Harness {
 		}
 	}
 
+	// Resolves only the requests that are already pending: results that a
+	// settlement hands to the renderer must not be mixed with the requests a
+	// transition (navigation) dispatches while handling that settlement.
+	async function releaseCurrent(
+		translate: (payload: DeferredSend['payload']) => string,
+	): Promise<void> {
+		for (const waiter of waiters.splice(0)) {
+			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload)));
+		}
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+
 	return {
 		controller,
 		doc,
@@ -124,6 +138,7 @@ function createHarness(bodyHtml: string = PAGE_BODY): Harness {
 		sendTranslation,
 		cancelTranslation,
 		settleAll,
+		releaseCurrent,
 		snapshot: () => controller.snapshot(),
 	};
 }
@@ -527,6 +542,89 @@ describe('createPageTranslationController', () => {
 		// dispatched for it afterwards.
 		harness.controller.retry();
 		expect(harness.sendTranslation).not.toHaveBeenCalledTimes(2);
+	});
+
+	it('re-segments a block whose content was replaced as a whole', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Hello world.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+
+		// textContent replaces the applied text node: the batch carries the new
+		// node as added and the translated one as removed.
+		harness.root.querySelector('#a')!.textContent = 'Updated content.';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.sendTranslation.mock.calls.length).toBeGreaterThanOrEqual(2);
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('does not serve a renderer-rejected result from the cache on retry', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The renderer rejects an empty translation; the rejected result must not
+		// enter the cache, so retry() issues a fresh request.
+		await harness.settleAll(() => '   ');
+
+		expect(harness.snapshot().counts.failed).toBeGreaterThan(0);
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+
+		harness.controller.retry();
+
+		// The first retried segment dispatches immediately; the second waits in
+		// the sequential queue.
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(3);
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(4);
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('does not apply a result when the owned-operation flush detects navigation', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Hello world.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const callsBefore = harness.sendTranslation.mock.calls.length;
+		expect(callsBefore).toBeGreaterThan(0);
+
+		// One task: queue a website mutation and change the URL. The settlement
+		// that follows runs its owned operation, whose flush detects the
+		// navigation first — the pre-navigation result must not reach the
+		// renderer after that transition.
+		const extra = harness.doc.createElement('p');
+		extra.textContent = 'New section.';
+		harness.root.appendChild(extra);
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-race');
+
+		await harness.releaseCurrent(() => 'Traducido.');
+
+		expect(harness.sendTranslation.mock.calls.length).toBeGreaterThan(callsBefore);
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Hello world.');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('#page-root p:last-child')!.textContent).toBe('Traducido.');
 	});
 
 	it('reports unrestorable segments through the restoration report', async () => {
