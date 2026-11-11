@@ -242,24 +242,11 @@ export function createPageTranslationController(
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
 
-		const debugSegments = segmenter.segmentRoot(root);
-		console.log(
-			'DEBUG segmentRoot:',
-			JSON.stringify(
-				debugSegments.map((seg) => (seg.input.format === 'text' ? seg.input.text : seg.input.html)),
-			),
-		);
-		for (const segment of debugSegments) {
+		for (const segment of segmenter.segmentRoot(root)) {
 			trackSegment(segment);
 			dispatchOrCache(segment);
 		}
 
-		console.log(
-			'DEBUG after loop: state ->',
-			pendingCount > 0 ? 'translating' : terminalState(),
-			'pending',
-			pendingCount,
-		);
 		setState(pendingCount > 0 ? 'translating' : terminalState());
 		mutationHandler.start();
 	}
@@ -342,18 +329,7 @@ export function createPageTranslationController(
 		const documentGenerationAtDispatch = documentGeneration;
 
 		return mutationHandler.runOwnedDomOperation(() => {
-			console.log(
-				'DEBUG op: epoch now',
-				acceptanceEpoch,
-				'captured',
-				epoch,
-				'docGen now',
-				documentGeneration,
-				'captured',
-				documentGenerationAtDispatch,
-			);
 			if (acceptanceEpoch !== epoch || documentGeneration !== documentGenerationAtDispatch) {
-				console.log('DEBUG op: SKIPPED stale');
 				return undefined;
 			}
 
@@ -746,7 +722,6 @@ export function createPageTranslationController(
 	}
 
 	function handleUrlChange(): void {
-		console.log('DEBUG handleUrlChange, state was', state);
 		const wasActive =
 			state === 'translating' || state === 'translated' || state === 'partially_translated';
 
