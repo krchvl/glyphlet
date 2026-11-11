@@ -29,6 +29,24 @@
 	opacity: 0.45;
 }
 
+.gl-icon-button svg {
+	fill: transparent;
+	transition: fill var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button[data-active] svg {
+	fill: currentColor;
+}
+
+.gl-icon-button--dark[data-active] {
+	color: var(--gl-accent-hover-on-dark);
+	background: var(--gl-header-icon-btn-active);
+}
+
+.gl-icon-button--light[data-active] {
+	color: var(--gl-accent);
+}
+
 .gl-icon-button[data-tooltip]::after {
 	content: attr(data-tooltip);
 	position: absolute;
