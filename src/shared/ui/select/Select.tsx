@@ -1,14 +1,33 @@
+import {
+	Combobox,
+	ComboboxButton,
+	ComboboxInput,
+	ComboboxOption,
+	ComboboxOptions,
+	Listbox,
+	ListboxButton,
+	ListboxOption,
+	ListboxOptions,
+} from '@headlessui/react';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, ComponentPropsWithRef, KeyboardEvent } from 'react';
 
 import { cx } from '../utils';
 
 import './select.css';
 
+function TriggerButton({ ref, ...props }: ComponentPropsWithRef<'button'>) {
+	// Headless UI pins its own combobox trigger to tabIndex -1 because its
+	// canonical pattern keeps the input mounted; this Select unmounts the input
+	// when closed, so the trigger must remain the keyboard tab stop.
+	return <button ref={ref} {...props} tabIndex={0} type="button" />;
+}
+
 export interface SelectOption {
 	value: string;
 	label: string;
+	disabled?: boolean;
 }
 
 export interface SelectProps {
@@ -25,16 +44,6 @@ export interface SelectProps {
 	disabled?: boolean;
 }
 
-const SEARCH_NAVIGATION_KEYS = new Set([
-	'ArrowDown',
-	'ArrowUp',
-	'Home',
-	'End',
-	'Enter',
-	'Escape',
-	'Tab',
-]);
-
 export function Select({
 	value,
 	options,
@@ -48,15 +57,9 @@ export function Select({
 	noResultsLabel = 'No matches',
 	disabled = false,
 }: SelectProps) {
-	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState('');
-	const [activeIndex, setActiveIndex] = useState(-1);
-
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
-	const searchRef = useRef<HTMLInputElement>(null);
-
-	const listId = useId();
 
 	const selectedLabel = options.find((option) => option.value === value)?.label;
 
@@ -69,254 +72,130 @@ export function Select({
 		return options.filter((option) => option.label.toLowerCase().includes(normalizedQuery));
 	}, [options, query, searchable]);
 
-	const activeIndexInRange = activeIndex >= 0 && activeIndex < visibleOptions.length;
-	const activeOptionId = activeIndexInRange ? `${listId}-option-${activeIndex}` : undefined;
-
-	useEffect(() => {
-		if (!open) {
-			return;
-		}
-
-		const handlePointerDown = (event: PointerEvent) => {
-			if (!rootRef.current?.contains(event.target as Node)) {
-				setOpen(false);
-				setQuery('');
-				setActiveIndex(-1);
-			}
-		};
-
-		document.addEventListener('pointerdown', handlePointerDown);
-
-		return () => document.removeEventListener('pointerdown', handlePointerDown);
-	}, [open]);
-
-	useEffect(() => {
-		if (open && searchable) {
-			searchRef.current?.focus();
-		}
-	}, [open, searchable]);
-
-	useEffect(() => {
-		if (!open || !activeIndexInRange) {
-			return;
-		}
-
-		document
-			.getElementById(`${listId}-option-${activeIndex}`)
-			?.scrollIntoView({ block: 'nearest' });
-	}, [activeIndex, activeIndexInRange, open, listId]);
-
-	function openList() {
-		setOpen(true);
-		setQuery('');
-		setActiveIndex(
-			Math.max(
-				0,
-				options.findIndex((option) => option.value === value),
-			),
-		);
+	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
+		setQuery(event.target.value);
 	}
 
-	function close(returnFocus: boolean) {
-		setOpen(false);
+	function handleComboboxClose() {
 		setQuery('');
-		setActiveIndex(-1);
 
-		if (returnFocus) {
+		// Closing from inside (Escape, selection) leaves focus on the unmounted
+		// input, so it moves back to the trigger; an outside click has already
+		// placed focus elsewhere and must not steal it back.
+		if (rootRef.current?.contains(document.activeElement)) {
 			triggerRef.current?.focus();
 		}
 	}
 
-	function selectOption(option: SelectOption) {
-		onChange(option.value);
-		close(true);
-	}
-
-	function moveActive(delta: number) {
-		const count = visibleOptions.length;
-		if (count === 0) {
+	function handleComboboxTabKey(event: KeyboardEvent<HTMLElement>) {
+		if (event.key !== 'Tab') {
 			return;
 		}
 
-		setActiveIndex((current) => {
-			const next = current + delta;
-
-			if (next < 0) {
-				return 0;
-			}
-
-			if (next >= count) {
-				return count - 1;
-			}
-
-			return next;
-		});
+		// Headless UI commits the active option on Tab; this Select closes
+		// without selecting. The library Tab handling is bypassed and replaced
+		// with its own Escape path, while the browser still moves focus.
+		event.stopPropagation();
+		event.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 	}
 
-	function moveActiveToEdge(edge: 'first' | 'last') {
-		if (visibleOptions.length === 0) {
-			return;
-		}
+	const triggerContent = (
+		<>
+			<span className="gl-select__value">{selectedLabel ?? placeholder ?? ''}</span>
 
-		setActiveIndex(edge === 'first' ? 0 : visibleOptions.length - 1);
-	}
-
-	function selectActiveOption() {
-		const option = visibleOptions[activeIndex];
-		if (option) {
-			selectOption(option);
-		}
-	}
-
-	function handleListNavigation(event: KeyboardEvent<HTMLElement>) {
-		switch (event.key) {
-			case 'ArrowDown':
-				event.preventDefault();
-				moveActive(1);
-				break;
-
-			case 'ArrowUp':
-				event.preventDefault();
-				moveActive(-1);
-				break;
-
-			case 'Home':
-				event.preventDefault();
-				moveActiveToEdge('first');
-				break;
-
-			case 'End':
-				event.preventDefault();
-				moveActiveToEdge('last');
-				break;
-
-			case 'Enter':
-			case ' ':
-				event.preventDefault();
-				selectActiveOption();
-				break;
-
-			case 'Escape':
-				event.preventDefault();
-				close(true);
-				break;
-
-			case 'Tab':
-				close(false);
-				break;
-		}
-	}
-
-	function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-		if (!open) {
-			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-				event.preventDefault();
-				openList();
-			}
-
-			return;
-		}
-
-		if (
-			event.key.length === 1 &&
-			event.key !== ' ' &&
-			!event.altKey &&
-			!event.ctrlKey &&
-			!event.metaKey
-		) {
-			const char = event.key.toLowerCase();
-			const index = visibleOptions.findIndex((option) =>
-				option.label.toLowerCase().startsWith(char),
-			);
-
-			if (index >= 0) {
-				setActiveIndex(index);
-			}
-
-			return;
-		}
-
-		handleListNavigation(event);
-	}
-
-	function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-		if (SEARCH_NAVIGATION_KEYS.has(event.key)) {
-			handleListNavigation(event);
-		}
-	}
-
-	function handleSearchChange(newQuery: string) {
-		setQuery(newQuery);
-		setActiveIndex(newQuery.trim() === '' ? -1 : 0);
-	}
+			<ChevronDown className="gl-select__chevron" size={16} aria-hidden="true" />
+		</>
+	);
 
 	return (
 		<div
 			ref={rootRef}
 			className={cx('gl-select', `gl-select--${tone}`, `gl-select--align-${align}`)}
+			onKeyDownCapture={searchable ? handleComboboxTabKey : undefined}
 		>
-			<button
-				ref={triggerRef}
-				type="button"
-				className="gl-select__trigger"
-				role="combobox"
-				aria-expanded={open}
-				aria-haspopup="listbox"
-				aria-controls={open ? listId : undefined}
-				aria-activedescendant={open && !searchable ? activeOptionId : undefined}
-				aria-label={ariaLabel}
-				disabled={disabled}
-				onClick={() => (open ? close(false) : openList())}
-				onKeyDown={handleTriggerKeyDown}
-			>
-				<span className="gl-select__value">{selectedLabel ?? placeholder ?? ''}</span>
-
-				<ChevronDown className="gl-select__chevron" size={16} aria-hidden="true" />
-			</button>
-
-			{open && (
-				<div className="gl-select__popover">
-					{searchable && (
-						<div className="gl-select__search">
-							<input
-								ref={searchRef}
-								type="text"
-								className="gl-select__search-input"
-								value={query}
-								placeholder={searchPlaceholder}
-								aria-label={searchPlaceholder}
-								aria-controls={listId}
-								aria-activedescendant={activeOptionId}
-								onChange={(event) => handleSearchChange(event.target.value)}
-								onKeyDown={handleSearchKeyDown}
-							/>
-						</div>
-					)}
-
-					<ul id={listId} className="gl-select__list" role="listbox" aria-label={ariaLabel}>
-						{visibleOptions.map((option, index) => (
-							<li
-								key={option.value}
-								id={`${listId}-option-${index}`}
-								className={cx(
-									'gl-select__option',
-									option.value === value && 'gl-select__option--selected',
-									index === activeIndex && 'gl-select__option--active',
-								)}
-								role="option"
-								aria-selected={option.value === value}
-								onMouseEnter={() => setActiveIndex(index)}
-								onClick={() => selectOption(option)}
+			{searchable ? (
+				<Combobox
+					value={value}
+					onChange={(nextValue) => {
+						if (nextValue !== null) {
+							onChange(nextValue);
+						}
+					}}
+					disabled={disabled}
+					onClose={handleComboboxClose}
+				>
+					{({ open }) => (
+						<>
+							<ComboboxButton
+								as={TriggerButton}
+								ref={triggerRef}
+								className="gl-select__trigger"
+								aria-label={ariaLabel}
 							>
-								{option.label}
-							</li>
-						))}
+								{triggerContent}
+							</ComboboxButton>
 
-						{visibleOptions.length === 0 && (
-							<li className="gl-select__no-results">{noResultsLabel}</li>
-						)}
-					</ul>
-				</div>
+							{open && (
+								<div className="gl-select__popover">
+									<div className="gl-select__search">
+										<ComboboxInput
+											className="gl-select__search-input"
+											placeholder={searchPlaceholder}
+											aria-label={searchPlaceholder}
+											autoFocus
+											displayValue={() => ''}
+											onChange={handleQueryChange}
+										/>
+									</div>
+
+									<ComboboxOptions className="gl-select__list" aria-label={ariaLabel}>
+										{visibleOptions.map((option) => (
+											<ComboboxOption
+												key={option.value}
+												value={option.value}
+												disabled={option.disabled}
+												className="gl-select__option"
+											>
+												<span className="gl-select__option-label">{option.label}</span>
+											</ComboboxOption>
+										))}
+
+										{visibleOptions.length === 0 && (
+											<div className="gl-select__no-results">{noResultsLabel}</div>
+										)}
+									</ComboboxOptions>
+								</div>
+							)}
+						</>
+					)}
+				</Combobox>
+			) : (
+				<Listbox value={value} onChange={onChange} disabled={disabled}>
+					{({ open }) => (
+						<>
+							<ListboxButton ref={triggerRef} className="gl-select__trigger" aria-label={ariaLabel}>
+								{triggerContent}
+							</ListboxButton>
+
+							{open && (
+								<div className="gl-select__popover">
+									<ListboxOptions className="gl-select__list" aria-label={ariaLabel}>
+										{options.map((option) => (
+											<ListboxOption
+												key={option.value}
+												value={option.value}
+												disabled={option.disabled}
+												className="gl-select__option"
+											>
+												<span className="gl-select__option-label">{option.label}</span>
+											</ListboxOption>
+										))}
+									</ListboxOptions>
+								</div>
+							)}
+						</>
+					)}
+				</Listbox>
 			)}
 		</div>
 	);
