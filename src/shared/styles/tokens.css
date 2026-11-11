@@ -126,6 +126,7 @@
 
 	--gl-duration-fast: 120ms;
 	--gl-duration-base: 180ms;
+	--gl-duration-slow: 400ms;
 	--gl-ease: cubic-bezier(0.2, 0, 0, 1);
 
 	/* Z-index */

@@ -1,7 +1,9 @@
 import { ArrowRightLeft } from 'lucide-react';
+import { useState } from 'react';
 
 import { IconButton, Select } from '@/shared/ui';
 import type { SelectOption } from '@/shared/ui';
+import { cx } from '@/shared/ui';
 
 import './language-bar.css';
 
@@ -26,6 +28,16 @@ export function LanguageBar({
 	onTargetChange,
 	onSwap,
 }: LanguageBarProps) {
+	const [swapCount, setSwapCount] = useState(0);
+
+	function handleSwap() {
+		onSwap();
+
+		// Remounting the icon wrapper restarts the arrows-spread keyframes on
+		// every swap, including rapid consecutive clicks.
+		setSwapCount((count) => count + 1);
+	}
+
 	return (
 		<div className="gl-language-bar">
 			<Select
@@ -40,9 +52,16 @@ export function LanguageBar({
 
 			<IconButton
 				tone="dark"
-				icon={<ArrowRightLeft size={16} />}
+				icon={
+					<span
+						key={swapCount}
+						className={cx('gl-swap-icon', swapCount > 0 && 'gl-swap-icon--animate')}
+					>
+						<ArrowRightLeft size={16} />
+					</span>
+				}
 				label="Swap languages"
-				onClick={onSwap}
+				onClick={handleSwap}
 				disabled={sourceValue === AUTO_DETECT_VALUE}
 			/>
 

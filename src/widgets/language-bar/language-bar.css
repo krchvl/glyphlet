@@ -14,3 +14,37 @@
 .gl-language-bar > .gl-icon-button {
 	flex-shrink: 0;
 }
+
+.gl-swap-icon {
+	display: inline-flex;
+}
+
+.gl-swap-icon--animate svg path:nth-child(-n + 2) {
+	animation: gl-swap-arrows-out-top var(--gl-duration-slow) var(--gl-ease);
+}
+
+.gl-swap-icon--animate svg path:nth-child(n + 3) {
+	animation: gl-swap-arrows-out-bottom var(--gl-duration-slow) var(--gl-ease);
+}
+
+@keyframes gl-swap-arrows-out-top {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+
+	45% {
+		transform: translateX(3px);
+	}
+}
+
+@keyframes gl-swap-arrows-out-bottom {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+
+	45% {
+		transform: translateX(-3px);
+	}
+}
