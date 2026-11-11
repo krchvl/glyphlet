@@ -2,16 +2,15 @@
 	display: grid;
 	grid-template-columns: 1fr 1fr;
 	flex: 1;
-	gap: var(--gl-space-3);
-	padding: var(--gl-space-4);
 }
 
-.gl-translation-cards__card {
+.gl-translation-cards .gl-translation-cards__card {
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
 	gap: var(--gl-space-3);
-	min-height: 150px;
+	/* The cards hang off the dark region, so their top corners stay square. */
+	border-radius: 0 0 var(--gl-radius-card) var(--gl-radius-card);
 }
 
 .gl-translation-cards__text {
