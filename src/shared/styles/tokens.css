@@ -60,6 +60,7 @@
 
 	--gl-card-bg: var(--gl-light-surface);
 	--gl-card-border: var(--gl-light-border);
+	--gl-card-translated-bg: var(--gl-light-surface-secondary);
 
 	--gl-content-chip-bg: var(--gl-light-surface-secondary);
 	--gl-content-chip-bg-hover: var(--gl-light-border);

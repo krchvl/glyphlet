@@ -20,7 +20,7 @@ export function TranslationCards({ sourceText, translatedText }: TranslationCard
 				</div>
 			</Card>
 
-			<Card className="gl-translation-cards__card">
+			<Card className="gl-translation-cards__card gl-translation-cards__card--translated">
 				<p className="gl-translation-cards__text">{translatedText}</p>
 
 				<div className="gl-translation-cards__footer">
