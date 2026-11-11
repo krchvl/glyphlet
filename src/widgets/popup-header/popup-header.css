@@ -3,7 +3,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--gl-space-3);
-	padding: var(--gl-space-3) var(--gl-space-4);
+	padding: var(--gl-space-4) var(--gl-space-5);
 	background: var(--gl-header-bg);
 }
 

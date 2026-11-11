@@ -8,7 +8,7 @@ export function PopupHeader() {
 	return (
 		<header className="gl-popup-header">
 			<div className="gl-popup-header__brand">
-				<BrandMark variant="dark" size={24} />
+				<BrandMark size={24} />
 
 				<span className="gl-popup-header__wordmark">Glyphlet</span>
 			</div>

@@ -6,7 +6,7 @@
 	width: var(--gl-icon-btn-size);
 	height: var(--gl-icon-btn-size);
 	border-radius: var(--gl-radius-icon-btn);
-	color: var(--gl-content-text-secondary);
+	color: var(--gl-white);
 	transition:
 		background-color var(--gl-duration-fast) var(--gl-ease),
 		color var(--gl-duration-fast) var(--gl-ease);
@@ -15,10 +15,6 @@
 .gl-icon-button--light:hover {
 	background: var(--gl-content-chip-bg);
 	color: var(--gl-content-text);
-}
-
-.gl-icon-button--dark {
-	color: var(--gl-header-icon);
 }
 
 .gl-icon-button--dark:hover {
