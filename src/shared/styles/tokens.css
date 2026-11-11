@@ -113,7 +113,7 @@
 	--gl-icon-size: 16px;
 	--gl-icon-btn-size: 28px;
 	--gl-control-height: 32px;
-	--gl-popup-width: 380px;
+	--gl-popup-width: 100%;
 	--gl-popup-height: 400px;
 
 	/* Effects */
