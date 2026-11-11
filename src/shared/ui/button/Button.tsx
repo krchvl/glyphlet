@@ -32,7 +32,7 @@ export function Button({
 			disabled={disabled || loading}
 			{...rest}
 		>
-			{loading && <Loader2 className="gl-button__spinner" size={16} aria-hidden="true" />}
+			{loading && <Loader2 className="gl-button__spinner" size={18} aria-hidden="true" />}
 
 			<span className="gl-button__label">{children}</span>
 		</button>

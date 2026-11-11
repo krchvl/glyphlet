@@ -11,7 +11,7 @@
 	flex-direction: column;
 	justify-content: space-between;
 	gap: var(--gl-space-3);
-	min-height: 140px;
+	min-height: 150px;
 }
 
 .gl-translation-cards__text {

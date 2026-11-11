@@ -3,7 +3,7 @@
 	align-items: center;
 	justify-content: center;
 	gap: var(--gl-space-2);
-	height: 36px;
+	height: 40px;
 	padding: 0 var(--gl-space-4);
 	border-radius: var(--gl-radius-button);
 	font-size: var(--gl-text-md);

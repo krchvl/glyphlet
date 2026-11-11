@@ -100,7 +100,7 @@
 
 .gl-select__search-input {
 	width: 100%;
-	height: 28px;
+	height: 32px;
 	padding: 0 var(--gl-space-2);
 	background: var(--gl-content-search-bg);
 	border: 1px solid var(--gl-content-popover-border);
@@ -123,7 +123,7 @@
 }
 
 .gl-select__list {
-	max-height: 240px;
+	max-height: 260px;
 	margin: 0;
 	padding: var(--gl-space-1);
 	list-style: none;

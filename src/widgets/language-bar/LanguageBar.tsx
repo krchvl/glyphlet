@@ -40,7 +40,7 @@ export function LanguageBar({
 
 			<IconButton
 				tone="dark"
-				icon={<ArrowRightLeft size={14} />}
+				icon={<ArrowRightLeft size={16} />}
 				label="Swap languages"
 				onClick={onSwap}
 				disabled={sourceValue === AUTO_DETECT_VALUE}

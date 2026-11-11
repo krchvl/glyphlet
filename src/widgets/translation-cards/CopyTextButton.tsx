@@ -31,7 +31,7 @@ export function CopyTextButton({ text, label }: CopyTextButtonProps) {
 	return (
 		<IconButton
 			tone="light"
-			icon={copied ? <Check size={14} /> : <Copy size={14} />}
+			icon={copied ? <Check size={16} /> : <Copy size={16} />}
 			label={label}
 			onClick={handleCopy}
 		/>

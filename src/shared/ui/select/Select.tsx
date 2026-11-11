@@ -103,7 +103,7 @@ export function Select({
 		<>
 			<span className="gl-select__value">{selectedLabel ?? placeholder ?? ''}</span>
 
-			<ChevronDown className="gl-select__chevron" size={16} aria-hidden="true" />
+			<ChevronDown className="gl-select__chevron" size={18} aria-hidden="true" />
 		</>
 	);
 
