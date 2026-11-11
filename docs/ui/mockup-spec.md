@@ -1,253 +1,132 @@
-# Glyphlet UI Mockup Specification
+# Glyphlet Popup Specification
 
-## 1. Purpose
+## 1. Status and purpose
 
-This document describes the Glyphlet interface concept based on the agreed UI mockup.
+This document defines the target popup design. It is not a description of a fully implemented interface.
 
-It defines the popup structure, primary controls, interface states, settings, and user interaction flows.
+At the time of this revision, `src/entrypoints/popup/App.tsx` still contains the WXT + React starter screen. The user-facing page-translation trigger is not implemented yet. The mockup below is the design target to implement; it must not be treated as evidence that the UI behavior already exists.
 
-Visual properties, color palette, typography, and component styling guidelines are documented separately in `design-system.md`.
+The popup should let a user translate the current page with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
-The primary goal is to provide users with a simple way to translate the current web page without requiring them to understand the extension's internal implementation.
+Reference: [Light and Dark popup mockups](./img/popup.svg).
 
-## 2. Overall Structure
+## 2. Popup information architecture
 
-The Glyphlet interface consists of the following parts:
+The popup has one primary job: configure the language pair and start or restore page translation.
 
-- **Popup** — the primary interaction point.
-- **Settings** — a dedicated configuration page.
-- **Selected Text Interface** — a compact interface for translating selected text.
-- **Page-level Controls** — optional translation controls displayed directly on the web page, if required.
+### 2.1. Header
 
-The popup is the primary interface for the MVP.
-
-## 3. Popup
-
-### 3.1. Header
-
-The popup header contains:
-
-- Glyphlet logo.
-- Extension name.
+Contains:
+- Glyphlet app icon and wordmark.
 - Settings button.
 
-The logo must use the approved brand SVG.
+Use the current theme-specific brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
 
-The settings button opens the extension configuration page.
+### 2.2. Page-translation heading
 
-### 3.2. Language Selection
+Use a short heading such as **Translate this page** and a concise supporting line. The current tab is the translation target; avoid exposing technical context or model information.
 
-The main popup area contains two language selectors:
+### 2.3. Language pair
 
-- Source Language.
-- Target Language.
-
-A language swap button is positioned between the selectors.
+Display two selectors:
+- **From** — defaults to **Auto-detect**.
+- **To** — uses the saved target language.
 
 Requirements:
-- Display the currently selected languages.
-- Support searching through the language list.
-- Provide automatic source language detection.
-- Persist the selected target language across sessions.
-- Maintain a compact layout.
+- Both selectors open a searchable language list.
+- Display readable language names; show language codes only when needed to distinguish entries.
+- Persist the target language across sessions.
+- Keep Auto-detect available as a source-language option.
+- Show a swap control only when the source is an explicit language. Do not imply that Auto-detect is a language that can be swapped.
+- Do not download a model merely because a language preference changes.
 
-Automatic source language detection should be available as a selectable option rather than presented as a technical status.
+### 2.4. Primary action
 
-### 3.3. Primary Action
+The main button acts on the current page:
+- Original page — **Translate page**.
+- Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
+- Translated page — **Restore original**.
+- Recoverable failure — **Try again**.
 
-The primary button controls translation of the current page.
+The action must be visually dominant. Preserve its dimensions and position across states to avoid layout jumps.
 
-Its behavior depends on the current page state:
+### 2.5. Local-processing reassurance
 
-| Page state | Action |
-|---|---|
-| Original | Translate page |
-| Translating | Translating... |
-| Translated | Restore original |
-| Translation error | Try again |
+A quiet line near the primary action may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
 
-The primary action should remain the most visually prominent element in the popup.
+## 3. Popup states
 
-A compact loading indicator inside the button is acceptable while translation is in progress.
+| State | Main action | Supporting UI |
+|---|---|---|
+| Ready | Translate page | Source and target selectors |
+| Translating | Translating… | Animated Glyphlet mark; optional Cancel action |
+| Translated | Restore original | Concise translated-state label |
+| Error | Try again | Human-readable message and recovery action |
 
-A separate technical progress panel is not required.
+### 3.1. Ready
 
+Show the source and target selectors and the primary Translate page button. Use the static brand icon.
 
+### 3.2. Translating
 
-## 4. Popup States
+Use the theme-specific animated icon:
+- Light: `src/assets/brand/glyphlet-icon-light-vector-animated.svg`.
+- Dark: `src/assets/brand/glyphlet-icon-dark-vector-animated.svg`.
 
-The popup must support the following states.
+The animation is a visual indicator, not a progress measurement. Do not invent percentages, elapsed time, segment counts, or technical stages. Keep the language pair visible and prevent duplicate requests.
 
-### 4.1. Ready
+### 3.3. Translated
 
-The initial state before page translation.
+Change the primary action to Restore original. Keep the selected target language visible. Reopening the popup on the same tab must reflect the actual page state.
 
-Displays:
-- Source Language.
-- Target Language.
-- Translate page button.
+### 3.4. Error
 
-### 4.2. Translating
+Display a concise message that explains what the user can do next. Do not expose stack traces, internal error codes, WASM status, model IDs, or raw engine errors.
 
-Displayed while translation is in progress.
-
-Behavior:
-- The primary button displays `Translating...`.
-- A loading indicator may appear inside the button.
-- Duplicate translation requests are prevented.
-- The rest of the popup layout remains unchanged.
-
-Avoid displaying technical processing stages, model downloads, or internal component states.
-
-### 4.3. Translated
-
-Displayed after successful translation.
-
-Behavior:
-- The primary button changes to `Restore original`.
-- Selected languages remain visible.
-- Reopening the popup must correctly reflect the current page state.
-
-### 4.4. Error
-
-Displayed when translation cannot be completed.
-
-Behavior:
-- Shows a concise and understandable error message.
-- Provides an available recovery action, if applicable.
-- Uses `Try again` to retry the operation.
-
-Do not expose stack traces, internal error codes, WASM status, or model download details.
-
-Examples of user-facing messages:
-- Translation is unavailable for this language pair.
+Examples:
 - This page cannot be translated.
-- Something went wrong. Try again.
+- This language pair is not available.
+- Translation failed. Try again.
 
-## 5. Selected Text Interface
+## 4. Selected-text translation
 
-Selected-text translation is an additional interaction scenario.
+Selected-text translation is a separate contextual interaction, not a second tab in the page-translation popup.
 
-A compact interface is expected to appear near the selected text.
-
-Main elements:
-- Glyphlet logo.
-- Close button.
+Its compact interface may appear near selected text and contain:
+- Glyphlet icon and close control.
 - Original selected text.
 - Translated text.
-- Language information.
-- Copy translation button.
+- Language direction.
+- Copy action.
 
-The interface should not obscure a significant portion of the page content.
+The activation mechanism remains a separate product decision. Do not add an unapproved popup mode switch or imply that the selected-text entry point is already implemented.
 
-The activation mechanism (floating button, context menu, or keyboard shortcut) requires separate agreement.
+## 5. Settings
 
-## 6. Settings Page
+The settings page is opened from the popup header. It may contain:
+- General — theme preference and default target language.
+- Languages — language preferences and source detection behavior.
+- Translation — user-facing translation preferences.
+- Shortcuts — supported keyboard shortcuts.
+- About — version, project links, license, and third-party notices.
 
-The settings page is opened from the popup header.
+Do not move model installation, model deletion, WASM diagnostics, or technical download progress into the popup.
 
-A two-column layout is proposed:
-- Left column — navigation.
-- Right column — selected section content.
+## 6. Theme behavior
 
-### 6.1. General
+Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
 
-General preferences:
-- Theme: System / Light / Dark.
-- Default target language.
+See `design-system.md` for exact color and component tokens.
 
-### 6.2. Languages
+## 7. Interaction and privacy constraints
 
-Language preferences:
-- Preferred target language.
-- Automatic source language detection behavior.
-- Available language preferences.
+- Page translation is the primary popup action.
+- Page content and selected text must remain on-device; do not introduce cloud translation.
+- Do not expose model names, WASM, engine internals, or technical download progress.
+- Do not trigger model downloads when the user changes a language.
+- Avoid history, analytics, telemetry, and unnecessary navigation elements.
+- Preserve the user's original page and expose Restore original after a successful translation.
 
-### 6.3. Translation
+## 8. Mockup interpretation
 
-Translation behavior settings:
-- Automatic translation of new pages.
-- Selected-text translation availability.
-
-### 6.4. Shortcuts
-
-A list of available keyboard shortcuts and customization options, where supported by the browser.
-
-### 6.5. About
-
-Extension information:
-- Name and version.
-- Project links.
-- License and third-party component information.
-
-## 7. Language Selector
-
-The language selector is a compact searchable dropdown.
-
-Each option may contain:
-- Language name.
-- Native language name.
-- Language code, if necessary.
-
-Requirements:
-- Search must filter available languages.
-- The selected language must be visually highlighted.
-- The list must support scrolling.
-- The selector must work correctly with a large number of languages.
-
-## 8. Page-level Controls
-
-Additional controls displayed directly on the web page are not mandatory for the initial MVP.
-
-If implemented, their responsibilities are:
-- Display available translation actions.
-- Allow restoring the original page.
-- Avoid obstructing the main page content.
-- Follow the same visual system as the popup.
-
-A persistent browser sidebar is not planned.
-
-## 9. Primary User Flows
-
-### 9.1. Page Translation
-
-1. The user opens the popup.
-2. Selects the source and target languages.
-3. Clicks Translate page.
-4. The extension translates supported page segments.
-5. The translated content becomes visible; unsupported segments remain unchanged.
-
-### 9.2. Restore Original
-
-1. The user opens the popup on a translated page.
-2. The primary button displays Restore original.
-3. The user clicks the button.
-4. The original page content is restored.
-
-### 9.3. Retry Translation
-
-1. Translation fails.
-2. The user sees an understandable error message.
-3. The user clicks Try again.
-4. The extension retries the operation.
-
-### 9.4. Selected Text Translation
-
-1. The user selects text on a page.
-2. Activates the translation feature using an available mechanism.
-3. Receives a compact interface with the translation result.
-4. Copies the translation if necessary.
-
-## 10. UI Limitations
-
-The regular user interface must not expose:
-
-- Available translation models.
-- Manual model download management.
-- Technical resource download progress.
-- WASM status.
-- Internal extension component states.
-- Detailed text processing information.
-- Technical logs and diagnostics.
-
-The interface should only communicate information necessary to perform an action or understand a problem.
+`img/popup.svg` shows the same Ready state in Light and Dark themes. It is a visual reference for hierarchy, spacing, and color usage, not a pixel-perfect implementation contract. The state table above defines behavior. If implementation constraints require a visual adjustment, update the mockup and specification together.
