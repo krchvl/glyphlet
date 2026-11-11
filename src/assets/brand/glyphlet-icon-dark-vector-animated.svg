@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="233" height="223" viewBox="0 0 233 223" role="img" aria-labelledby="title desc">
+  <title id="title">Glyphlet animated icon — dark theme</title>
+  <desc id="desc">The arrow contracts into a spinning globe. The globe travels along a loop that follows the left arc of the G, then reforms the arrow.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#191B2B"/><stop offset="0.52" stop-color="#141726"/><stop offset="1" stop-color="#101321"/></linearGradient>
+    <radialGradient id="blue-highlight" cx="92%" cy="87%" r="83%"><stop offset="0" stop-color="#3F5CF4" stop-opacity=".16"/><stop offset="1" stop-color="#3F5CF4" stop-opacity="0"/></radialGradient>
+    <clipPath id="rounded-square"><rect x="0" y="0" width="233" height="223" rx="49.5"/></clipPath>
+  </defs>
+  <style><![CDATA[
+  .orbit-label { font-family: Inter, Arial, sans-serif; }
+  @media (prefers-reduced-motion: reduce) {
+    .arrow-shell { opacity: 1 !important; }
+    .arrow-scale { transform: none !important; }
+    .globe-motion { display: none !important; }
+  }
+]]></style>
+  <g clip-path="url(#rounded-square)"><rect width="233" height="223" rx="49.5" fill="url(#background)"/><rect width="233" height="223" rx="49.5" fill="url(#blue-highlight)"/></g>
+  <path d="M 139 71 H 96 C 72 71 52 91 52 116 V 125 C 52 147 70 164 92 164 H 125 Q 127 164 127 162 V 146 Q 127 142 123 142 H 97 C 85 142 77 130 77 116 C 77 103 87 93 99 93 H 125 Q 127 93 129 90 L 140 77 Q 143 73 139 71 Z" fill="#FFFFFF"/>
+  <g class="arrow-shell">
+    <g transform="translate(157 119)"><g class="arrow-scale"><g transform="translate(-157 -119)"><path d="M 120 105 L 165 105 C 168.333 105 171 106.667 173 110 L 175 113 C 177 115.667 177 119.333 175 124 L 153 153 L 147 163 C 144.475 166.78 136.844 143.81 141.543 137.408 L 149.137 126.985 L 144 127 L 117 127 L 108 127 C 105.333 127 104.667 125.333 106 122 L 117 107 C 117.667 105.667 118.667 105 120 105 Z" fill="#FFFFFF"/></g>
+      <animateTransform attributeName="transform" type="scale" values="1;1;0.12;0.12;1;1" keyTimes="0;0.12;0.20;0.80;0.88;1" dur="5s" repeatCount="indefinite"/>
+    </g></g>
+    <animate attributeName="opacity" values="1;1;0;0;1;1" keyTimes="0;0.12;0.20;0.80;0.88;1" dur="5s" repeatCount="indefinite"/>
+  </g>
+  <g class="globe-motion" opacity="0">
+    <path d="M -18 0 Q -14 -4 -11 -3" fill="none" stroke="#AAB4FF" stroke-width="1.5" stroke-linecap="round" opacity=".72"/>
+    <animateMotion dur="5s" repeatCount="indefinite" path="M 157 119 C 157 139 140 152 119 152 C 90 152 65 138 63 119 C 61 96 84 82 114 82 C 139 82 157 97 157 119" keyPoints="0;0;1;1" keyTimes="0;0.16;0.84;1" calcMode="linear" rotate="auto"/>
+    <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.16;0.23;0.77;0.84;1" dur="5s" repeatCount="indefinite"/>
+    <g><animateTransform attributeName="transform" type="scale" values="0.15;0.15;1;1;0.15;0.15" keyTimes="0;0.16;0.23;0.77;0.84;1" dur="5s" repeatCount="indefinite"/>
+      <g><animateTransform attributeName="transform" type="rotate" values="0;360" dur="1.65s" repeatCount="indefinite"/>
+        <circle cx="0" cy="0" r="9.7" fill="#111321" stroke="#F7F8FF" stroke-width="1.35"/>
+        <ellipse cx="0" cy="0" rx="4.4" ry="9.55" fill="none" stroke="#F7F8FF" stroke-width="1.05"/>
+        <path d="M -8.7 -3.4 C -4.1 -5.1 4.1 -5.1 8.7 -3.4 M -9.25 0 C -4.4 1.9 4.4 1.9 9.25 0 M -8.7 3.4 C -4.1 5.1 4.1 5.1 8.7 3.4" fill="none" stroke="#F7F8FF" stroke-width=".95" stroke-linecap="round"/>
+      </g></g>
+  </g>
+</svg>
