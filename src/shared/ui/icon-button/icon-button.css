@@ -12,6 +12,10 @@
 		color var(--gl-duration-fast) var(--gl-ease);
 }
 
+.gl-icon-button--light {
+	color: var(--gl-content-text-secondary);
+}
+
 .gl-icon-button--light:hover:not(:disabled),
 .gl-icon-button--light:focus-visible {
 	background: var(--gl-content-chip-bg);
