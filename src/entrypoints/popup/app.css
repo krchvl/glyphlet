@@ -1,12 +1,14 @@
 /* The popup window is sized to the document, and an unstretched body lets the
  * viewport bleed in around the shell; pinning the document to the shell size
- * keeps the window edge-to-edge with the popup content. */
+ * keeps the window edge-to-edge with the popup content. The canvas stays
+ * transparent so the shell rounding is the only visible corner shape — Chrome
+ * does not let the popup window itself be rounded (crbug.com/40852436). */
 html,
 body {
 	width: var(--gl-popup-width);
 	height: var(--gl-popup-height);
 	overflow: hidden;
-	background: var(--gl-content-bg);
+	background: transparent;
 }
 
 .popup {
@@ -15,4 +17,6 @@ body {
 	width: var(--gl-popup-width);
 	height: var(--gl-popup-height);
 	background: var(--gl-content-bg);
+	border-radius: var(--gl-radius-shell);
+	overflow: hidden;
 }
