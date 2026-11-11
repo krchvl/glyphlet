@@ -8,7 +8,10 @@
 	z-index: var(--gl-z-popover);
 	opacity: 0;
 	visibility: hidden;
-	transform: translateY(24px);
+	/* A scale instead of a slide: any positional offset would uncover the
+	 * flush cards or get clipped by the shell while transitioning. */
+	transform: scale(0.97);
+	transform-origin: top center;
 	pointer-events: none;
 	transition:
 		opacity var(--gl-duration-base) var(--gl-ease),
@@ -19,7 +22,7 @@
 .gl-language-picker--open {
 	opacity: 1;
 	visibility: visible;
-	transform: translateY(0);
+	transform: scale(1);
 	pointer-events: auto;
 	transition:
 		opacity var(--gl-duration-base) var(--gl-ease),

@@ -47,7 +47,7 @@ export function LanguagePicker({
 		// reveal where the current selection sits in the list.
 		document
 			.querySelector('.gl-language-picker__option[data-selected]')
-			?.scrollIntoView({ block: 'center' });
+			?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 	}, [open]);
 
 	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
