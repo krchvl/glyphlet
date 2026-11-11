@@ -6,9 +6,10 @@ import { IconButton } from '@/shared/ui';
 interface CopyTextButtonProps {
 	text: string;
 	label: string;
+	disabled?: boolean;
 }
 
-export function CopyTextButton({ text, label }: CopyTextButtonProps) {
+export function CopyTextButton({ text, label, disabled = false }: CopyTextButtonProps) {
 	const [copied, setCopied] = useState(false);
 	const timeoutRef = useRef<number | undefined>(undefined);
 
@@ -33,6 +34,7 @@ export function CopyTextButton({ text, label }: CopyTextButtonProps) {
 			tone="light"
 			icon={copied ? <Check size={16} /> : <Copy size={16} />}
 			label={label}
+			disabled={disabled}
 			onClick={handleCopy}
 		/>
 	);

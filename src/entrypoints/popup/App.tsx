@@ -15,6 +15,7 @@ const sourceOptions = [{ value: AUTO_DETECT_VALUE, label: 'Auto-detect' }, ...la
 function App() {
 	const [sourceLanguage, setSourceLanguage] = useState('ru');
 	const [targetLanguage, setTargetLanguage] = useState('en');
+	const [sourceText, setSourceText] = useState('');
 
 	function handleSwap() {
 		setSourceLanguage(targetLanguage);
@@ -36,8 +37,9 @@ function App() {
 			/>
 
 			<TranslationCards
-				sourceText="Добро пожаловать в Glyphlet!"
-				translatedText="Welcome to Glyphlet!"
+				sourceText={sourceText}
+				onSourceTextChange={setSourceText}
+				translatedText=""
 			/>
 		</div>
 	);
