@@ -1,0 +1,7 @@
+.gl-card {
+	background: var(--gl-card-bg);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-card);
+	box-shadow: var(--gl-shadow-card);
+	padding: var(--gl-space-4);
+}

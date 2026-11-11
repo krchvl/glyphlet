@@ -1,0 +1,172 @@
+.gl-select {
+	position: relative;
+}
+
+.gl-select__trigger {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	width: 100%;
+	height: var(--gl-control-height);
+	padding: 0 var(--gl-space-3);
+	border-radius: var(--gl-radius-control);
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		border-color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-select__trigger:disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.gl-select__value {
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-select__chevron {
+	flex-shrink: 0;
+	transition: transform var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-select__trigger[aria-expanded='true'] .gl-select__chevron {
+	transform: rotate(180deg);
+}
+
+.gl-select--dark .gl-select__trigger {
+	background: var(--gl-header-chip-bg);
+	border: 1px solid var(--gl-header-chip-border);
+	color: var(--gl-header-text);
+}
+
+.gl-select--dark .gl-select__trigger:hover:not(:disabled) {
+	background: var(--gl-header-chip-bg-hover);
+}
+
+.gl-select--dark .gl-select__chevron {
+	color: var(--gl-header-text-secondary);
+}
+
+.gl-select--light .gl-select__trigger {
+	background: var(--gl-content-chip-bg);
+	border: 1px solid var(--gl-content-chip-border);
+	color: var(--gl-content-text);
+}
+
+.gl-select--light .gl-select__trigger:hover:not(:disabled) {
+	background: var(--gl-content-chip-bg-hover);
+}
+
+.gl-select--light .gl-select__chevron {
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-select__popover {
+	position: absolute;
+	top: calc(100% + var(--gl-space-1));
+	min-width: 100%;
+	background: var(--gl-content-popover-bg);
+	border: 1px solid var(--gl-content-popover-border);
+	border-radius: var(--gl-radius-control);
+	box-shadow: var(--gl-shadow-popover);
+	z-index: var(--gl-z-popover);
+	overflow: hidden;
+}
+
+.gl-select--align-left .gl-select__popover {
+	left: 0;
+}
+
+.gl-select--align-right .gl-select__popover {
+	right: 0;
+}
+
+.gl-select--dark .gl-select__popover {
+	background: var(--gl-header-popover-bg);
+	border-color: var(--gl-header-popover-border);
+}
+
+.gl-select__search {
+	padding: var(--gl-space-2) var(--gl-space-2) 0;
+}
+
+.gl-select__search-input {
+	width: 100%;
+	height: 28px;
+	padding: 0 var(--gl-space-2);
+	background: var(--gl-content-search-bg);
+	border: 1px solid var(--gl-content-popover-border);
+	border-radius: var(--gl-radius-control);
+	font-size: var(--gl-text-sm);
+}
+
+.gl-select__search-input::placeholder {
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-select--dark .gl-select__search-input {
+	background: var(--gl-header-search-bg);
+	border-color: var(--gl-header-popover-border);
+	color: var(--gl-header-text);
+}
+
+.gl-select--dark .gl-select__search-input::placeholder {
+	color: var(--gl-header-text-secondary);
+}
+
+.gl-select__list {
+	max-height: 260px;
+	margin: 0;
+	padding: var(--gl-space-1);
+	list-style: none;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+.gl-select__option {
+	padding: var(--gl-space-2) var(--gl-space-2);
+	border-radius: var(--gl-radius-icon-btn);
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text);
+	cursor: pointer;
+}
+
+.gl-select--dark .gl-select__option {
+	color: var(--gl-header-text);
+}
+
+.gl-select__option--active {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-select--dark .gl-select__option--active {
+	background: var(--gl-header-option-bg-hover);
+}
+
+.gl-select__option--selected {
+	background: var(--gl-content-option-bg-selected);
+	color: var(--gl-accent);
+	font-weight: var(--gl-weight-medium);
+}
+
+.gl-select--dark .gl-select__option--selected {
+	background: var(--gl-header-option-bg-selected);
+	color: var(--gl-header-text);
+}
+
+.gl-select__no-results {
+	padding: var(--gl-space-2) var(--gl-space-2);
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-select--dark .gl-select__no-results {
+	color: var(--gl-header-text-secondary);
+}

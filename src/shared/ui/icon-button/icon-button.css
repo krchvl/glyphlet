@@ -1,0 +1,62 @@
+.gl-icon-button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--gl-icon-btn-size);
+	height: var(--gl-icon-btn-size);
+	border-radius: var(--gl-radius-icon-btn);
+	color: var(--gl-content-text-secondary);
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button--light:hover {
+	background: var(--gl-content-chip-bg);
+	color: var(--gl-content-text);
+}
+
+.gl-icon-button--dark {
+	color: var(--gl-header-icon);
+}
+
+.gl-icon-button--dark:hover {
+	background: var(--gl-header-icon-btn-hover);
+	color: var(--gl-header-icon-hover);
+}
+
+.gl-icon-button:disabled {
+	cursor: default;
+	opacity: 0.45;
+}
+
+.gl-icon-button[data-tooltip]::after {
+	content: attr(data-tooltip);
+	position: absolute;
+	top: calc(100% + var(--gl-space-2));
+	left: 50%;
+	translate: -50% 0;
+	padding: var(--gl-space-1) var(--gl-space-2);
+	background: var(--gl-dark-surface-elevated);
+	color: var(--gl-dark-text);
+	border: 1px solid var(--gl-dark-border);
+	border-radius: var(--gl-radius-control);
+	font-size: var(--gl-text-xs);
+	font-weight: var(--gl-weight-medium);
+	white-space: nowrap;
+	box-shadow: var(--gl-shadow-popover);
+	z-index: var(--gl-z-popover);
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity var(--gl-duration-fast) var(--gl-ease),
+		visibility var(--gl-duration-fast) var(--gl-ease);
+	pointer-events: none;
+}
+
+.gl-icon-button[data-tooltip]:hover::after,
+.gl-icon-button[data-tooltip]:focus-visible::after {
+	opacity: 1;
+	visibility: visible;
+}

@@ -1,0 +1,61 @@
+.gl-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--gl-space-2);
+	height: 36px;
+	padding: 0 var(--gl-space-4);
+	border-radius: var(--gl-radius-button);
+	font-size: var(--gl-text-md);
+	font-weight: var(--gl-weight-semibold);
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		border-color var(--gl-duration-fast) var(--gl-ease),
+		color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-button:disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.gl-button--full-width {
+	width: 100%;
+}
+
+.gl-button--primary {
+	background: var(--gl-accent);
+	color: var(--gl-white);
+}
+
+.gl-button--primary:hover:not(:disabled) {
+	background: var(--gl-accent-hover);
+}
+
+.gl-button--primary:active:not(:disabled) {
+	background: var(--gl-accent-hover);
+}
+
+.gl-button--secondary {
+	background: transparent;
+	color: var(--gl-content-text);
+	border: 1px solid var(--gl-content-chip-border);
+}
+
+.gl-button--secondary:hover:not(:disabled) {
+	background: var(--gl-content-chip-bg);
+}
+
+.gl-button__label {
+	white-space: nowrap;
+}
+
+.gl-button__spinner {
+	animation: gl-spin 0.8s linear infinite;
+}
+
+@keyframes gl-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
