@@ -74,15 +74,44 @@
 	pointer-events: none;
 }
 
+/* Tooltips cannot render outside the popup window, so the browser picks the
+ * placement that fits: below by default, flipped above or shifted sideways
+ * when the centered one would be clipped. */
+@supports (position-area: bottom center) {
+	.gl-icon-button[data-tooltip]::after {
+		position: fixed;
+		top: auto;
+		left: auto;
+		translate: none;
+		position-area: bottom center;
+		position-try-fallbacks:
+			top center,
+			bottom span-inline-start,
+			bottom span-inline-end,
+			top span-inline-start,
+			top span-inline-end;
+	}
+
+	.gl-icon-button--tooltip-top[data-tooltip]::after {
+		position-area: top center;
+		position-try-fallbacks:
+			bottom center,
+			top span-inline-start,
+			top span-inline-end;
+	}
+}
+
 .gl-icon-button[data-tooltip]:hover::after,
 .gl-icon-button[data-tooltip]:focus-visible::after {
 	opacity: 1;
 	visibility: visible;
 }
 
-/* Tooltips cannot render outside the popup window, so buttons near the bottom
- * edge flip theirs above the icon to stay fully visible. */
-.gl-icon-button--tooltip-top[data-tooltip]::after {
-	top: auto;
-	bottom: calc(100% + var(--gl-space-2));
+/* Browsers without anchor positioning keep the static placement, so buttons
+ * near the bottom edge flip theirs above the icon via the placement prop. */
+@supports not (position-area: bottom center) {
+	.gl-icon-button--tooltip-top[data-tooltip]::after {
+		top: auto;
+		bottom: calc(100% + var(--gl-space-2));
+	}
 }
