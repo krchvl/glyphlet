@@ -34,7 +34,7 @@
 	}
 
 	45% {
-		transform: translateX(3px);
+		transform: translateX(6px);
 	}
 }
 
@@ -45,6 +45,6 @@
 	}
 
 	45% {
-		transform: translateX(-3px);
+		transform: translateX(-6px);
 	}
 }
