@@ -8,18 +8,14 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 	icon: ReactNode;
 	label: string;
 	tone?: 'dark' | 'light';
-	tooltip?: string;
 	active?: boolean;
-	tooltipPlacement?: 'bottom' | 'top';
 }
 
 export function IconButton({
 	icon,
 	label,
 	tone = 'light',
-	tooltip,
 	active = false,
-	tooltipPlacement = 'bottom',
 	className,
 	type,
 	...rest
@@ -27,16 +23,10 @@ export function IconButton({
 	return (
 		<button
 			type={type ?? 'button'}
-			className={cx(
-				'gl-icon-button',
-				`gl-icon-button--${tone}`,
-				tooltipPlacement === 'top' && 'gl-icon-button--tooltip-top',
-				className,
-			)}
+			className={cx('gl-icon-button', `gl-icon-button--${tone}`, className)}
 			aria-label={label}
 			aria-pressed={active}
 			data-active={active || undefined}
-			data-tooltip={tooltip ?? label}
 			{...rest}
 		>
 			{icon}

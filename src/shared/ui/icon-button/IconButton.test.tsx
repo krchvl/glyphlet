@@ -36,12 +36,4 @@ describe('IconButton', () => {
 
 		expect(onClick).toHaveBeenCalledTimes(1);
 	});
-
-	it('flips the tooltip placement above the icon when requested', () => {
-		render(<IconButton icon={<span>i</span>} label="Copy text" tooltipPlacement="top" />);
-
-		expect(screen.getByRole('button', { name: 'Copy text' })).toHaveClass(
-			'gl-icon-button--tooltip-top',
-		);
-	});
 });
