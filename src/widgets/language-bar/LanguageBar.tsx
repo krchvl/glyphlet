@@ -1,9 +1,12 @@
-import { ArrowRightLeft } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRightLeft, ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode, Ref } from 'react';
 
-import { IconButton, Select } from '@/shared/ui';
-import type { SelectOption } from '@/shared/ui';
+import { IconButton } from '@/shared/ui';
 import { cx } from '@/shared/ui';
+import type { LanguageOption } from '@/shared/languages';
+
+import { LanguagePicker } from '@/widgets/language-picker';
 
 import './language-bar.css';
 
@@ -12,12 +15,14 @@ export const AUTO_DETECT_VALUE = 'auto';
 export interface LanguageBarProps {
 	sourceValue: string;
 	targetValue: string;
-	sourceOptions: SelectOption[];
-	targetOptions: SelectOption[];
+	sourceOptions: LanguageOption[];
+	targetOptions: LanguageOption[];
 	onSourceChange: (value: string) => void;
 	onTargetChange: (value: string) => void;
 	onSwap: () => void;
 }
+
+type PickerSide = 'source' | 'target';
 
 export function LanguageBar({
 	sourceValue,
@@ -28,7 +33,45 @@ export function LanguageBar({
 	onTargetChange,
 	onSwap,
 }: LanguageBarProps) {
+	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
 	const [swapCount, setSwapCount] = useState(0);
+	const pickerSideRef = useRef<PickerSide | null>(null);
+	const sourceChipRef = useRef<HTMLButtonElement>(null);
+	const targetChipRef = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		pickerSideRef.current = pickerSide;
+	}, [pickerSide]);
+
+	const sourceLabel = optionLabel(sourceOptions, sourceValue);
+	const targetLabel = optionLabel(targetOptions, targetValue);
+
+	function togglePicker(side: PickerSide) {
+		// The picker can also be closed by Headless UI's own outside-click
+		// handling before this handler runs, so the latest side is read from a
+		// ref instead of the possibly stale state.
+		if (pickerSideRef.current === side) {
+			pickerSideRef.current = null;
+			setPickerSide(null);
+		} else {
+			pickerSideRef.current = side;
+			setPickerSide(side);
+		}
+	}
+
+	function closePicker() {
+		const activeElement = document.activeElement;
+		const focusWasInside =
+			activeElement instanceof Element && activeElement.closest('.gl-language-picker') != null;
+
+		setPickerSide(null);
+		pickerSideRef.current = null;
+
+		if (focusWasInside) {
+			const chip = pickerSide === 'source' ? sourceChipRef.current : targetChipRef.current;
+			chip?.focus();
+		}
+	}
 
 	function handleSwap() {
 		onSwap();
@@ -40,14 +83,12 @@ export function LanguageBar({
 
 	return (
 		<div className="gl-language-bar">
-			<Select
-				tone="dark"
-				value={sourceValue}
-				options={sourceOptions}
-				onChange={onSourceChange}
-				ariaLabel="Source language"
-				searchable
-				searchPlaceholder="Search languages"
+			<LanguageChip
+				ref={sourceChipRef}
+				label="Source language"
+				value={sourceLabel}
+				expanded={pickerSide === 'source'}
+				onClick={() => togglePicker('source')}
 			/>
 
 			<IconButton
@@ -65,16 +106,77 @@ export function LanguageBar({
 				disabled={sourceValue === AUTO_DETECT_VALUE}
 			/>
 
-			<Select
-				tone="dark"
-				align="right"
-				value={targetValue}
-				options={targetOptions}
-				onChange={onTargetChange}
-				ariaLabel="Target language"
-				searchable
-				searchPlaceholder="Search languages"
+			<LanguageChip
+				ref={targetChipRef}
+				label="Target language"
+				value={targetLabel}
+				expanded={pickerSide === 'target'}
+				onClick={() => togglePicker('target')}
 			/>
+
+			{pickerSide === 'source' && (
+				<LanguagePicker
+					value={sourceValue}
+					options={sourceOptions}
+					onPick={(picked) => {
+						onSourceChange(picked);
+						closePicker();
+					}}
+					onClose={closePicker}
+					ariaLabel="Choose source language"
+				/>
+			)}
+
+			{pickerSide === 'target' && (
+				<LanguagePicker
+					value={targetValue}
+					options={targetOptions}
+					onPick={(picked) => {
+						onTargetChange(picked);
+						closePicker();
+					}}
+					onClose={closePicker}
+					ariaLabel="Choose target language"
+				/>
+			)}
 		</div>
+	);
+}
+
+function optionLabel(options: LanguageOption[], value: string): string {
+	return options.find((option) => option.value === value)?.label ?? '';
+}
+
+interface LanguageChipProps {
+	label: string;
+	value: string;
+	expanded: boolean;
+	onClick: () => void;
+	ref?: Ref<HTMLButtonElement>;
+}
+
+function LanguageChip({ label, value, expanded, onClick, ref }: LanguageChipProps) {
+	return (
+		<button
+			ref={ref}
+			type="button"
+			className={cx('gl-language-chip', expanded && 'gl-language-chip--expanded')}
+			aria-label={label}
+			aria-haspopup="dialog"
+			aria-expanded={expanded}
+			onClick={onClick}
+		>
+			{renderChipContent(value)}
+		</button>
+	);
+}
+
+function renderChipContent(value: string): ReactNode {
+	return (
+		<>
+			<span className="gl-language-chip__value">{value}</span>
+
+			<ChevronDown className="gl-language-chip__chevron" size={18} aria-hidden="true" />
+		</>
 	);
 }

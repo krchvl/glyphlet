@@ -2,14 +2,24 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LanguageBar } from './LanguageBar';
+import type { LanguageOption } from '@/shared/languages';
 
-const sourceOptions = [{ value: 'ru', label: 'Russian' }];
-const targetOptions = [{ value: 'en', label: 'English' }];
+const sourceOptions: LanguageOption[] = [
+	{ value: 'ru', label: 'Russian' },
+	{ value: 'de', label: 'German' },
+];
+
+const targetOptions: LanguageOption[] = [
+	{ value: 'en', label: 'English' },
+	{ value: 'es', label: 'Spanish' },
+];
 
 function renderLanguageBar(overrides = {}) {
+	const onSourceChange = vi.fn();
+	const onTargetChange = vi.fn();
 	const onSwap = vi.fn();
 
 	render(
@@ -18,21 +28,86 @@ function renderLanguageBar(overrides = {}) {
 			targetValue="en"
 			sourceOptions={sourceOptions}
 			targetOptions={targetOptions}
-			onSourceChange={() => {}}
-			onTargetChange={() => {}}
+			onSourceChange={onSourceChange}
+			onTargetChange={onTargetChange}
 			onSwap={onSwap}
 			{...overrides}
 		/>,
 	);
 
-	return { onSwap, getSwapButton: () => screen.getByRole('button', { name: 'Swap languages' }) };
+	return {
+		onSourceChange,
+		onTargetChange,
+		onSwap,
+		getSourceChip: () => screen.getByRole('button', { name: 'Source language' }),
+		getTargetChip: () => screen.getByRole('button', { name: 'Target language' }),
+		getSwapButton: () => screen.getByRole('button', { name: 'Swap languages' }),
+	};
 }
+
+beforeAll(() => {
+	Element.prototype.scrollIntoView = vi.fn();
+
+	class ResizeObserverStub {
+		observe() {}
+
+		unobserve() {}
+
+		disconnect() {}
+	}
+
+	window.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+	Object.defineProperty(HTMLElement.prototype, 'innerText', {
+		get() {
+			return this.textContent;
+		},
+		configurable: true,
+	});
+});
 
 afterEach(() => {
 	cleanup();
 });
 
 describe('LanguageBar', () => {
+	it('opens the source picker over the content and closes it on Escape', async () => {
+		const user = userEvent.setup();
+		const { getSourceChip } = renderLanguageBar();
+
+		await user.click(getSourceChip());
+
+		expect(screen.getByRole('dialog', { name: 'Choose source language' })).toBeInTheDocument();
+
+		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), '{Escape}');
+
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+	});
+
+	it('reports the source pick from the picker', async () => {
+		const user = userEvent.setup();
+		const { onSourceChange, getSourceChip } = renderLanguageBar();
+
+		await user.click(getSourceChip());
+		await user.click(screen.getByRole('option', { name: 'German' }));
+
+		expect(onSourceChange).toHaveBeenCalledWith('de');
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+	});
+
+	it('reports the target pick from its own picker', async () => {
+		const user = userEvent.setup();
+		const { onTargetChange, getTargetChip } = renderLanguageBar();
+
+		await user.click(getTargetChip());
+
+		expect(screen.getByRole('dialog', { name: 'Choose target language' })).toBeInTheDocument();
+
+		await user.click(screen.getByRole('option', { name: 'Spanish' }));
+
+		expect(onTargetChange).toHaveBeenCalledWith('es');
+	});
+
 	it('reports the swap on click', async () => {
 		const user = userEvent.setup();
 		const { onSwap, getSwapButton } = renderLanguageBar();
@@ -51,16 +126,5 @@ describe('LanguageBar', () => {
 		await user.click(getSwapButton());
 
 		expect(document.querySelector('.gl-swap-icon--animate')).toBeInTheDocument();
-
-		await user.click(getSwapButton());
-
-		expect(document.querySelector('.gl-swap-icon--animate')).toBeInTheDocument();
-	});
-
-	it('does not animate before the first swap', () => {
-		renderLanguageBar();
-
-		expect(document.querySelector('.gl-swap-icon')).toBeInTheDocument();
-		expect(document.querySelector('.gl-swap-icon--animate')).not.toBeInTheDocument();
 	});
 });

@@ -1,4 +1,5 @@
-import type { SelectOption } from '@/shared/ui';
+import { buildLanguageOptions } from '@/shared/languages';
+import type { LanguageOption } from '@/shared/languages';
 
 // TODO: Replace with the catalog language list provided by the background once
 // the popup is wired to the messaging layer (issue #53).
@@ -63,14 +64,6 @@ const DEMO_LANGUAGE_CODES = [
 	'zh-hant',
 ];
 
-const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
-
-export function buildLanguageOptions(codes: readonly string[]): SelectOption[] {
-	return codes
-		.map((code) => ({ value: code, label: displayNames.of(code) ?? code }))
-		.sort((a, b) => a.label.localeCompare(b.label));
-}
-
-export function listDemoLanguageOptions(): SelectOption[] {
+export function listDemoLanguageOptions(): LanguageOption[] {
 	return buildLanguageOptions(DEMO_LANGUAGE_CODES);
 }

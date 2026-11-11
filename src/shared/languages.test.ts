@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLanguageOptions } from './languages';
+import { buildLanguageOptions, getLanguageInfo } from './languages';
 
 describe('buildLanguageOptions', () => {
 	it('maps codes to sorted English display names', () => {
@@ -22,5 +22,22 @@ describe('buildLanguageOptions', () => {
 		const options = buildLanguageOptions(['zh-hans']);
 
 		expect(options).toEqual([{ value: 'zh-hans', label: 'Simplified Chinese' }]);
+	});
+});
+
+describe('getLanguageInfo', () => {
+	it('returns the English name, the native name and the code', () => {
+		expect(getLanguageInfo('ru')).toEqual({
+			code: 'ru',
+			name: 'Russian',
+			nativeName: 'Русский',
+		});
+	});
+
+	it('keeps the native name when it matches the English name', () => {
+		const info = getLanguageInfo('en');
+
+		expect(info.name).toBe('English');
+		expect(info.nativeName).toBe('English');
 	});
 });

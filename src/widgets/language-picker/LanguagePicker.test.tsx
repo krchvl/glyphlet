@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { LanguagePicker } from './LanguagePicker';
+import type { LanguageOption } from '@/shared/languages';
+
+const options: LanguageOption[] = [
+	{ value: 'en', label: 'English' },
+	{ value: 'de', label: 'German' },
+	{ value: 'ru', label: 'Russian' },
+];
+
+function renderPicker(overrides = {}) {
+	const onPick = vi.fn();
+	const onClose = vi.fn();
+
+	render(
+		<LanguagePicker
+			value="en"
+			options={options}
+			onPick={onPick}
+			onClose={onClose}
+			ariaLabel="Choose language"
+			{...overrides}
+		/>,
+	);
+
+	return { onPick, onClose };
+}
+
+beforeAll(() => {
+	Element.prototype.scrollIntoView = vi.fn();
+
+	class ResizeObserverStub {
+		observe() {}
+
+		unobserve() {}
+
+		disconnect() {}
+	}
+
+	window.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+	// jsdom has no innerText; Headless UI typeahead matches on it.
+	Object.defineProperty(HTMLElement.prototype, 'innerText', {
+		get() {
+			return this.textContent;
+		},
+		configurable: true,
+	});
+});
+
+afterEach(() => {
+	cleanup();
+});
+
+describe('LanguagePicker', () => {
+	it('renders the search field, the language list and the info pane', () => {
+		renderPicker();
+
+		expect(screen.getByRole('dialog', { name: 'Choose language' })).toBeInTheDocument();
+		expect(screen.getByRole('combobox', { name: 'Search languages' })).toBeInTheDocument();
+		expect(screen.getAllByRole('option')).toHaveLength(3);
+		expect(screen.getByTestId('language-info')).toHaveTextContent('English');
+	});
+
+	it('filters options through the search field', async () => {
+		const user = userEvent.setup();
+		renderPicker();
+
+		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), 'rus');
+
+		expect(screen.getAllByRole('option')).toHaveLength(1);
+	});
+
+	it('shows a no-results entry when the search matches nothing', async () => {
+		const user = userEvent.setup();
+		renderPicker();
+
+		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), 'klingon');
+
+		expect(screen.queryByRole('option')).not.toBeInTheDocument();
+		expect(screen.getByText('No matches')).toBeInTheDocument();
+	});
+
+	it('updates the info pane for the highlighted option', async () => {
+		renderPicker();
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('English');
+
+		// Headless UI tracks the pointer and only moves the highlight when the
+		// mouse actually travels between events.
+		const option = screen.getByRole('option', { name: 'Russian' });
+		fireEvent.mouseMove(option, { clientX: 10, clientY: 10 });
+		fireEvent.mouseMove(option, { clientX: 11, clientY: 10 });
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Russian');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Русский');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('ru');
+	});
+
+	it('picks a language on click', async () => {
+		const user = userEvent.setup();
+		const { onPick } = renderPicker();
+
+		await user.click(screen.getByRole('option', { name: 'German' }));
+
+		expect(onPick).toHaveBeenCalledWith('de');
+	});
+
+	it('reports closing on Escape', async () => {
+		const user = userEvent.setup();
+		const { onClose } = renderPicker();
+
+		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), '{Escape}');
+
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('fires a mousemove highlight for keyboard navigation', async () => {
+		const user = userEvent.setup();
+		renderPicker();
+
+		const input = screen.getByRole('combobox', { name: 'Search languages' });
+		await user.type(input, '{ArrowDown}');
+
+		expect(screen.getByRole('option', { name: 'German' })).toHaveAttribute('data-focus');
+	});
+});

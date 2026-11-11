@@ -10,7 +10,4 @@ export type { CardProps } from './card';
 export { IconButton } from './icon-button';
 export type { IconButtonProps } from './icon-button';
 
-export { Select } from './select';
-export type { SelectOption, SelectProps } from './select';
-
 export { cx } from './utils';

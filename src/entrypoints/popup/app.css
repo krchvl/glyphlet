@@ -10,6 +10,7 @@ body {
 }
 
 .popup {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	width: var(--gl-popup-width);
