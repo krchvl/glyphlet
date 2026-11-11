@@ -9,6 +9,7 @@
 	flex-direction: column;
 	justify-content: space-between;
 	gap: var(--gl-space-3);
+	padding: var(--gl-space-5);
 	/* The cards hang off the dark region, so their top corners stay square. */
 	border-radius: 0 0 var(--gl-radius-card) var(--gl-radius-card);
 }
