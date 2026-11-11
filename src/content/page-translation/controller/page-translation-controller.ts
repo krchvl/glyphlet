@@ -1,7 +1,7 @@
 import type { Segmenter, TranslationSegment } from '../segmenter';
 import type { SegmentRegistry } from '../segment-registry';
 import type { SegmentRenderer } from '../renderer/renderer';
-import type { SegmentOutput } from '../renderer/renderer-types';
+import type { RenderOutcome, SegmentOutput } from '../renderer/renderer-types';
 import type { RestorationReport } from '../renderer/restoration';
 import type {
 	TranslationCancelReason,
@@ -242,11 +242,24 @@ export function createPageTranslationController(
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
 
-		for (const segment of segmenter.segmentRoot(root)) {
+		const debugSegments = segmenter.segmentRoot(root);
+		console.log(
+			'DEBUG segmentRoot:',
+			JSON.stringify(
+				debugSegments.map((seg) => (seg.input.format === 'text' ? seg.input.text : seg.input.html)),
+			),
+		);
+		for (const segment of debugSegments) {
 			trackSegment(segment);
 			dispatchOrCache(segment);
 		}
 
+		console.log(
+			'DEBUG after loop: state ->',
+			pendingCount > 0 ? 'translating' : terminalState(),
+			'pending',
+			pendingCount,
+		);
 		setState(pendingCount > 0 ? 'translating' : terminalState());
 		mutationHandler.start();
 	}
@@ -286,7 +299,12 @@ export function createPageTranslationController(
 		});
 
 		if (cached) {
-			applyTranslation(segment, cached.translatedText);
+			const outcome = applyTranslation(segment, cached.translatedText);
+
+			if (outcome !== undefined) {
+				setOutcome(segment.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
+			}
+
 			return;
 		}
 
@@ -306,15 +324,47 @@ export function createPageTranslationController(
 		scheduler.enqueue(context);
 	}
 
-	function applyTranslation(segment: TranslationSegment, translatedText: string): void {
+	// Applies a result inside an owned operation and re-validates the
+	// acceptance state immediately before the DOM write: the operation's flush
+	// may detect an SPA navigation that invalidates the epoch, rebuilds the
+	// registry and re-translates the page. `undefined` means the result was
+	// invalidated by such a transition and the caller must not account for it.
+	function applyTranslation(
+		segment: TranslationSegment,
+		translatedText: string,
+	): RenderOutcome | undefined {
 		const output: SegmentOutput =
 			segment.input.format === 'text'
 				? { format: 'text', text: translatedText }
 				: { format: 'html', html: translatedText };
 
-		const outcome = mutationHandler.runOwnedDomOperation(() => renderer.apply(segment, output));
+		const epoch = acceptanceEpoch;
+		const documentGenerationAtDispatch = documentGeneration;
 
-		setOutcome(segment.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
+		return mutationHandler.runOwnedDomOperation(() => {
+			console.log(
+				'DEBUG op: epoch now',
+				acceptanceEpoch,
+				'captured',
+				epoch,
+				'docGen now',
+				documentGeneration,
+				'captured',
+				documentGenerationAtDispatch,
+			);
+			if (acceptanceEpoch !== epoch || documentGeneration !== documentGenerationAtDispatch) {
+				console.log('DEBUG op: SKIPPED stale');
+				return undefined;
+			}
+
+			const current = registry.get(segment.segmentId);
+
+			if (!current || current.generation !== segment.generation) {
+				return undefined;
+			}
+
+			return renderer.apply(current, output);
+		});
 	}
 
 	function handleSettlement(settlement: {
@@ -330,9 +380,13 @@ export function createPageTranslationController(
 
 		const result = settlement.result;
 
-		for (const context of settlement.subscribers) {
-			pendingCount -= 1;
+		// Deducted before the loop: a subscriber's owned operation may run a
+		// navigation transition that resets the counters and starts a new run,
+		// and the remaining subscribers of the old settlement must not
+		// decrement the new run's accounting.
+		pendingCount -= settlement.subscribers.length;
 
+		for (const context of settlement.subscribers) {
 			if (isStaleContext(context)) {
 				continue;
 			}
@@ -343,28 +397,7 @@ export function createPageTranslationController(
 				continue;
 			}
 
-			const output: SegmentOutput =
-				context.format === 'text'
-					? { format: 'text', text: result.translatedText }
-					: { format: 'html', html: result.translatedText };
-
-			const outcome = mutationHandler.runOwnedDomOperation(() => {
-				// The operation flushes pending website mutations first, and that
-				// flush may detect an SPA navigation which invalidates this epoch
-				// and re-translates the page — so the result is re-validated
-				// immediately before the DOM write.
-				if (isStaleContext(context)) {
-					return undefined;
-				}
-
-				const current = registry.get(context.segmentId);
-
-				if (!current || current.generation !== context.segmentGeneration) {
-					return undefined;
-				}
-
-				return renderer.apply(current, output);
-			});
+			const outcome = applyTranslation(segment, result.translatedText);
 
 			if (outcome === undefined) {
 				continue;
@@ -713,6 +746,7 @@ export function createPageTranslationController(
 	}
 
 	function handleUrlChange(): void {
+		console.log('DEBUG handleUrlChange, state was', state);
 		const wasActive =
 			state === 'translating' || state === 'translated' || state === 'partially_translated';
 

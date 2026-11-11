@@ -25,6 +25,8 @@ describe('isLanguageCompatible', () => {
 		expect(isLanguageCompatible('123', 'en')).toBe(true);
 		expect(isLanguageCompatible('en', '123')).toBe(true);
 		expect(isLanguageCompatible('x-custom', 'en')).toBe(true);
+		expect(isLanguageCompatible('de-@@@', 'en')).toBe(true);
+		expect(isLanguageCompatible('de-@@@', 'de')).toBe(true);
 	});
 
 	it('does not detect languages: only subtag equality decides', () => {

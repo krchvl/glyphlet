@@ -202,11 +202,37 @@ describe('createMutationHandler', () => {
 		const inserted = root.ownerDocument.createElement('span');
 
 		handler.runOwnedDomOperation(() => {
+			// The real renderer sink reports the inserted node and its parent.
+			ownedTargets.add(inserted);
 			ownedTargets.add(target);
 			target.appendChild(inserted);
 		});
 
 		expect(batches).toHaveLength(0);
+	});
+
+	it('does not attribute a same-parent site insertion to the owned operation', () => {
+		const { handler, root, batches, ownedTargets } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p><div id="b"></div></div>',
+		);
+		handler.start();
+
+		const parent = root.querySelector('#b')!;
+		const own = root.ownerDocument.createElement('span');
+		const site = root.ownerDocument.createElement('section');
+
+		handler.runOwnedDomOperation(() => {
+			ownedTargets.add(own);
+			ownedTargets.add(parent);
+			parent.appendChild(own);
+
+			// A custom element lifecycle callback mutating the same parent
+			// synchronously during the operation.
+			parent.appendChild(site);
+		});
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.addedNodes).toEqual([site]);
 	});
 
 	it('classifies unexpected drained records as website changes instead of dropping them', () => {

@@ -32,7 +32,7 @@ export function createOutputCache(options: OutputCacheOptions = {}): OutputCache
 	const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
 	const maxTotalChars = options.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS;
 
-	const entries = new Map<string, OutputCacheEntry>();
+	const entries = new Map<string, { entry: OutputCacheEntry; cost: number }>();
 	let totalChars = 0;
 
 	function keyOf(key: OutputCacheKey): string {
@@ -41,29 +41,33 @@ export function createOutputCache(options: OutputCacheOptions = {}): OutputCache
 
 	function get(cacheKey: OutputCacheKey): OutputCacheEntry | undefined {
 		const cacheKeyString = keyOf(cacheKey);
-		const entry = entries.get(cacheKeyString);
+		const record = entries.get(cacheKeyString);
 
-		if (!entry) {
+		if (!record) {
 			return undefined;
 		}
 
 		entries.delete(cacheKeyString);
-		entries.set(cacheKeyString, entry);
+		entries.set(cacheKeyString, record);
 
-		return entry;
+		return record.entry;
 	}
 
 	function set(cacheKey: OutputCacheKey, entry: OutputCacheEntry): void {
 		const cacheKeyString = keyOf(cacheKey);
+		// The budget bounds the strings the cache actually holds: the stored key
+		// carries the source payload, so it counts against the limit together
+		// with the translation.
+		const cost = cacheKeyString.length + entry.translatedText.length;
 		const existing = entries.get(cacheKeyString);
 
 		if (existing) {
-			totalChars -= existing.translatedText.length;
+			totalChars -= existing.cost;
 			entries.delete(cacheKeyString);
 		}
 
-		entries.set(cacheKeyString, entry);
-		totalChars += entry.translatedText.length;
+		entries.set(cacheKeyString, { entry, cost });
+		totalChars += cost;
 		evictOverflow();
 	}
 
@@ -75,10 +79,10 @@ export function createOutputCache(options: OutputCacheOptions = {}): OutputCache
 				return;
 			}
 
-			const entry = entries.get(oldest);
+			const record = entries.get(oldest);
 
-			if (entry) {
-				totalChars -= entry.translatedText.length;
+			if (record) {
+				totalChars -= record.cost;
 			}
 
 			entries.delete(oldest);

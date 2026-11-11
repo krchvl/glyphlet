@@ -156,14 +156,14 @@ export function createTranslationScheduler(
 
 	function enforceQueueLimits(incoming: DispatchContext): void {
 		// A single segment larger than the whole character budget is still
-		// queued: the limit bounds accumulation, it must not permanently stall
-		// the only segment that cannot be split further.
-		const fitsCharBudget = incoming.text.length <= maxQueuedChars;
-
+		// queued: the limit bounds accumulation and must not permanently stall
+		// the only segment that cannot be split further. The character check
+		// then never becomes satisfiable, so the loop evicts every other queued
+		// entry and the oversized segment waits alone.
 		while (
 			queue.length > 0 &&
 			(queuedSubscriptionCount() + 1 > maxQueuedSegments ||
-				(fitsCharBudget && queuedChars() + incoming.text.length > maxQueuedChars))
+				queuedChars() + incoming.text.length > maxQueuedChars)
 		) {
 			const oldest = queue.shift();
 

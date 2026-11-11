@@ -627,6 +627,78 @@ describe('createPageTranslationController', () => {
 		expect(harness.root.querySelector('#page-root p:last-child')!.textContent).toBe('Traducido.');
 	});
 
+	it('keeps the navigation restart accounting separate from the settlement fan-out', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Repeat me.</p>
+	<p id="b">Repeat me.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const callsBefore = harness.sendTranslation.mock.calls.length;
+		expect(callsBefore).toBe(1);
+
+		// One task: website mutation plus URL change. The settlement fans out to
+		// two subscribers, and the first one's owned-operation flush detects the
+		// navigation, resets the counters and starts a new run.
+		const extra = harness.doc.createElement('p');
+		extra.textContent = 'New section.';
+		harness.root.appendChild(extra);
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-fanout');
+
+		await harness.releaseCurrent(() => 'Traducido.');
+
+		expect(harness.sendTranslation.mock.calls.length).toBeGreaterThan(callsBefore);
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('reuses cached results on a post-navigation restart without a stale write', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Repeat me.</p>
+	<p id="b">Filler.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The first segment settles and caches; the second fails the run into
+		// error. The mutation handler keeps running either way.
+		harness.sends[0]!.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		harness.sends[1]!.fail(
+			Object.assign(new Error('Model missing.'), { code: 'MODEL_NOT_FOUND', retryable: false }),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+
+		// One task: website mutation plus URL change, then a restart. The
+		// restore-first transition consumes the navigation, so the restart's
+		// cache hits are its own post-navigation applies: no stale pre-navigation
+		// result may surface, and only the uncached segment is re-requested.
+		const extra = harness.doc.createElement('p');
+		extra.textContent = 'New section.';
+		harness.root.appendChild(extra);
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-cache');
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(3);
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
 	it('reports unrestorable segments through the restoration report', async () => {
 		const harness = createHarness();
 

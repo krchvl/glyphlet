@@ -51,14 +51,25 @@ describe('createOutputCache', () => {
 	});
 
 	it('evicts entries beyond the total character budget', () => {
-		const cache = createOutputCache({ maxTotalChars: 10 });
+		const cache = createOutputCache({ maxTotalChars: 30 });
 
 		cache.set(key('a'), { translatedText: 'x'.repeat(6), routeModelIds: [] });
 		cache.set(key('b'), { translatedText: 'y'.repeat(6), routeModelIds: [] });
 
 		expect(cache.get(key('a'))).toBeUndefined();
 		expect(cache.get(key('b'))).toBeDefined();
-		expect(cache.totalChars()).toBe(6);
+		expect(cache.totalChars()).toBe(18);
+	});
+
+	it('counts the stored key payload against the character budget', () => {
+		const cache = createOutputCache({ maxTotalChars: 20 });
+
+		// The key carries the full source payload: a short translation of a long
+		// source exceeds the budget on its own and is not retained.
+		cache.set(key('Z'.repeat(30)), { translatedText: 'ok', routeModelIds: [] });
+
+		expect(cache.size()).toBe(0);
+		expect(cache.get(key('Z'.repeat(30)))).toBeUndefined();
 	});
 
 	it('replaces an existing entry without double counting', () => {
@@ -68,7 +79,7 @@ describe('createOutputCache', () => {
 		cache.set(key('a'), { translatedText: 'yy', routeModelIds: [] });
 
 		expect(cache.size()).toBe(1);
-		expect(cache.totalChars()).toBe(2);
+		expect(cache.totalChars()).toBe(14);
 		expect(cache.get(key('a'))?.translatedText).toBe('yy');
 	});
 

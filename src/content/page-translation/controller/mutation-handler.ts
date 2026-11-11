@@ -208,15 +208,11 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const ownedTargets = renderer.takeOwnedDomTargets();
 
 		for (const record of drained) {
-			const owned =
-				renderer.isExpectedRendererMutation(record) ||
-				ownedTargets.has(record.target) ||
-				nodesOf(record.addedNodes).some((node) => ownedTargets.has(node)) ||
-				nodesOf(record.removedNodes).some((node) => ownedTargets.has(node));
-
-			if (!owned) {
-				pending.push(record);
+			if (isOwnedRecord(record, ownedTargets)) {
+				continue;
 			}
+
+			pending.push(record);
 		}
 
 		if (pending.length > 0) {
@@ -224,6 +220,25 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		}
 
 		return result;
+	}
+
+	// A drained record belongs to the operation only when every node it touches
+	// was written by that operation. The operation reports the parents it
+	// restructures alongside their children, so a target check alone would also
+	// claim a sibling change that page code makes in the same task (a custom
+	// element lifecycle callback) and silently drop it.
+	function isOwnedRecord(record: MutationRecord, ownedTargets: ReadonlySet<Node>): boolean {
+		if (record.type === 'characterData') {
+			return renderer.isExpectedRendererMutation(record) || ownedTargets.has(record.target);
+		}
+
+		if (record.type === 'childList') {
+			const touched = [...nodesOf(record.addedNodes), ...nodesOf(record.removedNodes)];
+
+			return touched.length > 0 && touched.every((node) => ownedTargets.has(node));
+		}
+
+		return false;
 	}
 
 	return { start, stop, runOwnedDomOperation };
