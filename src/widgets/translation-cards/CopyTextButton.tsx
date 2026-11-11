@@ -33,7 +33,6 @@ export function CopyTextButton({ text, label }: CopyTextButtonProps) {
 			tone="light"
 			icon={copied ? <Check size={16} /> : <Copy size={16} />}
 			label={label}
-			tooltipPlacement="top"
 			onClick={handleCopy}
 		/>
 	);
