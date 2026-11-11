@@ -293,6 +293,8 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 | Model verification | Size and SHA-256 before installation |
 | Catalog trust | Bundled, versioned catalog |
 | Dictionary import | Strict schema validation and atomic commit |
+| MAIN-world history hook | One documented hook (`content-spa.ts`): wraps `pushState`/`replaceState`, dispatches a contentless DOM event; no data or control crosses MAIN→ISOLATED, page spoofing degrades UX only |
+| `translation.*` sender policy | `start`/`cancel` content scripts only; `restore` internal contexts only (background.md §3) |
 | Dynamic code execution | Prohibited |
 | External transmission of page text | Not part of MVP |
 

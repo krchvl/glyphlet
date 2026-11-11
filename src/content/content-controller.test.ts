@@ -248,9 +248,11 @@ describe('createContentController', () => {
 
 			await expect(
 				controller.send('translation.start', {
-					tabId: 1,
 					sourceLanguage: 'en',
 					targetLanguage: 'de',
+					segmentId: 'seg-1',
+					format: 'text',
+					generation: 0,
 					text: 'Hello',
 				}),
 			).resolves.toEqual({
@@ -279,9 +281,11 @@ describe('createContentController', () => {
 
 			await expect(
 				controller.send('translation.start', {
-					tabId: 1,
 					sourceLanguage: 'en',
 					targetLanguage: 'de',
+					segmentId: 'seg-1',
+					format: 'text',
+					generation: 0,
 					text: 'Hello',
 				}),
 			).rejects.toMatchObject({

@@ -50,13 +50,17 @@ export type TranslationRoute = {
 	modelIds: string[];
 };
 
+export const TRANSLATION_INPUT_FORMATS = ['text', 'html'] as const;
+
+export type TranslationInputFormat = (typeof TRANSLATION_INPUT_FORMATS)[number];
+
 export type TranslationStartPayload = {
-	tabId: number;
-	frameId?: number;
 	sourceLanguage: string;
 	targetLanguage: string;
+	segmentId: string;
+	format: TranslationInputFormat;
+	generation: number;
 	text: string;
-	route?: TranslationRoute;
 };
 
 export type TranslationResult = {

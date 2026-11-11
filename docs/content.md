@@ -61,7 +61,7 @@ The controller owns a delivery recovery layer (`transport.md` §6) and applies i
 
 Handler registration is the extension point: `createContentController({ registerHandlers })` receives a reference narrowed to `registerHandler` and `onEvent`. The narrowed type prevents initialization code from sending requests or destroying the controller during registration.
 
-Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script and must be answered by a content-side handler once page translation exists. No domain handlers are registered yet.
+Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script: the page translation runtime registers the handler during initialization (content-wiring.ts) and answers with the controller's restoration verdict.
 
 `onEvent()` is implemented at the transport level, but events only reach a content script when they are delivered to its tab and frame: `runtime.sendMessage` broadcasts do not deliver to content scripts (`transport.md` §1), so Background sends requests and events through tab/frame-addressed delivery (`tabs.sendMessage`, `transport.md` §9). Delivery reaches only content scripts that already exist in the addressed frame — `tabs.sendMessage` does not inject scripts, and frame coverage depends on the manifest and host permissions (`compatibility.md` §6.3).
 
@@ -74,9 +74,8 @@ Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script 
 
 ## 6. Deferred
 
-- Registration of domain handlers (`translation.restore`) together with the page translation components. Tab/frame-addressed Background → Content delivery exists (`transport.md` §9); registering the handler is part of the page translation work, not of the sender-policy decision (`background.md` §5), which gates the incoming `translation.start`/`translation.cancel` registration on the background side.
-- Sender metadata propagation and authorization for content-routed operations (`background.md` §3).
-- Content script lifecycle cleanup on navigation and document unload, including `pageshow` handling for restored pages.
+- Sender metadata propagation and authorization for content-routed operations (`background.md` §3): page translation currently runs in the top frame only, and no content-script request type requires per-sender authorization yet.
+- Orphaned content script handling: after an extension update or reinjection the old context loses its messaging port but its DOM observers keep running. The current runtime stops through `dispose()` on a real unload; surviving orphan incarnations are a separate compatibility concern (compatibility.md §11).
 
 ## 7. Page Translation Discovery and Segmentation
 
@@ -121,4 +120,31 @@ Key semantics, each aligned with `page-translation.md`:
 - **Verified dependencies**: DOMPurify 3.4.17 (sanitizer tests pin the hook behavior, attribute stripping, and the inert fragment), and the pinned Bergamot v0.6.0 build preserves the reference marker through HTML translation for links and nested formatting (engine integration test).
 
 These modules are unit-tested against jsdom with the same caveats as §7; live-browser verification is part of the first page-translation integration task (compatibility.md §11).
+
+## 9. Page Translation Controller
+
+The `src/content/page-translation/controller/` modules implement the page-level coordinator (page-translation.md §6–§9, §12–§13, issue #52). `content-wiring.ts` composes them with the ContentController and is wired from `src/entrypoints/content.ts`; nothing starts a translation automatically — the runtime stays `idle` until a caller invokes `translate()` (the trigger arrives with the user interface).
+
+| Module | Responsibility |
+|---|---|
+| `page-translation-controller.ts` | State machine (§13), stale-result validation (§12.1–12.2), restoration and re-translation transitions (§10.1), mutation-batch policies, SPA navigation (§9.7). |
+| `translation-scheduler.ts` | Sequential queue with priorities, duplicate merging with per-subscriber fan-out, subscription-precise cancellation, queue flush limits (§6). |
+| `mutation-handler.ts` | Observation mechanism (§9.1–9.6): batching, owned-operation attribution, URL-change signals. |
+| `output-cache.ts` | Bounded in-memory cache keyed by request inputs (§12.5). |
+| `language-compatibility.ts` | Primary-subtag compatibility between a segment's `lang` and the requested source language (§4). |
+
+Key semantics, each aligned with `page-translation.md`:
+
+- **States** (§13): `idle`, `detecting` (reserved for the deferred detector), `translating`, `translated`, `partially_translated`, `restoring`, `error`. The public state machine tracks execution only: `idle` means translation is inactive, not that the page is original — applied content and restoration conflicts are visible separately through the snapshot and survive `stop()`.
+- **Result acceptance** (§12.1–12.2): a result applies only when its acceptance epoch, document generation, registry segment generation, and language pair all match the submission state; the renderer independently verifies DOM-level freshness in `apply()`. The acceptance epoch is incremented before every destructive transition (restore, stop, dispose, SPA navigation), so a result of the previous epoch can never reach `renderer.apply`.
+- **Scheduling** (§6): one segment per `translation.start` with its own `requestId`; identical payloads merge into one request whose result fans out to all subscribed segments; cancelling one segment removes only its subscription, and the worker request is cancelled only when no subscriber remains; a cancelling operation cannot be joined. Queue limits count subscribed segments, and overflow drops the oldest entries as deferred.
+- **Segment outcomes** (§12, architecture.md §6.3): `applied`, `failed` (retryable), `skipped` (language-conflict, not retried), `deferred` (not dispatched: backpressure, queue halt, stop — retryable). `retry()` re-dispatches failed and deferred segments only, after re-validating them against the registry. Request-level failures (models, routes, transport) halt the queue into `error` while applied segments stay translated and restorable; segment-level renderer rejections never stop the run.
+- **Restoration** (§10.1): re-translation restores applied content first; restoration conflicts do not block, because conflicted regions become unmanaged page content and are discovered again like any other text. A repeat request for the fully translated pair is a no-op; a partially translated page retries only its unprocessed segments.
+- **Mutations** (§9): the handler coalesces records per node and flushes on the microtask boundary. Renderer-owned writes are attributed through the two renderer predicates and the renderer's owned-DOM-target sink and never trigger re-segmentation; website edits inside renderer-owned content remain restoration conflicts. Website text changes invalidate and re-segment their block; added clean regions are segmented without a full traversal (an added element is its own region, an added text node belongs to its block); regions intersecting renderer-owned content or existing segments are skipped conservatively; detached nodes drop their segments, and moved nodes are resolved by connectivity — pending segments re-validate, applied segments keep their transactions and answer to the renderer's own restoration checks.
+- **SPA navigation** (§9.7): the MAIN-world history hook (`src/entrypoints/content-spa.ts`) dispatches a contentless event after a successful `pushState`/`replaceState`; the controller also listens to `popstate`/`hashchange` and compares the URL at every mutation batch. A detected navigation invalidates the epoch, removes extension output, clears the registry, bumps the document generation and re-scans when a translation was active.
+- **Output cache** (§12.5): keyed by source/target language, format and the serialized payload (already canonical by the serializer contract); the resolved route is stored as metadata only. Size-limited by entries and total characters.
+- **Frames**: the MVP runs in the top frame — the content script is injected without `allFrames`, and `translation.restore` without an explicit `frameId` addresses frame 0 (protocol.md §6.1).
+- **Lifecycle**: `dispose()` runs on a real unload (`pagehide` with `persisted === false`); a back-forward cache suspension keeps the context alive (content.md §2).
+
+These modules are unit-tested against jsdom, and the content-background path is covered end-to-end through the memory bus with the production sender policy (controller `e2e.integration.test.ts`). Live-browser verification of the SPA hook mechanism passed in both browsers (2026-11-09): Chrome (headless, CDP-driven) proved the hook is installed in the MAIN world on a matched page, preserves `pushState`/`replaceState` return values, arguments and exceptions, and delivers the event into the content script's isolated world, which reads the current `location.href`; Firefox (temporary add-on via geckodriver) proved the same main-world hook mechanics. The remaining live-browser item is the full translation flow, which needs the user-facing trigger (popup).
 

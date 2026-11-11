@@ -1,0 +1,304 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+
+import { createTestDocument } from '../testing';
+import { createMutationHandler } from './mutation-handler';
+import type {
+	MutationBatch,
+	MutationObserverLike,
+	RendererMutationContract,
+} from './mutation-handler';
+
+const URL_CHANGE_EVENT = 'glyphlet:url-change';
+
+type Harness = {
+	handler: ReturnType<typeof createMutationHandler>;
+	doc: Document;
+	view: Window;
+	root: Element;
+	batches: MutationBatch[];
+	urlChanges: Array<{ previous: string; current: string }>;
+	managed: Set<Node>;
+	ownedTargets: Set<Node>;
+};
+
+function createHarness(bodyHtml: string): Harness {
+	const doc = createTestDocument(bodyHtml);
+	const view = doc.defaultView as unknown as Window;
+	const root = doc.querySelector('#mutation-root') as Element;
+	const batches: MutationBatch[] = [];
+	const urlChanges: Harness['urlChanges'] = [];
+	const managed = new Set<Node>();
+	const ownedTargets = new Set<Node>();
+
+	const contract: RendererMutationContract = {
+		isRendererManagedNode: (node) => managed.has(node),
+		// The stub mirrors the real contract shape: only a text update matching
+		// the renderer's tracked expectation counts as its own mutation.
+		isExpectedRendererMutation: (record) =>
+			record.type === 'characterData' && record.target.nodeValue === 'glyphlet-expected',
+		takeOwnedDomTargets: () => {
+			const targets = new Set(ownedTargets);
+			ownedTargets.clear();
+			return targets;
+		},
+	};
+
+	const handler = createMutationHandler({
+		root,
+		view,
+		MutationObserver: (view as unknown as { MutationObserver: MutationObserverLike })
+			.MutationObserver,
+		renderer: contract,
+		callbacks: {
+			onBatch: (batch) => batches.push(batch),
+			onUrlChange: (previous, current) => urlChanges.push({ previous, current }),
+		},
+		urlChangeEventName: URL_CHANGE_EVENT,
+	});
+
+	return { handler, doc, view, root, batches, urlChanges, managed, ownedTargets };
+}
+
+function flushMicrotasks(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe('createMutationHandler', () => {
+	it('reports external text changes on unmanaged nodes', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		root.querySelector('#a')!.firstChild!.nodeValue = 'Website edit';
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.changedTextNodes).toEqual([root.querySelector('#a')!.firstChild]);
+		expect(batches[0]!.addedNodes).toEqual([]);
+		expect(batches[0]!.removedNodes).toEqual([]);
+	});
+
+	it('coalesces repeated changes to the same node into one batch entry', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		const textNode = root.querySelector('#a')!.firstChild!;
+		textNode.nodeValue = 'First edit';
+		textNode.nodeValue = 'Second edit';
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.changedTextNodes).toEqual([textNode]);
+	});
+
+	it('does not report renderer-owned text updates', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		root.querySelector('#a')!.firstChild!.nodeValue = 'glyphlet-expected';
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(0);
+	});
+
+	it('does not report website edits inside renderer-managed nodes', async () => {
+		const { handler, root, batches, managed } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		const textNode = root.querySelector('#a')!.firstChild!;
+		managed.add(textNode);
+		textNode.nodeValue = 'Website edit of translated content';
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(0);
+	});
+
+	it('reports website-added nodes and skips renderer-owned additions', async () => {
+		const { handler, root, batches, managed } = createHarness(
+			'<div id="mutation-root"><div id="a"></div><div id="b"></div></div>',
+		);
+		handler.start();
+
+		const own = root.ownerDocument.createElement('span');
+		managed.add(own);
+		root.querySelector('#a')!.appendChild(own);
+
+		const website = root.ownerDocument.createElement('section');
+		root.querySelector('#b')!.appendChild(website);
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.addedNodes).toEqual([website]);
+	});
+
+	it('reports removed renderer-owned nodes so the consumer can reconcile them', async () => {
+		const { handler, root, batches, managed } = createHarness(
+			'<div id="mutation-root"><p id="a">Translated text</p></div>',
+		);
+		handler.start();
+
+		const applied = root.querySelector('#a')!.firstChild!;
+		managed.add(applied);
+		applied.remove();
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.removedNodes).toEqual([applied]);
+	});
+
+	it('reports moved nodes on both sides and leaves connectivity to the consumer', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><div id="a"><p id="moved">Text</p></div><div id="b"></div></div>',
+		);
+		handler.start();
+
+		const moved = root.querySelector('#moved')!;
+		root.querySelector('#b')!.appendChild(moved);
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.removedNodes).toContain(moved);
+		expect(batches[0]!.addedNodes).toContain(moved);
+		expect(moved.isConnected).toBe(true);
+	});
+
+	it('flushes pending website changes before an owned operation', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		root.querySelector('#a')!.firstChild!.nodeValue = 'Website edit';
+
+		handler.runOwnedDomOperation(() => undefined);
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.changedTextNodes).toHaveLength(1);
+	});
+
+	it('drains owned-operation records through the owned-target set', () => {
+		const { handler, root, batches, ownedTargets } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p><p id="b"></p></div>',
+		);
+		handler.start();
+
+		const target = root.querySelector('#b')!;
+		const inserted = root.ownerDocument.createElement('span');
+
+		handler.runOwnedDomOperation(() => {
+			// The real renderer sink reports the inserted node and its parent.
+			ownedTargets.add(inserted);
+			ownedTargets.add(target);
+			target.appendChild(inserted);
+		});
+
+		expect(batches).toHaveLength(0);
+	});
+
+	it('does not attribute a same-parent site insertion to the owned operation', () => {
+		const { handler, root, batches, ownedTargets } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p><div id="b"></div></div>',
+		);
+		handler.start();
+
+		const parent = root.querySelector('#b')!;
+		const own = root.ownerDocument.createElement('span');
+		const site = root.ownerDocument.createElement('section');
+
+		handler.runOwnedDomOperation(() => {
+			ownedTargets.add(own);
+			ownedTargets.add(parent);
+			parent.appendChild(own);
+
+			// A custom element lifecycle callback mutating the same parent
+			// synchronously during the operation.
+			parent.appendChild(site);
+		});
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.addedNodes).toEqual([site]);
+	});
+
+	it('classifies unexpected drained records as website changes instead of dropping them', () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		const textNode = root.querySelector('#a')!.firstChild!;
+
+		handler.runOwnedDomOperation(() => {
+			// Simulates a custom element lifecycle callback mutating an unmanaged
+			// node synchronously during a renderer operation.
+			textNode.nodeValue = 'Custom element edit';
+		});
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.changedTextNodes).toEqual([textNode]);
+	});
+
+	it('detects URL changes through the MAIN-world hook event and deduplicates one URL', () => {
+		const { handler, doc, urlChanges } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		doc.defaultView!.history.pushState({}, '', '/spa-page-1');
+		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+
+		expect(urlChanges).toHaveLength(1);
+		expect(urlChanges[0]!.current).toContain('/spa-page-1');
+
+		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		expect(urlChanges).toHaveLength(1);
+
+		doc.defaultView!.history.pushState({}, '', '/spa-page-2');
+		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		expect(urlChanges).toHaveLength(2);
+	});
+
+	it('does not detect URL changes for untracked event names', () => {
+		const { handler, doc, urlChanges } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+
+		doc.defaultView!.history.pushState({}, '', '/spa-page-3');
+		doc.dispatchEvent(new CustomEvent('other:url-change'));
+
+		expect(urlChanges).toHaveLength(0);
+	});
+
+	it('stops reporting and receiving events after stop()', async () => {
+		const { handler, root, batches, urlChanges, doc } = createHarness(
+			'<div id="mutation-root"><p id="a">Source text</p></div>',
+		);
+		handler.start();
+		handler.stop();
+
+		root.querySelector('#a')!.firstChild!.nodeValue = 'Website edit';
+		doc.defaultView!.history.pushState({}, '', '/after-stop');
+		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(0);
+		expect(urlChanges).toHaveLength(0);
+	});
+});

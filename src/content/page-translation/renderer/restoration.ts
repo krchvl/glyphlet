@@ -19,6 +19,7 @@ export type RestorationExecutor = {
 	restoreSegment: (segmentId: string) => SegmentRestorationReport;
 	restoreAll: (segmentIds: readonly string[]) => RestorationReport;
 	forgetSegment: (segmentId: string) => void;
+	hasConflicts: () => boolean;
 };
 
 export function createRestorationExecutor(
@@ -76,5 +77,9 @@ export function createRestorationExecutor(
 		conflictedSegments.delete(segmentId);
 	}
 
-	return { restoreSegment, restoreAll, forgetSegment };
+	function hasConflicts(): boolean {
+		return conflictedSegments.size > 0;
+	}
+
+	return { restoreSegment, restoreAll, forgetSegment, hasConflicts };
 }

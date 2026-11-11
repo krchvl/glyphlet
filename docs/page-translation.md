@@ -344,7 +344,7 @@ Transport message contracts are defined in `protocol.md`.
 
 The Content Script must not send arbitrary DOM objects through runtime messaging. Only the serialized segment string and necessary metadata are transmitted. DOM node references and the element-reference map remain inside the Content Script.
 
-The current `translation.start` contract does not yet expose a structured-HTML discriminator. The page-translation integration must add and validate that distinction before it forwards an HTML segment to the engine; it must not silently enable HTML processing for every text-translation request.
+The `translation.start` contract carries the explicit `format: "text" | "html"` discriminator (protocol.md §6.1): the background enables Bergamot HTML processing only for `html` segments and never interprets `text` segments as markup. The format travels through the typed request contract and is never inferred by inspecting whether a string happens to contain angle brackets.
 
 ## 6. Translation Scheduling and Batching
 
