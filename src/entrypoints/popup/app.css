@@ -1,4 +1,11 @@
+/* The popup window is sized to the document, and an unstretched body lets the
+ * viewport bleed in around the shell; pinning the document to the shell size
+ * keeps the window edge-to-edge with the popup content. */
+html,
 body {
+	width: var(--gl-popup-width);
+	height: var(--gl-popup-height);
+	overflow: hidden;
 	background: var(--gl-content-bg);
 }
 
