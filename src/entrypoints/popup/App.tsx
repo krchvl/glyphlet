@@ -1,27 +1,45 @@
 import { useState } from 'react';
-import reactLogo from '@/assets/react.svg';
-import './App.css';
+
+import { AUTO_DETECT_VALUE, LanguageBar } from '@/widgets/language-bar';
+import { PopupHeader } from '@/widgets/popup-header';
+import { TranslationCards } from '@/widgets/translation-cards';
+
+import { listDemoLanguageOptions } from './lib/languages';
+
+import './app.css';
+
+const languageOptions = listDemoLanguageOptions();
+
+const sourceOptions = [{ value: AUTO_DETECT_VALUE, label: 'Auto-detect' }, ...languageOptions];
 
 function App() {
-	const [count, setCount] = useState(0);
+	const [sourceLanguage, setSourceLanguage] = useState('ru');
+	const [targetLanguage, setTargetLanguage] = useState('en');
+
+	function handleSwap() {
+		setSourceLanguage(targetLanguage);
+		setTargetLanguage(sourceLanguage);
+	}
 
 	return (
-		<>
-			<div>
-				<a href="https://wxt.dev" target="_blank" rel="noreferrer"></a>
-				<a href="https://react.dev" target="_blank" rel="noreferrer">
-					<img src={reactLogo} className="logo react" alt="React logo" />
-				</a>
-			</div>
-			<h1>WXT + React</h1>
-			<div className="card">
-				<button onClick={() => setCount((count) => count + 1)}>count is {count}</button>
-				<p>
-					Edit <code>src/App.tsx</code> and save to test HMR
-				</p>
-			</div>
-			<p className="read-the-docs">Click on the WXT and React logos to learn more</p>
-		</>
+		<div className="popup">
+			<PopupHeader />
+
+			<LanguageBar
+				sourceValue={sourceLanguage}
+				targetValue={targetLanguage}
+				sourceOptions={sourceOptions}
+				targetOptions={languageOptions}
+				onSourceChange={setSourceLanguage}
+				onTargetChange={setTargetLanguage}
+				onSwap={handleSwap}
+			/>
+
+			<TranslationCards
+				sourceText="Добро пожаловать в Glyphlet!"
+				translatedText="Welcome to Glyphlet!"
+			/>
+		</div>
 	);
 }
 

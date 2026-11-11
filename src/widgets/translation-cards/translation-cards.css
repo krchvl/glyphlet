@@ -1,0 +1,27 @@
+.gl-translation-cards {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-4);
+}
+
+.gl-translation-cards__card {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: var(--gl-space-3);
+	min-height: 140px;
+}
+
+.gl-translation-cards__text {
+	flex: 1;
+	font-size: var(--gl-text-md);
+	line-height: var(--gl-leading-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.gl-translation-cards__footer {
+	display: flex;
+	justify-content: flex-end;
+}

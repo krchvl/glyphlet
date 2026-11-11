@@ -1,7 +1,12 @@
+import '@fontsource-variable/inter';
+
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App.tsx';
-import './style.css';
+
+import '@/shared/styles/tokens.css';
+import '@/shared/styles/base.css';
+
+import App from './App';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
 	<React.StrictMode>

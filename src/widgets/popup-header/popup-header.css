@@ -1,0 +1,28 @@
+.gl-popup-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-3) var(--gl-space-4);
+	background: var(--gl-header-bg);
+}
+
+.gl-popup-header__brand {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	min-width: 0;
+}
+
+.gl-popup-header__wordmark {
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+	color: var(--gl-header-text);
+	white-space: nowrap;
+}
+
+.gl-popup-header__actions {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-1);
+}

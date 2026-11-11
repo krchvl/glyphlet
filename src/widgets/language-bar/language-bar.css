@@ -1,0 +1,16 @@
+.gl-language-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	padding: var(--gl-space-2) var(--gl-space-4) var(--gl-space-3);
+	background: var(--gl-header-bg);
+}
+
+.gl-language-bar > .gl-select {
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-language-bar > .gl-icon-button {
+	flex-shrink: 0;
+}
