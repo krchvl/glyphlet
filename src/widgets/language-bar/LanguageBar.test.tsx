@@ -129,6 +129,26 @@ describe('LanguageBar', () => {
 		expect(onSwap).toHaveBeenCalledTimes(1);
 	});
 
+	it('disables the language already chosen on the opposite side', async () => {
+		const user = userEvent.setup();
+		const { onSourceChange, getSourceChip } = renderLanguageBar({
+			sourceOptions: [
+				{ value: 'ru', label: 'Russian' },
+				{ value: 'en', label: 'English' },
+			],
+		});
+
+		await user.click(getSourceChip());
+
+		const english = screen.getByRole('option', { name: 'English' });
+
+		expect(english).toHaveAttribute('aria-disabled', 'true');
+
+		await user.click(english);
+
+		expect(onSourceChange).not.toHaveBeenCalled();
+	});
+
 	it('plays the arrows-spread animation on swap', async () => {
 		const user = userEvent.setup();
 		const { getSwapButton } = renderLanguageBar();

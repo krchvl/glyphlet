@@ -48,6 +48,17 @@ export function LanguageBar({
 	const targetLabel = optionLabel(targetOptions, targetValue);
 	const side = pickerSide ?? lastPickerSide;
 
+	// The language already chosen on the opposite side is disabled so source and
+	// target can never hold the same language.
+	function pickerOptions(forSide: PickerSide): LanguageOption[] {
+		const oppositeValue = forSide === 'source' ? targetValue : sourceValue;
+
+		return (forSide === 'source' ? sourceOptions : targetOptions).map((option) => ({
+			...option,
+			disabled: option.disabled || option.value === oppositeValue,
+		}));
+	}
+
 	function togglePicker(side: PickerSide) {
 		// The picker can also be closed by Headless UI's own outside-click
 		// handling before this handler runs, so the latest side is read from a
@@ -120,7 +131,7 @@ export function LanguageBar({
 			<LanguagePicker
 				open={pickerSide !== null}
 				value={side === 'source' ? sourceValue : targetValue}
-				options={side === 'source' ? sourceOptions : targetOptions}
+				options={pickerOptions(side)}
 				onPick={(picked) => {
 					if (side === 'source') {
 						onSourceChange(picked);
