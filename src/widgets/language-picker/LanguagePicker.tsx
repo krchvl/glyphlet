@@ -1,13 +1,15 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import { getLanguageInfo } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
+import { cx } from '@/shared/ui';
 
 import './language-picker.css';
 
 export interface LanguagePickerProps {
+	open: boolean;
 	value: string;
 	options: LanguageOption[];
 	onPick: (value: string) => void;
@@ -18,6 +20,7 @@ export interface LanguagePickerProps {
 }
 
 export function LanguagePicker({
+	open,
 	value,
 	options,
 	onPick,
@@ -27,33 +30,45 @@ export function LanguagePicker({
 	noResultsLabel = 'No matches',
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
+	const searchRef = useRef<HTMLInputElement>(null);
 
 	const visibleOptions = options.filter((option) =>
 		option.label.toLowerCase().includes(query.trim().toLowerCase()),
 	);
 
-	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
-		setQuery(event.target.value);
-	}
-
 	useEffect(() => {
+		if (!open) {
+			return;
+		}
+
+		searchRef.current?.focus();
+
 		// Headless UI only scrolls on user navigation; opening the picker should
 		// reveal where the current selection sits in the list.
 		document
 			.querySelector('.gl-language-picker__option[data-selected]')
 			?.scrollIntoView({ block: 'center' });
-	}, []);
+	}, [open]);
+
+	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
+		setQuery(event.target.value);
+	}
+
+	function handleMachineClose() {
+		setQuery('');
+		onClose();
+	}
 
 	return (
 		<div
-			className="gl-language-picker"
+			className={cx('gl-language-picker', open && 'gl-language-picker--open')}
 			role="dialog"
 			aria-label={ariaLabel}
 			onClick={(event) => {
 				// Clicks on the overlay background (not on the panes) close the
 				// picker, mirroring how a dropdown closes on outside clicks.
 				if (event.target === event.currentTarget) {
-					onClose();
+					handleMachineClose();
 				}
 			}}
 		>
@@ -64,7 +79,7 @@ export function LanguagePicker({
 						onPick(nextValue);
 					}
 				}}
-				onClose={onClose}
+				onClose={handleMachineClose}
 				immediate
 			>
 				{({ activeOption }) => {
@@ -75,10 +90,10 @@ export function LanguagePicker({
 							<div className="gl-language-picker__list-pane">
 								<div className="gl-language-picker__search">
 									<ComboboxInput
+										ref={searchRef}
 										className="gl-language-picker__search-input"
 										placeholder={searchPlaceholder}
 										aria-label={searchPlaceholder}
-										autoFocus
 										displayValue={() => ''}
 										onChange={handleQueryChange}
 									/>

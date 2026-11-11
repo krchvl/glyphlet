@@ -19,6 +19,7 @@ function renderPicker(overrides = {}) {
 
 	render(
 		<LanguagePicker
+			open
 			value="en"
 			options={options}
 			onPick={onPick}

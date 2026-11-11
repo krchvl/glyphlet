@@ -34,6 +34,7 @@ export function LanguageBar({
 	onSwap,
 }: LanguageBarProps) {
 	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
+	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
 	const [swapCount, setSwapCount] = useState(0);
 	const pickerSideRef = useRef<PickerSide | null>(null);
 	const sourceChipRef = useRef<HTMLButtonElement>(null);
@@ -45,6 +46,7 @@ export function LanguageBar({
 
 	const sourceLabel = optionLabel(sourceOptions, sourceValue);
 	const targetLabel = optionLabel(targetOptions, targetValue);
+	const side = pickerSide ?? lastPickerSide;
 
 	function togglePicker(side: PickerSide) {
 		// The picker can also be closed by Headless UI's own outside-click
@@ -55,6 +57,7 @@ export function LanguageBar({
 			setPickerSide(null);
 		} else {
 			pickerSideRef.current = side;
+			setLastPickerSide(side);
 			setPickerSide(side);
 		}
 	}
@@ -114,31 +117,22 @@ export function LanguageBar({
 				onClick={() => togglePicker('target')}
 			/>
 
-			{pickerSide === 'source' && (
-				<LanguagePicker
-					value={sourceValue}
-					options={sourceOptions}
-					onPick={(picked) => {
+			<LanguagePicker
+				open={pickerSide !== null}
+				value={side === 'source' ? sourceValue : targetValue}
+				options={side === 'source' ? sourceOptions : targetOptions}
+				onPick={(picked) => {
+					if (side === 'source') {
 						onSourceChange(picked);
-						closePicker();
-					}}
-					onClose={closePicker}
-					ariaLabel="Choose source language"
-				/>
-			)}
-
-			{pickerSide === 'target' && (
-				<LanguagePicker
-					value={targetValue}
-					options={targetOptions}
-					onPick={(picked) => {
+					} else {
 						onTargetChange(picked);
-						closePicker();
-					}}
-					onClose={closePicker}
-					ariaLabel="Choose target language"
-				/>
-			)}
+					}
+
+					closePicker();
+				}}
+				onClose={closePicker}
+				ariaLabel={side === 'source' ? 'Choose source language' : 'Choose target language'}
+			/>
 		</div>
 	);
 }

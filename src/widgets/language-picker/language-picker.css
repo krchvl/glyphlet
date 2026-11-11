@@ -6,14 +6,25 @@
 	background: var(--gl-content-bg);
 	border-radius: var(--gl-radius-shell);
 	z-index: var(--gl-z-popover);
-	animation: gl-language-picker-in var(--gl-duration-base) var(--gl-ease);
+	opacity: 0;
+	visibility: hidden;
+	transform: translateY(24px);
+	pointer-events: none;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease),
+		visibility 0s linear var(--gl-duration-base);
 }
 
-@keyframes gl-language-picker-in {
-	from {
-		transform: translateY(24px);
-		opacity: 0;
-	}
+.gl-language-picker--open {
+	opacity: 1;
+	visibility: visible;
+	transform: translateY(0);
+	pointer-events: auto;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease),
+		visibility 0s;
 }
 
 .gl-language-picker__list-pane {

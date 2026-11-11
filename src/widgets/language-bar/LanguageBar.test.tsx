@@ -75,13 +75,20 @@ describe('LanguageBar', () => {
 		const user = userEvent.setup();
 		const { getSourceChip } = renderLanguageBar();
 
+		expect(document.querySelector('.gl-language-picker')).not.toHaveClass(
+			'gl-language-picker--open',
+		);
+
 		await user.click(getSourceChip());
 
 		expect(screen.getByRole('dialog', { name: 'Choose source language' })).toBeInTheDocument();
+		expect(document.querySelector('.gl-language-picker')).toHaveClass('gl-language-picker--open');
 
 		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), '{Escape}');
 
-		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		expect(document.querySelector('.gl-language-picker')).not.toHaveClass(
+			'gl-language-picker--open',
+		);
 	});
 
 	it('reports the source pick from the picker', async () => {
@@ -92,7 +99,9 @@ describe('LanguageBar', () => {
 		await user.click(screen.getByRole('option', { name: 'German' }));
 
 		expect(onSourceChange).toHaveBeenCalledWith('de');
-		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		expect(document.querySelector('.gl-language-picker')).not.toHaveClass(
+			'gl-language-picker--open',
+		);
 	});
 
 	it('reports the target pick from its own picker', async () => {
@@ -106,6 +115,9 @@ describe('LanguageBar', () => {
 		await user.click(screen.getByRole('option', { name: 'Spanish' }));
 
 		expect(onTargetChange).toHaveBeenCalledWith('es');
+		expect(document.querySelector('.gl-language-picker')).not.toHaveClass(
+			'gl-language-picker--open',
+		);
 	});
 
 	it('reports the swap on click', async () => {
