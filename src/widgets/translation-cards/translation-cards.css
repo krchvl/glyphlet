@@ -1,6 +1,7 @@
 .gl-translation-cards {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
+	flex: 1;
 	gap: var(--gl-space-3);
 	padding: var(--gl-space-4);
 }

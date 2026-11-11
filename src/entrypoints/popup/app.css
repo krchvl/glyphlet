@@ -3,6 +3,9 @@ body {
 }
 
 .popup {
+	display: flex;
+	flex-direction: column;
 	width: var(--gl-popup-width);
+	height: var(--gl-popup-height);
 	background: var(--gl-content-bg);
 }

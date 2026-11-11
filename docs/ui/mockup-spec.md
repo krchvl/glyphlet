@@ -24,6 +24,8 @@ The popup is composed of three regions:
 
 The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
 
+The popup window keeps a constant height: the selector menu renders as an overlay above the content and must never change the popup's dimensions.
+
 ### 2.1. Header
 
 Contains:
