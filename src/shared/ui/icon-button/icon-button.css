@@ -40,7 +40,6 @@
 
 .gl-icon-button--dark[data-active] {
 	color: var(--gl-accent-hover-on-dark);
-	background: var(--gl-header-icon-btn-active);
 }
 
 .gl-icon-button--light[data-active] {
