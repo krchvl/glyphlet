@@ -12,14 +12,16 @@
 		color var(--gl-duration-fast) var(--gl-ease);
 }
 
-.gl-icon-button--light:hover {
+.gl-icon-button--light:hover:not(:disabled),
+.gl-icon-button--light:focus-visible {
 	background: var(--gl-content-chip-bg);
-	color: var(--gl-content-text);
+	color: var(--gl-accent);
 }
 
-.gl-icon-button--dark:hover {
+.gl-icon-button--dark:hover:not(:disabled),
+.gl-icon-button--dark:focus-visible {
 	background: var(--gl-header-icon-btn-hover);
-	color: var(--gl-header-icon-hover);
+	color: var(--gl-accent-hover-on-dark);
 }
 
 .gl-icon-button:disabled {
