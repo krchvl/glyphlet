@@ -673,6 +673,7 @@ The following questions require additional investigation or implementation-level
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
 | Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
 | Q-11 | ~~Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links?~~ Resolved (2026-11-09) for the verified scenarios: the pinned v0.6.0 build keeps the `data-glyphlet-ref` marker exactly once with the source tag and nesting for a link and for nested formatting in HTML mode; ambiguous outputs are rejected by the renderer, and R-18 remains open for broader alignment cases. | `bergamot.md`, `page-translation.md` | High |
+| Q-12 | When and how does the popup gain System/Light/Dark theme switching? The shell ships (2026-11-11) with a fixed regional composition — dark header and language bar over a light content area — which cannot be produced by a single theme mapping; both palettes are already shipped as design tokens, so switching is a token-remapping and preferences decision expected with the settings page. | `mockup-spec.md` §6, `design-system.md` §3.3, §8 | Medium |
 
 An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
 

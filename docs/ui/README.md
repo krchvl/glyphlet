@@ -6,10 +6,11 @@ This directory describes the target interface and visual system for the extensio
 
 - [Design system](./design-system.md) — brand colors, theme tokens, typography, spacing, component rules, and motion.
 - [Popup specification](./mockup-spec.md) — popup layout, language selection, page-translation states, and related flows.
-- [Popup reference](./img/popup.svg) — light and dark popup mockups.
 
 ## Status
 
-The mockup is a design specification, not a screenshot of an implemented interface. At the time of this revision, `src/entrypoints/popup/App.tsx` still contains the WXT + React starter screen; the user-facing translation trigger has not been implemented. Keep the distinction between the target design and shipped functionality explicit.
+The specifications are design targets, not screenshots of an implemented interface. The static popup shell is implemented (issue #53, first step): the header, the language bar, and the demo content cards exist in `src/entrypoints/popup/` on the design-token layer in `src/shared/styles/` and the component layer in `src/shared/ui/`. The page-translation workflow (primary action, states, messaging) is not implemented yet. Keep the distinction between the target design and shipped functionality explicit.
 
-The visual identity in this specification follows the current assets in `src/assets/brand/`. If those assets change, update the design tokens and reference mockup together.
+There is no reference mockup image in the repository; the previous mockup was removed during the 2026-11 rebranding. The specifications are the authoritative visual references.
+
+The visual identity in this specification follows the current assets in `src/assets/brand/`. If those assets change, update the design tokens and this specification together.

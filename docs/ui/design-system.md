@@ -44,6 +44,8 @@ Use the approved assets:
 
 Do not redraw, recolor, stretch, or add effects to the brand mark. Use the matching static logo for idle states.
 
+The popup header composes the app-icon asset with the wordmark rendered as HTML text instead of using the brand lockup assets: the lockups carry an opaque canvas rectangle (white or deep navy) and cannot sit on a differently colored surface. Do not treat the HTML wordmark as a substitute for the lockups where a lockup's own canvas color matches the surface.
+
 ## 3. Color palette
 
 ### 3.1. Core tokens
@@ -85,6 +87,8 @@ Use semantic colors only when communicating the corresponding state. Do not use 
 - Accent subtle is for selected backgrounds and restrained highlights.
 - Avoid large accent-colored panels; keep the accent concentrated around actions and active states.
 - Borders should remain subtle and must not be the only indicator of selection or focus.
+
+Popup composition note (2026-11-11): the popup uses a fixed regional layout — a dark header and language bar (dark palette tokens) over a light content area (light palette tokens). Both palettes therefore ship as tokens regardless of theme switching; see `mockup-spec.md` §2.0 and §6.
 
 ## 4. Typography
 
@@ -182,6 +186,8 @@ Glyphlet supports:
 - Dark — forces the Dark tokens.
 
 System is the default. Both themes use the same component geometry, spacing, and hierarchy. Theme changes must not alter interaction behavior.
+
+The popup currently ships with the fixed regional composition recorded in `mockup-spec.md` §6 and does not switch themes yet; System/Light/Dark switching for the popup is deferred to the settings work.
 
 ## 9. Accessibility
 

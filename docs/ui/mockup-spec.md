@@ -4,27 +4,38 @@
 
 This document defines the target popup design. It is not a description of a fully implemented interface.
 
-At the time of this revision, `src/entrypoints/popup/App.tsx` still contains the WXT + React starter screen. The user-facing page-translation trigger is not implemented yet. The mockup below is the design target to implement; it must not be treated as evidence that the UI behavior already exists.
+The static popup shell is implemented (issue #53, first step): the header, the language bar with searchable selectors, and the content area with demo cards exist in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The user-facing page-translation workflow is not implemented yet: the primary Translate page / Restore original action, the translation states, and the messaging integration arrive with the next issue #53 step. The state table below remains the behavioral design target for that step; it must not be treated as evidence that the behavior already exists.
 
 The popup should let a user translate the current page with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
-
-Reference: [Light and Dark popup mockups](./img/popup.svg).
 
 ## 2. Popup information architecture
 
 The popup has one primary job: configure the language pair and start or restore page translation.
 
+Product decision (2026-11-11): the popup shell uses the following fixed structure, which replaces the earlier heading-plus-primary-action layout of this section. The primary page-translation action described in §2.4 is still required and will be added to this structure when the workflow is wired.
+
+### 2.0. Implemented shell structure
+
+The popup is composed of three regions:
+
+1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with pin and settings icon buttons on the right. The pin and settings actions are placeholders until their behavior is defined (settings: §5).
+2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
+3. **Content area** — a light region with two side-by-side cards showing the source text and the translated text, each with a copy action in its lower corner. In the static shell the cards hold demo content; with the workflow wired, they present the page-translation status per §3.
+
+The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
+
 ### 2.1. Header
 
 Contains:
 - Glyphlet app icon and wordmark.
+- Pin button (behavior not defined yet).
 - Settings button.
 
-Use the current theme-specific brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
+Use the current dark brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
 
 ### 2.2. Page-translation heading
 
-Use a short heading such as **Translate this page** and a concise supporting line. The current tab is the translation target; avoid exposing technical context or model information.
+Superseded by the §2.0 structure decision (2026-11-11): the popup has no page-translation heading; the language bar and content area carry the meaning. Revisit this only if the workflow step needs a heading again.
 
 ### 2.3. Language pair
 
@@ -42,7 +53,7 @@ Requirements:
 
 ### 2.4. Primary action
 
-The main button acts on the current page:
+Not part of the static shell yet; required for the workflow step. The main button acts on the current page:
 - Original page — **Translate page**.
 - Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
 - Translated page — **Restore original**.
@@ -116,6 +127,8 @@ Do not move model installation, model deletion, WASM diagnostics, or technical d
 
 Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
 
+Decision (2026-11-11): the popup shell ships with the fixed regional composition described in §2.0 — a dark header and language bar over a light content area — and does not switch themes yet. Both palettes are defined as design tokens, so reintroducing System/Light/Dark switching is a token remapping rather than a component refactor; it is tracked as an open question (`docs/technical-risks.md` §5) and is expected to land together with the settings page.
+
 See `design-system.md` for exact color and component tokens.
 
 ## 7. Interaction and privacy constraints
@@ -129,4 +142,4 @@ See `design-system.md` for exact color and component tokens.
 
 ## 8. Mockup interpretation
 
-`img/popup.svg` shows the same Ready state in Light and Dark themes. It is a visual reference for hierarchy, spacing, and color usage, not a pixel-perfect implementation contract. The state table above defines behavior. If implementation constraints require a visual adjustment, update the mockup and specification together.
+There is no reference mockup image in the repository; the previous mockup file was removed during the 2026-11 rebranding. This specification and `design-system.md` are the authoritative visual references. If implementation constraints require a visual adjustment, update the specification and the design system together.
