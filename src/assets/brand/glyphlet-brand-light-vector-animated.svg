@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="164" viewBox="0 0 480 164" role="img" aria-labelledby="title desc">
+  <title id="title">Glyphlet seamless globe cycle — light brand logo</title>
+  <desc id="desc">A seamless translation cycle: the arrow forms a globe, the globe follows the G-shaped orbital path, moves forward to reveal rotating continents, and returns to reform the arrow.</desc>
+  <defs>
+      
+      <radialGradient id="ocean-shade" cx="-28%" cy="-34%" r="132%">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".95"/>
+        <stop offset=".48" stop-color="#FFFFFF" stop-opacity="1"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity=".82"/>
+      </radialGradient>
+      <radialGradient id="globe-gloss" cx="-25%" cy="-35%" r="130%">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".70"/>
+        <stop offset=".58" stop-color="#FFFFFF" stop-opacity=".12"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+      </radialGradient>
+      <clipPath id="globe-clip"><circle cx="0" cy="0" r="25"/></clipPath>
+    </defs>
+  <style><![CDATA[
+  .arrow-shell, .orbit-guide, .orbit-globe, .focus-globe { will-change: transform, opacity; }
+  @media (prefers-reduced-motion: reduce) {
+    .arrow-shell { opacity: 1 !important; }
+    .arrow-scale { transform: none !important; }
+    .orbit-guide, .orbit-globe, .focus-globe { display: none !important; }
+  }
+]]></style>
+  <rect width="480" height="164" fill="#F4F5FB"/>
+  <g transform="translate(-12.32 -28)">
+      <path d="M 139 71 H 96 C 72 71 52 91 52 116 V 125 C 52 147 70 164 92 164 H 125 Q 127 164 127 162 V 146 Q 127 142 123 142 H 97 C 85 142 77 130 77 116 C 77 103 87 93 99 93 H 125 Q 127 93 129 90 L 140 77 Q 143 73 139 71 Z" fill="#4D4CEB"/>
+      <path class="orbit-guide" d="M 157 119 C 157 139 140 152 119 152 C 90 152 65 138 63 119 C 61 96 84 82 114 82 C 139 82 157 97 157 119" fill="none" stroke="#A3A5FF" stroke-width="1.1" stroke-dasharray="1.2 4.2" stroke-linecap="round" opacity="0">
+        <animate attributeName="opacity" values="0;0;.34;.34;0;0" keyTimes="0;.09;.15;.37;.43;1" dur="8s" repeatCount="indefinite"/>
+      </path>
+      <g class="arrow-shell">
+        <g transform="translate(157 119)">
+          <g class="arrow-scale">
+            <g transform="translate(-157 -119)"><path d="M 120 105 L 165 105 C 168.333 105 171 106.667 173 110 L 175 113 C 177 115.667 177 119.333 175 124 L 153 153 L 147 163 C 144.475 166.78 136.844 143.81 141.543 137.408 L 149.137 126.985 L 144 127 L 117 127 L 108 127 C 105.333 127 104.667 125.333 106 122 L 117 107 C 117.667 105.667 118.667 105 120 105 Z" fill="#4D4CEB"/></g>
+            <animateTransform attributeName="transform" type="scale" values="1;1;.13;.13;1;1" keyTimes="0;.07;.14;.86;.93;1" dur="8s" repeatCount="indefinite"/>
+          </g>
+        </g>
+        <animate attributeName="opacity" values="1;1;0;0;1;1" keyTimes="0;.07;.14;.86;.93;1" dur="8s" repeatCount="indefinite"/>
+      </g>
+      <!-- Small globe makes one lap around the inner contour of the G. -->
+      <g class="orbit-globe" opacity="0">
+        <animateMotion dur="8s" repeatCount="indefinite" path="M 157 119 C 157 139 140 152 119 152 C 90 152 65 138 63 119 C 61 96 84 82 114 82 C 139 82 157 97 157 119" keyPoints="0;0;1;1" keyTimes="0;.12;.40;1" calcMode="spline" keySplines="0 0 .22 1;.22 0 .78 1;.22 0 .78 1"/>
+        <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;.10;.15;.37;.43;1" dur="8s" repeatCount="indefinite"/>
+        <g>
+          <animateTransform attributeName="transform" type="scale" values=".10;.10;.58;.58;.10" keyTimes="0;.10;.17;.37;.43" dur="8s" repeatCount="indefinite"/>
+          <g>
+            <animateTransform attributeName="transform" type="rotate" values="0;0;720;720" keyTimes="0;.12;.40;1" dur="8s" repeatCount="indefinite"/>
+            <g class="brand-orbit-small-art">
+      <circle cx="0" cy="0" r="25" fill="url(#ocean-shade)" stroke="#4D4CEB" stroke-width="1.15"/>
+      <g clip-path="url(#globe-clip)">
+        <g class="brand-orbit-small-world">
+          <g transform="translate(-52 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <g transform="translate(0 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <g transform="translate(52 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <animateTransform attributeName="transform" type="translate" values="0 0;0 0;-52 0;-52 0;0 0" keyTimes="0;.12;.40;.43;1" dur="8s" repeatCount="indefinite"/>
+        </g>
+        <path d="M -25 0 C -14 -4.5 14 -4.5 25 0 C 14 4.5 -14 4.5 -25 0" fill="none" stroke="#4D4CEB" stroke-width=".75" opacity=".38"/>
+        <ellipse cx="0" cy="0" rx="9.2" ry="24.6" fill="none" stroke="#4D4CEB" stroke-width=".72" opacity=".34"/>
+        <ellipse cx="0" cy="0" rx="18.1" ry="24.6" fill="none" stroke="#4D4CEB" stroke-width=".55" opacity=".18"/>
+        <circle cx="0" cy="0" r="25" fill="url(#globe-gloss)"/>
+      </g>
+      <circle cx="0" cy="0" r="25" fill="none" stroke="#4D4CEB" stroke-width="1.15"/>
+    </g>
+          </g>
+        </g>
+      </g>
+      <!-- The same globe leaves the orbit, comes forward, completes a full turn, then returns to the arrow head. -->
+      <g class="focus-globe" opacity="0">
+        <animateMotion dur="8s" repeatCount="indefinite" path="M 157 119 C 145 118 131 117 116 117" keyPoints="0;0;1;1;0;0" keyTimes="0;.40;.49;.76;.88;1" calcMode="spline" keySplines=".18 0 .78 1;.18 0 .78 1;.2 .0 .8 1;.2 .0 .8 1;.18 0 .78 1"/>
+        <animate attributeName="opacity" values="0;0;1;1;1;0;0" keyTimes="0;.39;.48;.76;.80;.90;1" dur="8s" repeatCount="indefinite"/>
+        <g>
+          <animateTransform attributeName="transform" type="scale" values=".58;.58;1;1;1;.58;.58" keyTimes="0;.40;.49;.76;.80;.90;1" dur="8s" repeatCount="indefinite"/>
+          <g>
+            <g class="brand-orbit-focus-art">
+      <circle cx="0" cy="0" r="25" fill="url(#ocean-shade)" stroke="#4D4CEB" stroke-width="1.15"/>
+      <g clip-path="url(#globe-clip)">
+        <g class="brand-orbit-focus-world">
+          <g transform="translate(-52 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <g transform="translate(0 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <g transform="translate(52 0)">
+  <g class="continent-set" fill="#4D4CEB" stroke="#4D4CEB" stroke-width=".38" stroke-linejoin="round">
+    <!-- North America -->
+    <path d="M -23 -14 C -20 -17 -15 -17 -12 -15 L -9 -12 L -8 -9 L -11 -6 L -12 -2 L -15 -1 L -16 3 L -19 2 L -20 -2 L -22 -5 L -23 -9 Z"/>
+    <!-- Central America -->
+    <path d="M -15 1 C -12 1 -10 3 -9 5 L -10 7 L -13 5 Z"/>
+    <!-- South America -->
+    <path d="M -12 6 C -9 6 -8 9 -9 12 L -11 17 L -14 20 L -16 15 L -16 10 Z"/>
+    <!-- Europe -->
+    <path d="M -7 -13 C -4 -16 1 -16 4 -14 L 6 -11 L 3 -9 L 0 -9 L -2 -6 L -6 -7 L -8 -10 Z"/>
+    <!-- Africa -->
+    <path d="M -6 -5 C -2 -5 2 -3 4 0 L 4 5 L 2 10 L -1 16 L -4 13 L -6 7 L -8 2 Z"/>
+    <!-- Asia -->
+    <path d="M 5 -13 C 9 -16 15 -15 19 -12 L 23 -9 L 22 -5 L 18 -4 L 16 -1 L 12 -2 L 10 1 L 6 -1 L 3 -5 L 5 -8 Z"/>
+    <!-- India and South-East Asia -->
+    <path d="M 8 0 L 12 1 L 14 5 L 12 8 L 10 5 Z"/>
+    <path d="M 16 2 L 19 3 L 21 6 L 19 7 L 17 5 Z"/>
+    <!-- Australia -->
+    <path d="M 15 11 C 18 8 22 9 23 12 L 21 16 L 17 17 L 14 14 Z"/>
+  </g>
+</g>
+          <animateTransform attributeName="transform" type="translate" values="0 0;0 0;-52 0;-52 0;0 0" keyTimes="0;.48;.70;.90;1" dur="8s" repeatCount="indefinite"/>
+        </g>
+        <path d="M -25 0 C -14 -4.5 14 -4.5 25 0 C 14 4.5 -14 4.5 -25 0" fill="none" stroke="#4D4CEB" stroke-width=".75" opacity=".38"/>
+        <ellipse cx="0" cy="0" rx="9.2" ry="24.6" fill="none" stroke="#4D4CEB" stroke-width=".72" opacity=".34"/>
+        <ellipse cx="0" cy="0" rx="18.1" ry="24.6" fill="none" stroke="#4D4CEB" stroke-width=".55" opacity=".18"/>
+        <circle cx="0" cy="0" r="25" fill="url(#globe-gloss)"/>
+      </g>
+      <circle cx="0" cy="0" r="25" fill="none" stroke="#4D4CEB" stroke-width="1.15"/>
+    </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  <g fill="#151624" aria-label="Glyphlet" transform="translate(190.68 7.5) scale(1.12 1) translate(-186 0)">
+    <path d="M206.587890625 98.703125C217.603515625 98.703125 225.66015625 91.173828125 225.66015625 80.5390625V75.265625H207.876953125V81.388671875H218.013671875C217.955078125 87.5703125 213.208984375 91.759765625 206.763671875 91.759765625C198.912109375 91.759765625 193.90234375 85.63671875 193.90234375 76.203125C193.90234375 66.740234375 198.8828125 60.587890625 206.705078125 60.587890625C212.30078125 60.587890625 216.40234375 63.8984375 217.486328125 68.8203125H225.3671875C224.107421875 59.796875 216.255859375 53.64453125 206.5 53.64453125C194.78125 53.64453125 186.109375 62.4921875 186.109375 76.203125C186.109375 89.5625 194.48828125 98.703125 206.587890625 98.703125Z"/> <path d="M238.347265625 54.34765625H230.964453125V98.0H238.347265625Z"/> <path d="M245.11640625 110.24609375H249.950390625C254.4328125 110.24609375 257.4796875 107.931640625 259.325390625 103.09765625L273.153515625 67.0625H265.419140625L259.76484375 83.17578125C258.973828125 85.4609375 258.24140625 87.74609375 257.53828125 90.03125C256.83515625 87.74609375 256.0734375 85.4609375 255.31171875 83.17578125L249.628125 67.0625H241.805859375L253.7296875 97.82421875L252.587109375 100.8125C251.708203125 103.244140625 250.770703125 104.240234375 248.778515625 104.240234375H245.11640625Z"/> <path d="M276.612109375 110.24609375H283.994921875V93.341796875H284.0828125C286.01640625 96.857421875 289.268359375 98.615234375 293.311328125 98.615234375C301.397265625 98.615234375 306.7 92.140625 306.7 82.501953125C306.7 72.98046875 301.309375 66.447265625 293.340625 66.447265625C289.326953125 66.447265625 285.89921875 68.087890625 283.965625 71.369140625H283.877734375V67.0625H276.612109375ZM291.5828125 92.43359375C286.748828125 92.43359375 283.584765625 88.537109375 283.584765625 82.501953125C283.584765625 76.49609375 286.748828125 72.5703125 291.5828125 72.5703125C296.153125 72.5703125 299.229296875 76.115234375 299.229296875 82.501953125C299.229296875 88.91796875 296.153125 92.43359375 291.5828125 92.43359375Z"/> <path d="M318.85976562499997 80.509765625C318.85976562499997 75.236328125 321.76015624999997 72.921875 325.62734374999997 72.921875C329.58242187499997 72.921875 331.86757812499997 75.294921875 331.86757812499997 79.8359375V98.0H339.27968749999997V78.6640625C339.27968749999997 70.724609375 334.70937499999997 66.447265625 328.23476562499997 66.447265625C324.07460937499997 66.447265625 320.96914062499997 68.234375 318.85976562499997 71.603515625V54.34765625H311.47695312499997V98.0H318.85976562499997Z"/> <path d="M352.87499999999994 54.34765625H345.49218749999994V98.0H352.87499999999994Z"/> <path d="M372.7398437499999 98.703125C379.9761718749999 98.703125 385.7183593749999 94.513671875 386.8902343749999 88.44921875H379.9761718749999C379.1265624999999 91.0859375 376.6363281249999 92.873046875 372.9156249999999 92.873046875C367.9351562499999 92.873046875 365.0640624999999 89.50390625 364.8882812499999 84.46484375H387.2710937499999V82.443359375C387.2710937499999 72.951171875 381.3531249999999 66.359375 372.4468749999999 66.359375C363.7749999999999 66.359375 357.6519531249999 73.15625 357.6519531249999 82.560546875C357.6519531249999 91.935546875 363.4527343749999 98.703125 372.7398437499999 98.703125ZM364.9468749999999 79.3671875C365.4449218749999 74.943359375 368.2867187499999 72.21875 372.5640624999999 72.21875C376.8414062499999 72.21875 379.7124999999999 74.943359375 380.1812499999999 79.3671875Z"/> <path d="M408.2492187499999 67.0625H401.9503906249999V58.625H394.5382812499999V67.0625H389.1476562499999V73.009765625H394.5382812499999V90.20703125C394.5382812499999 95.509765625 397.4972656249999 98.0 403.7960937499999 98.0H408.2492187499999V92.052734375H405.0851562499999C402.6828124999999 92.052734375 401.9503906249999 91.3203125 401.9503906249999 89.123046875V73.009765625H408.2492187499999Z"/>
+  </g>
+</svg>

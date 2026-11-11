@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="233" height="223" viewBox="0 0 233 223" role="img" aria-labelledby="title">
+  <title id="title">Glyphlet app icon — dark theme</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#191B2B"/>
+      <stop offset="0.52" stop-color="#141726"/>
+      <stop offset="1" stop-color="#101321"/>
+    </linearGradient>
+    <radialGradient id="blue-highlight" cx="92%" cy="87%" r="83%">
+      <stop offset="0" stop-color="#3F5CF4" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#3F5CF4" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="rounded-square">
+      <rect x="0" y="0" width="233" height="223" rx="49.5"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#rounded-square)">
+    <rect width="233" height="223" rx="49.5" fill="url(#background)"/>
+    <rect width="233" height="223" rx="49.5" fill="url(#blue-highlight)"/>
+    <g fill="#FFFFFF">
+      <path d="M 139 71 H 96 C 72 71 52 91 52 116 V 125 C 52 147 70 164 92 164 H 125 Q 127 164 127 162 V 146 Q 127 142 123 142 H 97 C 85 142 77 130 77 116 C 77 103 87 93 99 93 H 125 Q 127 93 129 90 L 140 77 Q 143 73 139 71 Z"/>
+      <path d="M 120 105 L 165 105 C 168.333 105 171 106.667 173 110 L 175 113 C 177 115.667 177 119.333 175 124 L 153 153 L 147 163 C 144.475 166.78 136.844 143.81 141.543 137.408 L 149.137 126.985 L 144 127 L 117 127 L 108 127 C 105.333 127 104.667 125.333 106 122 L 117 107 C 117.667 105.667 118.667 105 120 105 Z"/>
+    </g>
+  </g>
+</svg>
