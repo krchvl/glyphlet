@@ -43,6 +43,13 @@
 	right: var(--gl-space-4);
 }
 
+/* The secondary hover background matches the info pane surface, so the hover
+ * state is carried by the accent border and icon instead. */
+.gl-language-picker__close:hover:not(:disabled) {
+	border-color: var(--gl-accent);
+	color: var(--gl-accent);
+}
+
 .gl-language-picker__search {
 	padding-right: var(--gl-space-4);
 }
