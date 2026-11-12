@@ -1,12 +1,17 @@
 /* The popup window is sized to the document, and an unstretched body lets the
  * viewport bleed in around the shell; pinning the document to the shell size
- * keeps the window edge-to-edge with the popup content. */
+ * keeps the window edge-to-edge with the popup content.
+ *
+ * The shell has a rounded mask, which exposes four corner wedges of the
+ * canvas. Chrome paints that canvas opaque white, so the wedges are painted
+ * with the colors they sit against — dark under the header at the top, light
+ * under the content at the bottom — instead of showing white corners. */
 html,
 body {
 	width: var(--gl-popup-width);
 	height: var(--gl-popup-height);
 	overflow: hidden;
-	background: var(--gl-content-bg);
+	background: linear-gradient(to bottom, var(--gl-header-bg) 0 50%, var(--gl-content-bg) 50% 100%);
 }
 
 .popup {
@@ -16,4 +21,6 @@ body {
 	width: var(--gl-popup-width);
 	height: var(--gl-popup-height);
 	background: var(--gl-content-bg);
+	border-radius: var(--gl-radius-shell);
+	overflow: hidden;
 }
