@@ -22,6 +22,7 @@
 	width: 100%;
 	height: var(--gl-control-height);
 	padding: 0 var(--gl-space-3);
+	user-select: none;
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-header-chip-bg);
 	border: 1px solid var(--gl-header-chip-border);

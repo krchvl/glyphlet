@@ -6,6 +6,7 @@
 	background: var(--gl-content-bg);
 	border-radius: var(--gl-radius-shell);
 	z-index: var(--gl-z-popover);
+	user-select: none;
 	opacity: 0;
 	visibility: hidden;
 	/* A scale instead of a slide: any positional offset would uncover the
@@ -50,6 +51,7 @@
 .gl-language-picker__search-input {
 	width: 100%;
 	height: 32px;
+	user-select: text;
 	padding: 0 var(--gl-space-3);
 	background: var(--gl-content-chip-bg);
 	border: 1px solid var(--gl-content-chip-border);
