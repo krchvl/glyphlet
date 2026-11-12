@@ -45,6 +45,33 @@ textarea {
 	box-shadow: var(--gl-focus-ring);
 }
 
+::-webkit-scrollbar {
+	width: var(--gl-scrollbar-size);
+	height: var(--gl-scrollbar-size);
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--gl-scrollbar-thumb);
+	border-radius: var(--gl-radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--gl-scrollbar-thumb-hover);
+}
+
+/* Firefox has no ::-webkit-scrollbar; its colored scrollbars must be requested
+ * separately — and only there: in Chrome, scrollbar-color switches the element
+ * back to the thin native scrollbar and disables the webkit styling. */
+@supports not selector(::-webkit-scrollbar) {
+	:root {
+		scrollbar-color: var(--gl-scrollbar-thumb) transparent;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
