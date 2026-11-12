@@ -60,6 +60,13 @@
 	display: inline-flex;
 }
 
+/* The arrows travel past the 24-unit viewBox when they spread; without this
+ * the svg clips their tips mid-animation. CSS units inside the svg scale with
+ * the viewBox (16px render of a 24-unit box), hence 8 units ≈ 5px visually. */
+.gl-swap-icon svg {
+	overflow: visible;
+}
+
 .gl-swap-icon--animate svg path:nth-child(-n + 2) {
 	animation: gl-swap-arrows-out-top var(--gl-duration-slow) var(--gl-ease);
 }
@@ -75,7 +82,7 @@
 	}
 
 	45% {
-		transform: translateX(6px);
+		transform: translateX(8px);
 	}
 }
 
@@ -86,6 +93,6 @@
 	}
 
 	45% {
-		transform: translateX(-6px);
+		transform: translateX(-8px);
 	}
 }
