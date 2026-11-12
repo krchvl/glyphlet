@@ -12,6 +12,7 @@
 	align-items: center;
 	gap: var(--gl-space-2);
 	min-width: 0;
+	user-select: none;
 }
 
 .gl-popup-header__wordmark {
