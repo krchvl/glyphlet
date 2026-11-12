@@ -5,7 +5,7 @@ import type { ChangeEvent } from 'react';
 
 import { getLanguageInfo } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
-import { Button, cx } from '@/shared/ui';
+import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
 
@@ -73,14 +73,13 @@ export function LanguagePicker({
 				}
 			}}
 		>
-			<Button
-				variant="secondary"
-				aria-label="Close"
+			<IconButton
+				tone="light"
+				icon={<X size={18} />}
+				label="Close"
 				onClick={onClose}
 				className="gl-language-picker__close"
-			>
-				<X size={18} aria-hidden="true" />
-			</Button>
+			/>
 
 			<Combobox
 				value={value}

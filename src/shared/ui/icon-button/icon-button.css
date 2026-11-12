@@ -18,7 +18,7 @@
 
 .gl-icon-button--light:hover:not(:disabled),
 .gl-icon-button--light:focus-visible {
-	background: var(--gl-content-chip-bg);
+	background: var(--gl-content-chip-bg-hover);
 	color: var(--gl-accent);
 }
 
