@@ -37,6 +37,12 @@
 	padding: var(--gl-space-4) 0 0 var(--gl-space-4);
 }
 
+.gl-language-picker__close {
+	position: absolute;
+	top: var(--gl-space-4);
+	right: var(--gl-space-4);
+}
+
 .gl-language-picker__search {
 	padding-right: var(--gl-space-4);
 }

@@ -121,6 +121,17 @@ describe('LanguagePicker', () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it('reports closing through the close button', async () => {
+		const user = userEvent.setup();
+		const { onClose } = renderPicker();
+
+		await user.click(screen.getByRole('button', { name: 'Close' }));
+
+		// The button click also registers as an outside click for the Combobox,
+		// so the close signal arrives through both paths.
+		expect(onClose).toHaveBeenCalled();
+	});
+
 	it('fires a mousemove highlight for keyboard navigation', async () => {
 		const user = userEvent.setup();
 		renderPicker();

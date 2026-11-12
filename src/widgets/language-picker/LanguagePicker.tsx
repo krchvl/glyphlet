@@ -1,10 +1,11 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
-import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import { getLanguageInfo } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
-import { cx } from '@/shared/ui';
+import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
 
@@ -72,6 +73,14 @@ export function LanguagePicker({
 				}
 			}}
 		>
+			<IconButton
+				tone="light"
+				icon={<X size={18} />}
+				label="Close"
+				onClick={onClose}
+				className="gl-language-picker__close"
+			/>
+
 			<Combobox
 				value={value}
 				onChange={(nextValue) => {
