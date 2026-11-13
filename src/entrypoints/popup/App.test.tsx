@@ -98,6 +98,10 @@ describe('App text translation', () => {
 		const { backend } = createBackend();
 
 		render(<App backend={backend} />);
+
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(screen.queryByLabelText('Text to translate')).not.toBeInTheDocument();
+
 		await flushEffects();
 
 		expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();

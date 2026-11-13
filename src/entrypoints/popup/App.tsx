@@ -1,5 +1,6 @@
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
+import { BrandMark } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
 import { PopupHeader } from '@/widgets/popup-header';
 import { TranslationCards } from '@/widgets/translation-cards';
@@ -17,11 +18,21 @@ export interface AppProps {
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 
+	if (!session.hydrated) {
+		return (
+			<div className="popup">
+				<div className="popup__loading" role="status" aria-busy="true">
+					<BrandMark variant="light" size={56} animated />
+				</div>
+			</div>
+		);
+	}
+
 	return (
 		<div className="popup">
 			<PopupHeader />
 
-			{session.hydrated && <PopupBody session={session} backend={backend} />}
+			<PopupBody session={session} backend={backend} />
 		</div>
 	);
 }

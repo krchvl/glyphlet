@@ -24,3 +24,11 @@ body {
 	border-radius: var(--gl-radius-shell);
 	overflow: hidden;
 }
+
+.popup__loading {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	background: var(--gl-header-bg);
+}
