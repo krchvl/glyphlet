@@ -20,7 +20,7 @@ Product decision (2026-11-11, amended 2026-11-13): the popup uses the following 
 
 The popup is composed of three regions:
 
-1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with pin and settings icon buttons on the right. The pin and settings actions are placeholders until their behavior is defined (settings: §5).
+1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with a settings icon button on the right. Settings is a placeholder until its page exists (§5). The pin control was removed (2026-11-13): an action popup always closes on focus loss, so a pinned-popup mode cannot be implemented with this container.
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
 3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner. The cards sit flush against the dark region and split it in half.
 
@@ -32,7 +32,6 @@ The popup window keeps a constant height: the selector menu renders as an overla
 
 Contains:
 - Glyphlet app icon and wordmark.
-- Pin button (behavior not defined yet).
 - Settings button.
 
 Use the current dark brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
