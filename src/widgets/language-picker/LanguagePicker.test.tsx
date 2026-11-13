@@ -164,7 +164,7 @@ describe('LanguagePicker', () => {
 		expect(screen.queryByText('Installed')).not.toBeInTheDocument();
 	});
 
-	it('marks downloaded languages with a check icon in the list', () => {
+	it('marks downloaded languages with a download icon in the list', () => {
 		renderPicker({
 			pairStatuses: {
 				'en>de': {
@@ -185,17 +185,17 @@ describe('LanguagePicker', () => {
 		expect(
 			screen
 				.getByRole('option', { name: 'English' })
-				.querySelector('.gl-language-picker__option-check'),
+				.querySelector('.gl-language-picker__option-download'),
 		).not.toBeNull();
 		expect(
 			screen
 				.getByRole('option', { name: 'Russian' })
-				.querySelector('.gl-language-picker__option-check'),
+				.querySelector('.gl-language-picker__option-download'),
 		).toBeNull();
 		expect(
 			screen
 				.getByRole('option', { name: 'German' })
-				.querySelector('.gl-language-picker__option-check'),
+				.querySelector('.gl-language-picker__option-download'),
 		).not.toBeNull();
 	});
 
