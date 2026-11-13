@@ -34,6 +34,7 @@ function renderPicker(overrides = {}) {
 
 beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
+	Element.prototype.scrollTo = vi.fn();
 
 	class ResizeObserverStub {
 		observe() {}
