@@ -25,6 +25,7 @@ export type ModelCatalogApi = {
 	findModel(modelId: string): ModelCatalogEntry | undefined;
 	listCatalogPairs(): readonly LanguagePair[];
 	listSupportedPairs(): readonly LanguagePair[];
+	listExecutablePairs(): readonly LanguagePair[];
 	resolveRouteCandidates(sourceTag: string, targetTag: string): RouteResolution;
 	selectInstalledRoute(
 		candidates: readonly RouteCandidate[],
@@ -93,6 +94,36 @@ export function createModelCatalog(
 					);
 
 					if (resolution.status === 'supported') {
+						pairs.push({ sourceLanguage, targetLanguage });
+					}
+				}
+			}
+
+			return deepFreeze(pairs);
+		},
+		listExecutablePairs: () => {
+			const pairs: LanguagePair[] = [];
+
+			// Mirrors the TranslationService's direct-route execution: pivot-only
+			// pairs are catalog-supported but not executable until the worker
+			// accepts multi-model routes (issue #60).
+			for (const sourceLanguage of catalogLanguages) {
+				for (const targetLanguage of catalogLanguages) {
+					if (sourceLanguage === targetLanguage) {
+						continue;
+					}
+
+					const resolution = resolveRouteCandidates(
+						catalog.models,
+						sourceLanguage,
+						targetLanguage,
+						{ supportedModelFormatVersions },
+					);
+
+					if (
+						resolution.status === 'supported' &&
+						resolution.candidates.some((candidate) => candidate.kind === 'direct')
+					) {
 						pairs.push({ sourceLanguage, targetLanguage });
 					}
 				}
