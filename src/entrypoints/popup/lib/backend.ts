@@ -1,0 +1,89 @@
+import { createRuntimeChannel, createTransport } from '@/shared/transport';
+import type {
+	ModelDownloadResult,
+	PageModelStatus,
+	TranslationPageCancelResult,
+	TranslationPagePreparePayload,
+	TranslationPagePrepareResult,
+	TranslationPageRestoreResult,
+	TranslationPageStartPayload,
+	TranslationPageStartResult,
+	TranslationPageStateResult,
+} from '@/shared/messaging';
+
+export type PopupBackend = {
+	getLanguages: () => Promise<{
+		languages: string[];
+		pairs: { sourceLanguage: string; targetLanguage: string }[];
+	}>;
+	startPage: (payload: TranslationPageStartPayload) => Promise<TranslationPageStartResult>;
+	preparePage: (payload: TranslationPagePreparePayload) => Promise<TranslationPagePrepareResult>;
+	getPageState: () => Promise<TranslationPageStateResult>;
+	cancelPage: (expectedTabId?: number) => Promise<TranslationPageCancelResult>;
+	restorePage: (expectedTabId?: number) => Promise<TranslationPageRestoreResult>;
+	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
+	onModelDownloadCompleted: (
+		listener: (payload: { operationId: string; modelId: string }) => void,
+	) => () => void;
+	onModelDownloadFailed: (
+		listener: (payload: { operationId: string; modelId: string }) => void,
+	) => () => void;
+	destroy: () => void;
+};
+
+export function createPopupBackend(): PopupBackend {
+	const transport = createTransport(createRuntimeChannel());
+
+	return {
+		getLanguages: () => transport.send('catalog.languages', {}),
+		startPage: (payload) => transport.send('translation.page.start', payload),
+		preparePage: (payload) => transport.send('translation.page.prepare', payload),
+		getPageState: () => transport.send('translation.page.state', {}),
+		cancelPage: (expectedTabId) => transport.send('translation.page.cancel', { expectedTabId }),
+		restorePage: (expectedTabId) => transport.send('translation.page.restore', { expectedTabId }),
+		downloadModel: (modelId) => transport.send('model.download', { modelId }),
+		onModelDownloadCompleted: (listener) => transport.onEvent('model.download.completed', listener),
+		onModelDownloadFailed: (listener) => transport.onEvent('model.download.failed', listener),
+		destroy: () => transport.destroy(),
+	};
+}
+
+// User-facing copy per protocol error: no internal codes, stack traces, model
+// identifiers, or engine details (mockup-spec §3.4).
+export function describePageError(error: unknown): string {
+	const code = readErrorCode(error);
+
+	switch (code) {
+		case 'UNSUPPORTED_LANGUAGE_PAIR':
+		case 'UNSUPPORTED_ROUTE':
+			return 'This language pair is not available.';
+		case 'SOURCE_LANGUAGE_UNDETECTED':
+			return 'Couldn’t detect the page language — choose the source language manually.';
+		case 'RESOURCE_UNAVAILABLE':
+			return 'This page can’t be translated.';
+		case 'MODEL_NOT_FOUND':
+			return 'The translation model needs to be downloaded.';
+		default:
+			return 'Translation failed. Try again.';
+	}
+}
+
+function readErrorCode(error: unknown): string | null {
+	if (typeof error === 'object' && error !== null && 'code' in error) {
+		const value = (error as { code?: unknown }).code;
+
+		return typeof value === 'string' ? value : null;
+	}
+
+	return null;
+}
+
+export function describeMissingModels(models: readonly PageModelStatus[]): string | null {
+	if (models.length === 0) {
+		return null;
+	}
+
+	return models.some((model) => model.status === 'downloading')
+		? 'Downloading the translation model…'
+		: 'The translation model needs to be downloaded.';
+}

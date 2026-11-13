@@ -1,9 +1,36 @@
 const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
 
+export const AUTO_SOURCE = 'auto';
+
 export interface LanguageOption {
 	value: string;
 	label: string;
 	disabled?: boolean;
+}
+
+export type LanguagePair = {
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export function buildSourceLanguageOptions(pairs: readonly LanguagePair[]): LanguageOption[] {
+	const sources = [...new Set(pairs.map((pair) => pair.sourceLanguage))];
+
+	return buildLanguageOptions(sources);
+}
+
+export function buildTargetLanguageOptions(
+	pairs: readonly LanguagePair[],
+	sourceLanguage: string,
+): LanguageOption[] {
+	const targets =
+		sourceLanguage === AUTO_SOURCE
+			? [...new Set(pairs.map((pair) => pair.targetLanguage))]
+			: pairs
+					.filter((pair) => pair.sourceLanguage === sourceLanguage)
+					.map((pair) => pair.targetLanguage);
+
+	return buildLanguageOptions(targets);
 }
 
 export interface LanguageInfo {

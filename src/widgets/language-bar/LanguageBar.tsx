@@ -4,13 +4,12 @@ import type { ReactNode, Ref } from 'react';
 
 import { IconButton } from '@/shared/ui';
 import { cx } from '@/shared/ui';
+import { AUTO_SOURCE } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
 
 import { LanguagePicker } from '@/widgets/language-picker';
 
 import './language-bar.css';
-
-export const AUTO_DETECT_VALUE = 'auto';
 
 export interface LanguageBarProps {
 	sourceValue: string;
@@ -117,7 +116,7 @@ export function LanguageBar({
 				}
 				label="Swap languages"
 				onClick={handleSwap}
-				disabled={sourceValue === AUTO_DETECT_VALUE}
+				disabled={sourceValue === AUTO_SOURCE}
 			/>
 
 			<LanguageChip
