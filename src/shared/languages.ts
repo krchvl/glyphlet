@@ -2,6 +2,20 @@ const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
 
 export const AUTO_SOURCE = 'auto';
 
+const AUTO_DETECT_LABEL = 'Auto-detect';
+
+function displayName(code: string): string | null {
+	if (code === AUTO_SOURCE) {
+		return AUTO_DETECT_LABEL;
+	}
+
+	try {
+		return displayNames.of(code) ?? null;
+	} catch {
+		return null;
+	}
+}
+
 export interface LanguageOption {
 	value: string;
 	label: string;
@@ -41,7 +55,7 @@ export interface LanguageInfo {
 
 export function buildLanguageOptions(codes: readonly string[]): LanguageOption[] {
 	return codes
-		.map((code) => ({ value: code, label: displayNames.of(code) ?? code }))
+		.map((code) => ({ value: code, label: displayName(code) ?? code }))
 		.sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -60,7 +74,13 @@ function nativeDisplayName(code: string): string {
 		nativeDisplayNames.set(code, names);
 	}
 
-	const nativeName = names.of(code) ?? '';
+	let nativeName = '';
+
+	try {
+		nativeName = names.of(code) ?? '';
+	} catch {
+		return '';
+	}
 
 	return nativeName.charAt(0).toUpperCase() + nativeName.slice(1);
 }
@@ -68,7 +88,7 @@ function nativeDisplayName(code: string): string {
 export function getLanguageInfo(code: string): LanguageInfo {
 	return {
 		code,
-		name: displayNames.of(code) ?? code,
+		name: displayName(code) ?? code,
 		nativeName: nativeDisplayName(code),
 	};
 }

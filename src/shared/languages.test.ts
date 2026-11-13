@@ -23,6 +23,18 @@ describe('buildLanguageOptions', () => {
 
 		expect(options).toEqual([{ value: 'zh-hans', label: 'Simplified Chinese' }]);
 	});
+
+	it('labels the auto source instead of passing it to Intl', () => {
+		const options = buildLanguageOptions(['auto']);
+
+		expect(options).toEqual([{ value: 'auto', label: 'Auto-detect' }]);
+	});
+
+	it('falls back to the code for structurally invalid tags', () => {
+		const options = buildLanguageOptions(['en_US']);
+
+		expect(options).toEqual([{ value: 'en_US', label: 'en_US' }]);
+	});
 });
 
 describe('getLanguageInfo', () => {
@@ -39,5 +51,21 @@ describe('getLanguageInfo', () => {
 
 		expect(info.name).toBe('English');
 		expect(info.nativeName).toBe('English');
+	});
+
+	it('describes the auto source without calling Intl with it', () => {
+		expect(getLanguageInfo('auto')).toEqual({
+			code: 'auto',
+			name: 'Auto-detect',
+			nativeName: '',
+		});
+	});
+
+	it('does not throw for structurally invalid tags', () => {
+		expect(getLanguageInfo('en_US')).toEqual({
+			code: 'en_US',
+			name: 'en_US',
+			nativeName: '',
+		});
 	});
 });
