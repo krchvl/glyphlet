@@ -81,6 +81,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 		void saveSourceText(value).catch(() => undefined);
 	}, []);
+	const hydratedRef = useRef(false);
 
 	const setSourceText = useCallback((value: string) => {
 		setSourceTextState(value);
@@ -149,6 +150,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 				});
 			}
 
+			hydratedRef.current = true;
 			setHydrated(true);
 		})().catch(() => {
 			if (!cancelled) {
@@ -165,6 +167,12 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	// flushed on unload; storage writes are best-effort.
 	useEffect(() => {
 		const flushPendingText = () => {
+			// Before hydration completes the stored text must not be overwritten
+			// with the empty initial state (StrictMode runs this cleanup too).
+			if (!hydratedRef.current) {
+				return;
+			}
+
 			persistSourceText(sourceTextRef.current);
 		};
 

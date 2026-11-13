@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend, describeTranslationError } from './backend';
 import type { PopupBackend } from './backend';
-import { clearLastTextResult, saveLastTextResult, saveSourceText } from './preferences';
+import { saveLastTextResult } from './preferences';
 
 import { generateIdentifier, isProtocolError } from '@/shared/messaging';
 import type { ModelStatus, PageModelStatus, TranslationTextStartPayload } from '@/shared/messaging';
 
 export const TEXT_TRANSLATION_DEBOUNCE_MS = 400;
 
-const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
 const WAITER_POLL_INTERVAL_MS = 500;
 const WAITER_REQUEST_TIMEOUT_MS = 5_000;
 const WAITER_WATCHDOG_INTERVAL_MS = 30_000;
@@ -189,7 +188,6 @@ export function useTextTranslation(
 			: null,
 	);
 	const debounceTimerRef = useRef<number | null>(null);
-	const textSaveTimerRef = useRef<number | null>(null);
 	const waiterRef = useRef<DownloadWaiter | null>(null);
 	const cycleRef = useRef(0);
 	const deadlineRef = useRef(0);
@@ -611,35 +609,6 @@ export function useTextTranslation(
 		scheduleDispatch(0);
 	}, [invalidateActiveRequest, scheduleDispatch, stopWaiter]);
 
-	const persistText = useCallback((value: string) => {
-		if (value === '') {
-			if (textSaveTimerRef.current !== null) {
-				window.clearTimeout(textSaveTimerRef.current);
-				textSaveTimerRef.current = null;
-			}
-
-			void saveSourceText('').catch(() => undefined);
-			void clearLastTextResult().catch(() => undefined);
-
-			return;
-		}
-
-		if (textSaveTimerRef.current !== null) {
-			window.clearTimeout(textSaveTimerRef.current);
-		}
-
-		textSaveTimerRef.current = window.setTimeout(() => {
-			textSaveTimerRef.current = null;
-			void saveSourceText(value).catch(() => undefined);
-		}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
-	}, []);
-
-	// Persists the source text on every change; a closed popup flushes the
-	// pending save through the pagehide listener below.
-	useEffect(() => {
-		persistText(options.text);
-	}, [options.text, persistText]);
-
 	useEffect(() => {
 		const inputsTuple: TranslationTuple = {
 			sourceLanguage: options.sourceLanguage,
@@ -706,21 +675,6 @@ export function useTextTranslation(
 		scheduleDispatch,
 		stopWaiter,
 	]);
-
-	// The popup can close before the debounced save fires, so pending text is
-	// flushed on unload; storage writes are best-effort.
-	useEffect(() => {
-		const flushPendingText = () => {
-			persistText(options.text);
-		};
-
-		window.addEventListener('pagehide', flushPendingText);
-
-		return () => {
-			window.removeEventListener('pagehide', flushPendingText);
-			persistText(options.text);
-		};
-	}, [options.text, persistText]);
 
 	useEffect(() => {
 		const offCompleted = backend.onModelDownloadCompleted(({ modelId }) => {
