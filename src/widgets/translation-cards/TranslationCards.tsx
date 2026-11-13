@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 import { Card, IconButton, cx } from '@/shared/ui';
 
@@ -57,8 +57,8 @@ export function TranslationCards({
 					)}
 
 					<IconButton
-						tone="light"
-						icon={<X size={16} />}
+						tone="danger"
+						icon={<Trash2 size={16} />}
 						label="Clear text"
 						disabled={!sourceText}
 						onClick={() => onSourceTextChange('')}

@@ -11,6 +11,14 @@ afterEach(() => {
 });
 
 describe('IconButton', () => {
+	it('applies the danger tone', () => {
+		render(<IconButton icon={<span />} label="Clear text" tone="danger" />);
+
+		expect(screen.getByRole('button', { name: 'Clear text' })).toHaveClass(
+			'gl-icon-button--danger',
+		);
+	});
+
 	it('renders the icon with an accessible label', () => {
 		render(<IconButton icon={<span>i</span>} label="Settings" />);
 

@@ -7,7 +7,7 @@ import './icon-button.css';
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 	icon: ReactNode;
 	label: string;
-	tone?: 'dark' | 'light';
+	tone?: 'dark' | 'light' | 'danger';
 	active?: boolean;
 }
 
