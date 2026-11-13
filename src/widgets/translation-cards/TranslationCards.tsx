@@ -56,13 +56,14 @@ export function TranslationCards({
 						</span>
 					)}
 
-					<IconButton
-						tone="danger"
-						icon={<Trash2 size={16} />}
-						label="Clear text"
-						disabled={!sourceText}
-						onClick={() => onSourceTextChange('')}
-					/>
+					{sourceText.length > 0 && (
+						<IconButton
+							tone="danger"
+							icon={<Trash2 size={16} />}
+							label="Clear text"
+							onClick={() => onSourceTextChange('')}
+						/>
+					)}
 
 					<CopyTextButton text={sourceText} label="Copy source text" disabled={!sourceText} />
 				</div>

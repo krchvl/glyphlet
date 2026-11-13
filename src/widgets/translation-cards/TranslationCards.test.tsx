@@ -55,10 +55,10 @@ describe('TranslationCards', () => {
 		expect(onSourceTextChange).toHaveBeenCalledWith('');
 	});
 
-	it('disables the clear button while the source text is empty', () => {
+	it('hides the clear button while the source text is empty', () => {
 		render(<TranslationCards sourceText="" onSourceTextChange={() => {}} translatedText="" />);
 
-		expect(screen.getByRole('button', { name: 'Clear text' })).toBeDisabled();
+		expect(screen.queryByRole('button', { name: 'Clear text' })).not.toBeInTheDocument();
 	});
 
 	it('reports typed text to the consumer', async () => {
