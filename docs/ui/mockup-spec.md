@@ -24,7 +24,7 @@ The popup is composed of three regions:
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
 3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner. The cards sit flush against the dark region and split it in half.
 
-While the session state is loading, the shell shows a full-shell dark loading state with the animated brand icon (`design-system.md` §7) — the canvas behind the rounded shell is dark too, so no light corners show through; it fades out smoothly (180 ms) into the regular structure once the session state is applied.
+While the session state is loading, the shell shows a full-shell dark loading state with the animated brand icon (`design-system.md` §7); a dimming layer behind the shell keeps the canvas wedges dark so no light corners show through. When the session state is applied, the splash and the dimming layer fade out together (180 ms), cross-fading the corners into the canvas gradient.
 
 The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
 

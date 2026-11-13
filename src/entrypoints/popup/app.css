@@ -42,8 +42,18 @@ body {
 	pointer-events: none;
 }
 
-/* While the loading shell covers the popup, the canvas gradient behind the
- * rounded shell would show its light bottom half through the corners. */
-body.gl-session-loading {
+/* The dimmer sits behind the popup shell and covers the canvas wedges that
+ * the shell's rounded corners expose; it fades out together with the splash,
+ * so the corners cross-fade into the canvas gradient instead of snapping. */
+.popup__canvas-dimming {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
 	background: var(--gl-dark-bg);
+	opacity: 1;
+	transition: opacity var(--gl-duration-base) ease;
+}
+
+.popup__canvas-dimming--fading {
+	opacity: 0;
 }

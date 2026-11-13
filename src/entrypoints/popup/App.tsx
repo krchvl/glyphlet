@@ -34,31 +34,36 @@ function App({ backend }: AppProps) {
 		return () => window.clearTimeout(timer);
 	}, [session.hydrated, splashHidden]);
 
-	useEffect(() => {
-		// The loading shell is dark; the canvas gradient behind the rounded shell
-		// would otherwise show its light bottom half through the corners.
-		document.body.classList.toggle('gl-session-loading', splashVisible);
-
-		return () => document.body.classList.remove('gl-session-loading');
-	}, [splashVisible]);
-
 	return (
-		<div className="popup">
-			<PopupHeader />
-
-			{session.hydrated && <PopupBody session={session} backend={backend} />}
-
+		<>
 			{splashVisible && (
 				<div
-					className={splashFading ? 'popup__loading popup__loading--fading' : 'popup__loading'}
-					role="status"
-					aria-busy={!session.hydrated}
-					aria-hidden={session.hydrated}
-				>
-					<BrandMark variant="light" size={56} animated={!session.hydrated} />
-				</div>
+					className={
+						splashFading
+							? 'popup__canvas-dimming popup__canvas-dimming--fading'
+							: 'popup__canvas-dimming'
+					}
+					aria-hidden="true"
+				/>
 			)}
-		</div>
+
+			<div className="popup">
+				<PopupHeader />
+
+				{session.hydrated && <PopupBody session={session} backend={backend} />}
+
+				{splashVisible && (
+					<div
+						className={splashFading ? 'popup__loading popup__loading--fading' : 'popup__loading'}
+						role="status"
+						aria-busy={!session.hydrated}
+						aria-hidden={session.hydrated}
+					>
+						<BrandMark variant="light" size={56} animated={!session.hydrated} />
+					</div>
+				)}
+			</div>
+		</>
 	);
 }
 
