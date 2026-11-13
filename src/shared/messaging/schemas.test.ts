@@ -40,6 +40,32 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		tabId: 1,
 		frameId: 0,
 	},
+	'translation.resolveSource': {
+		tabId: 1,
+	},
+	'translation.startPage': {
+		tabId: 1,
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+	},
+	'translation.stateQuery': {
+		tabId: 1,
+	},
+	'translation.stopPage': {
+		tabId: 1,
+	},
+	'translation.page.start': {
+		sourceLanguage: 'auto',
+		targetLanguage: 'de',
+	},
+	'translation.page.prepare': {
+		sourceLanguage: 'auto',
+		targetLanguage: 'de',
+	},
+	'translation.page.state': {},
+	'translation.page.cancel': {},
+	'translation.page.restore': {},
+	'catalog.languages': {},
 	'model.check': {
 		modelId: 'deen',
 	},
@@ -625,6 +651,47 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
+	'translation.resolveSource': { sourceLanguage: 'en' },
+	'translation.startPage': { state: 'translating' },
+	'translation.stateQuery': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stopPage': { stopped: true },
+	'translation.page.start': {
+		started: true,
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+		tabId: 1,
+	},
+	'translation.page.prepare': {
+		sourceLanguage: 'en',
+		tabId: 1,
+	},
+	'translation.page.state': {
+		state: null,
+		tabId: 1,
+	},
+	'translation.page.cancel': { stopped: true, tabId: 1 },
+	'translation.page.restore': { restored: true, tabId: 1 },
+	'catalog.languages': {
+		languages: ['en', 'de'],
+		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],
+	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: false },

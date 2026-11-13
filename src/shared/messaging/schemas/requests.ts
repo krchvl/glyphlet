@@ -20,6 +20,7 @@ import {
 	TRANSLATION_INPUT_FORMATS,
 } from '../messages';
 import type {
+	CatalogLanguagesPayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -30,8 +31,17 @@ import type {
 	RequestPayload,
 	RequestType,
 	TranslationCancelPayload,
+	TranslationPageCancelPayload,
+	TranslationPagePreparePayload,
+	TranslationPageRestorePayload,
+	TranslationPageStartPayload,
+	TranslationPageStatePayload,
+	TranslationResolveSourcePayload,
 	TranslationRestorePayload,
+	TranslationStartPagePayload,
 	TranslationStartPayload,
+	TranslationStateQueryPayload,
+	TranslationStopPagePayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -173,6 +183,252 @@ function validateTranslationRestorePayload(value: unknown): Result<TranslationRe
 	}
 
 	return createSuccessResult(payload);
+}
+
+function validateExpectedTabId(value: Record<string, unknown>): Result<{ expectedTabId?: number }> {
+	if (value.expectedTabId !== undefined) {
+		if (!isNonNegativeInteger(value.expectedTabId)) {
+			return invalidPayload('expectedTabId must be a non-negative integer.');
+		}
+
+		return createSuccessResult({ expectedTabId: value.expectedTabId });
+	}
+
+	return createSuccessResult({});
+}
+
+function validateTranslationResolveSourcePayload(
+	value: unknown,
+): Result<TranslationResolveSourcePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	const payload: TranslationResolveSourcePayload = {
+		tabId: tabFrame.data.tabId,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationStartPagePayload(value: unknown): Result<TranslationStartPagePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	const payload: TranslationStartPagePayload = {
+		tabId: tabFrame.data.tabId,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationStateQueryPayload(
+	value: unknown,
+): Result<TranslationStateQueryPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	const payload: TranslationStateQueryPayload = {
+		tabId: tabFrame.data.tabId,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationStopPagePayload(value: unknown): Result<TranslationStopPagePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	const payload: TranslationStopPagePayload = {
+		tabId: tabFrame.data.tabId,
+	};
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageStartPayload(value: unknown): Result<TranslationPageStartPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	const expected = validateExpectedTabId(value);
+
+	if (!expected.success) {
+		return expected;
+	}
+
+	const payload: TranslationPageStartPayload = {
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	};
+
+	if (value.expectedTabId !== undefined) {
+		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPagePreparePayload(
+	value: unknown,
+): Result<TranslationPagePreparePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	const expected = validateExpectedTabId(value);
+
+	if (!expected.success) {
+		return expected;
+	}
+
+	const payload: TranslationPagePreparePayload = {
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	};
+
+	if (value.expectedTabId !== undefined) {
+		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageStatePayload(value: unknown): Result<TranslationPageStatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+function validateTranslationPageCancelPayload(
+	value: unknown,
+): Result<TranslationPageCancelPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const expected = validateExpectedTabId(value);
+
+	if (!expected.success) {
+		return expected;
+	}
+
+	const payload: TranslationPageCancelPayload = {};
+
+	if (value.expectedTabId !== undefined) {
+		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageRestorePayload(
+	value: unknown,
+): Result<TranslationPageRestorePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const expected = validateExpectedTabId(value);
+
+	if (!expected.success) {
+		return expected;
+	}
+
+	const payload: TranslationPageRestorePayload = {};
+
+	if (value.expectedTabId !== undefined) {
+		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
 }
 
 function validateEngineInitializePayload(value: unknown): Result<EngineInitializePayload> {
@@ -433,6 +689,146 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'translation.restore',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.resolveSource': {
+			const payload = validateTranslationResolveSourcePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.resolveSource',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.startPage': {
+			const payload = validateTranslationStartPagePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.startPage',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.stateQuery': {
+			const payload = validateTranslationStateQueryPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.stateQuery',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.stopPage': {
+			const payload = validateTranslationStopPagePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.stopPage',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.start': {
+			const payload = validateTranslationPageStartPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.start',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.prepare': {
+			const payload = validateTranslationPagePreparePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.prepare',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.state': {
+			const payload = validateTranslationPageStatePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.state',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.cancel': {
+			const payload = validateTranslationPageCancelPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.cancel',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.restore': {
+			const payload = validateTranslationPageRestorePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.restore',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'catalog.languages': {
+			const payload = validateCatalogLanguagesPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'catalog.languages',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

@@ -88,6 +88,143 @@ export type TranslationRestoreResult = {
 	restored: boolean;
 };
 
+export const PAGE_TRANSLATION_STATES = [
+	'idle',
+	'detecting',
+	'translating',
+	'translated',
+	'partially_translated',
+	'restoring',
+	'error',
+] as const;
+
+export type PageTranslationState = (typeof PAGE_TRANSLATION_STATES)[number];
+
+export type PageStateCounts = {
+	applied: number;
+	failed: number;
+	skipped: number;
+	deferred: number;
+};
+
+export type PageTranslationError = {
+	code: string;
+	details?: unknown;
+};
+
+export type PageStateSnapshot = {
+	state: PageTranslationState;
+	sourceLanguage: string | null;
+	targetLanguage: string | null;
+	counts: PageStateCounts;
+	hasAppliedContent: boolean;
+	hasRestorationConflicts: boolean;
+	error: PageTranslationError | null;
+};
+
+export type CatalogLanguagesPayload = Record<string, never>;
+
+export type CatalogLanguagesResult = {
+	languages: string[];
+	pairs: { sourceLanguage: string; targetLanguage: string }[];
+};
+
+export type TranslationPageStartPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	expectedTabId?: number;
+};
+
+export type PageModelStatus = {
+	modelId: string;
+	status: ModelStatus;
+};
+
+export type TranslationPageStartResult = {
+	started: boolean;
+	state?: PageStateSnapshot;
+	missingModels?: PageModelStatus[];
+	reason?: 'tab-changed';
+	tabId: number;
+};
+
+export type TranslationPagePreparePayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	expectedTabId?: number;
+};
+
+export type TranslationPagePrepareResult = {
+	sourceLanguage: string;
+	missingModels?: PageModelStatus[];
+	tabId: number;
+};
+
+export type TranslationPageStatePayload = Record<string, never>;
+
+export type TranslationPageStateResult = {
+	state: PageStateSnapshot | null;
+	tabId: number;
+};
+
+export type TranslationPageCancelPayload = {
+	expectedTabId?: number;
+};
+
+export type TranslationPageCancelResult = {
+	stopped: boolean;
+	reason?: 'tab-changed';
+	tabId: number;
+};
+
+export type TranslationPageRestorePayload = {
+	expectedTabId?: number;
+};
+
+export type TranslationPageRestoreResult = {
+	restored: boolean;
+	reason?: 'tab-changed';
+	tabId: number;
+};
+
+export type TranslationResolveSourcePayload = {
+	tabId: number;
+	frameId?: number;
+};
+
+export type TranslationResolveSourceResult = {
+	sourceLanguage: string | null;
+};
+
+export type TranslationStartPagePayload = {
+	tabId: number;
+	frameId?: number;
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type TranslationStartPageResult = {
+	state: PageTranslationState;
+};
+
+export type TranslationStateQueryPayload = {
+	tabId: number;
+	frameId?: number;
+};
+
+export type TranslationStateQueryResult = {
+	state: PageStateSnapshot;
+};
+
+export type TranslationStopPagePayload = {
+	tabId: number;
+	frameId?: number;
+};
+
+export type TranslationStopPageResult = {
+	stopped: boolean;
+};
+
 export type ModelCheckPayload = {
 	modelId: string;
 };
@@ -205,6 +342,16 @@ export const REQUEST_TYPES = [
 	'translation.start',
 	'translation.cancel',
 	'translation.restore',
+	'translation.resolveSource',
+	'translation.startPage',
+	'translation.stateQuery',
+	'translation.stopPage',
+	'translation.page.start',
+	'translation.page.prepare',
+	'translation.page.state',
+	'translation.page.cancel',
+	'translation.page.restore',
+	'catalog.languages',
 	'model.check',
 	'model.download',
 	'model.cancelDownload',
@@ -241,6 +388,56 @@ export type RequestMap = {
 	'translation.restore': {
 		request: TranslationRestorePayload;
 		response: TranslationRestoreResult;
+	};
+
+	'translation.resolveSource': {
+		request: TranslationResolveSourcePayload;
+		response: TranslationResolveSourceResult;
+	};
+
+	'translation.startPage': {
+		request: TranslationStartPagePayload;
+		response: TranslationStartPageResult;
+	};
+
+	'translation.stateQuery': {
+		request: TranslationStateQueryPayload;
+		response: TranslationStateQueryResult;
+	};
+
+	'translation.stopPage': {
+		request: TranslationStopPagePayload;
+		response: TranslationStopPageResult;
+	};
+
+	'translation.page.start': {
+		request: TranslationPageStartPayload;
+		response: TranslationPageStartResult;
+	};
+
+	'translation.page.prepare': {
+		request: TranslationPagePreparePayload;
+		response: TranslationPagePrepareResult;
+	};
+
+	'translation.page.state': {
+		request: TranslationPageStatePayload;
+		response: TranslationPageStateResult;
+	};
+
+	'translation.page.cancel': {
+		request: TranslationPageCancelPayload;
+		response: TranslationPageCancelResult;
+	};
+
+	'translation.page.restore': {
+		request: TranslationPageRestorePayload;
+		response: TranslationPageRestoreResult;
+	};
+
+	'catalog.languages': {
+		request: CatalogLanguagesPayload;
+		response: CatalogLanguagesResult;
 	};
 
 	'model.check': {

@@ -15,6 +15,12 @@ const INTERNAL_ONLY_TYPES = [
 	'model.cancelDownload',
 	'model.delete',
 	'translation.restore',
+	'catalog.languages',
+	'translation.page.start',
+	'translation.page.prepare',
+	'translation.page.state',
+	'translation.page.cancel',
+	'translation.page.restore',
 ] as const satisfies readonly RequestType[];
 
 const CONTENT_ONLY_TYPES = [
@@ -125,6 +131,20 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'translation.cancel': { targetRequestId: 'req-1' },
 	'translation.restore': { tabId: 1 },
+	'translation.resolveSource': { tabId: 1 },
+	'translation.startPage': {
+		tabId: 1,
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+	},
+	'translation.stateQuery': { tabId: 1 },
+	'translation.stopPage': { tabId: 1 },
+	'translation.page.start': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.prepare': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.state': {},
+	'translation.page.cancel': {},
+	'translation.page.restore': {},
+	'catalog.languages': {},
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
 };
