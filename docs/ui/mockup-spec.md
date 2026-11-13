@@ -78,7 +78,7 @@ A quiet line in the page banner or the popup may state that translation happens 
 | Result | Translated text; copy enabled |
 | Error | Human-readable message in the error tone and a compact **Try again** action |
 
-Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
+Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
 ## 3. Popup states
 
