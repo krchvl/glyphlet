@@ -60,6 +60,10 @@ function App({ backend }: AppProps) {
 						aria-hidden={session.hydrated}
 					>
 						<BrandMark variant="light" size={56} animated={!session.hydrated} />
+
+						<div className="popup__loading-bar" aria-hidden="true">
+							<div className="popup__loading-bar-fill" />
+						</div>
 					</div>
 				)}
 			</div>
