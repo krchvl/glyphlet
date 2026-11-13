@@ -159,4 +159,10 @@ describe('LanguageBar', () => {
 
 		expect(document.querySelector('.gl-swap-icon--animate')).toBeInTheDocument();
 	});
+
+	it('disables the swap control when the reverse pair is unavailable', () => {
+		const { getSwapButton } = renderLanguageBar({ swapDisabled: true });
+
+		expect(getSwapButton()).toBeDisabled();
+	});
 });

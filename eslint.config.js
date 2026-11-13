@@ -48,6 +48,13 @@ export default defineConfig([
 	},
 
 	{
+		files: ['src/**/*.{js,jsx,ts,tsx}'],
+		rules: {
+			'no-console': 'error',
+		},
+	},
+
+	{
 		files: ['**/*.{jsx,tsx}'],
 		extends: [
 			react.configs.flat.recommended,

@@ -1,7 +1,10 @@
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
+	ModelCheckResult,
 	ModelDownloadResult,
+	ModelOperationStatusResult,
 	PageModelStatus,
+	TranslationCancelResult,
 	TranslationPageCancelResult,
 	TranslationPagePreparePayload,
 	TranslationPagePrepareResult,
@@ -9,6 +12,8 @@ import type {
 	TranslationPageStartPayload,
 	TranslationPageStartResult,
 	TranslationPageStateResult,
+	TranslationResult,
+	TranslationTextStartPayload,
 } from '@/shared/messaging';
 
 export type PopupBackend = {
@@ -16,6 +21,13 @@ export type PopupBackend = {
 		languages: string[];
 		pairs: { sourceLanguage: string; targetLanguage: string }[];
 	}>;
+	translateText: (
+		payload: TranslationTextStartPayload,
+		requestId: string,
+	) => Promise<TranslationResult>;
+	cancelText: (targetRequestId: string) => Promise<TranslationCancelResult>;
+	checkModel: (modelId: string) => Promise<ModelCheckResult>;
+	getOperationStatus: (operationId: string) => Promise<ModelOperationStatusResult>;
 	startPage: (payload: TranslationPageStartPayload) => Promise<TranslationPageStartResult>;
 	preparePage: (payload: TranslationPagePreparePayload) => Promise<TranslationPagePrepareResult>;
 	getPageState: () => Promise<TranslationPageStateResult>;
@@ -36,6 +48,11 @@ export function createPopupBackend(): PopupBackend {
 
 	return {
 		getLanguages: () => transport.send('catalog.languages', {}),
+		translateText: (payload, requestId) =>
+			transport.send('translation.text.start', payload, { requestId }),
+		cancelText: (targetRequestId) => transport.send('translation.text.cancel', { targetRequestId }),
+		checkModel: (modelId) => transport.send('model.check', { modelId }),
+		getOperationStatus: (operationId) => transport.send('model.operation.status', { operationId }),
 		startPage: (payload) => transport.send('translation.page.start', payload),
 		preparePage: (payload) => transport.send('translation.page.prepare', payload),
 		getPageState: () => transport.send('translation.page.state', {}),
@@ -50,7 +67,7 @@ export function createPopupBackend(): PopupBackend {
 
 // User-facing copy per protocol error: no internal codes, stack traces, model
 // identifiers, or engine details (mockup-spec §3.4).
-export function describePageError(error: unknown): string {
+export function describeTranslationError(error: unknown): string {
 	const code = readErrorCode(error);
 
 	switch (code) {

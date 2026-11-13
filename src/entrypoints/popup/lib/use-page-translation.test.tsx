@@ -37,6 +37,24 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			languages: ['en', 'es'],
 			pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 		})),
+		translateText: vi.fn(async () => ({
+			translatedText: 'Hola',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+		})),
+		cancelText: vi.fn(async () => ({ cancelled: true })),
+		checkModel: vi.fn(async (modelId: string) => ({
+			modelId,
+			available: true,
+			status: 'installed' as const,
+		})),
+		getOperationStatus: vi.fn(async (operationId: string) => ({
+			operationId,
+			modelId: 'en-es',
+			status: 'downloading' as const,
+			downloadedBytes: 0,
+		})),
 		startPage: vi.fn(async () => ({
 			started: true,
 			state: createSnapshot('translating'),

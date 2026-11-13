@@ -56,7 +56,31 @@
 	color: var(--gl-content-text-secondary);
 }
 
+.gl-translation-cards__placeholder--error {
+	color: var(--gl-error);
+}
+
 .gl-translation-cards__footer {
 	display: flex;
+	align-items: center;
 	justify-content: flex-end;
+	gap: var(--gl-space-2);
+}
+
+.gl-translation-cards__retry {
+	padding: 0;
+	background: transparent;
+	border: none;
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+}
+
+.gl-translation-cards__retry:hover {
+	color: var(--gl-accent-hover);
+}
+
+.gl-translation-cards__retry:focus-visible {
+	outline: var(--gl-focus-ring);
+	outline-offset: 2px;
 }

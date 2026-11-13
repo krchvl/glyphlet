@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { createPopupBackend, describeMissingModels, describePageError } from './backend';
+import { createPopupBackend, describeMissingModels, describeTranslationError } from './backend';
 import type { PopupBackend } from './backend';
 import {
 	DEFAULT_TARGET_LANGUAGE,
@@ -283,7 +283,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				}
 			} catch (cause) {
 				pendingStartRef.current = false;
-				setError(describePageError(cause));
+				setError(describeTranslationError(cause));
 			} finally {
 				setBusy(false);
 			}
@@ -326,7 +326,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				await backend.cancelPage(expectedTabId ?? undefined);
 				await refreshState();
 			} catch (cause) {
-				setError(describePageError(cause));
+				setError(describeTranslationError(cause));
 			} finally {
 				setBusy(false);
 			}
@@ -440,7 +440,7 @@ function deriveStatusMessage(
 	}
 
 	if (phase === 'error' && snapshot?.error) {
-		return describePageError(snapshot.error);
+		return describeTranslationError(snapshot.error);
 	}
 
 	if (phase === 'partial' && snapshot) {

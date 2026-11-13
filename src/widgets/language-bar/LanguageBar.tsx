@@ -19,6 +19,7 @@ export interface LanguageBarProps {
 	onSourceChange: (value: string) => void;
 	onTargetChange: (value: string) => void;
 	onSwap: () => void;
+	swapDisabled?: boolean;
 }
 
 type PickerSide = 'source' | 'target';
@@ -31,6 +32,7 @@ export function LanguageBar({
 	onSourceChange,
 	onTargetChange,
 	onSwap,
+	swapDisabled = false,
 }: LanguageBarProps) {
 	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
 	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
@@ -116,7 +118,7 @@ export function LanguageBar({
 				}
 				label="Swap languages"
 				onClick={handleSwap}
-				disabled={sourceValue === AUTO_SOURCE}
+				disabled={swapDisabled || sourceValue === AUTO_SOURCE}
 			/>
 
 			<LanguageChip
