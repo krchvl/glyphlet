@@ -54,27 +54,43 @@ export function LanguagePicker({
 		// Headless UI scrolls the selected option into view with
 		// `block: "nearest"` on the frame after the picker opens, landing it at
 		// the bottom edge of the list. This layout effect runs before that
-		// frame: the native scrollIntoView is disabled while the selected
-		// option is centered with layout-based offsets (stable during the
-		// pane's scale transition), and the patch is lifted on close so
-		// keyboard navigation scrolls again.
+		// frame: the native scrollIntoView is disabled and the list starts at
+		// its top, so the pane fades in without a jump. The patch is lifted on
+		// close so keyboard navigation scrolls again.
 		const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 		HTMLElement.prototype.scrollIntoView = function scrollIntoViewNoop() {};
 
-		const selected = list.querySelector<HTMLElement>('.gl-language-picker__option[data-selected]');
-
-		if (selected) {
-			list.style.scrollBehavior = 'auto';
-			list.scrollTop = Math.max(
-				0,
-				selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2,
-			);
-			list.style.scrollBehavior = '';
-		}
+		list.style.scrollBehavior = 'auto';
+		list.scrollTop = 0;
+		list.style.scrollBehavior = '';
 
 		return () => {
 			HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 		};
+	}, [open]);
+
+	useEffect(() => {
+		if (!open) {
+			return;
+		}
+
+		// Once the pane fade-in completes, glide down to the selected language.
+		const timer = window.setTimeout(() => {
+			const list = listRef.current;
+			const selected = list?.querySelector<HTMLElement>(
+				'.gl-language-picker__option[data-selected]',
+			);
+
+			if (!list || !selected) {
+				return;
+			}
+
+			const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+
+			list.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+		}, 250);
+
+		return () => window.clearTimeout(timer);
 	}, [open]);
 
 	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
