@@ -18,6 +18,7 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.text.start',
 	'translation.text.cancel',
 	'catalog.languages',
+	'catalog.pairStatuses',
 	'translation.page.start',
 	'translation.page.prepare',
 	'translation.page.state',
@@ -160,6 +161,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.page.cancel': {},
 	'translation.page.restore': {},
 	'catalog.languages': {},
+	'catalog.pairStatuses': {},
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
 };
@@ -238,6 +240,9 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'catalog.languages': {
 		languages: ['en', 'es'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
+	},
+	'catalog.pairStatuses': {
+		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true }],
 	},
 };
 

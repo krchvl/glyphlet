@@ -137,6 +137,18 @@ export type CatalogLanguagesResult = {
 	pairs: { sourceLanguage: string; targetLanguage: string }[];
 };
 
+export type CatalogPairStatusesPayload = Record<string, never>;
+
+export type CatalogPairStatus = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	ready: boolean;
+};
+
+export type CatalogPairStatusesResult = {
+	statuses: CatalogPairStatus[];
+};
+
 export type TranslationPageStartPayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
@@ -353,6 +365,7 @@ export const REQUEST_TYPES = [
 	'translation.cancel',
 	'translation.text.start',
 	'translation.text.cancel',
+	'catalog.pairStatuses',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -460,6 +473,11 @@ export type RequestMap = {
 	'catalog.languages': {
 		request: CatalogLanguagesPayload;
 		response: CatalogLanguagesResult;
+	};
+
+	'catalog.pairStatuses': {
+		request: CatalogPairStatusesPayload;
+		response: CatalogPairStatusesResult;
 	};
 
 	'model.check': {

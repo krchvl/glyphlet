@@ -25,6 +25,7 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.restore': isInternalExtensionSender,
 
 		'catalog.languages': isInternalExtensionSender,
+		'catalog.pairStatuses': isInternalExtensionSender,
 		'translation.page.start': isInternalExtensionSender,
 		'translation.page.prepare': isInternalExtensionSender,
 		'translation.page.state': isInternalExtensionSender,

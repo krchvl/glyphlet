@@ -75,6 +75,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.page.cancel': {},
 	'translation.page.restore': {},
 	'catalog.languages': {},
+	'catalog.pairStatuses': {},
 	'model.check': {
 		modelId: 'deen',
 	},
@@ -754,6 +755,9 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'catalog.languages': {
 		languages: ['en', 'de'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],
+	},
+	'catalog.pairStatuses': {
+		statuses: [{ sourceLanguage: 'en', targetLanguage: 'de', ready: true }],
 	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },
 	'model.download': { operationId: 'op-1', status: 'accepted' },

@@ -219,6 +219,40 @@ describe('createBackgroundServices', () => {
 		await controller.destroy();
 	});
 
+	it('answers catalog.pairStatuses with per-pair model availability', async () => {
+		const manager = createManagerStub();
+		vi.mocked(manager.checkModel).mockImplementation(async (modelId: string) => ({
+			modelId,
+			available: modelId === 'en-es',
+			status: modelId === 'en-es' ? ('installed' as const) : ('not_installed' as const),
+		}));
+		const { controller, client } = createWiringHarness({ createModelManager: () => manager });
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			)?.ready,
+		).toBe(true);
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'ru' && status.targetLanguage === 'en',
+			)?.ready,
+		).toBe(false);
+
+		// Shared models across pairs are checked once, not once per pair.
+		const checkedModelIds = vi.mocked(manager.checkModel).mock.calls.map((call) => call[0]);
+		expect(new Set(checkedModelIds).size).toBe(checkedModelIds.length);
+
+		client.destroy();
+		await controller.destroy();
+	});
+
 	it('throws before creating services when the catalog fails validation', () => {
 		const createEngineAdapter = vi.fn(() => createAdapterStub());
 		const { controller, client } = createWiringHarness({ catalogData: {}, createEngineAdapter });

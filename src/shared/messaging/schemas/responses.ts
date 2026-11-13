@@ -24,6 +24,8 @@ import {
 } from '../messages';
 import type {
 	CatalogLanguagesResult,
+	CatalogPairStatus,
+	CatalogPairStatusesResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -229,6 +231,40 @@ function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 	}
 
 	return createSuccessResult(snapshot);
+}
+
+function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairStatusesResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.statuses)) {
+		return invalidPayload('statuses must be an array.');
+	}
+
+	const statuses: CatalogPairStatus[] = [];
+
+	for (const item of value.statuses) {
+		if (!isRecord(item)) {
+			return invalidPayload('Each pair status must be an object.');
+		}
+
+		if (
+			!isNonEmptyString(item.sourceLanguage) ||
+			!isNonEmptyString(item.targetLanguage) ||
+			!isBoolean(item.ready)
+		) {
+			return invalidPayload('Each pair status must carry two languages and a ready flag.');
+		}
+
+		statuses.push({
+			sourceLanguage: item.sourceLanguage,
+			targetLanguage: item.targetLanguage,
+			ready: item.ready,
+		});
+	}
+
+	return createSuccessResult({ statuses });
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -813,6 +849,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.cancel': validateTranslationPageCancelResult,
 	'translation.page.restore': validateTranslationPageRestoreResult,
 	'catalog.languages': validateCatalogLanguagesResult,
+	'catalog.pairStatuses': validateCatalogPairStatusesResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,

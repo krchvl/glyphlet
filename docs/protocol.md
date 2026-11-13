@@ -628,6 +628,20 @@ type CatalogLanguagesResult = {
 };
 ```
 
+#### `catalog.pairStatuses`
+
+Reports which executable pairs have all direct-route models installed. Readiness answers the user-facing question "can this pair translate right now" without exposing model identifiers; the popup renders it as a status badge in the picker's language info pane. The background answers `model.check` per required model and deduplicates shared models across pairs.
+
+```ts
+type CatalogPairStatusesPayload = Record<string, never>;
+type CatalogPairStatus = {
+  sourceLanguage: string;
+  targetLanguage: string;
+  ready: boolean;
+};
+type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
+```
+
 #### `translation.page.prepare`
 
 Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the route's models without starting anything. Used by the popup on open so the downloading phase survives a popup close.

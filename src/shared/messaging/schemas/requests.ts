@@ -22,6 +22,7 @@ import {
 } from '../messages';
 import type {
 	CatalogLanguagesPayload,
+	CatalogPairStatusesPayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -449,6 +450,18 @@ function validateTranslationPageRestorePayload(
 	return createSuccessResult(payload);
 }
 
+function validateCatalogPairStatusesPayload(value: unknown): Result<CatalogPairStatusesPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
@@ -873,6 +886,20 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'translation.page.restore',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'catalog.pairStatuses': {
+			const payload = validateCatalogPairStatusesPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'catalog.pairStatuses',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

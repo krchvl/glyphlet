@@ -82,6 +82,10 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				},
 			});
 
+			// Handlers run while the services are alive; the narrowed alias lets
+			// the async callbacks below use the manager without null re-checks.
+			const activeModelManager = modelManager as ModelManager;
+
 			createEngineHandlerRegistration(engineAdapter)(router);
 			createModelHandlerRegistration(modelManager)(router);
 
@@ -104,6 +108,57 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				];
 
 				return { languages, pairs: pairs.map((pair) => ({ ...pair })) };
+			});
+
+			router.registerHandler('catalog.pairStatuses', async () => {
+				const pairs = catalog.data.listExecutablePairs();
+				const availability = new Map<string, Promise<boolean>>();
+				const isModelAvailable = (modelId: string): Promise<boolean> => {
+					const cached = availability.get(modelId);
+
+					if (cached) {
+						return cached;
+					}
+
+					const pending = activeModelManager
+						.checkModel(modelId)
+						.then((check: { available: boolean }) => check.available);
+					availability.set(modelId, pending);
+
+					return pending;
+				};
+
+				const statuses = [];
+
+				for (const pair of pairs) {
+					const resolution = catalog.data.resolveRouteCandidates(
+						pair.sourceLanguage,
+						pair.targetLanguage,
+					);
+
+					if (resolution.status !== 'supported') {
+						continue;
+					}
+
+					const directRoutes = resolution.candidates.filter(
+						(candidate) => candidate.kind === 'direct',
+					);
+					const routesReady = await Promise.all(
+						directRoutes.map((candidate) =>
+							Promise.all(candidate.route.modelIds.map(isModelAvailable)).then((checks) =>
+								checks.every(Boolean),
+							),
+						),
+					);
+
+					statuses.push({
+						sourceLanguage: pair.sourceLanguage,
+						targetLanguage: pair.targetLanguage,
+						ready: routesReady.some(Boolean),
+					});
+				}
+
+				return { statuses };
 			});
 
 			createPageTranslationHandlerRegistration({
