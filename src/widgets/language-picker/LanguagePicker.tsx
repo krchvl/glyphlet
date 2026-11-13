@@ -1,6 +1,6 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
 import { X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import { getLanguageInfo } from '@/shared/languages';
@@ -32,6 +32,7 @@ export function LanguagePicker({
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
+	const listRef = useRef<HTMLDivElement>(null);
 
 	const visibleOptions = options.filter((option) =>
 		option.label.toLowerCase().includes(query.trim().toLowerCase()),
@@ -45,10 +46,32 @@ export function LanguagePicker({
 		searchRef.current?.focus();
 
 		// Headless UI only scrolls on user navigation; opening the picker should
-		// reveal where the current selection sits in the list.
-		document
-			.querySelector('.gl-language-picker__option[data-selected]')
-			?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		// reveal where the current selection sits in the list, centered in the
+		// scroll viewport. scrollIntoView would also scroll outer containers and
+		// lands unpredictably while the pane is still transitioning, so the list
+		// is scrolled explicitly after the layout settles.
+		// The picker pane becomes visible with a short transition; scrolling
+		// immediately can be reset by the layout settling, so the centering
+		// runs after the pane is revealed, with smooth behavior overridden to
+		// land exactly on the centered offset.
+		const timer = window.setTimeout(() => {
+			const list = listRef.current;
+			const selected = list?.querySelector<HTMLElement>(
+				'.gl-language-picker__option[data-selected]',
+			);
+
+			if (!list || !selected) {
+				return;
+			}
+
+			const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+
+			list.style.scrollBehavior = 'auto';
+			list.scrollTop = Math.max(0, offset);
+			list.style.scrollBehavior = '';
+		}, 200);
+
+		return () => window.clearTimeout(timer);
 	}, [open]);
 
 	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
@@ -109,6 +132,7 @@ export function LanguagePicker({
 								</div>
 
 								<ComboboxOptions
+									ref={listRef}
 									static
 									modal={false}
 									className="gl-language-picker__list"

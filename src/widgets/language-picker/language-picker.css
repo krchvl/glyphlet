@@ -64,6 +64,7 @@
 }
 
 .gl-language-picker__list {
+	position: relative;
 	flex: 1;
 	margin-top: var(--gl-space-3);
 	padding: 0 var(--gl-space-2) var(--gl-space-3) 0;
