@@ -97,6 +97,15 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				sendMessage: deps.translationRestoreSendMessage,
 			})(router);
 
+			router.registerHandler('catalog.languages', () => {
+				const pairs = catalog.data.listExecutablePairs();
+				const languages = [
+					...new Set(pairs.flatMap((pair) => [pair.sourceLanguage, pair.targetLanguage])),
+				];
+
+				return { languages, pairs: pairs.map((pair) => ({ ...pair })) };
+			});
+
 			createPageTranslationHandlerRegistration({
 				catalog: catalog.data,
 				modelManager,

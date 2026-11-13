@@ -1,0 +1,277 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createMessageRouter } from '@/background/message-router';
+import { createPageTranslationHandlerRegistration } from './register-page-translation-handlers';
+import { createModelCatalog } from '@/models/catalog';
+import { createTestCatalogRaw, createTestModelRaw } from '@/models/testing';
+import { createMemoryBus } from '@/shared/transport/testing';
+import { createTransport } from '@/shared/transport';
+import { PROTOCOL_VERSION, createSuccessResult } from '@/shared/messaging/protocol';
+import { createBackgroundSenderPolicy } from '@/background/sender-policy';
+
+type SentMessage = { type: string; payload: Record<string, unknown> };
+
+function snapshot() {
+	return {
+		state: 'translating' as const,
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+		hasAppliedContent: false,
+		hasRestorationConflicts: false,
+		error: null,
+	};
+}
+
+function createHarness(
+	overrides: {
+		tabIds?: Array<number | null>;
+		modelStatus?: Record<string, { available: boolean; status: string }>;
+		responses?: Record<string, unknown>;
+		failInjection?: boolean;
+	} = {},
+) {
+	const catalog = createModelCatalog(
+		createTestCatalogRaw({
+			models: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-de' }),
+				createTestModelRaw({ id: 'de-en' }),
+			],
+		}),
+	);
+
+	if (!catalog.success) {
+		throw new Error(catalog.error.message);
+	}
+
+	const tabIds = [...(overrides.tabIds ?? [7])];
+	const sent: SentMessage[] = [];
+	const injected: number[] = [];
+
+	const sendMessage = vi.fn(async (_tabId: number, message: unknown) => {
+		const request = message as {
+			type: string;
+			requestId: string;
+			payload: Record<string, unknown>;
+		};
+		sent.push({ type: request.type, payload: request.payload });
+
+		const data =
+			overrides.responses?.[request.type] ??
+			(request.type === 'translation.resolveSource'
+				? { sourceLanguage: 'en' }
+				: request.type === 'translation.startPage'
+					? { state: snapshot() }
+					: request.type === 'translation.stateQuery'
+						? { state: snapshot() }
+						: request.type === 'translation.stopPage'
+							? { stopped: true }
+							: request.type === 'translation.restore'
+								? { restored: true }
+								: undefined);
+
+		return {
+			protocolVersion: PROTOCOL_VERSION,
+			type: 'response',
+			requestId: request.requestId,
+			payload: createSuccessResult(data),
+		};
+	});
+
+	const bus = createMemoryBus();
+	const router = createMessageRouter({
+		channel: bus.connect(),
+		senderPolicy: createBackgroundSenderPolicy(),
+	});
+	const modelManager = {
+		checkModel: vi.fn(async (modelId: string) => {
+			const status = overrides.modelStatus?.[modelId] ?? { available: true, status: 'installed' };
+
+			return { modelId, ...status };
+		}),
+	} as unknown as Parameters<typeof createPageTranslationHandlerRegistration>[0]['modelManager'];
+
+	createPageTranslationHandlerRegistration({
+		catalog: catalog.data,
+		modelManager,
+		resolveActiveTab: async () => {
+			const next = tabIds.length > 1 ? tabIds.shift() : tabIds[0];
+
+			return { tabId: next ?? null };
+		},
+		injectContentScripts: async (tabId) => {
+			if (overrides.failInjection) {
+				throw new Error('Injection failed.');
+			}
+
+			injected.push(tabId);
+		},
+		sendMessage: sendMessage as never,
+	})(router);
+
+	const client = createTransport(
+		bus.connect({
+			sender: {
+				extensionId: browser.runtime.id,
+				url: `${new URL(browser.runtime.getURL('/background.js')).origin}/background.js`,
+			},
+		}),
+	);
+
+	return { client, sent, injected, modelManager };
+}
+
+describe('createPageTranslationHandlerRegistration', () => {
+	it('starts a page translation with the resolved explicit source', async () => {
+		const harness = createHarness();
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
+		expect(harness.injected).toEqual([7]);
+		expect(harness.sent).toEqual([
+			{
+				type: 'translation.startPage',
+				payload: { tabId: 7, frameId: 0, sourceLanguage: 'en', targetLanguage: 'es' },
+			},
+		]);
+	});
+
+	it('resolves auto through the page before the preflight', async () => {
+		const harness = createHarness();
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'auto',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
+		expect(harness.sent.map((message) => message.type)).toEqual([
+			'translation.resolveSource',
+			'translation.startPage',
+		]);
+		expect(harness.sent[1]!.payload.sourceLanguage).toBe('en');
+	});
+
+	it('fails with SOURCE_LANGUAGE_UNDETECTED when auto resolves to null', async () => {
+		const harness = createHarness({
+			responses: { 'translation.resolveSource': { sourceLanguage: null } },
+		});
+
+		await expect(
+			harness.client.send('translation.page.start', {
+				sourceLanguage: 'auto',
+				targetLanguage: 'es',
+			}),
+		).rejects.toMatchObject({ code: 'SOURCE_LANGUAGE_UNDETECTED' });
+	});
+
+	it('reports missing models instead of starting the translation', async () => {
+		const harness = createHarness({
+			modelStatus: { 'en-es': { available: false, status: 'not_installed' } },
+		});
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({
+			started: false,
+			missingModels: [{ modelId: 'en-es', status: 'not_installed' }],
+			tabId: 7,
+		});
+		expect(harness.sent).toHaveLength(0);
+	});
+
+	it('rejects unsupported and pivot-only pairs', async () => {
+		const harness = createHarness();
+
+		await expect(
+			harness.client.send('translation.page.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'xx',
+			}),
+		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
+
+		await expect(
+			harness.client.send('translation.page.start', {
+				sourceLanguage: 'de',
+				targetLanguage: 'es',
+			}),
+		).rejects.toMatchObject({ code: 'UNSUPPORTED_ROUTE' });
+	});
+
+	it('reports a tab change instead of targeting a different tab', async () => {
+		const harness = createHarness();
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			expectedTabId: 8,
+		});
+
+		expect(result).toMatchObject({ started: false, reason: 'tab-changed', tabId: 7 });
+		expect(harness.sent).toHaveLength(0);
+	});
+
+	it('re-checks the active tab right before starting', async () => {
+		const harness = createHarness({ tabIds: [7, 9] });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: false, reason: 'tab-changed', tabId: 9 });
+		expect(harness.sent).toHaveLength(0);
+	});
+
+	it('reports no-tab without touching the content script', async () => {
+		const harness = createHarness({ tabIds: [null] });
+
+		await expect(harness.client.send('translation.page.state', {})).resolves.toEqual({
+			state: null,
+			tabId: null,
+		});
+		expect(harness.injected).toHaveLength(0);
+	});
+
+	it('reports a null page state when the content script cannot be injected', async () => {
+		const harness = createHarness({ failInjection: true });
+
+		await expect(harness.client.send('translation.page.state', {})).resolves.toEqual({
+			state: null,
+			tabId: 7,
+		});
+	});
+
+	it('prepares without starting anything', async () => {
+		const harness = createHarness();
+
+		const result = await harness.client.send('translation.page.prepare', {
+			sourceLanguage: 'auto',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toEqual({ sourceLanguage: 'en', missingModels: [], tabId: 7 });
+		expect(harness.sent.map((message) => message.type)).toEqual(['translation.resolveSource']);
+	});
+
+	it('forwards cancel and restore to the addressed tab', async () => {
+		const harness = createHarness();
+
+		await expect(harness.client.send('translation.page.cancel', {})).resolves.toEqual({
+			stopped: true,
+			tabId: 7,
+		});
+		await expect(harness.client.send('translation.page.restore', {})).resolves.toEqual({
+			restored: true,
+			tabId: 7,
+		});
+	});
+});
