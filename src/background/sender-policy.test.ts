@@ -134,8 +134,15 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.resolveSource': { tabId: 1 },
 	'translation.startPage': {
 		tabId: 1,
-		sourceLanguage: 'en',
-		targetLanguage: 'es',
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
 	},
 	'translation.stateQuery': { tabId: 1 },
 	'translation.stopPage': { tabId: 1 },
@@ -172,6 +179,51 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	},
 	'translation.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
+	'translation.resolveSource': { sourceLanguage: 'en' },
+	'translation.startPage': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stateQuery': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stopPage': { stopped: true },
+	'translation.page.start': {
+		started: true,
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+		tabId: 7,
+	},
+	'translation.page.prepare': { sourceLanguage: 'en', tabId: 7 },
+	'translation.page.state': { state: null, tabId: 7 },
+	'translation.page.cancel': { stopped: true, tabId: 7 },
+	'translation.page.restore': { restored: true, tabId: 7 },
+	'catalog.languages': {
+		languages: ['en', 'es'],
+		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
+	},
 };
 
 function createPolicyHarness(sender: RequestSender) {

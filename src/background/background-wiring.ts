@@ -8,6 +8,11 @@ import { createModelHandlerRegistration } from './models/register-model-handlers
 import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
+import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
+import type { ContentScriptInjector } from './inject-content-scripts';
+import { createContentScriptInjector } from './inject-content-scripts';
+import type { ActiveTabsQuery } from './tabs/active-tab';
+import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
 import type { TabsMessageSender } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
@@ -24,6 +29,9 @@ export type BackgroundServicesDependencies = {
 	createEngineAdapter: () => EngineHostAdapter;
 	createModelManager: (options: ModelManagerOptions) => ModelManager;
 	translationRestoreSendMessage?: TabsMessageSender;
+	pageTranslationSendMessage?: TabsMessageSender;
+	tabsQuery?: ActiveTabsQuery;
+	contentScriptInjector?: ContentScriptInjector;
 };
 
 export type BackgroundServices = {
@@ -87,6 +95,27 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			createTranslationHandlerRegistration(translationService)(router);
 			createTranslationRestoreForwarder({
 				sendMessage: deps.translationRestoreSendMessage,
+			})(router);
+
+			createPageTranslationHandlerRegistration({
+				catalog: catalog.data,
+				modelManager,
+				resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
+				injectContentScripts:
+					deps.contentScriptInjector ??
+					createContentScriptInjector({
+						executeScript: (details) => browser.scripting.executeScript(details),
+						getBrowserInfo: async () => {
+							const info = (
+								browser.runtime as {
+									getBrowserInfo?: () => Promise<{ name: string; version: string }>;
+								}
+							).getBrowserInfo;
+
+							return typeof info === 'function' ? await info.call(browser.runtime) : undefined;
+						},
+					}),
+				sendMessage: deps.pageTranslationSendMessage,
 			})(router);
 		} catch (error) {
 			void rollbackServices(modelManager, engineAdapter);

@@ -40,6 +40,7 @@ export type PageTranslationSnapshot = {
 	readonly counts: Readonly<Record<SegmentOutcome, number>>;
 	readonly hasAppliedContent: boolean;
 	readonly hasRestorationConflicts: boolean;
+	readonly error: { code: string; details?: unknown } | null;
 };
 
 export type PageTranslationControllerDependencies = {
@@ -91,6 +92,7 @@ export function createPageTranslationController(
 	let documentGeneration = 0;
 	let pendingCount = 0;
 	let halted = false;
+	let lastError: { code: string; details?: unknown } | null = null;
 	let lastRestorationReport: RestorationReport | null = null;
 
 	const outcomeCounts: Record<SegmentOutcome, number> = {
@@ -136,6 +138,7 @@ export function createPageTranslationController(
 			counts: { ...outcomeCounts },
 			hasAppliedContent: renderer.hasAppliedContent(),
 			hasRestorationConflicts: renderer.hasRestorationConflicts(),
+			error: lastError,
 		};
 	}
 
@@ -213,6 +216,7 @@ export function createPageTranslationController(
 		outcomeCounts.deferred = 0;
 		pendingCount = 0;
 		halted = false;
+		lastError = null;
 	}
 
 	function translate(options: TranslateOptions): void {
@@ -421,6 +425,14 @@ export function createPageTranslationController(
 		if (!halted && !cancelled && isRequestLevelError(settlement.error)) {
 			halted = true;
 			setState('error');
+			lastError = isProtocolError(settlement.error)
+				? {
+						code: settlement.error.code,
+						...(settlement.error.details !== undefined
+							? { details: settlement.error.details }
+							: {}),
+					}
+				: null;
 			scheduler.cancelAll('superseded');
 		}
 
@@ -496,6 +508,7 @@ export function createPageTranslationController(
 		}
 
 		halted = false;
+		lastError = null;
 
 		for (const segment of retryable) {
 			resetOutcome(segment.segmentId);
@@ -511,6 +524,7 @@ export function createPageTranslationController(
 
 		setState('restoring');
 		scheduler.cancelAll('user');
+		lastError = null;
 
 		const report = mutationHandler.runOwnedDomOperation(() => renderer.restoreAll());
 		lastRestorationReport = report;
@@ -521,15 +535,23 @@ export function createPageTranslationController(
 	}
 
 	function stop(): void {
-		if (state === 'idle' || state === 'restoring') {
+		if (state === 'restoring') {
 			return;
 		}
 
-		acceptanceEpoch += 1;
+		// Applied content is kept: the cancel is an operation-level stop, and the
+		// state must reflect that the page still holds translated segments.
 		scheduler.cancelAll('user');
+		acceptanceEpoch += 1;
 		mutationHandler.stop();
 		pendingCount = 0;
-		setState('idle');
+		lastError = null;
+
+		if (renderer.hasAppliedContent()) {
+			setState(terminalState());
+		} else {
+			setState('idle');
+		}
 	}
 
 	function dispose(): void {

@@ -35,13 +35,17 @@ function createFakeContent() {
 }
 
 describe('createPageTranslationRuntime', () => {
-	it('registers the content-side translation.restore handler', () => {
+	it('registers the content-side page handlers', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
 		createPageTranslationRuntime(typedRegistration, vi.fn());
 
 		expect(handlers.has('translation.restore')).toBe(true);
-		expect(typedRegistration.registerHandler).toHaveBeenCalledTimes(1);
+		expect(handlers.has('translation.resolveSource')).toBe(true);
+		expect(handlers.has('translation.startPage')).toBe(true);
+		expect(handlers.has('translation.stateQuery')).toBe(true);
+		expect(handlers.has('translation.stopPage')).toBe(true);
+		expect(typedRegistration.registerHandler).toHaveBeenCalledTimes(5);
 	});
 
 	it('maps a full restoration to restored:true', () => {

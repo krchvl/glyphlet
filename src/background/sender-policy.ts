@@ -20,5 +20,12 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.cancel': isContentScriptSender,
 
 		'translation.restore': isInternalExtensionSender,
+
+		'catalog.languages': isInternalExtensionSender,
+		'translation.page.start': isInternalExtensionSender,
+		'translation.page.prepare': isInternalExtensionSender,
+		'translation.page.state': isInternalExtensionSender,
+		'translation.page.cancel': isInternalExtensionSender,
+		'translation.page.restore': isInternalExtensionSender,
 	};
 }

@@ -652,7 +652,17 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'translation.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
 	'translation.resolveSource': { sourceLanguage: 'en' },
-	'translation.startPage': { state: 'translating' },
+	'translation.startPage': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
 	'translation.stateQuery': {
 		state: {
 			state: 'translating',

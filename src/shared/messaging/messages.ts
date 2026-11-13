@@ -145,7 +145,7 @@ export type TranslationPageStartResult = {
 	state?: PageStateSnapshot;
 	missingModels?: PageModelStatus[];
 	reason?: 'tab-changed';
-	tabId: number;
+	tabId: number | null;
 };
 
 export type TranslationPagePreparePayload = {
@@ -157,14 +157,14 @@ export type TranslationPagePreparePayload = {
 export type TranslationPagePrepareResult = {
 	sourceLanguage: string;
 	missingModels?: PageModelStatus[];
-	tabId: number;
+	tabId: number | null;
 };
 
 export type TranslationPageStatePayload = Record<string, never>;
 
 export type TranslationPageStateResult = {
 	state: PageStateSnapshot | null;
-	tabId: number;
+	tabId: number | null;
 };
 
 export type TranslationPageCancelPayload = {
@@ -174,7 +174,7 @@ export type TranslationPageCancelPayload = {
 export type TranslationPageCancelResult = {
 	stopped: boolean;
 	reason?: 'tab-changed';
-	tabId: number;
+	tabId: number | null;
 };
 
 export type TranslationPageRestorePayload = {
@@ -184,7 +184,7 @@ export type TranslationPageRestorePayload = {
 export type TranslationPageRestoreResult = {
 	restored: boolean;
 	reason?: 'tab-changed';
-	tabId: number;
+	tabId: number | null;
 };
 
 export type TranslationResolveSourcePayload = {
@@ -204,7 +204,7 @@ export type TranslationStartPagePayload = {
 };
 
 export type TranslationStartPageResult = {
-	state: PageTranslationState;
+	state: PageStateSnapshot;
 };
 
 export type TranslationStateQueryPayload = {

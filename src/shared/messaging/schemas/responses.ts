@@ -274,7 +274,7 @@ function validateTranslationPageStartResult(value: unknown): Result<TranslationP
 		return invalidPayload('started must be a boolean.');
 	}
 
-	if (!isNonNegativeInteger(value.tabId)) {
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
 		return invalidPayload('tabId must be a non-negative integer.');
 	}
 
@@ -324,7 +324,7 @@ function validateTranslationPagePrepareResult(
 		return invalidPayload('sourceLanguage must be a non-empty string.');
 	}
 
-	if (!isNonNegativeInteger(value.tabId)) {
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
 		return invalidPayload('tabId must be a non-negative integer.');
 	}
 
@@ -351,7 +351,7 @@ function validateTranslationPageStateResult(value: unknown): Result<TranslationP
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!isNonNegativeInteger(value.tabId)) {
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
 		return invalidPayload('tabId must be a non-negative integer.');
 	}
 
@@ -379,7 +379,7 @@ function validateTranslationPageCancelResult(value: unknown): Result<Translation
 		return invalidPayload('stopped must be a boolean.');
 	}
 
-	if (!isNonNegativeInteger(value.tabId)) {
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
 		return invalidPayload('tabId must be a non-negative integer.');
 	}
 
@@ -409,7 +409,7 @@ function validateTranslationPageRestoreResult(
 		return invalidPayload('restored must be a boolean.');
 	}
 
-	if (!isNonNegativeInteger(value.tabId)) {
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
 		return invalidPayload('tabId must be a non-negative integer.');
 	}
 
@@ -447,11 +447,17 @@ function validateTranslationStartPageResult(value: unknown): Result<TranslationS
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!isOneOf(value.state, PAGE_TRANSLATION_STATES)) {
-		return invalidPayload('state must be a known page translation state.');
+	if (!isRecord(value.state)) {
+		return invalidPayload('state must be an object.');
 	}
 
-	return createSuccessResult({ state: value.state });
+	const state = validatePageStateSnapshot(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ state: state.data });
 }
 
 function validateTranslationStateQueryResult(value: unknown): Result<TranslationStateQueryResult> {

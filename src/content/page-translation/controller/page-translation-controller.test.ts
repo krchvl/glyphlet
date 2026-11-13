@@ -363,7 +363,7 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().hasAppliedContent).toBe(false);
 	});
 
-	it('keeps applied content after stop and restores it on the next restore call', async () => {
+	it('keeps a fully applied run translated after stop and restores it on demand', async () => {
 		const harness = createHarness();
 
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
@@ -371,7 +371,7 @@ describe('createPageTranslationController', () => {
 
 		harness.controller.stop();
 
-		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().hasAppliedContent).toBe(true);
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
 
@@ -394,6 +394,90 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().counts.applied).toBe(2);
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('marks a stopped run with pending work as partially translated', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// Only the first segment settles; the second stays in flight.
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		const snapshot = harness.snapshot();
+
+		expect(snapshot.hasAppliedContent).toBe(true);
+		expect(snapshot.counts.applied).toBe(1);
+		expect(snapshot.counts.deferred).toBe(1);
+		expect(snapshot.state).toBe('partially_translated');
+	});
+
+	it('drops a stopped run without applied content back to idle', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.controller.stop();
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().hasAppliedContent).toBe(false);
+	});
+
+	it('keeps a just-completed translation translated when stop races the last settlement', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('ignores a late failed settlement that arrives after stop', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The first segment applies; the second is still in flight when the run
+		// is stopped, and its rejection settles afterwards.
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.sends[0]?.fail(new Error('The in-flight request was cancelled.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('partially_translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('restarts cleanly when a new start follows a stopped run', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const snapshot = harness.snapshot();
+
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(2);
+		expect(snapshot.error).toBeNull();
 	});
 
 	it('treats a repeat translate call for the translated pair as a no-op', async () => {

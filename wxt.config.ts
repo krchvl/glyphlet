@@ -11,10 +11,11 @@ export default defineConfig({
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
 		},
+		permissions: ['storage', 'scripting', 'activeTab'],
 		host_permissions: ['https://firefox-settings-attachments.cdn.mozilla.net/*'],
 		...(browser === 'chrome'
 			? {
-					permissions: ['offscreen', 'declarativeNetRequest'],
+					permissions: ['storage', 'scripting', 'activeTab', 'offscreen', 'declarativeNetRequest'],
 					minimum_chrome_version: '109',
 					declarative_net_request: {
 						rule_resources: [

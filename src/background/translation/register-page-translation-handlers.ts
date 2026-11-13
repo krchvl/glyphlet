@@ -1,0 +1,321 @@
+import type { MessageRouter } from '@/background/message-router';
+import type { ModelCatalogApi } from '@/models/catalog';
+import type { ModelManager } from '@/background/models/model-manager';
+import { createProtocolError } from '@/shared/messaging/protocol';
+import { createTabTransport } from '@/shared/transport';
+import type { TabsMessageSender } from '@/shared/transport';
+import type { PageModelStatus, PageStateSnapshot } from '@/shared/messaging';
+import type { ContentScriptInjector } from '@/background/inject-content-scripts';
+
+export type PageTranslationHandlerOptions = {
+	catalog: ModelCatalogApi;
+	modelManager: ModelManager;
+	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
+	injectContentScripts: ContentScriptInjector;
+	sendMessage?: TabsMessageSender;
+};
+
+type PageStartPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	expectedTabId?: number;
+};
+
+type PagePreparePayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	expectedTabId?: number;
+};
+
+type PageExpectedPayload = { expectedTabId?: number };
+
+type PageContext =
+	| { kind: 'ok'; tabId: number }
+	| { kind: 'no-tab'; tabId: null }
+	| { kind: 'tab-changed'; tabId: number };
+
+const TOP_FRAME_ID = 0;
+
+export function createPageTranslationHandlerRegistration(
+	options: PageTranslationHandlerOptions,
+): (router: MessageRouter) => void {
+	return (router: MessageRouter): void => {
+		router.registerHandler('translation.page.start', (payload) => runPageStart(options, payload));
+		router.registerHandler('translation.page.prepare', (payload) =>
+			runPagePrepare(options, payload),
+		);
+		router.registerHandler('translation.page.state', () => runPageState(options));
+		router.registerHandler('translation.page.cancel', (payload) => runPageCancel(options, payload));
+		router.registerHandler('translation.page.restore', (payload) =>
+			runPageRestore(options, payload),
+		);
+	};
+}
+
+async function resolvePageContext(
+	options: PageTranslationHandlerOptions,
+	expectedTabId?: number,
+): Promise<PageContext> {
+	const resolved = await options.resolveActiveTab();
+
+	if (resolved.tabId === null) {
+		return { kind: 'no-tab', tabId: null };
+	}
+
+	if (expectedTabId !== undefined && resolved.tabId !== expectedTabId) {
+		return { kind: 'tab-changed', tabId: resolved.tabId };
+	}
+
+	return { kind: 'ok', tabId: resolved.tabId };
+}
+
+async function injectAndSend<TResult>(
+	options: PageTranslationHandlerOptions,
+	tabId: number,
+	type:
+		| 'translation.resolveSource'
+		| 'translation.startPage'
+		| 'translation.stateQuery'
+		| 'translation.stopPage'
+		| 'translation.restore',
+	payload: Record<string, unknown>,
+): Promise<TResult> {
+	await options.injectContentScripts(tabId);
+
+	const transport = createTabTransport(
+		{ tabId, frameId: TOP_FRAME_ID },
+		{ sendMessage: options.sendMessage },
+	);
+
+	return (await transport
+		.send(type as never, payload as never)
+		.then((result) => result as TResult)
+		.finally(() => transport.destroy())) as TResult;
+}
+
+function unsupportedLanguagePair(
+	sourceLanguage: string,
+	targetLanguage: string,
+): ReturnType<typeof createProtocolError> {
+	return createProtocolError(
+		'UNSUPPORTED_LANGUAGE_PAIR',
+		`The pair ${sourceLanguage} → ${targetLanguage} is not supported by the installed translation models.`,
+		{
+			details: { sourceLanguage, targetLanguage },
+			retryable: false,
+		},
+	);
+}
+
+// Resolves 'auto' through the page itself; an explicitly chosen code passes
+// through unchanged (invalid codes fail payload validation in the popup).
+async function resolvePageSource(
+	options: PageTranslationHandlerOptions,
+	tabId: number,
+	sourceLanguage: string,
+): Promise<string> {
+	if (sourceLanguage !== 'auto') {
+		return sourceLanguage;
+	}
+
+	const result = await injectAndSend<{ sourceLanguage: string | null }>(
+		options,
+		tabId,
+		'translation.resolveSource',
+		{ tabId, frameId: TOP_FRAME_ID },
+	);
+
+	if (result.sourceLanguage === null) {
+		throw createProtocolError(
+			'SOURCE_LANGUAGE_UNDETECTED',
+			'The page does not declare a language; choose the source language manually.',
+			{ retryable: false },
+		);
+	}
+
+	return result.sourceLanguage;
+}
+
+// Mirrors the TranslationService execution constraints: unsupported pairs and
+// pivot-only routes are rejected, and missing models are reported so the popup
+// can drive the download without starting the translation.
+async function preflightModels(
+	options: PageTranslationHandlerOptions,
+	sourceLanguage: string,
+	targetLanguage: string,
+): Promise<PageModelStatus[]> {
+	const resolution = options.catalog.resolveRouteCandidates(sourceLanguage, targetLanguage);
+
+	if (resolution.status === 'unsupported') {
+		throw unsupportedLanguagePair(sourceLanguage, targetLanguage);
+	}
+
+	if (resolution.status === 'identity') {
+		return [];
+	}
+
+	const direct = resolution.candidates.filter((candidate) => candidate.kind === 'direct');
+
+	if (direct.length === 0) {
+		throw createProtocolError(
+			'UNSUPPORTED_ROUTE',
+			`The pair ${sourceLanguage} → ${targetLanguage} is only routable via pivoting, which is not supported yet.`,
+			{
+				details: { reason: 'pivot', sourceLanguage, targetLanguage },
+				retryable: false,
+			},
+		);
+	}
+
+	const modelIds = direct[0]!.route.modelIds;
+	const checks = await Promise.all(
+		modelIds.map((modelId) => options.modelManager.checkModel(modelId)),
+	);
+
+	return checks
+		.filter((check) => !check.available)
+		.map((check) => ({ modelId: check.modelId, status: check.status }));
+}
+
+async function runPageStart(
+	options: PageTranslationHandlerOptions,
+	payload: PageStartPayload,
+): Promise<{
+	started: boolean;
+	state?: PageStateSnapshot;
+	missingModels?: PageModelStatus[];
+	reason?: 'tab-changed';
+	tabId: number | null;
+}> {
+	const context = await resolvePageContext(options, payload.expectedTabId);
+
+	if (context.kind === 'no-tab') {
+		return { started: false, tabId: null };
+	}
+
+	if (context.kind === 'tab-changed') {
+		return { started: false, reason: 'tab-changed', tabId: context.tabId };
+	}
+
+	const sourceLanguage = await resolvePageSource(options, context.tabId, payload.sourceLanguage);
+	const missingModels = await preflightModels(options, sourceLanguage, payload.targetLanguage);
+
+	if (missingModels.length > 0) {
+		return { started: false, missingModels, tabId: context.tabId };
+	}
+
+	// The active tab can change while the model checks run, so the targeting is
+	// re-verified right before the translation starts.
+	const recheck = await resolvePageContext(options, context.tabId);
+
+	if (recheck.kind !== 'ok') {
+		return { started: false, reason: 'tab-changed', tabId: recheck.tabId };
+	}
+
+	const result = await injectAndSend<{ state: PageStateSnapshot }>(
+		options,
+		context.tabId,
+		'translation.startPage',
+		{
+			tabId: context.tabId,
+			frameId: TOP_FRAME_ID,
+			sourceLanguage,
+			targetLanguage: payload.targetLanguage,
+		},
+	);
+
+	return { started: true, state: result.state, tabId: context.tabId };
+}
+
+async function runPagePrepare(
+	options: PageTranslationHandlerOptions,
+	payload: PagePreparePayload,
+): Promise<{ sourceLanguage: string; missingModels?: PageModelStatus[]; tabId: number | null }> {
+	const context = await resolvePageContext(options, payload.expectedTabId);
+
+	if (context.kind === 'no-tab') {
+		return { sourceLanguage: payload.sourceLanguage, tabId: null };
+	}
+
+	if (context.kind === 'tab-changed') {
+		return { sourceLanguage: payload.sourceLanguage, tabId: context.tabId };
+	}
+
+	const sourceLanguage = await resolvePageSource(options, context.tabId, payload.sourceLanguage);
+	const missingModels = await preflightModels(options, sourceLanguage, payload.targetLanguage);
+
+	return { sourceLanguage, missingModels, tabId: context.tabId };
+}
+
+async function runPageState(
+	options: PageTranslationHandlerOptions,
+): Promise<{ state: PageStateSnapshot | null; tabId: number | null }> {
+	const context = await resolvePageContext(options);
+
+	if (context.kind === 'no-tab') {
+		return { state: null, tabId: null };
+	}
+
+	try {
+		const result = await injectAndSend<{ state: PageStateSnapshot }>(
+			options,
+			context.tabId,
+			'translation.stateQuery',
+			{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+		);
+
+		return { state: result.state, tabId: context.tabId };
+	} catch {
+		// The active tab is not a translatable page (no content runtime, or an
+		// injection target like chrome://), so there is no page state to report.
+		return { state: null, tabId: context.tabId };
+	}
+}
+
+async function runPageCancel(
+	options: PageTranslationHandlerOptions,
+	payload: PageExpectedPayload,
+): Promise<{ stopped: boolean; reason?: 'tab-changed'; tabId: number | null }> {
+	const context = await resolvePageContext(options, payload.expectedTabId);
+
+	if (context.kind === 'no-tab') {
+		return { stopped: false, tabId: null };
+	}
+
+	if (context.kind === 'tab-changed') {
+		return { stopped: false, reason: 'tab-changed', tabId: context.tabId };
+	}
+
+	const result = await injectAndSend<{ stopped: boolean }>(
+		options,
+		context.tabId,
+		'translation.stopPage',
+		{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+	);
+
+	return { stopped: result.stopped, tabId: context.tabId };
+}
+
+async function runPageRestore(
+	options: PageTranslationHandlerOptions,
+	payload: PageExpectedPayload,
+): Promise<{ restored: boolean; reason?: 'tab-changed'; tabId: number | null }> {
+	const context = await resolvePageContext(options, payload.expectedTabId);
+
+	if (context.kind === 'no-tab') {
+		return { restored: false, tabId: null };
+	}
+
+	if (context.kind === 'tab-changed') {
+		return { restored: false, reason: 'tab-changed', tabId: context.tabId };
+	}
+
+	const result = await injectAndSend<{ restored: boolean }>(
+		options,
+		context.tabId,
+		'translation.restore',
+		{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+	);
+
+	return { restored: result.restored, tabId: context.tabId };
+}
