@@ -614,7 +614,7 @@ The receiver keeps one decoder per `decoderId`: the first push creates it, the `
 
 ### 6.5. Popup Page-Translation Messages
 
-The popup controls the page translation of the active tab through these requests. Their payloads carry **no tab addressing**: the background resolves the active tab itself (`tabs.query` with `active: true, currentWindow: true`) and reports the resolved `tabId` in every response, so a popup can neither choose nor forge the target. Actions on a running or translated page echo that id back as `expectedTabId`; the background verifies it against its own resolution and answers `reason: "tab-changed"` without acting when they disagree, and `tabId: null` when no active tab exists.
+The extension's page-translation surface controls the translation of the active tab through these requests. The popup used it in issue #53; since the 2026-11-13 UI split the trigger belongs to the planned "Translate?" page banner, and the popup returns to direct text translation. The payloads carry **no tab addressing**: the background resolves the active tab itself (`tabs.query` with `active: true, currentWindow: true`) and reports the resolved `tabId` in every response, so a caller can neither choose nor forge the target. Actions on a running or translated page echo that id back as `expectedTabId`; the background verifies it against its own resolution and answers `reason: "tab-changed"` without acting when they disagree, and `tabId: null` when no active tab exists.
 
 #### `catalog.languages`
 

@@ -4,15 +4,17 @@
 
 This document defines the target popup design. It is not a description of a fully implemented interface.
 
-The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the primary action with the translation states live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The page-translation workflow is wired to the background: the language pair comes from executable catalog pairs, the primary action starts and restores the translation of the active tab, the state is refreshed from the content script (including after reopening and on tab switches), and missing models are downloaded on demand when a start requires them. A model download that was still running when the popup closed keeps the popup in the downloading phase when it reopens, while reopening never resumes the translation by itself. The demo text cards from the first shell step are gone — the popup controls page translation and shows its state, it is not a bilingual viewer.
+The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs and the target language persists across sessions.
 
-The popup should let a user translate the current page with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
+Decision (2026-11-13): the popup returns to that bilingual shell while the product splits into two modes — **direct text translation inside the popup** (next UI step, not implemented) and a **"Translate?" page banner** for pages that are not in the user's language (not implemented). The page-translation backend stays implemented and tested (`translation.page.*`, the content controller, the background orchestration), but the popup no longer triggers it; until the banner lands, page translation has no UI entry point. The primary action and the operation status line described in §2.4/§3 are therefore not part of the current popup.
+
+The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
 ## 2. Popup information architecture
 
-The popup has one primary job: configure the language pair and start or restore page translation.
+The popup has one primary job: configure the language pair and translate the text the user asks for.
 
-Product decision (2026-11-11): the popup uses the following fixed structure, which replaces the earlier heading-plus-primary-action layout of this section. The primary page-translation action described in §2.4 sits under the language bar in the content area, together with the operation status line.
+Product decision (2026-11-11, amended 2026-11-13): the popup uses the following fixed structure. The page-translation action described in §2.4 moves to the page banner mode and is not shown in the popup.
 
 ### 2.0. Implemented shell structure
 
@@ -20,7 +22,7 @@ The popup is composed of three regions:
 
 1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with pin and settings icon buttons on the right. The pin and settings actions are placeholders until their behavior is defined (settings: §5).
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
-3. **Content area** — a light region holding the primary page-translation action, a quiet status line, and the contextual secondary action (Cancel while translating). The status line carries the partial-translation note, the error message, and the model-download phase; it never shows percentages or technical progress.
+3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner. The cards sit flush against the dark region and split it in half.
 
 The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
 
@@ -55,20 +57,20 @@ Requirements:
 
 ### 2.4. Primary action
 
-The main button acts on the current page:
+Deferred (2026-11-13): this action belongs to the page-translation mode, which moves to a page banner ("Перевести?") shown when the page language differs from the user's language. The banner is not implemented, and the popup does not show a page action while the two-mode split is in progress. When it lands, the action keeps the documented states:
 - Original page — **Translate page**.
 - Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
 - Missing models — **Downloading…**; the requested translation starts once the downloads finish, without another user action.
 - Translated page — **Restore original**.
 - Recoverable failure — **Try again**.
 
-The action must be visually dominant. Preserve its dimensions and position across states to avoid layout jumps.
-
 ### 2.5. Local-processing reassurance
 
-A quiet line near the primary action may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
+A quiet line in the page banner or the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
 
 ## 3. Popup states
+
+The table describes the page-translation mode (see §2.4) and is not shown by the current popup, which only has the language selectors and the two cards. It remains the behavioral target for the future banner.
 
 | State | Main action | Supporting UI |
 |---|---|---|
