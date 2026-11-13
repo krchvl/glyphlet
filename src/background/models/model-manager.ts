@@ -51,6 +51,7 @@ export type ModelManager = {
 		modelId: string;
 		available: boolean;
 		status: ModelStatus;
+		operationId?: string;
 	}>;
 	getOperationStatus: (operationId: string) => Promise<{
 		operationId: string;
@@ -592,7 +593,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
 	async function checkModel(
 		modelId: string,
-	): Promise<{ modelId: string; available: boolean; status: ModelStatus }> {
+	): Promise<{ modelId: string; available: boolean; status: ModelStatus; operationId?: string }> {
 		await ensureReady();
 
 		const { modelRepository } = requireRepositories();
@@ -603,8 +604,15 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			throw modelNotFound(modelId);
 		}
 
-		if (activeDownloads.has(modelId)) {
-			return { modelId, available: false, status: 'downloading' };
+		const active = activeDownloads.get(modelId);
+
+		if (active) {
+			return {
+				modelId,
+				available: false,
+				status: 'downloading',
+				operationId: active.operationId,
+			};
 		}
 
 		const installation = await modelRepository.getInstallation(modelId);

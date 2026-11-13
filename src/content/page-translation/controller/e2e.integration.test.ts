@@ -559,3 +559,114 @@ describe('popup-driven page translation end-to-end', () => {
 		expect(state.state?.state).toBe('translated');
 	});
 });
+
+describe('popup text translation end-to-end through the background', () => {
+	const liveHarnesses: Harness[] = [];
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	afterEach(async () => {
+		for (const harness of liveHarnesses.splice(0)) {
+			harness.runtime.dispose();
+			harness.internalClient.destroy();
+			harness.popupClient.destroy();
+			await harness.background.destroy();
+		}
+	});
+
+	function createTrackedHarness(): Harness {
+		const harness = createHarness();
+		liveHarnesses.push(harness);
+		return harness;
+	}
+
+	async function waitForEngineCall(harness: Harness): Promise<void> {
+		for (let attempt = 0; attempt < 50; attempt += 1) {
+			if (harness.engineCalls.length > 0) {
+				return;
+			}
+
+			await flushAsync();
+		}
+
+		throw new Error('The engine never received the translation request.');
+	}
+
+	it('translates typed text as plain text', async () => {
+		const harness = createTrackedHarness();
+
+		const result = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Hello',
+		});
+
+		expect(result.translatedText).toBe('ES Hello');
+		expect(harness.engineCalls).toEqual([{ segments: ['Hello'], html: false }]);
+	});
+
+	it('cancels a superseded request when the replacement start arrives first', async () => {
+		const harness = createTrackedHarness();
+
+		harness.hold.enable();
+
+		const first = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'First' },
+			{ requestId: 'req-a' },
+		);
+
+		await waitForEngineCall(harness);
+
+		const second = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'Second' },
+			{ requestId: 'req-b' },
+		);
+
+		await flushAsync();
+
+		const cancelled = await harness.popupClient.send('translation.text.cancel', {
+			targetRequestId: 'req-a',
+		});
+
+		expect(cancelled.cancelled).toBe(true);
+
+		harness.hold.releaseAll();
+
+		await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		await expect(second).resolves.toMatchObject({ translatedText: 'ES Second' });
+	});
+
+	it('cancels a superseded request when the cancel arrives first', async () => {
+		const harness = createTrackedHarness();
+
+		harness.hold.enable();
+
+		const first = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'First' },
+			{ requestId: 'req-a' },
+		);
+
+		await waitForEngineCall(harness);
+
+		const cancelled = harness.popupClient.send('translation.text.cancel', {
+			targetRequestId: 'req-a',
+		});
+		const second = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'Second' },
+			{ requestId: 'req-b' },
+		);
+
+		await expect(cancelled).resolves.toEqual({ cancelled: true });
+
+		harness.hold.releaseAll();
+
+		await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		await expect(second).resolves.toMatchObject({ translatedText: 'ES Second' });
+	});
+});

@@ -15,6 +15,8 @@ const INTERNAL_ONLY_TYPES = [
 	'model.cancelDownload',
 	'model.delete',
 	'translation.restore',
+	'translation.text.start',
+	'translation.text.cancel',
 	'catalog.languages',
 	'translation.page.start',
 	'translation.page.prepare',
@@ -130,6 +132,12 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 		text: 'Hello',
 	},
 	'translation.cancel': { targetRequestId: 'req-1' },
+	'translation.text.start': {
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		text: 'Hello',
+	},
+	'translation.text.cancel': { targetRequestId: 'req-1' },
 	'translation.restore': { tabId: 1 },
 	'translation.resolveSource': { tabId: 1 },
 	'translation.startPage': {
@@ -178,6 +186,13 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 	},
 	'translation.cancel': { cancelled: true },
+	'translation.text.start': {
+		translatedText: 'Hola',
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+	},
+	'translation.text.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
 	'translation.resolveSource': { sourceLanguage: 'en' },
 	'translation.startPage': {

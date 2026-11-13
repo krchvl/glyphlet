@@ -10,6 +10,7 @@ import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter'
 import type { ProtocolError } from '@/shared/messaging/protocol';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
+	ModelStatus,
 	TranslationCancelPayload,
 	TranslationCancelReason,
 	TranslationCancelResult,
@@ -199,7 +200,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		operation: ActiveTranslation,
 		requestId: string,
 	): Promise<{ candidate: RouteCandidate; lease: ModelUsageLease }> {
-		let lastMissing: Array<{ modelId: string; status: string }> = [];
+		let lastMissing: Array<{ modelId: string; status: ModelStatus; operationId?: string }> = [];
 
 		for (const candidate of candidates) {
 			// The lease is taken before the installation check: a deletion that starts
@@ -222,10 +223,18 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 					return { candidate, lease };
 				}
 
-				lastMissing = checks.map((check) => ({
-					modelId: check.modelId,
-					status: check.status,
-				}));
+				lastMissing = checks.map((check) => {
+					const missing: { modelId: string; status: ModelStatus; operationId?: string } = {
+						modelId: check.modelId,
+						status: check.status,
+					};
+
+					if (check.operationId !== undefined) {
+						missing.operationId = check.operationId;
+					}
+
+					return missing;
+				});
 			} finally {
 				if (!selected) {
 					lease.release();

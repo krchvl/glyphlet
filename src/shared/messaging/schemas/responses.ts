@@ -123,7 +123,17 @@ function validatePageModelStatus(value: unknown): Result<PageModelStatus> {
 		return invalidPayload('status must be a known model status.');
 	}
 
-	return createSuccessResult({ modelId: value.modelId, status: value.status });
+	if (value.operationId !== undefined && !isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	const model: PageModelStatus = { modelId: value.modelId, status: value.status };
+
+	if (value.operationId !== undefined) {
+		model.operationId = value.operationId;
+	}
+
+	return createSuccessResult(model);
 }
 
 function validateMissingModels(value: unknown): Result<PageModelStatus[] | undefined> {
@@ -503,11 +513,21 @@ function validateModelCheckResult(value: unknown): Result<ModelCheckResult> {
 		return invalidPayload('status must be a known model status.');
 	}
 
-	return createSuccessResult({
+	if (value.operationId !== undefined && !isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	const result: ModelCheckResult = {
 		modelId: value.modelId,
 		available: value.available,
 		status: value.status,
-	});
+	};
+
+	if (value.operationId !== undefined) {
+		result.operationId = value.operationId;
+	}
+
+	return createSuccessResult(result);
 }
 
 function validateModelDownloadResult(value: unknown): Result<ModelDownloadResult> {
@@ -780,6 +800,8 @@ const RESPONSE_DATA_VALIDATORS: {
 } = {
 	'translation.start': validateTranslationResult,
 	'translation.cancel': validateTranslationCancelResult,
+	'translation.text.start': validateTranslationResult,
+	'translation.text.cancel': validateTranslationCancelResult,
 	'translation.restore': validateTranslationRestoreResult,
 	'translation.resolveSource': validateTranslationResolveSourceResult,
 	'translation.startPage': validateTranslationStartPageResult,

@@ -54,6 +54,14 @@ export const TRANSLATION_INPUT_FORMATS = ['text', 'html'] as const;
 
 export type TranslationInputFormat = (typeof TRANSLATION_INPUT_FORMATS)[number];
 
+export const TEXT_TRANSLATION_MAX_LENGTH = 5000;
+
+export type TranslationTextStartPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	text: string;
+};
+
 export type TranslationStartPayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
@@ -138,6 +146,7 @@ export type TranslationPageStartPayload = {
 export type PageModelStatus = {
 	modelId: string;
 	status: ModelStatus;
+	operationId?: string;
 };
 
 export type TranslationPageStartResult = {
@@ -233,6 +242,7 @@ export type ModelCheckResult = {
 	modelId: string;
 	available: boolean;
 	status: ModelStatus;
+	operationId?: string;
 };
 
 export type ModelDownloadPayload = {
@@ -341,6 +351,8 @@ export type EngineCancelTranslationResult = WorkerCancelResult;
 export const REQUEST_TYPES = [
 	'translation.start',
 	'translation.cancel',
+	'translation.text.start',
+	'translation.text.cancel',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -381,6 +393,16 @@ export type RequestMap = {
 	};
 
 	'translation.cancel': {
+		request: TranslationCancelPayload;
+		response: TranslationCancelResult;
+	};
+
+	'translation.text.start': {
+		request: TranslationTextStartPayload;
+		response: TranslationResult;
+	};
+
+	'translation.text.cancel': {
 		request: TranslationCancelPayload;
 		response: TranslationCancelResult;
 	};

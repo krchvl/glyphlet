@@ -36,6 +36,15 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetRequestId: 'req-1',
 		reason: 'user',
 	},
+	'translation.text.start': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		text: 'Hello',
+	},
+	'translation.text.cancel': {
+		targetRequestId: 'req-1',
+		reason: 'user',
+	},
 	'translation.restore': {
 		tabId: 1,
 		frameId: 0,
@@ -153,6 +162,43 @@ describe('validateRequestMessage', () => {
 				expect(result.data.requestId).toBe(request.requestId);
 			}
 		}
+	});
+
+	it('accepts 5000 UTF-16 code units for popup text translation', () => {
+		const text = 'a'.repeat(5000);
+		const request = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text,
+		});
+
+		expect(validateRequestMessage(request).success).toBe(true);
+	});
+
+	it('rejects popup text longer than 5000 UTF-16 code units', () => {
+		const request = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: 'a'.repeat(5001),
+		});
+
+		expect(validateRequestMessage(request).success).toBe(false);
+	});
+
+	it('counts astral characters in UTF-16 code units', () => {
+		const accepted = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: '😀'.repeat(2500),
+		});
+		const rejected = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: '😀'.repeat(2501),
+		});
+
+		expect(validateRequestMessage(accepted).success).toBe(true);
+		expect(validateRequestMessage(rejected).success).toBe(false);
 	});
 
 	it('rejects non-object input with INVALID_MESSAGE', () => {
@@ -650,6 +696,13 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		route: { languages: ['en', 'de'], modelIds: ['deen'] },
 	},
 	'translation.cancel': { cancelled: true },
+	'translation.text.start': {
+		translatedText: 'Hallo',
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		route: { languages: ['en', 'de'], modelIds: ['deen'] },
+	},
+	'translation.text.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
 	'translation.resolveSource': { sourceLanguage: 'en' },
 	'translation.startPage': {

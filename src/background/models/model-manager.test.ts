@@ -560,12 +560,13 @@ describe('createModelManager', () => {
 			status: 'not_installed',
 		});
 
-		await manager.download('en-es');
+		const accepted = await manager.download('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
 			available: false,
 			status: 'downloading',
+			operationId: accepted.operationId,
 		});
 
 		testDb.close();

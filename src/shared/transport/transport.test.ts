@@ -10,7 +10,7 @@ import type {
 
 import { createMemoryBus, createMemoryChannelPair } from './testing';
 import { TransportDeliveryError } from './transport';
-import { createTransport } from './transport';
+import { DEFAULT_REQUEST_TIMEOUTS_MS, createTransport } from './transport';
 import type { TransportChannel, TransportChannelListener } from './transport';
 
 function createResponse(requestId: string, data: unknown): unknown {
@@ -302,6 +302,12 @@ describe('createTransport', () => {
 
 			client.destroy();
 			vi.useRealTimers();
+		});
+
+		it('uses the documented budgets for translation requests', () => {
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.start']).toBe(300_000);
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.text.start']).toBe(300_000);
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.text.cancel']).toBe(5_000);
 		});
 
 		it('does not time out model.download requests by default', async () => {

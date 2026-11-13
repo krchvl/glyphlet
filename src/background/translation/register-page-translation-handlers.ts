@@ -174,7 +174,15 @@ async function preflightModels(
 
 	return checks
 		.filter((check) => !check.available)
-		.map((check) => ({ modelId: check.modelId, status: check.status }));
+		.map((check) => {
+			const model: PageModelStatus = { modelId: check.modelId, status: check.status };
+
+			if (check.operationId !== undefined) {
+				model.operationId = check.operationId;
+			}
+
+			return model;
+		});
 }
 
 async function runPageStart(

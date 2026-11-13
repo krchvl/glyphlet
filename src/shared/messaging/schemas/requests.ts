@@ -16,6 +16,7 @@ import type { Result } from '../protocol';
 import {
 	ENGINE_DISPOSE_REASONS,
 	REQUEST_TYPES,
+	TEXT_TRANSLATION_MAX_LENGTH,
 	TRANSLATION_CANCEL_REASONS,
 	TRANSLATION_INPUT_FORMATS,
 } from '../messages';
@@ -42,6 +43,7 @@ import type {
 	TranslationStartPayload,
 	TranslationStateQueryPayload,
 	TranslationStopPagePayload,
+	TranslationTextStartPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -137,6 +139,34 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 	};
 
 	return createSuccessResult(payload);
+}
+
+function validateTranslationTextStartPayload(value: unknown): Result<TranslationTextStartPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (!isString(value.text)) {
+		return invalidPayload('text must be a string.');
+	}
+
+	if (value.text.length > TEXT_TRANSLATION_MAX_LENGTH) {
+		return invalidPayload(`text must be at most ${TEXT_TRANSLATION_MAX_LENGTH} UTF-16 code units.`);
+	}
+
+	return createSuccessResult({
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		text: value.text,
+	});
 }
 
 function validateTranslationCancelPayload(value: unknown): Result<TranslationCancelPayload> {
@@ -675,6 +705,34 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'translation.cancel',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.text.start': {
+			const payload = validateTranslationTextStartPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.text.start',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.text.cancel': {
+			const payload = validateTranslationCancelPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.text.cancel',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

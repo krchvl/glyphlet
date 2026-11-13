@@ -19,6 +19,9 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.start': isContentScriptSender,
 		'translation.cancel': isContentScriptSender,
 
+		'translation.text.start': isInternalExtensionSender,
+		'translation.text.cancel': isInternalExtensionSender,
+
 		'translation.restore': isInternalExtensionSender,
 
 		'catalog.languages': isInternalExtensionSender,

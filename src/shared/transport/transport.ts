@@ -119,6 +119,8 @@ function describeTransportFailure(cause: unknown): string {
 export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } = {
 	'translation.start': 300_000,
 	'translation.cancel': 5_000,
+	'translation.text.start': 300_000,
+	'translation.text.cancel': 5_000,
 	'translation.restore': 30_000,
 	'translation.resolveSource': 5_000,
 	'translation.startPage': 10_000,
