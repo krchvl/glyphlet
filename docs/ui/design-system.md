@@ -168,6 +168,13 @@ Use 12–20 px for separation between major popup groups. Keep individual contro
 
 Use a consistent simple line-icon set. Keep stroke widths and optical sizes consistent. An icon-only control must have an accessible name and a tooltip where its meaning is not obvious.
 
+### 6.6. Progress bar
+
+- Indeterminate loading indicator: an accent segment sliding along a subtle track; no percentages or stage counts.
+- Track uses the subtle accent of the matching surface tone (`--gl-accent-subtle` on light, `--gl-accent-subtle-dark` on dark); the segment uses the Primary accent.
+- Purely decorative: the component is hidden from assistive tech, and the container owns the status semantics (`role="status"`, `aria-busy`).
+- Under `prefers-reduced-motion` the sliding segment is replaced by a static full-width fill.
+
 ## 7. Motion
 
 Motion must communicate a state change or ongoing work.

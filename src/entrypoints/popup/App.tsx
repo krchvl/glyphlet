@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
-import { BrandMark } from '@/shared/ui';
+import { BrandMark, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
 import { PopupHeader } from '@/widgets/popup-header';
 import { TranslationCards } from '@/widgets/translation-cards';
@@ -61,9 +61,7 @@ function App({ backend }: AppProps) {
 					>
 						<BrandMark variant="light" size={56} animated={!session.hydrated} />
 
-						<div className="popup__loading-bar" aria-hidden="true">
-							<div className="popup__loading-bar-fill" />
-						</div>
+						<ProgressBar tone="dark" />
 					</div>
 				)}
 			</div>

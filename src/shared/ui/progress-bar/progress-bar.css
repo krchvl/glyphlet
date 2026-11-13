@@ -1,0 +1,47 @@
+.gl-progress-bar {
+	position: relative;
+	overflow: hidden;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent-subtle);
+}
+
+.gl-progress-bar--dark {
+	background: var(--gl-accent-subtle-dark);
+}
+
+.gl-progress-bar--small {
+	width: 140px;
+	height: 3px;
+}
+
+.gl-progress-bar--medium {
+	width: 240px;
+	height: 4px;
+}
+
+.gl-progress-bar__fill {
+	width: 40%;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--gl-accent);
+	animation: gl-progress-bar-slide 1.2s var(--gl-ease) infinite;
+}
+
+@keyframes gl-progress-bar-slide {
+	from {
+		transform: translateX(-100%);
+	}
+
+	to {
+		transform: translateX(250%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gl-progress-bar__fill {
+		animation: none;
+		transform: none;
+		width: 100%;
+		opacity: 0.6;
+	}
+}

@@ -10,4 +10,7 @@ export type { CardProps } from './card';
 export { IconButton } from './icon-button';
 export type { IconButtonProps } from './icon-button';
 
+export { ProgressBar } from './progress-bar';
+export type { ProgressBarProps } from './progress-bar';
+
 export { cx } from './utils';

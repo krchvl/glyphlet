@@ -39,32 +39,6 @@ body {
 	transition: opacity var(--gl-duration-base) ease;
 }
 
-.popup__loading-bar {
-	width: 140px;
-	height: 3px;
-	border-radius: var(--gl-radius-full);
-	overflow: hidden;
-	background: var(--gl-accent-subtle-dark);
-}
-
-.popup__loading-bar-fill {
-	width: 40%;
-	height: 100%;
-	border-radius: inherit;
-	background: var(--gl-accent);
-	animation: gl-loading-slide 1.2s var(--gl-ease) infinite;
-}
-
-@keyframes gl-loading-slide {
-	from {
-		transform: translateX(-100%);
-	}
-
-	to {
-		transform: translateX(250%);
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.popup__loading-bar-fill {
 		animation: none;
