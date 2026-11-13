@@ -100,9 +100,18 @@ describe('App text translation', () => {
 		render(<App backend={backend} />);
 
 		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(document.querySelector('.popup__loading--fading')).toBeNull();
 		expect(screen.queryByLabelText('Text to translate')).not.toBeInTheDocument();
 
 		await flushEffects();
+
+		expect(document.querySelector('.popup__loading--fading')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
 
 		expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Pin popup' })).not.toBeInTheDocument();

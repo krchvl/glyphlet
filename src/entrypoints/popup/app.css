@@ -26,9 +26,24 @@ body {
 }
 
 .popup__loading {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
 	display: flex;
-	flex: 1;
 	align-items: center;
 	justify-content: center;
 	background: var(--gl-header-bg);
+	opacity: 1;
+	transition: opacity var(--gl-duration-base) ease;
+}
+
+.popup__loading--fading {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* While the loading shell covers the popup, the canvas gradient behind the
+ * rounded shell would show its light bottom half through the corners. */
+body.gl-session-loading {
+	background: var(--gl-dark-bg);
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
 import { BrandMark } from '@/shared/ui';
@@ -15,24 +16,48 @@ export interface AppProps {
 	backend?: PopupBackend;
 }
 
+const SPLASH_FADE_MS = 180;
+
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
+	const [splashHidden, setSplashHidden] = useState(false);
+	const splashVisible = !splashHidden;
+	const splashFading = session.hydrated && !splashHidden;
 
-	if (!session.hydrated) {
-		return (
-			<div className="popup">
-				<div className="popup__loading" role="status" aria-busy="true">
-					<BrandMark variant="light" size={56} animated />
-				</div>
-			</div>
-		);
-	}
+	useEffect(() => {
+		if (!session.hydrated || splashHidden) {
+			return;
+		}
+
+		const timer = window.setTimeout(() => setSplashHidden(true), SPLASH_FADE_MS);
+
+		return () => window.clearTimeout(timer);
+	}, [session.hydrated, splashHidden]);
+
+	useEffect(() => {
+		// The loading shell is dark; the canvas gradient behind the rounded shell
+		// would otherwise show its light bottom half through the corners.
+		document.body.classList.toggle('gl-session-loading', splashVisible);
+
+		return () => document.body.classList.remove('gl-session-loading');
+	}, [splashVisible]);
 
 	return (
 		<div className="popup">
 			<PopupHeader />
 
-			<PopupBody session={session} backend={backend} />
+			{session.hydrated && <PopupBody session={session} backend={backend} />}
+
+			{splashVisible && (
+				<div
+					className={splashFading ? 'popup__loading popup__loading--fading' : 'popup__loading'}
+					role="status"
+					aria-busy={!session.hydrated}
+					aria-hidden={session.hydrated}
+				>
+					<BrandMark variant="light" size={56} animated={!session.hydrated} />
+				</div>
+			)}
 		</div>
 	);
 }
