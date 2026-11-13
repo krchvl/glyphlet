@@ -757,7 +757,17 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],
 	},
 	'catalog.pairStatuses': {
-		statuses: [{ sourceLanguage: 'en', targetLanguage: 'de', ready: true }],
+		statuses: [
+			{
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				ready: true,
+				status: 'installed',
+				installedAt: 1700000000000,
+				installedBytes: 36000000,
+				downloadBytes: 36000000,
+			},
+		],
 	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },
 	'model.download': { operationId: 'op-1', status: 'accepted' },

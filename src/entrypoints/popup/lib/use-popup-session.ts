@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend } from './backend';
 import type { PopupBackend } from './backend';
+
+import type { CatalogPairStatus } from '@/shared/messaging';
 import {
 	clearLastTextResult,
 	DEFAULT_SOURCE_LANGUAGE,
@@ -26,7 +28,7 @@ const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
 export type PopupSession = {
 	hydrated: boolean;
 	languagePairs: LanguagePair[];
-	pairReadiness: Record<string, boolean>;
+	pairStatuses: Record<string, CatalogPairStatus>;
 	sourceLanguage: string;
 	targetLanguage: string;
 	sourceText: string;
@@ -44,11 +46,9 @@ function hasPair(pairs: readonly LanguagePair[], source: string, target: string)
 	return pairs.some((pair) => pair.sourceLanguage === source && pair.targetLanguage === target);
 }
 
-function toReadinessMap(
-	statuses: readonly { sourceLanguage: string; targetLanguage: string; ready: boolean }[],
-): Record<string, boolean> {
+function toStatusMap(statuses: readonly CatalogPairStatus[]): Record<string, CatalogPairStatus> {
 	return Object.fromEntries(
-		statuses.map((status) => [pairKey(status.sourceLanguage, status.targetLanguage), status.ready]),
+		statuses.map((status) => [pairKey(status.sourceLanguage, status.targetLanguage), status]),
 	);
 }
 
@@ -72,7 +72,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	const [targetLanguage, setTargetLanguageState] = useState(DEFAULT_TARGET_LANGUAGE);
 	const [sourceText, setSourceTextState] = useState('');
 	const [savedResult, setSavedResultState] = useState<PopupSession['savedResult']>(null);
-	const [pairReadiness, setPairReadiness] = useState<Record<string, boolean>>({});
+	const [pairStatuses, setPairStatuses] = useState<Record<string, CatalogPairStatus>>({});
 	const [hydrated, setHydrated] = useState(false);
 	const textSaveTimerRef = useRef<number | null>(null);
 	const sourceTextRef = useRef('');
@@ -144,7 +144,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 			}
 
 			if (statuses !== null) {
-				setPairReadiness(toReadinessMap(statuses.statuses));
+				setPairStatuses(toStatusMap(statuses.statuses));
 			}
 
 			const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
@@ -193,7 +193,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		return backend.onModelStatusChanged(() => {
 			void backend
 				.getPairStatuses()
-				.then((result) => setPairReadiness(toReadinessMap(result.statuses)))
+				.then((result) => setPairStatuses(toStatusMap(result.statuses)))
 				.catch(() => undefined);
 		});
 	}, [backend, hydrated]);
@@ -248,7 +248,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	return {
 		hydrated,
 		languagePairs,
-		pairReadiness,
+		pairStatuses,
 		sourceLanguage,
 		targetLanguage,
 		sourceText,

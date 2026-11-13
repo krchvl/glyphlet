@@ -52,6 +52,9 @@ export type ModelManager = {
 		available: boolean;
 		status: ModelStatus;
 		operationId?: string;
+		installedAt?: number;
+		installedBytes?: number;
+		downloadBytes?: number;
 	}>;
 	getOperationStatus: (operationId: string) => Promise<{
 		operationId: string;
@@ -591,9 +594,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		}
 	}
 
-	async function checkModel(
-		modelId: string,
-	): Promise<{ modelId: string; available: boolean; status: ModelStatus; operationId?: string }> {
+	type ModelCheckInfo = {
+		modelId: string;
+		available: boolean;
+		status: ModelStatus;
+		operationId?: string;
+		installedAt?: number;
+		installedBytes?: number;
+		downloadBytes?: number;
+	};
+
+	async function checkModel(modelId: string): Promise<ModelCheckInfo> {
 		await ensureReady();
 
 		const { modelRepository } = requireRepositories();
@@ -604,6 +615,8 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			throw modelNotFound(modelId);
 		}
 
+		const downloadBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
+
 		const active = activeDownloads.get(modelId);
 
 		if (active) {
@@ -612,6 +625,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 				available: false,
 				status: 'downloading',
 				operationId: active.operationId,
+				downloadBytes,
 			};
 		}
 
@@ -620,7 +634,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		if (!installation || installation.status === 'corrupted') {
 			const status: ModelStatus = installation ? 'corrupted' : 'not_installed';
 
-			return { modelId, available: false, status };
+			return { modelId, available: false, status, downloadBytes };
 		}
 
 		const usable =
@@ -629,10 +643,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			(await modelRepository.isInstalled({ modelId, revision: entry.revision }));
 
 		if (!usable) {
-			return { modelId, available: false, status: 'not_installed' };
+			return { modelId, available: false, status: 'not_installed', downloadBytes };
 		}
 
-		return { modelId, available: true, status: 'installed' };
+		return {
+			modelId,
+			available: true,
+			status: 'installed',
+			installedAt: installation.installedAt,
+			installedBytes: installation.fileReferences.reduce((sum, file) => sum + file.sizeBytes, 0),
+			downloadBytes,
+		};
 	}
 
 	async function getOperationStatus(operationId: string): Promise<{

@@ -207,6 +207,7 @@ describe('createBackgroundServices', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 36576277,
 		});
 		await expect(
 			client.send('model.operation.status', { operationId: 'op-missing' }),
@@ -225,6 +226,9 @@ describe('createBackgroundServices', () => {
 			modelId,
 			available: modelId === 'en-es',
 			status: modelId === 'en-es' ? ('installed' as const) : ('not_installed' as const),
+			installedAt: modelId === 'en-es' ? 1_700_000_000_000 : undefined,
+			installedBytes: modelId === 'en-es' ? 36_576_277 : undefined,
+			downloadBytes: 36_576_277,
 		}));
 		const { controller, client } = createWiringHarness({ createModelManager: () => manager });
 
@@ -236,8 +240,16 @@ describe('createBackgroundServices', () => {
 			statuses.find(
 				(status: { sourceLanguage: string; targetLanguage: string }) =>
 					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
-			)?.ready,
-		).toBe(true);
+			),
+		).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed',
+			installedAt: expect.any(Number),
+			installedBytes: expect.any(Number),
+			downloadBytes: 36576277,
+		});
 		expect(
 			statuses.find(
 				(status: { sourceLanguage: string; targetLanguage: string }) =>
@@ -432,6 +444,7 @@ describe('createBackgroundServices', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 36576277,
 		});
 		await expect(
 			client.send('model.operation.status', { operationId: 'op-abandoned' }),

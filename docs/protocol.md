@@ -371,8 +371,14 @@ type ModelCheckResult = {
   modelId: string;
   available: boolean;
   status: "not_installed" | "downloading" | "installed" | "corrupted";
+  operationId?: string;       // set while a download is active
+  installedAt?: number;       // installation commit timestamp (epoch ms), installed only
+  installedBytes?: number;    // installed file size total, installed only
+  downloadBytes?: number;     // catalog size of the model files, always known
 };
 ```
+
+The optional size and timestamp fields carry what user-facing surfaces may render (for example the picker's status card); they intentionally stay out of translation logic.
 
 #### `model.download`
 
@@ -630,17 +636,24 @@ type CatalogLanguagesResult = {
 
 #### `catalog.pairStatuses`
 
-Reports which executable pairs have all direct-route models installed. Readiness answers the user-facing question "can this pair translate right now" without exposing model identifiers; the popup renders it as a status badge in the picker's language info pane. The background answers `model.check` per required model and deduplicates shared models across pairs.
+Reports per executable pair whether its direct-route models are installed and summarizes what the popup may show in the picker's info pane. No model identifiers or engine details are exposed. The background answers `model.check` per required model and deduplicates shared models across pairs.
 
 ```ts
 type CatalogPairStatusesPayload = Record<string, never>;
+type CatalogPairStatusState = "installed" | "not_installed" | "downloading";
 type CatalogPairStatus = {
   sourceLanguage: string;
   targetLanguage: string;
-  ready: boolean;
+  ready: boolean;             // some direct route is fully installed
+  status: CatalogPairStatusState;
+  installedAt?: number;       // newest installation commit on the chosen route (epoch ms)
+  installedBytes?: number;    // installed size total on the chosen route
+  downloadBytes?: number;     // catalog download size of the chosen route
 };
 type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
 ```
+
+`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `installedBytes` is only present when every model on that route is installed.
 
 #### `translation.page.prepare`
 

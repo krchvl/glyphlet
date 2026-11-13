@@ -139,10 +139,18 @@ export type CatalogLanguagesResult = {
 
 export type CatalogPairStatusesPayload = Record<string, never>;
 
+export const CATALOG_PAIR_STATUSES = ['installed', 'not_installed', 'downloading'] as const;
+
+export type CatalogPairStatusState = (typeof CATALOG_PAIR_STATUSES)[number];
+
 export type CatalogPairStatus = {
 	sourceLanguage: string;
 	targetLanguage: string;
 	ready: boolean;
+	status: CatalogPairStatusState;
+	installedAt?: number;
+	installedBytes?: number;
+	downloadBytes?: number;
 };
 
 export type CatalogPairStatusesResult = {
@@ -255,6 +263,9 @@ export type ModelCheckResult = {
 	available: boolean;
 	status: ModelStatus;
 	operationId?: string;
+	installedAt?: number;
+	installedBytes?: number;
+	downloadBytes?: number;
 };
 
 export type ModelDownloadPayload = {

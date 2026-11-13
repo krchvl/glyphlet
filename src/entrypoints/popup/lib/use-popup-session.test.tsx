@@ -27,8 +27,13 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getLanguages: vi.fn(async () => ({ languages: ['de', 'en', 'es', 'ru'], pairs: PAIRS })),
 		getPairStatuses: vi.fn(async () => ({
 			statuses: [
-				{ sourceLanguage: 'en', targetLanguage: 'es', ready: true },
-				{ sourceLanguage: 'ru', targetLanguage: 'en', ready: false },
+				{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' as const },
+				{
+					sourceLanguage: 'ru',
+					targetLanguage: 'en',
+					ready: false,
+					status: 'not_installed' as const,
+				},
 			],
 		})),
 		onModelStatusChanged: (listener) => {
@@ -133,18 +138,25 @@ describe('usePopupSession', () => {
 		expect(result.current.targetLanguage).toBe('en');
 	});
 
-	it('loads pair readiness and refreshes it on model status changes', async () => {
+	it('loads pair statuses and refreshes them on model status changes', async () => {
 		const { backend, statusListeners } = createBackend();
 
 		const { result } = await renderSession(backend);
 
-		expect(result.current.pairReadiness).toEqual({
-			'en>es': true,
-			'ru>en': false,
+		expect(result.current.pairStatuses).toEqual({
+			'en>es': { sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' },
+			'ru>en': {
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				ready: false,
+				status: 'not_installed',
+			},
 		});
 
 		vi.mocked(backend.getPairStatuses).mockResolvedValue({
-			statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: false }],
+			statuses: [
+				{ sourceLanguage: 'en', targetLanguage: 'es', ready: false, status: 'not_installed' },
+			],
 		});
 
 		await act(async () => {
@@ -154,7 +166,14 @@ describe('usePopupSession', () => {
 		});
 
 		await waitFor(() => {
-			expect(result.current.pairReadiness).toEqual({ 'en>es': false });
+			expect(result.current.pairStatuses).toEqual({
+				'en>es': {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					ready: false,
+					status: 'not_installed',
+				},
+			});
 		});
 	});
 

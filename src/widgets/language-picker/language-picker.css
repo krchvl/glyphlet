@@ -175,21 +175,32 @@
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-language-info__badge {
-	align-self: flex-start;
-	padding: var(--gl-space-1) var(--gl-space-2);
-	border-radius: var(--gl-radius-full);
-	font-size: var(--gl-text-xs);
-	font-weight: var(--gl-weight-medium);
+.gl-model-status {
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--gl-space-1);
+	padding: var(--gl-space-3);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-content-chip-bg);
 }
 
-.gl-language-info__badge--ready {
-	background: color-mix(in srgb, var(--gl-success) 12%, transparent);
+.gl-model-status--installed {
+	background: color-mix(in srgb, var(--gl-success) 10%, transparent);
+}
+
+.gl-model-status__title {
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-semibold);
+	color: var(--gl-content-text);
+}
+
+.gl-model-status--installed .gl-model-status__title {
 	color: var(--gl-success);
 }
 
-.gl-language-info__badge--missing {
-	background: var(--gl-content-chip-bg);
-	border: 1px solid var(--gl-content-chip-border);
+.gl-model-status__line {
+	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
 }

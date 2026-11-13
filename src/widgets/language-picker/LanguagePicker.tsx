@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
+import type { CatalogPairStatus } from '@/shared/messaging';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
 import { IconButton, cx } from '@/shared/ui';
@@ -20,7 +21,7 @@ export interface LanguagePickerProps {
 	noResultsLabel?: string;
 	side?: PickerSide;
 	oppositeValue?: string;
-	pairReadiness?: Record<string, boolean>;
+	pairStatuses?: Record<string, CatalogPairStatus>;
 }
 
 type PickerSide = 'source' | 'target';
@@ -36,7 +37,7 @@ export function LanguagePicker({
 	noResultsLabel = 'No matches',
 	side,
 	oppositeValue,
-	pairReadiness,
+	pairStatuses,
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -181,7 +182,7 @@ export function LanguagePicker({
 							<div className="gl-language-picker__info-pane" aria-live="polite">
 								<LanguageInfoCard
 									info={getLanguageInfo(infoCode)}
-									readiness={readPairReadiness(pairReadiness, side, oppositeValue, infoCode)}
+									pairStatus={readPairStatus(pairStatuses, side, oppositeValue, infoCode)}
 								/>
 							</div>
 						</>
@@ -192,23 +193,82 @@ export function LanguagePicker({
 	);
 }
 
-function readPairReadiness(
-	pairReadiness: Record<string, boolean> | undefined,
+function readPairStatus(
+	pairStatuses: Record<string, CatalogPairStatus> | undefined,
 	side: PickerSide | undefined,
 	oppositeValue: string | undefined,
 	infoCode: string,
-): boolean | undefined {
-	if (pairReadiness === undefined || side === undefined || oppositeValue === undefined) {
+): CatalogPairStatus | undefined {
+	if (pairStatuses === undefined || side === undefined || oppositeValue === undefined) {
 		return undefined;
 	}
 
 	const key =
 		side === 'source' ? pairKey(infoCode, oppositeValue) : pairKey(oppositeValue, infoCode);
 
-	return pairReadiness[key];
+	return pairStatuses[key];
 }
 
-function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?: boolean }) {
+const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {
+	installed: 'Installed',
+	not_installed: 'Needs download',
+	downloading: 'Downloading…',
+};
+
+const installedAtFormatter = new Intl.DateTimeFormat('en', {
+	month: 'short',
+	day: 'numeric',
+	year: 'numeric',
+});
+
+function formatBytes(bytes: number): string {
+	if (bytes >= 1024 * 1024) {
+		const megabytes = Math.round((bytes / (1024 * 1024)) * 10) / 10;
+
+		return `${megabytes % 1 === 0 ? megabytes.toFixed(0) : megabytes.toFixed(1)} MB`;
+	}
+
+	if (bytes >= 1024) {
+		return `${Math.round(bytes / 1024)} KB`;
+	}
+
+	return `${bytes} B`;
+}
+
+function statusLines(pair: CatalogPairStatus): string[] {
+	if (pair.status === 'downloading') {
+		return [];
+	}
+
+	const lines: string[] = [];
+
+	if (pair.status === 'installed' && pair.installedAt !== undefined) {
+		lines.push(`Downloaded ${installedAtFormatter.format(pair.installedAt)}`);
+	}
+
+	const size =
+		pair.status === 'installed'
+			? pair.installedBytes !== undefined
+				? `${formatBytes(pair.installedBytes)} on this device`
+				: null
+			: pair.downloadBytes !== undefined
+				? `${formatBytes(pair.downloadBytes)} to download`
+				: null;
+
+	if (size !== null) {
+		lines.push(size);
+	}
+
+	return lines;
+}
+
+function LanguageInfoCard({
+	info,
+	pairStatus,
+}: {
+	info: LanguageInfo;
+	pairStatus?: CatalogPairStatus;
+}) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
 
 	return (
@@ -226,17 +286,23 @@ function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?:
 			</div>
 
 			<div className="gl-language-info__details">
-				{readiness === undefined ? (
+				{pairStatus === undefined ? (
 					<p className="gl-language-info__details-line">Available for on-device translation</p>
 				) : (
-					<span
+					<div
 						className={cx(
-							'gl-language-info__badge',
-							readiness ? 'gl-language-info__badge--ready' : 'gl-language-info__badge--missing',
+							'gl-model-status',
+							pairStatus.status === 'installed' && 'gl-model-status--installed',
 						)}
 					>
-						{readiness ? 'Model installed' : 'Needs download'}
-					</span>
+						<p className="gl-model-status__title">{STATUS_TITLES[pairStatus.status]}</p>
+
+						{statusLines(pairStatus).map((line) => (
+							<p key={line} className="gl-model-status__line">
+								{line}
+							</p>
+						))}
+					</div>
 				)}
 			</div>
 

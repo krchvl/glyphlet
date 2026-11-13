@@ -17,6 +17,7 @@ import {
 import { createErrorResult, createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { ResponseMessage, Result } from '../protocol';
 import {
+	CATALOG_PAIR_STATUSES,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
 	OPERATION_STATUSES,
@@ -252,16 +253,34 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 		if (
 			!isNonEmptyString(item.sourceLanguage) ||
 			!isNonEmptyString(item.targetLanguage) ||
-			!isBoolean(item.ready)
+			!isBoolean(item.ready) ||
+			!isOneOf(item.status, CATALOG_PAIR_STATUSES)
 		) {
-			return invalidPayload('Each pair status must carry two languages and a ready flag.');
+			return invalidPayload('Each pair status must carry two languages, ready and status flags.');
 		}
 
-		statuses.push({
+		const status: CatalogPairStatus = {
 			sourceLanguage: item.sourceLanguage,
 			targetLanguage: item.targetLanguage,
 			ready: item.ready,
-		});
+			status: item.status,
+		};
+
+		for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
+			const value = item[field];
+
+			if (value === undefined) {
+				continue;
+			}
+
+			if (!isNonNegativeInteger(value)) {
+				return invalidPayload(`${field} must be a non-negative integer.`);
+			}
+
+			status[field] = value;
+		}
+
+		statuses.push(status);
 	}
 
 	return createSuccessResult({ statuses });
@@ -561,6 +580,20 @@ function validateModelCheckResult(value: unknown): Result<ModelCheckResult> {
 
 	if (value.operationId !== undefined) {
 		result.operationId = value.operationId;
+	}
+
+	for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
+		const raw = value[field];
+
+		if (raw === undefined) {
+			continue;
+		}
+
+		if (!isNonNegativeInteger(raw)) {
+			return invalidPayload(`${field} must be a non-negative integer.`);
+		}
+
+		result[field] = raw;
 	}
 
 	return createSuccessResult(result);

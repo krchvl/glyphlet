@@ -242,7 +242,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 	},
 	'catalog.pairStatuses': {
-		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true }],
+		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' }],
 	},
 };
 

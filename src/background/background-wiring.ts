@@ -14,6 +14,7 @@ import { createContentScriptInjector } from './inject-content-scripts';
 import type { ActiveTabsQuery } from './tabs/active-tab';
 import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
+import type { CatalogPairStatus, ModelCheckResult } from '@/shared/messaging';
 import type { TabsMessageSender } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
 
@@ -112,23 +113,32 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 			router.registerHandler('catalog.pairStatuses', async () => {
 				const pairs = catalog.data.listExecutablePairs();
-				const availability = new Map<string, Promise<boolean>>();
-				const isModelAvailable = (modelId: string): Promise<boolean> => {
-					const cached = availability.get(modelId);
+				const checks = new Map<string, Promise<ModelCheckResult>>();
+				const modelCheck = (modelId: string): Promise<ModelCheckResult> => {
+					const cached = checks.get(modelId);
 
 					if (cached) {
 						return cached;
 					}
 
-					const pending = activeModelManager
-						.checkModel(modelId)
-						.then((check: { available: boolean }) => check.available);
-					availability.set(modelId, pending);
+					const pending = activeModelManager.checkModel(modelId);
+					checks.set(modelId, pending);
 
 					return pending;
 				};
 
-				const statuses = [];
+				const sumBytes = (
+					models: readonly ModelCheckResult[],
+					field: 'installedBytes' | 'downloadBytes',
+				): number | undefined => {
+					const values = models.map((model) => model[field]).filter((value) => value !== undefined);
+
+					return values.length === models.length && models.length > 0
+						? values.reduce((sum, value) => sum + value, 0)
+						: undefined;
+				};
+
+				const statuses: CatalogPairStatus[] = [];
 
 				for (const pair of pairs) {
 					const resolution = catalog.data.resolveRouteCandidates(
@@ -143,18 +153,35 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 					const directRoutes = resolution.candidates.filter(
 						(candidate) => candidate.kind === 'direct',
 					);
-					const routesReady = await Promise.all(
-						directRoutes.map((candidate) =>
-							Promise.all(candidate.route.modelIds.map(isModelAvailable)).then((checks) =>
-								checks.every(Boolean),
-							),
-						),
+					const routes = await Promise.all(
+						directRoutes.map((candidate) => Promise.all(candidate.route.modelIds.map(modelCheck))),
 					);
+
+					// The route the pair will actually run through: the first fully
+					// installed one, or the first candidate while nothing is installed.
+					const route =
+						routes.find((models) => models.every((model) => model.available)) ?? routes[0]!;
+					const models = route;
 
 					statuses.push({
 						sourceLanguage: pair.sourceLanguage,
 						targetLanguage: pair.targetLanguage,
-						ready: routesReady.some(Boolean),
+						ready: routes.some((candidates) => candidates.every((model) => model.available)),
+						status: models.some((model) => model.status === 'downloading')
+							? 'downloading'
+							: models.every((model) => model.available)
+								? 'installed'
+								: 'not_installed',
+						installedAt: models.reduce<number | undefined>(
+							(latest, model) =>
+								model.installedAt !== undefined &&
+								(latest === undefined || model.installedAt > latest)
+									? model.installedAt
+									: latest,
+							undefined,
+						),
+						installedBytes: sumBytes(models, 'installedBytes'),
+						downloadBytes: sumBytes(models, 'downloadBytes'),
 					});
 				}
 

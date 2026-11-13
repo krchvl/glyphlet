@@ -120,31 +120,51 @@ describe('LanguagePicker', () => {
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Cyrillic');
 	});
 
-	it('shows a model badge for the highlighted pair when readiness is known', () => {
+	it('shows a model status card for the highlighted pair when known', () => {
 		renderPicker({
 			side: 'source',
 			oppositeValue: 'de',
-			pairReadiness: { 'en>de': false, 'ru>de': true },
+			pairStatuses: {
+				'en>de': {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					ready: false,
+					status: 'not_installed',
+					downloadBytes: 36_700_160,
+				},
+				'ru>de': {
+					sourceLanguage: 'ru',
+					targetLanguage: 'de',
+					ready: true,
+					status: 'installed',
+					installedAt: Date.UTC(2026, 0, 15),
+					installedBytes: 36_700_160,
+					downloadBytes: 36_700_160,
+				},
+			},
 		});
 
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Needs download');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('35 MB to download');
 
-		// The badge follows the highlighted option and the pair direction.
+		// The card follows the highlighted option and the pair direction.
 		const option = screen.getByRole('option', { name: 'Russian' });
 		fireEvent.mouseMove(option, { clientX: 10, clientY: 10 });
 		fireEvent.mouseMove(option, { clientX: 11, clientY: 10 });
 
-		expect(screen.getByTestId('language-info')).toHaveTextContent('Model installed');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Installed');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Downloaded Jan 15, 2026');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('35 MB on this device');
 	});
 
-	it('keeps the static availability line when readiness is unknown', () => {
+	it('keeps the static availability line when the pair status is unknown', () => {
 		renderPicker();
 
 		expect(screen.getByTestId('language-info')).toHaveTextContent(
 			'Available for on-device translation',
 		);
 		expect(screen.queryByText('Needs download')).not.toBeInTheDocument();
-		expect(screen.queryByText('Model installed')).not.toBeInTheDocument();
+		expect(screen.queryByText('Installed')).not.toBeInTheDocument();
 	});
 
 	it('picks a language on click', async () => {

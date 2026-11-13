@@ -558,6 +558,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 55,
 		});
 
 		const accepted = await manager.download('en-es');
@@ -567,6 +568,7 @@ describe('createModelManager', () => {
 			available: false,
 			status: 'downloading',
 			operationId: accepted.operationId,
+			downloadBytes: 55,
 		});
 
 		testDb.close();
@@ -583,6 +585,18 @@ describe('createModelManager', () => {
 
 		const installation = await testDb.models.getInstallation('en-es');
 
+		const installedCheck = await manager.checkModel('en-es');
+
+		expect(installedCheck).toEqual({
+			modelId: 'en-es',
+			available: true,
+			status: 'installed',
+			installedAt: installation!.installedAt,
+			installedBytes: expect.any(Number),
+			downloadBytes: 55,
+		});
+		expect(installedCheck.installedBytes).toBeGreaterThan(0);
+
 		await testDb.models.markCorrupted({
 			modelId: 'en-es',
 			revision: installation!.revision,
@@ -592,6 +606,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'corrupted',
+			downloadBytes: 55,
 		});
 
 		await testDb.putInstallation({
@@ -606,6 +621,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 55,
 		});
 
 		testDb.close();
@@ -783,7 +799,12 @@ describe('createModelManager', () => {
 		// cached failure.
 		const check = await manager.checkModel('en-es');
 
-		expect(check).toEqual({ modelId: 'en-es', available: false, status: 'not_installed' });
+		expect(check).toEqual({
+			modelId: 'en-es',
+			available: false,
+			status: 'not_installed',
+			downloadBytes: 55,
+		});
 		expect(openAttempts).toBe(2);
 		void events;
 	});
