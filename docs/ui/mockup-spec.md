@@ -22,7 +22,7 @@ The popup is composed of three regions:
 
 1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with a settings icon button on the right. Settings is a placeholder until its page exists (§5). The pin control was removed (2026-11-13): an action popup always closes on focus loss, so a pinned-popup mode cannot be implemented with this container.
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
-3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner. The cards sit flush against the dark region and split it in half.
+3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner; the source card also carries a clear action that empties the text (and with it the shown result and the stored session state). The cards sit flush against the dark region and split it in half.
 
 While the session state is loading, the shell shows a full-shell dark loading state with the animated brand icon (`design-system.md` §7) over an indeterminate progress bar (accent color on a subtle dark track, no percentages); a dimming layer behind the shell keeps the canvas wedges dark so no light corners show through. When the session state is applied, the splash and the dimming layer fade out together (180 ms), cross-fading the corners into the canvas gradient.
 
