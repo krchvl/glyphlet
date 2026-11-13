@@ -1,0 +1,218 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { createPopupBackend } from './backend';
+import type { PopupBackend } from './backend';
+import {
+	clearLastTextResult,
+	DEFAULT_SOURCE_LANGUAGE,
+	DEFAULT_TARGET_LANGUAGE,
+	readStoredLastTextResult,
+	readStoredSourceLanguage,
+	readStoredSourceText,
+	readStoredTargetLanguage,
+	saveLanguagePair,
+	saveSourceText,
+} from './preferences';
+
+import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
+import type { LanguagePair } from '@/shared/languages';
+
+const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
+
+export type PopupSession = {
+	hydrated: boolean;
+	languagePairs: LanguagePair[];
+	sourceLanguage: string;
+	targetLanguage: string;
+	sourceText: string;
+	setSourceText: (value: string) => void;
+	savedResult: (LanguagePair & { translatedText: string }) | null;
+	canSwap: boolean;
+	setSourceLanguage: (value: string) => void;
+	setTargetLanguage: (value: string) => void;
+	swapLanguages: () => boolean;
+};
+
+type ResolvedPair = { sourceLanguage: string; targetLanguage: string };
+
+function hasPair(pairs: readonly LanguagePair[], source: string, target: string): boolean {
+	return pairs.some((pair) => pair.sourceLanguage === source && pair.targetLanguage === target);
+}
+
+function resolvePair(pairs: readonly LanguagePair[], source: string, target: string): ResolvedPair {
+	if (pairs.length === 0) {
+		return { sourceLanguage: source, targetLanguage: target };
+	}
+
+	const sources = buildSourceLanguageOptions(pairs).map((option) => option.value);
+	const resolvedSource = sources.includes(source) ? source : (sources[0] ?? source);
+	const targets = buildTargetLanguageOptions(pairs, resolvedSource).map((option) => option.value);
+	const resolvedTarget = targets.includes(target) ? target : (targets[0] ?? target);
+
+	return { sourceLanguage: resolvedSource, targetLanguage: resolvedTarget };
+}
+
+export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
+	const [backend] = useState(() => backendOverride ?? createPopupBackend());
+	const [languagePairs, setLanguagePairs] = useState<LanguagePair[]>([]);
+	const [sourceLanguage, setSourceLanguageState] = useState(DEFAULT_SOURCE_LANGUAGE);
+	const [targetLanguage, setTargetLanguageState] = useState(DEFAULT_TARGET_LANGUAGE);
+	const [sourceText, setSourceTextState] = useState('');
+	const [savedResult, setSavedResultState] = useState<PopupSession['savedResult']>(null);
+	const [hydrated, setHydrated] = useState(false);
+	const textSaveTimerRef = useRef<number | null>(null);
+	const sourceTextRef = useRef('');
+
+	useEffect(() => {
+		sourceTextRef.current = sourceText;
+	}, [sourceText]);
+
+	const applyPair = useCallback((next: ResolvedPair) => {
+		setSourceLanguageState(next.sourceLanguage);
+		setTargetLanguageState(next.targetLanguage);
+		void saveLanguagePair(next.sourceLanguage, next.targetLanguage).catch(() => undefined);
+	}, []);
+
+	const persistSourceText = useCallback((value: string) => {
+		if (textSaveTimerRef.current !== null) {
+			window.clearTimeout(textSaveTimerRef.current);
+			textSaveTimerRef.current = null;
+		}
+
+		void saveSourceText(value).catch(() => undefined);
+	}, []);
+
+	const setSourceText = useCallback((value: string) => {
+		setSourceTextState(value);
+
+		// Editing the text invalidates the stored translation result; an empty
+		// text clears both the stored text and the result immediately.
+		void clearLastTextResult().catch(() => undefined);
+
+		if (value === '') {
+			if (textSaveTimerRef.current !== null) {
+				window.clearTimeout(textSaveTimerRef.current);
+				textSaveTimerRef.current = null;
+			}
+
+			void saveSourceText('').catch(() => undefined);
+
+			return;
+		}
+
+		if (textSaveTimerRef.current !== null) {
+			window.clearTimeout(textSaveTimerRef.current);
+		}
+
+		textSaveTimerRef.current = window.setTimeout(() => {
+			textSaveTimerRef.current = null;
+			void saveSourceText(value).catch(() => undefined);
+		}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+
+		void (async () => {
+			const [languages, storedSource, storedTarget, storedText, storedResult] = await Promise.all([
+				backend.getLanguages(),
+				readStoredSourceLanguage(),
+				readStoredTargetLanguage(),
+				readStoredSourceText(),
+				readStoredLastTextResult(),
+			]);
+
+			if (cancelled) {
+				return;
+			}
+
+			const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
+
+			setLanguagePairs(languages.pairs);
+			setSourceLanguageState(resolved.sourceLanguage);
+			setTargetLanguageState(resolved.targetLanguage);
+			setSourceTextState(storedText);
+
+			// The stored result is only kept when it belongs to the resolved
+			// language pair and the restored text; otherwise it is dropped and
+			// the text is translated on the next edit.
+			if (
+				storedResult !== null &&
+				storedResult.sourceLanguage === resolved.sourceLanguage &&
+				storedResult.targetLanguage === resolved.targetLanguage &&
+				storedResult.sourceText === storedText
+			) {
+				setSavedResultState({
+					sourceLanguage: resolved.sourceLanguage,
+					targetLanguage: resolved.targetLanguage,
+					translatedText: storedResult.translatedText,
+				});
+			}
+
+			setHydrated(true);
+		})().catch(() => {
+			if (!cancelled) {
+				setHydrated(true);
+			}
+		});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [backend]);
+
+	// The popup can close before the debounced save fires, so pending text is
+	// flushed on unload; storage writes are best-effort.
+	useEffect(() => {
+		const flushPendingText = () => {
+			persistSourceText(sourceTextRef.current);
+		};
+
+		window.addEventListener('pagehide', flushPendingText);
+
+		return () => {
+			window.removeEventListener('pagehide', flushPendingText);
+			flushPendingText();
+		};
+	}, [persistSourceText]);
+
+	const canSwap = hasPair(languagePairs, targetLanguage, sourceLanguage);
+
+	const setSourceLanguage = useCallback(
+		(value: string) => {
+			applyPair(resolvePair(languagePairs, value, targetLanguage));
+		},
+		[applyPair, languagePairs, targetLanguage],
+	);
+
+	const setTargetLanguage = useCallback(
+		(value: string) => {
+			applyPair(resolvePair(languagePairs, sourceLanguage, value));
+		},
+		[applyPair, languagePairs, sourceLanguage],
+	);
+
+	const swapLanguages = useCallback((): boolean => {
+		if (!hasPair(languagePairs, targetLanguage, sourceLanguage)) {
+			return false;
+		}
+
+		applyPair({ sourceLanguage: targetLanguage, targetLanguage: sourceLanguage });
+
+		return true;
+	}, [applyPair, languagePairs, sourceLanguage, targetLanguage]);
+
+	return {
+		hydrated,
+		languagePairs,
+		sourceLanguage,
+		targetLanguage,
+		sourceText,
+		setSourceText,
+		savedResult,
+		canSwap,
+		setSourceLanguage,
+		setTargetLanguage,
+		swapLanguages,
+	};
+}

@@ -114,11 +114,6 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		checkModel: backend.checkModel as typeof checkModel,
 		getOperationStatus: backend.getOperationStatus as typeof getOperationStatus,
 		downloadModel: backend.downloadModel as typeof downloadModel,
-		emitCompleted(modelId: string) {
-			for (const listener of completedListeners) {
-				listener({ operationId: `op-${modelId}`, modelId });
-			}
-		},
 	};
 }
 
@@ -127,6 +122,12 @@ type Options = {
 	targetLanguage: string;
 	text: string;
 	enabled: boolean;
+	initialDisplayed?: {
+		sourceLanguage: string;
+		targetLanguage: string;
+		sourceText: string;
+		translatedText: string;
+	};
 };
 
 function renderTranslation(backend: PopupBackend, initial: Partial<Options> = {}) {
@@ -162,9 +163,14 @@ describe('useTextTranslation', () => {
 		vi.useFakeTimers();
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
 		cleanup();
 		vi.useRealTimers();
+
+		// The unmount flush writes pending text; let it settle before the
+		// storage is cleared for the next test.
+		await new Promise((resolve) => setTimeout(resolve, 350));
+		await browser.storage.local.clear();
 	});
 
 	it('debounces typing and sends only the latest text', async () => {
@@ -274,12 +280,35 @@ describe('useTextTranslation', () => {
 
 	it('does not request anything while disabled', async () => {
 		const { backend, calls } = createBackend();
-		renderTranslation(backend, { text: 'Hello', enabled: false });
+		const { update } = renderTranslation(backend, { enabled: false });
+
+		update({ text: 'Hello' });
 
 		await act(async () => {
 			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS * 2);
 		});
 
+		expect(calls).toHaveLength(0);
+	});
+
+	it('shows the restored result only while it matches the text', async () => {
+		const { backend, calls } = createBackend();
+		const { result, update } = renderTranslation(backend, {
+			text: 'Hello',
+			initialDisplayed: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+			},
+		});
+
+		expect(result.current.translatedText).toBe('Hola');
+		expect(calls).toHaveLength(0);
+
+		update({ text: 'Hello world' });
+
+		expect(result.current.translatedText).toBe('');
 		expect(calls).toHaveLength(0);
 	});
 

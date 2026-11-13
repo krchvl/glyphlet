@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
 import { LanguageBar } from '@/widgets/language-bar';
@@ -7,7 +5,7 @@ import { PopupHeader } from '@/widgets/popup-header';
 import { TranslationCards } from '@/widgets/translation-cards';
 
 import type { PopupBackend } from './lib/backend';
-import { useLanguagePair } from './lib/use-language-pair';
+import { usePopupSession } from './lib/use-popup-session';
 import { useTextTranslation } from './lib/use-text-translation';
 
 import './app.css';
@@ -17,51 +15,68 @@ export interface AppProps {
 }
 
 function App({ backend }: AppProps) {
-	const pair = useLanguagePair(backend);
-	const [sourceText, setSourceText] = useState('');
-	const pairExists = pair.languagePairs.some(
-		(candidate) =>
-			candidate.sourceLanguage === pair.sourceLanguage &&
-			candidate.targetLanguage === pair.targetLanguage,
-	);
-	const translation = useTextTranslation(
-		{
-			sourceLanguage: pair.sourceLanguage,
-			targetLanguage: pair.targetLanguage,
-			text: sourceText,
-			enabled: pair.hydrated && pairExists && pair.sourceLanguage !== pair.targetLanguage,
-		},
-		backend,
-	);
-
-	const sourceOptions = buildSourceLanguageOptions(pair.languagePairs);
-	const targetOptions = buildTargetLanguageOptions(pair.languagePairs, pair.sourceLanguage);
+	const session = usePopupSession(backend);
 
 	return (
 		<div className="popup">
 			<PopupHeader />
 
+			{session.hydrated && <PopupBody session={session} backend={backend} />}
+		</div>
+	);
+}
+
+function PopupBody({
+	session,
+	backend,
+}: {
+	session: ReturnType<typeof usePopupSession>;
+	backend?: PopupBackend;
+}) {
+	const pairExists = session.languagePairs.some(
+		(candidate) =>
+			candidate.sourceLanguage === session.sourceLanguage &&
+			candidate.targetLanguage === session.targetLanguage,
+	);
+	const translation = useTextTranslation(
+		{
+			sourceLanguage: session.sourceLanguage,
+			targetLanguage: session.targetLanguage,
+			text: session.sourceText,
+			enabled: pairExists && session.sourceLanguage !== session.targetLanguage,
+			initialDisplayed: session.savedResult
+				? { ...session.savedResult, sourceText: session.sourceText }
+				: undefined,
+		},
+		backend,
+	);
+
+	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
+	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
+
+	return (
+		<>
 			<LanguageBar
-				sourceValue={pair.sourceLanguage}
-				targetValue={pair.targetLanguage}
+				sourceValue={session.sourceLanguage}
+				targetValue={session.targetLanguage}
 				sourceOptions={sourceOptions}
 				targetOptions={targetOptions}
-				onSourceChange={pair.setSourceLanguage}
-				onTargetChange={pair.setTargetLanguage}
-				onSwap={() => pair.swapLanguages()}
-				swapDisabled={!pair.canSwap}
+				onSourceChange={session.setSourceLanguage}
+				onTargetChange={session.setTargetLanguage}
+				onSwap={() => session.swapLanguages()}
+				swapDisabled={!session.canSwap}
 			/>
 
 			<TranslationCards
-				sourceText={sourceText}
-				onSourceTextChange={setSourceText}
+				sourceText={session.sourceText}
+				onSourceTextChange={session.setSourceText}
 				translatedText={translation.translatedText}
 				statusMessage={translation.statusMessage}
 				statusTone={translation.statusTone}
 				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
 				onRetry={translation.retry}
 			/>
-		</div>
+		</>
 	);
 }
 

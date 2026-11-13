@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend, describeTranslationError } from './backend';
 import type { PopupBackend } from './backend';
+import { clearLastTextResult, saveLastTextResult, saveSourceText } from './preferences';
 
 import { generateIdentifier, isProtocolError } from '@/shared/messaging';
 import type { ModelStatus, PageModelStatus, TranslationTextStartPayload } from '@/shared/messaging';
 
 export const TEXT_TRANSLATION_DEBOUNCE_MS = 400;
 
+const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
 const WAITER_POLL_INTERVAL_MS = 500;
 const WAITER_REQUEST_TIMEOUT_MS = 5_000;
 const WAITER_WATCHDOG_INTERVAL_MS = 30_000;
@@ -20,6 +22,14 @@ export type UseTextTranslationOptions = {
 	targetLanguage: string;
 	text: string;
 	enabled: boolean;
+	// The result restored from storage on popup open; it is only shown while its
+	// tuple still matches the current text and pair.
+	initialDisplayed?: {
+		sourceLanguage: string;
+		targetLanguage: string;
+		sourceText: string;
+		translatedText: string;
+	};
 };
 
 export type UseTextTranslationResult = {
@@ -68,14 +78,6 @@ type DownloadWaiter = {
 const DOWNLOAD_ERROR_MESSAGE = 'The translation model download failed.';
 const DOWNLOAD_STALL_MESSAGE = 'The translation model download is taking too long.';
 const UNKNOWN_MODEL_STATUS_MESSAGE = 'The translation model is not available.';
-
-function tupleOf(options: UseTextTranslationOptions): TranslationTuple {
-	return {
-		sourceLanguage: options.sourceLanguage,
-		targetLanguage: options.targetLanguage,
-		text: options.text,
-	};
-}
 
 function tuplesEqual(left: TranslationTuple, right: TranslationTuple): boolean {
 	return (
@@ -162,19 +164,35 @@ export function useTextTranslation(
 ): UseTextTranslationResult {
 	const [backend] = useState(() => backendOverride ?? createPopupBackend());
 	const [status, setStatus] = useState<TextTranslationStatus>('idle');
-	const [translatedText, setTranslatedText] = useState('');
+	const [translatedText, setTranslatedText] = useState(
+		() => options.initialDisplayed?.translatedText ?? '',
+	);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
 	const mountedRef = useRef(true);
-	const desiredRef = useRef<TranslationTuple>(tupleOf(options));
+	const desiredRef = useRef<TranslationTuple>({
+		sourceLanguage: options.sourceLanguage,
+		targetLanguage: options.targetLanguage,
+		text: options.text,
+	});
 	const enabledRef = useRef(options.enabled);
-	const deadlineRef = useRef(0);
 	const sequenceRef = useRef(0);
 	const activeRef = useRef<ActiveRequest | null>(null);
-	const displayedRef = useRef<DisplayedResult | null>(null);
+	const displayedRef = useRef<DisplayedResult | null>(
+		options.initialDisplayed
+			? {
+					sourceLanguage: options.initialDisplayed.sourceLanguage,
+					targetLanguage: options.initialDisplayed.targetLanguage,
+					text: options.initialDisplayed.sourceText,
+					translatedText: options.initialDisplayed.translatedText,
+				}
+			: null,
+	);
 	const debounceTimerRef = useRef<number | null>(null);
+	const textSaveTimerRef = useRef<number | null>(null);
 	const waiterRef = useRef<DownloadWaiter | null>(null);
 	const cycleRef = useRef(0);
+	const deadlineRef = useRef(0);
 	const scheduleDispatchRef = useRef<(delayMs: number) => void>(() => {});
 
 	const clearDebounceTimer = useCallback(() => {
@@ -531,6 +549,12 @@ export function useTextTranslation(
 				setTranslatedText(result.translatedText);
 				setStatus('idle');
 				setErrorMessage(null);
+				void saveLastTextResult({
+					sourceLanguage: desired.sourceLanguage,
+					targetLanguage: desired.targetLanguage,
+					sourceText: desired.text,
+					translatedText: result.translatedText,
+				}).catch(() => undefined);
 			},
 			(error: unknown) => {
 				if (
@@ -587,19 +611,116 @@ export function useTextTranslation(
 		scheduleDispatch(0);
 	}, [invalidateActiveRequest, scheduleDispatch, stopWaiter]);
 
+	const persistText = useCallback((value: string) => {
+		if (value === '') {
+			if (textSaveTimerRef.current !== null) {
+				window.clearTimeout(textSaveTimerRef.current);
+				textSaveTimerRef.current = null;
+			}
+
+			void saveSourceText('').catch(() => undefined);
+			void clearLastTextResult().catch(() => undefined);
+
+			return;
+		}
+
+		if (textSaveTimerRef.current !== null) {
+			window.clearTimeout(textSaveTimerRef.current);
+		}
+
+		textSaveTimerRef.current = window.setTimeout(() => {
+			textSaveTimerRef.current = null;
+			void saveSourceText(value).catch(() => undefined);
+		}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
+	}, []);
+
+	// Persists the source text on every change; a closed popup flushes the
+	// pending save through the pagehide listener below.
 	useEffect(() => {
-		// StrictMode runs mount -> cleanup -> mount in development; a cleanup
-		// from the simulated unmount must not leave the hook permanently
-		// "unmounted".
-		mountedRef.current = true;
+		persistText(options.text);
+	}, [options.text, persistText]);
+
+	useEffect(() => {
+		const inputsTuple: TranslationTuple = {
+			sourceLanguage: options.sourceLanguage,
+			targetLanguage: options.targetLanguage,
+			text: options.text,
+		};
+		const languageChanged = desiredRef.current.sourceLanguage !== inputsTuple.sourceLanguage;
+		const targetChanged = desiredRef.current.targetLanguage !== inputsTuple.targetLanguage;
+		const textChanged = desiredRef.current.text !== inputsTuple.text;
+		const enabledChanged = enabledRef.current !== options.enabled;
+		const changed = languageChanged || targetChanged || textChanged || enabledChanged;
+
+		if (!changed) {
+			return;
+		}
+
+		invalidateActiveRequest();
+		setTranslatedText('');
+		setErrorMessage(null);
+		displayedRef.current = null;
+
+		desiredRef.current = inputsTuple;
+		enabledRef.current = options.enabled;
+
+		if (!options.enabled || inputsTuple.text.trim() === '') {
+			stopWaiter();
+			clearDebounceTimer();
+			setStatus('idle');
+
+			return;
+		}
+
+		if (waiterRef.current) {
+			const waiter = waiterRef.current;
+
+			if (
+				waiter.sourceLanguage !== inputsTuple.sourceLanguage ||
+				waiter.targetLanguage !== inputsTuple.targetLanguage
+			) {
+				stopWaiter();
+			} else {
+				setStatus('downloading');
+				clearDebounceTimer();
+
+				return;
+			}
+		}
+
+		if (languageChanged || targetChanged) {
+			deadlineRef.current = Date.now();
+		} else {
+			deadlineRef.current = Date.now() + TEXT_TRANSLATION_DEBOUNCE_MS;
+		}
+
+		setStatus('translating');
+		scheduleDispatch(Math.max(0, deadlineRef.current - Date.now()));
+	}, [
+		clearDebounceTimer,
+		invalidateActiveRequest,
+		options.enabled,
+		options.sourceLanguage,
+		options.targetLanguage,
+		options.text,
+		scheduleDispatch,
+		stopWaiter,
+	]);
+
+	// The popup can close before the debounced save fires, so pending text is
+	// flushed on unload; storage writes are best-effort.
+	useEffect(() => {
+		const flushPendingText = () => {
+			persistText(options.text);
+		};
+
+		window.addEventListener('pagehide', flushPendingText);
 
 		return () => {
-			mountedRef.current = false;
-			clearDebounceTimer();
-			stopWaiter();
-			invalidateActiveRequest();
+			window.removeEventListener('pagehide', flushPendingText);
+			persistText(options.text);
 		};
-	}, [clearDebounceTimer, invalidateActiveRequest, stopWaiter]);
+	}, [options.text, persistText]);
 
 	useEffect(() => {
 		const offCompleted = backend.onModelDownloadCompleted(({ modelId }) => {
@@ -623,85 +744,19 @@ export function useTextTranslation(
 		};
 	}, [backend, scheduleIterationSoon]);
 
-	const previousInputsRef = useRef<{
-		tuple: TranslationTuple;
-		enabled: boolean;
-		initialized: boolean;
-	}>({
-		tuple: tupleOf(options),
-		enabled: options.enabled,
-		initialized: false,
-	});
-
 	useEffect(() => {
-		const next = tupleOf(options);
-		const previous = previousInputsRef.current;
-		const languageChanged =
-			previous.initialized &&
-			(next.sourceLanguage !== previous.tuple.sourceLanguage ||
-				next.targetLanguage !== previous.tuple.targetLanguage);
-		const textChanged = previous.initialized && next.text !== previous.tuple.text;
-		const enabledChanged = previous.initialized && options.enabled !== previous.enabled;
+		// StrictMode runs mount -> cleanup -> mount in development; a cleanup
+		// from the simulated unmount must not leave the hook permanently
+		// "unmounted".
+		mountedRef.current = true;
 
-		previousInputsRef.current = {
-			tuple: next,
-			enabled: options.enabled,
-			initialized: true,
-		};
-		desiredRef.current = next;
-		enabledRef.current = options.enabled;
-
-		if (!languageChanged && !textChanged && !enabledChanged) {
-			return;
-		}
-
-		invalidateActiveRequest();
-		setTranslatedText('');
-		setErrorMessage(null);
-		displayedRef.current = null;
-
-		if (!options.enabled || next.text.trim() === '') {
-			stopWaiter();
+		return () => {
+			mountedRef.current = false;
 			clearDebounceTimer();
-			setStatus('idle');
-
-			return;
-		}
-
-		if (languageChanged || (enabledChanged && options.enabled)) {
-			deadlineRef.current = Date.now();
-		} else {
-			deadlineRef.current = Date.now() + TEXT_TRANSLATION_DEBOUNCE_MS;
-		}
-
-		if (waiterRef.current) {
-			const waiter = waiterRef.current;
-
-			if (
-				waiter.sourceLanguage !== next.sourceLanguage ||
-				waiter.targetLanguage !== next.targetLanguage
-			) {
-				stopWaiter();
-			} else {
-				setStatus('downloading');
-				clearDebounceTimer();
-
-				return;
-			}
-		}
-
-		setStatus('translating');
-		scheduleDispatch(Math.max(0, deadlineRef.current - Date.now()));
-	}, [
-		clearDebounceTimer,
-		invalidateActiveRequest,
-		options.enabled,
-		options.sourceLanguage,
-		options.targetLanguage,
-		options.text,
-		scheduleDispatch,
-		stopWaiter,
-	]);
+			stopWaiter();
+			invalidateActiveRequest();
+		};
+	}, [clearDebounceTimer, invalidateActiveRequest, stopWaiter]);
 
 	let statusMessage: string | null = null;
 	let statusTone: 'neutral' | 'error' = 'neutral';
