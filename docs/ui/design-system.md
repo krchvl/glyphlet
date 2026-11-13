@@ -182,7 +182,6 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 - Header: language name (large) and native name (secondary text).
 - Meta chips in one row: the uppercase language code, the derived script ("Cyrillic", "Latin", …) and — only for right-to-left languages — a "Right-to-left" chip. All chips share the neutral pill styling; no additional chip types without a design decision.
 - Details block under a subtle divider: the model status card or, while readiness is unknown, the static "Available for on-device translation" line. The card is a rounded secondary-surface tile titled "Installed" (success-tinted background and title), "Needs download" or "Downloading…"; installed adds "Downloaded <date>" and the on-device size, not-installed adds the download size. It never exposes model identifiers, upstream versions, or download progress.
-- A quiet "Translation runs on this device" caption is pinned to the pane's bottom; it is the popup's local-processing reassurance (mockup-spec.md §2.5).
 - The pane exposes no model identifiers, engine internals, or download progress.
 
 ## 7. Motion

@@ -305,8 +305,6 @@ function LanguageInfoCard({
 					</div>
 				)}
 			</div>
-
-			<p className="gl-language-info__footer">Translation runs on this device</p>
 		</div>
 	);
 }

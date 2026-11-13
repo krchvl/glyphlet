@@ -108,9 +108,6 @@ describe('LanguagePicker', () => {
 		renderPicker();
 
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Latin');
-		expect(screen.getByTestId('language-info')).toHaveTextContent(
-			'Translation runs on this device',
-		);
 
 		// The direction chips follow the highlighted language.
 		const option = screen.getByRole('option', { name: 'Russian' });

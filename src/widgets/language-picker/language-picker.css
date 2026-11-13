@@ -163,13 +163,6 @@
 	gap: var(--gl-space-2);
 }
 
-.gl-language-info__footer {
-	margin-top: auto;
-	padding-top: var(--gl-space-4);
-	font-size: var(--gl-text-xs);
-	color: var(--gl-content-text-secondary);
-}
-
 .gl-language-info__details-line {
 	font-size: var(--gl-text-sm);
 	color: var(--gl-content-text-secondary);
