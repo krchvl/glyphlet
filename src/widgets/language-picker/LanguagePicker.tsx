@@ -1,6 +1,6 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import { getLanguageInfo } from '@/shared/languages';
@@ -38,38 +38,43 @@ export function LanguagePicker({
 		option.label.toLowerCase().includes(query.trim().toLowerCase()),
 	);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!open) {
 			return;
 		}
 
-		searchRef.current?.focus();
+		searchRef.current?.focus({ preventScroll: true });
 
-		// Headless UI only scrolls on user navigation; opening the picker should
-		// reveal where the current selection sits in the list, centered in the
-		// scroll viewport. scrollIntoView would also scroll outer containers and
-		// lands unpredictably while the pane is still transitioning, so the list
-		// is scrolled explicitly after the layout settles.
-		// The picker pane becomes visible with a short transition; scrolling
-		// immediately can be reset by the layout settling, so the centering
-		// runs after the pane is revealed, with smooth behavior overridden to
-		// land exactly on the centered offset.
-		const timer = window.setTimeout(() => {
-			const list = listRef.current;
-			const selected = list?.querySelector<HTMLElement>(
-				'.gl-language-picker__option[data-selected]',
+		const list = listRef.current;
+
+		if (!list) {
+			return;
+		}
+
+		// Headless UI scrolls the selected option into view with
+		// `block: "nearest"` on the frame after the picker opens, landing it at
+		// the bottom edge of the list. This layout effect runs before that
+		// frame: the native scrollIntoView is disabled while the selected
+		// option is centered with layout-based offsets (stable during the
+		// pane's scale transition), and the patch is lifted on close so
+		// keyboard navigation scrolls again.
+		const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+		HTMLElement.prototype.scrollIntoView = function scrollIntoViewNoop() {};
+
+		const selected = list.querySelector<HTMLElement>('.gl-language-picker__option[data-selected]');
+
+		if (selected) {
+			list.style.scrollBehavior = 'auto';
+			list.scrollTop = Math.max(
+				0,
+				selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2,
 			);
+			list.style.scrollBehavior = '';
+		}
 
-			if (!list || !selected) {
-				return;
-			}
-
-			const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
-
-			list.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
-		}, 200);
-
-		return () => window.clearTimeout(timer);
+		return () => {
+			HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+		};
 	}, [open]);
 
 	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
