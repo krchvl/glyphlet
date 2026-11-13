@@ -789,7 +789,8 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
 EngineHost is implemented in `src/engine/host/engine-host.ts` and runs inside its hosting
 context: the Chrome Offscreen Document or the Firefox background context. The browser adapters in
 `src/background/engine/` own the hosting-context lifecycle on the Background side, and the
-offscreen bridge in `src/entrypoints/offscreen/` exposes EngineHost over the transport. The
+offscreen bridge in `src/entrypoints/offscreen/bridge.ts`, loaded by `src/entrypoints/offscreen.ts`
+from `public/offscreen.html`, exposes EngineHost over the transport. The
 boundaries are fixed: EngineHost owns the Worker lifecycle, the browser adapter owns the hosting
 context, Background only routes the public `engine.*` messages and holds no engine state.
 
