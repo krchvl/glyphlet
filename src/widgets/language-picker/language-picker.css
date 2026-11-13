@@ -184,11 +184,13 @@
 	align-items: flex-start;
 	gap: var(--gl-space-1);
 	padding: var(--gl-space-3);
+	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-content-chip-bg);
 }
 
 .gl-model-status--installed {
+	border-color: transparent;
 	background: color-mix(in srgb, var(--gl-success) 10%, transparent);
 }
 
