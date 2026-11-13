@@ -159,9 +159,8 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 					// The route the pair will actually run through: the first fully
 					// installed one, or the first candidate while nothing is installed.
-					const route =
-						routes.find((models) => models.every((model) => model.available)) ?? routes[0]!;
-					const models = route;
+					const models =
+						routes.find((route) => route.every((model) => model.available)) ?? routes[0]!;
 
 					statuses.push({
 						sourceLanguage: pair.sourceLanguage,
