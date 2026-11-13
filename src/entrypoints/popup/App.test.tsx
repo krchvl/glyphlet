@@ -94,6 +94,17 @@ async function flushEffects() {
 }
 
 describe('App text translation', () => {
+	it('keeps the settings action and no longer renders the pin control', async () => {
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Pin popup' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Unpin popup' })).not.toBeInTheDocument();
+	});
+
 	it('translates typed text after the debounce and shows the result', async () => {
 		const { backend, pending } = createBackend();
 
