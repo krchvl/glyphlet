@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLanguageOptions, getLanguageInfo } from './languages';
+import { buildLanguageOptions, countCounterparts, getLanguageInfo } from './languages';
 
 describe('buildLanguageOptions', () => {
 	it('maps codes to sorted English display names', () => {
@@ -43,7 +43,14 @@ describe('getLanguageInfo', () => {
 			code: 'ru',
 			name: 'Russian',
 			nativeName: 'Русский',
+			script: 'Cyrillic',
+			rightToLeft: false,
 		});
+	});
+
+	it('marks right-to-left languages', () => {
+		expect(getLanguageInfo('ar').rightToLeft).toBe(true);
+		expect(getLanguageInfo('ar').script).toBe('Arabic');
 	});
 
 	it('keeps the native name when it matches the English name', () => {
@@ -58,6 +65,8 @@ describe('getLanguageInfo', () => {
 			code: 'auto',
 			name: 'Auto-detect',
 			nativeName: '',
+			script: null,
+			rightToLeft: false,
 		});
 	});
 
@@ -66,6 +75,21 @@ describe('getLanguageInfo', () => {
 			code: 'en_US',
 			name: 'en_US',
 			nativeName: '',
+			script: null,
+			rightToLeft: false,
 		});
+	});
+
+	it('counts distinct counterpart languages from pairs', () => {
+		const pairs = [
+			{ sourceLanguage: 'en', targetLanguage: 'es' },
+			{ sourceLanguage: 'en', targetLanguage: 'ru' },
+			{ sourceLanguage: 'ru', targetLanguage: 'en' },
+			{ sourceLanguage: 'de', targetLanguage: 'en' },
+		];
+
+		expect(countCounterparts('en', pairs)).toBe(3);
+		expect(countCounterparts('de', pairs)).toBe(1);
+		expect(countCounterparts('fr', pairs)).toBe(0);
 	});
 });

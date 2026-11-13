@@ -104,6 +104,30 @@ describe('LanguagePicker', () => {
 		expect(screen.getByTestId('language-info')).toHaveTextContent('ru');
 	});
 
+	it('shows the script, the counterpart count and the local-processing line', () => {
+		renderPicker({
+			languagePairs: [
+				{ sourceLanguage: 'en', targetLanguage: 'es' },
+				{ sourceLanguage: 'en', targetLanguage: 'ru' },
+				{ sourceLanguage: 'ru', targetLanguage: 'en' },
+			],
+		});
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Latin');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Works with 2 languages');
+		expect(screen.getByTestId('language-info')).toHaveTextContent(
+			'Translation runs on this device',
+		);
+
+		// The direction chips follow the highlighted language.
+		const option = screen.getByRole('option', { name: 'Russian' });
+		fireEvent.mouseMove(option, { clientX: 10, clientY: 10 });
+		fireEvent.mouseMove(option, { clientX: 11, clientY: 10 });
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Cyrillic');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Works with 1 language');
+	});
+
 	it('shows a model badge for the highlighted pair when readiness is known', () => {
 		renderPicker({
 			side: 'source',

@@ -1,4 +1,5 @@
 const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
+const scriptDisplayNames = new Intl.DisplayNames(['en'], { type: 'script' });
 
 export const AUTO_SOURCE = 'auto';
 
@@ -55,6 +56,50 @@ export interface LanguageInfo {
 	code: string;
 	name: string;
 	nativeName: string;
+	script: string | null;
+	rightToLeft: boolean;
+}
+
+const RTL_LANGUAGES = new Set([
+	'ar',
+	'arc',
+	'ckb',
+	'dv',
+	'fa',
+	'he',
+	'mzn',
+	'nqo',
+	'ps',
+	'sd',
+	'ug',
+	'ur',
+	'yi',
+]);
+
+function scriptDisplayName(code: string): string | null {
+	try {
+		const script = new Intl.Locale(code).maximize().script;
+
+		return script ? (scriptDisplayNames.of(script) ?? null) : null;
+	} catch {
+		return null;
+	}
+}
+
+export function countCounterparts(code: string, pairs: readonly LanguagePair[]): number {
+	const counterparts = new Set<string>();
+
+	for (const pair of pairs) {
+		if (pair.sourceLanguage === code) {
+			counterparts.add(pair.targetLanguage);
+		}
+
+		if (pair.targetLanguage === code) {
+			counterparts.add(pair.sourceLanguage);
+		}
+	}
+
+	return counterparts.size;
 }
 
 export function buildLanguageOptions(codes: readonly string[]): LanguageOption[] {
@@ -94,5 +139,7 @@ export function getLanguageInfo(code: string): LanguageInfo {
 		code,
 		name: displayName(code) ?? code,
 		nativeName: nativeDisplayName(code),
+		script: scriptDisplayName(code),
+		rightToLeft: RTL_LANGUAGES.has(code),
 	};
 }

@@ -3,8 +3,8 @@ import { X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
-import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type { LanguageInfo, LanguageOption } from '@/shared/languages';
+import { countCounterparts, getLanguageInfo, pairKey } from '@/shared/languages';
+import type { LanguageInfo, LanguageOption, LanguagePair } from '@/shared/languages';
 import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
@@ -21,6 +21,7 @@ export interface LanguagePickerProps {
 	side?: PickerSide;
 	oppositeValue?: string;
 	pairReadiness?: Record<string, boolean>;
+	languagePairs?: LanguagePair[];
 }
 
 type PickerSide = 'source' | 'target';
@@ -37,6 +38,7 @@ export function LanguagePicker({
 	side,
 	oppositeValue,
 	pairReadiness,
+	languagePairs,
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -182,6 +184,9 @@ export function LanguagePicker({
 								<LanguageInfoCard
 									info={getLanguageInfo(infoCode)}
 									readiness={readPairReadiness(pairReadiness, side, oppositeValue, infoCode)}
+									counterpartCount={
+										languagePairs ? countCounterparts(infoCode, languagePairs) : undefined
+									}
 								/>
 							</div>
 						</>
@@ -208,7 +213,15 @@ function readPairReadiness(
 	return pairReadiness[key];
 }
 
-function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?: boolean }) {
+function LanguageInfoCard({
+	info,
+	readiness,
+	counterpartCount,
+}: {
+	info: LanguageInfo;
+	readiness?: boolean;
+	counterpartCount?: number;
+}) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
 
 	return (
@@ -217,7 +230,13 @@ function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?:
 
 			{nativeNameShown && <p className="gl-language-info__native-name">{info.nativeName}</p>}
 
-			<span className="gl-language-info__code">{info.code}</span>
+			<div className="gl-language-info__chips">
+				<span className="gl-language-info__chip">{info.code}</span>
+
+				{info.script && <span className="gl-language-info__chip">{info.script}</span>}
+
+				{info.rightToLeft && <span className="gl-language-info__chip">Right-to-left</span>}
+			</div>
 
 			<div className="gl-language-info__details">
 				{readiness === undefined ? (
@@ -232,7 +251,15 @@ function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?:
 						{readiness ? 'Model installed' : 'Needs download'}
 					</span>
 				)}
+
+				{counterpartCount !== undefined && counterpartCount > 0 && (
+					<p className="gl-language-info__details-line">
+						Works with {counterpartCount} {counterpartCount === 1 ? 'language' : 'languages'}
+					</p>
+				)}
 			</div>
+
+			<p className="gl-language-info__footer">Translation runs on this device</p>
 		</div>
 	);
 }
