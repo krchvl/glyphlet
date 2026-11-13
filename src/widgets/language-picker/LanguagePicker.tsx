@@ -74,23 +74,19 @@ export function LanguagePicker({
 			return;
 		}
 
-		// Once the pane fade-in completes, glide down to the selected language.
-		const timer = window.setTimeout(() => {
-			const list = listRef.current;
-			const selected = list?.querySelector<HTMLElement>(
-				'.gl-language-picker__option[data-selected]',
-			);
+		// Glide to the selected language immediately after the layout effect
+		// pinned the list to its top; the smooth animation runs during the pane
+		// fade-in.
+		const list = listRef.current;
+		const selected = list?.querySelector<HTMLElement>('.gl-language-picker__option[data-selected]');
 
-			if (!list || !selected) {
-				return;
-			}
+		if (!list || !selected) {
+			return;
+		}
 
-			const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+		const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
 
-			list.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
-		}, 250);
-
-		return () => window.clearTimeout(timer);
+		list.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
 	}, [open]);
 
 	function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
