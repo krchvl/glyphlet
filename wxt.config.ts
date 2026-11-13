@@ -33,4 +33,13 @@ export default defineConfig({
 	webExt: {
 		disabled: true,
 	},
+
+	// Chromium resolves localhost to 127.0.0.1 while Node prefers ::1, so the
+	// default 'localhost' binding is unreachable from the extension in Chrome.
+	dev: {
+		server: {
+			host: '127.0.0.1',
+			origin: 'http://127.0.0.1',
+		},
+	},
 });
