@@ -1,5 +1,5 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
-import { Check, X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
@@ -172,8 +172,8 @@ export function LanguagePicker({
 											<span className="gl-language-picker__option-label">{option.label}</span>
 
 											{isLanguageInstalled(option.value, pairStatuses) && (
-												<Check
-													className="gl-language-picker__option-check"
+												<Download
+													className="gl-language-picker__option-download"
 													size={14}
 													aria-hidden="true"
 												/>

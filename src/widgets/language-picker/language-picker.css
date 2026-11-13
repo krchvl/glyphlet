@@ -83,9 +83,9 @@
 	cursor: pointer;
 }
 
-.gl-language-picker__option-check {
+.gl-language-picker__option-download {
 	flex-shrink: 0;
-	color: var(--gl-success);
+	color: var(--gl-content-text);
 }
 
 .gl-language-picker__option[data-focus] {
