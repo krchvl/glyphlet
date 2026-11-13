@@ -1,4 +1,4 @@
-import { Settings } from 'lucide-react';
+import { Menu } from 'lucide-react';
 
 import { BrandMark, IconButton } from '@/shared/ui';
 
@@ -15,7 +15,7 @@ export function PopupHeader() {
 
 			<div className="gl-popup-header__actions">
 				{/* TODO: Open the settings page once it exists (docs/ui/mockup-spec.md §5). */}
-				<IconButton tone="dark" icon={<Settings size={18} />} label="Settings" />
+				<IconButton tone="dark" icon={<Menu size={18} />} label="Settings" />
 			</div>
 		</header>
 	);
