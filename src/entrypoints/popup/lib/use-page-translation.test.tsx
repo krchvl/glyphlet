@@ -171,11 +171,15 @@ describe('usePageTranslation', () => {
 	});
 
 	it('does not resume the translation after reopening when downloads complete', async () => {
-		const preparePage = vi.fn(async () => ({
-			sourceLanguage: 'en',
-			missingModels: createMissingModels('model-a', 'downloading'),
-			tabId: 7,
-		}));
+		const preparePage = vi
+			.fn<PopupBackend['preparePage']>()
+			.mockResolvedValueOnce({
+				sourceLanguage: 'en',
+				missingModels: createMissingModels('model-a', 'downloading'),
+				tabId: 7,
+			})
+			.mockResolvedValue({ sourceLanguage: 'en', tabId: 7 });
+
 		const { backend, emitCompleted } = createBackend({ preparePage });
 		const { result } = renderHook(() => usePageTranslation(backend));
 
@@ -185,6 +189,33 @@ describe('usePageTranslation', () => {
 
 		await waitFor(() => expect(result.current.phase).toBe('ready'));
 		expect(backend.startPage).not.toHaveBeenCalled();
+	});
+
+	it('starts the requested translation once the preflight reports the models ready', async () => {
+		const startPage = vi
+			.fn<PopupBackend['startPage']>()
+			.mockResolvedValueOnce({
+				started: false,
+				missingModels: createMissingModels('model-a', 'not_installed'),
+				tabId: 7,
+			})
+			.mockResolvedValue({ started: true, state: createSnapshot('translating'), tabId: 7 });
+		const preparePage = vi
+			.fn<PopupBackend['preparePage']>()
+			.mockResolvedValue({ sourceLanguage: 'en', tabId: 7 });
+
+		const { backend, emitCompleted } = createBackend({ startPage, preparePage });
+		const { result } = renderHook(() => usePageTranslation(backend));
+
+		await waitFor(() => expect(result.current.phase).toBe('ready'));
+
+		act(() => result.current.start());
+		await waitFor(() => expect(result.current.phase).toBe('downloading'));
+
+		act(() => emitCompleted({ operationId: 'op-model-a', modelId: 'model-a' }));
+
+		await waitFor(() => expect(result.current.phase).toBe('translating'));
+		expect(startPage).toHaveBeenCalledTimes(2);
 	});
 
 	it('shows a human-readable message when the start is rejected', async () => {

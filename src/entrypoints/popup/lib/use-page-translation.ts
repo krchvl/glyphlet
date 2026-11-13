@@ -75,7 +75,8 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 	}, [backend, applyStateResponse]);
 
 	// Restores the download phase after the popup reopens while a model
-	// download started by an earlier popup session is still running.
+	// download started by an earlier popup session is still running, and
+	// resumes the requested translation once every model reports ready.
 	const refreshPrepare = useCallback(
 		async (source: string, target: string) => {
 			const sequence = ++prepareSequenceRef.current;
@@ -88,7 +89,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 					targetLanguage: target,
 				});
 
-				missing = result.missingModels ?? [];
+				missing = (result.missingModels ?? []).filter((model) => model.status === 'downloading');
 			} catch {
 				return;
 			}
@@ -97,7 +98,12 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				return;
 			}
 
-			setMissingModels(missing.filter((model) => model.status === 'downloading'));
+			setMissingModels(missing);
+
+			if (missing.length === 0 && pendingStartRef.current) {
+				pendingStartRef.current = false;
+				startRef.current();
+			}
 		},
 		[backend],
 	);
@@ -170,9 +176,27 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 		return () => window.clearInterval(interval);
 	}, [snapshotState, refreshState]);
 
+	// The completed event can arrive before the background has released the
+	// download, so readiness is confirmed through the side-effect-free preflight
+	// instead of assuming the event means the model is usable.
+	useEffect(() => {
+		if (missingModels.length === 0) {
+			return;
+		}
+
+		const interval = window.setInterval(() => {
+			const pair = languagePairRef.current;
+
+			void refreshPrepare(pair.sourceLanguage, pair.targetLanguage);
+		}, STATE_POLL_INTERVAL_MS);
+
+		return () => window.clearInterval(interval);
+	}, [missingModels.length, refreshPrepare]);
+
 	const restartAfterLanguageChange = useCallback(() => {
 		setMissingModels([]);
 		setError(null);
+		pendingStartRef.current = false;
 
 		if (snapshotState === 'translating') {
 			void backend
@@ -245,7 +269,10 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 
 					for (const model of result.missingModels) {
 						if (model.status !== 'downloading') {
-							void backend.downloadModel(model.modelId).catch(() => undefined);
+							void backend.downloadModel(model.modelId).catch(() => {
+								pendingStartRef.current = false;
+								setError('The translation model download failed. Try again.');
+							});
 						}
 					}
 				} else {
@@ -265,43 +292,28 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 		startRef.current = start;
 	}, [start]);
 
-	const missingModelsRef = useRef<PageModelStatus[]>([]);
+	// A failed model download becomes a visible error; a completed one only
+	// triggers the readiness check, because the download may still be settling.
 	useEffect(() => {
-		missingModelsRef.current = missingModels;
-	}, [missingModels]);
+		const offCompleted = backend.onModelDownloadCompleted(() => {
+			const pair = languagePairRef.current;
 
-	// A failed model download becomes a visible error; once every requested
-	// download completes, the translation the user asked for starts.
-	useEffect(() => {
-		const offCompleted = backend.onModelDownloadCompleted((payload) => {
-			const remaining = missingModelsRef.current.filter(
-				(model) => model.modelId !== payload.modelId,
-			);
-
-			missingModelsRef.current = remaining;
-			setMissingModels(remaining);
-
-			if (remaining.length === 0 && pendingStartRef.current) {
-				pendingStartRef.current = false;
-				startRef.current();
-			}
+			void refreshPrepare(pair.sourceLanguage, pair.targetLanguage);
 		});
-		const offFailed = backend.onModelDownloadFailed((payload) => {
-			const remaining = missingModelsRef.current.filter(
-				(model) => model.modelId !== payload.modelId,
-			);
-
-			missingModelsRef.current = remaining;
-			setMissingModels(remaining);
+		const offFailed = backend.onModelDownloadFailed(() => {
 			pendingStartRef.current = false;
 			setError('The translation model download failed. Try again.');
+
+			const pair = languagePairRef.current;
+
+			void refreshPrepare(pair.sourceLanguage, pair.targetLanguage);
 		});
 
 		return () => {
 			offCompleted();
 			offFailed();
 		};
-	}, [backend]);
+	}, [backend, refreshPrepare]);
 
 	const cancel = useCallback(() => {
 		void (async () => {
