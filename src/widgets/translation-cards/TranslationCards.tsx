@@ -1,8 +1,10 @@
-import { Card } from '@/shared/ui';
+import { Card, cx } from '@/shared/ui';
 
 import { CopyTextButton } from './CopyTextButton';
 
 import './translation-cards.css';
+
+const LIMIT_WARNING_RATIO = 0.9;
 
 export interface TranslationCardsProps {
 	sourceText: string;
@@ -24,6 +26,9 @@ export function TranslationCards({
 	onRetry,
 }: TranslationCardsProps) {
 	const retryVisible = statusTone === 'error' && onRetry !== undefined;
+	const counterVisible = maxSourceLength !== undefined && sourceText.length > 0;
+	const nearLimit =
+		maxSourceLength !== undefined && sourceText.length >= maxSourceLength * LIMIT_WARNING_RATIO;
 
 	return (
 		<div className="gl-translation-cards">
@@ -38,6 +43,17 @@ export function TranslationCards({
 				/>
 
 				<div className="gl-translation-cards__footer">
+					{counterVisible && (
+						<span
+							className={cx(
+								'gl-translation-cards__counter',
+								nearLimit && 'gl-translation-cards__counter--limit',
+							)}
+						>
+							{sourceText.length} / {maxSourceLength}
+						</span>
+					)}
+
 					<CopyTextButton text={sourceText} label="Copy source text" disabled={!sourceText} />
 				</div>
 			</Card>

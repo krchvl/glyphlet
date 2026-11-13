@@ -75,6 +75,18 @@
 	gap: var(--gl-space-2);
 }
 
+.gl-translation-cards__counter {
+	margin-right: auto;
+	font-size: var(--gl-text-sm);
+	font-variant-numeric: tabular-nums;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-translation-cards__counter--limit {
+	color: var(--gl-error);
+	font-weight: var(--gl-weight-semibold);
+}
+
 .gl-translation-cards__retry {
 	padding: 0;
 	background: transparent;

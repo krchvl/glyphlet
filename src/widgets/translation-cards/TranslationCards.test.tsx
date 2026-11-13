@@ -118,6 +118,54 @@ describe('TranslationCards', () => {
 		expect(onRetry).toHaveBeenCalledTimes(1);
 	});
 
+	it('shows the character counter only when text is present', () => {
+		const { rerender } = render(
+			<TranslationCards
+				sourceText=""
+				onSourceTextChange={() => {}}
+				translatedText=""
+				maxSourceLength={5000}
+			/>,
+		);
+
+		expect(screen.queryByText('0 / 5000')).not.toBeInTheDocument();
+
+		rerender(
+			<TranslationCards
+				sourceText="Hello"
+				onSourceTextChange={() => {}}
+				translatedText=""
+				maxSourceLength={5000}
+			/>,
+		);
+
+		expect(screen.getByText('5 / 5000')).toBeInTheDocument();
+	});
+
+	it('highlights the counter in the error color near the limit', () => {
+		const { container, rerender } = render(
+			<TranslationCards
+				sourceText={'a'.repeat(89)}
+				onSourceTextChange={() => {}}
+				translatedText=""
+				maxSourceLength={100}
+			/>,
+		);
+
+		expect(container.querySelector('.gl-translation-cards__counter--limit')).toBeNull();
+
+		rerender(
+			<TranslationCards
+				sourceText={'a'.repeat(90)}
+				onSourceTextChange={() => {}}
+				translatedText=""
+				maxSourceLength={100}
+			/>,
+		);
+
+		expect(container.querySelector('.gl-translation-cards__counter--limit')).not.toBeNull();
+	});
+
 	it('limits the source text length', () => {
 		render(
 			<TranslationCards
