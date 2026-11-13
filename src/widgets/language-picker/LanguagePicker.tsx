@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
-import { getLanguageInfo } from '@/shared/languages';
+import { getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
 import { IconButton, cx } from '@/shared/ui';
 
@@ -18,7 +18,12 @@ export interface LanguagePickerProps {
 	ariaLabel: string;
 	searchPlaceholder?: string;
 	noResultsLabel?: string;
+	side?: PickerSide;
+	oppositeValue?: string;
+	pairReadiness?: Record<string, boolean>;
 }
+
+type PickerSide = 'source' | 'target';
 
 export function LanguagePicker({
 	open,
@@ -29,6 +34,9 @@ export function LanguagePicker({
 	ariaLabel,
 	searchPlaceholder = 'Search languages',
 	noResultsLabel = 'No matches',
+	side,
+	oppositeValue,
+	pairReadiness,
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -171,7 +179,10 @@ export function LanguagePicker({
 							</div>
 
 							<div className="gl-language-picker__info-pane" aria-live="polite">
-								<LanguageInfoCard info={getLanguageInfo(infoCode)} />
+								<LanguageInfoCard
+									info={getLanguageInfo(infoCode)}
+									readiness={readPairReadiness(pairReadiness, side, oppositeValue, infoCode)}
+								/>
 							</div>
 						</>
 					);
@@ -181,7 +192,23 @@ export function LanguagePicker({
 	);
 }
 
-function LanguageInfoCard({ info }: { info: LanguageInfo }) {
+function readPairReadiness(
+	pairReadiness: Record<string, boolean> | undefined,
+	side: PickerSide | undefined,
+	oppositeValue: string | undefined,
+	infoCode: string,
+): boolean | undefined {
+	if (pairReadiness === undefined || side === undefined || oppositeValue === undefined) {
+		return undefined;
+	}
+
+	const key =
+		side === 'source' ? pairKey(infoCode, oppositeValue) : pairKey(oppositeValue, infoCode);
+
+	return pairReadiness[key];
+}
+
+function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?: boolean }) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
 
 	return (
@@ -193,7 +220,18 @@ function LanguageInfoCard({ info }: { info: LanguageInfo }) {
 			<span className="gl-language-info__code">{info.code}</span>
 
 			<div className="gl-language-info__details">
-				<p className="gl-language-info__details-line">Available for on-device translation</p>
+				{readiness === undefined ? (
+					<p className="gl-language-info__details-line">Available for on-device translation</p>
+				) : (
+					<span
+						className={cx(
+							'gl-language-info__badge',
+							readiness ? 'gl-language-info__badge--ready' : 'gl-language-info__badge--missing',
+						)}
+					>
+						{readiness ? 'Model installed' : 'Needs download'}
+					</span>
+				)}
 			</div>
 		</div>
 	);

@@ -158,3 +158,22 @@
 	font-size: var(--gl-text-sm);
 	color: var(--gl-content-text-secondary);
 }
+
+.gl-language-info__badge {
+	align-self: flex-start;
+	padding: var(--gl-space-1) var(--gl-space-2);
+	border-radius: var(--gl-radius-full);
+	font-size: var(--gl-text-xs);
+	font-weight: var(--gl-weight-medium);
+}
+
+.gl-language-info__badge--ready {
+	background: color-mix(in srgb, var(--gl-success) 12%, transparent);
+	color: var(--gl-success);
+}
+
+.gl-language-info__badge--missing {
+	background: var(--gl-content-chip-bg);
+	border: 1px solid var(--gl-content-chip-border);
+	color: var(--gl-content-text-secondary);
+}

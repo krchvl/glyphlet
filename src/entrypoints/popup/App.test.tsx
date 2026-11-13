@@ -51,6 +51,9 @@ function createBackend() {
 		}),
 		cancelText: vi.fn(async () => ({ cancelled: true })),
 		checkModel: vi.fn(),
+		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		onModelStatusChanged: () => () => {},
+
 		getOperationStatus: vi.fn(),
 		startPage: vi.fn(),
 		preparePage: vi.fn(),

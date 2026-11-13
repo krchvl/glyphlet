@@ -14,7 +14,11 @@ import {
 	saveSourceText,
 } from './preferences';
 
-import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
+import {
+	buildSourceLanguageOptions,
+	buildTargetLanguageOptions,
+	pairKey,
+} from '@/shared/languages';
 import type { LanguagePair } from '@/shared/languages';
 
 const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
@@ -22,6 +26,7 @@ const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
 export type PopupSession = {
 	hydrated: boolean;
 	languagePairs: LanguagePair[];
+	pairReadiness: Record<string, boolean>;
 	sourceLanguage: string;
 	targetLanguage: string;
 	sourceText: string;
@@ -37,6 +42,14 @@ type ResolvedPair = { sourceLanguage: string; targetLanguage: string };
 
 function hasPair(pairs: readonly LanguagePair[], source: string, target: string): boolean {
 	return pairs.some((pair) => pair.sourceLanguage === source && pair.targetLanguage === target);
+}
+
+function toReadinessMap(
+	statuses: readonly { sourceLanguage: string; targetLanguage: string; ready: boolean }[],
+): Record<string, boolean> {
+	return Object.fromEntries(
+		statuses.map((status) => [pairKey(status.sourceLanguage, status.targetLanguage), status.ready]),
+	);
 }
 
 function resolvePair(pairs: readonly LanguagePair[], source: string, target: string): ResolvedPair {
@@ -59,6 +72,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	const [targetLanguage, setTargetLanguageState] = useState(DEFAULT_TARGET_LANGUAGE);
 	const [sourceText, setSourceTextState] = useState('');
 	const [savedResult, setSavedResultState] = useState<PopupSession['savedResult']>(null);
+	const [pairReadiness, setPairReadiness] = useState<Record<string, boolean>>({});
 	const [hydrated, setHydrated] = useState(false);
 	const textSaveTimerRef = useRef<number | null>(null);
 	const sourceTextRef = useRef('');
@@ -115,16 +129,22 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		let cancelled = false;
 
 		void (async () => {
-			const [languages, storedSource, storedTarget, storedText, storedResult] = await Promise.all([
-				backend.getLanguages(),
-				readStoredSourceLanguage(),
-				readStoredTargetLanguage(),
-				readStoredSourceText(),
-				readStoredLastTextResult(),
-			]);
+			const [languages, storedSource, storedTarget, storedText, storedResult, statuses] =
+				await Promise.all([
+					backend.getLanguages(),
+					readStoredSourceLanguage(),
+					readStoredTargetLanguage(),
+					readStoredSourceText(),
+					readStoredLastTextResult(),
+					backend.getPairStatuses().catch(() => null),
+				]);
 
 			if (cancelled) {
 				return;
+			}
+
+			if (statuses !== null) {
+				setPairReadiness(toReadinessMap(statuses.statuses));
 			}
 
 			const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
@@ -162,6 +182,21 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 			cancelled = true;
 		};
 	}, [backend]);
+
+	// Model installs and removals arrive as background events; the readiness
+	// map is refreshed so the picker badges reflect the new state.
+	useEffect(() => {
+		if (!hydrated) {
+			return;
+		}
+
+		return backend.onModelStatusChanged(() => {
+			void backend
+				.getPairStatuses()
+				.then((result) => setPairReadiness(toReadinessMap(result.statuses)))
+				.catch(() => undefined);
+		});
+	}, [backend, hydrated]);
 
 	// The popup can close before the debounced save fires, so pending text is
 	// flushed on unload; storage writes are best-effort.
@@ -213,6 +248,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	return {
 		hydrated,
 		languagePairs,
+		pairReadiness,
 		sourceLanguage,
 		targetLanguage,
 		sourceText,

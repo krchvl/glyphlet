@@ -56,6 +56,7 @@ Requirements:
 - Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
 - Do not download a model merely because a language preference changes.
 - Auto-detect is not part of the popup text mode; it remains reserved for the future page banner mode.
+- The info pane shows a compact status badge for the highlighted language's pair: **Model installed** (success tone) or **Needs download** (neutral tone). The badge never exposes model identifiers or download progress; while readiness is unknown the static "Available for on-device translation" line stays. Readiness comes from `catalog.pairStatuses` (protocol.md §6.5) and refreshes on model status changes.
 
 ### 2.4. Primary action
 

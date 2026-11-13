@@ -108,6 +108,7 @@ function PopupBody({
 				onTargetChange={session.setTargetLanguage}
 				onSwap={() => session.swapLanguages()}
 				swapDisabled={!session.canSwap}
+				pairReadiness={session.pairReadiness}
 			/>
 
 			<TranslationCards

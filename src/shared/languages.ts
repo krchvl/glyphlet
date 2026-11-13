@@ -27,6 +27,10 @@ export type LanguagePair = {
 	targetLanguage: string;
 };
 
+export function pairKey(sourceLanguage: string, targetLanguage: string): string {
+	return `${sourceLanguage}>${targetLanguage}`;
+}
+
 export function buildSourceLanguageOptions(pairs: readonly LanguagePair[]): LanguageOption[] {
 	const sources = [...new Set(pairs.map((pair) => pair.sourceLanguage))];
 

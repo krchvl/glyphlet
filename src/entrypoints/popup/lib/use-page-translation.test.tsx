@@ -37,6 +37,9 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			languages: ['en', 'es'],
 			pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 		})),
+		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		onModelStatusChanged: () => () => {},
+
 		translateText: vi.fn(async () => ({
 			translatedText: 'Hola',
 			sourceLanguage: 'en',

@@ -1,8 +1,10 @@
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
+	CatalogPairStatusesResult,
 	ModelCheckResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
+	ModelStatusChangedEvent,
 	PageModelStatus,
 	TranslationCancelResult,
 	TranslationPageCancelResult,
@@ -21,6 +23,8 @@ export type PopupBackend = {
 		languages: string[];
 		pairs: { sourceLanguage: string; targetLanguage: string }[];
 	}>;
+	getPairStatuses: () => Promise<CatalogPairStatusesResult>;
+	onModelStatusChanged: (listener: (event: ModelStatusChangedEvent) => void) => () => void;
 	translateText: (
 		payload: TranslationTextStartPayload,
 		requestId: string,
@@ -48,6 +52,9 @@ export function createPopupBackend(): PopupBackend {
 
 	return {
 		getLanguages: () => transport.send('catalog.languages', {}),
+		getPairStatuses: () => transport.send('catalog.pairStatuses', {}),
+		onModelStatusChanged: (listener) => transport.onEvent('model.status.changed', listener),
+
 		translateText: (payload, requestId) =>
 			transport.send('translation.text.start', payload, { requestId }),
 		cancelText: (targetRequestId) => transport.send('translation.text.cancel', { targetRequestId }),

@@ -104,6 +104,33 @@ describe('LanguagePicker', () => {
 		expect(screen.getByTestId('language-info')).toHaveTextContent('ru');
 	});
 
+	it('shows a model badge for the highlighted pair when readiness is known', () => {
+		renderPicker({
+			side: 'source',
+			oppositeValue: 'de',
+			pairReadiness: { 'en>de': false, 'ru>de': true },
+		});
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Needs download');
+
+		// The badge follows the highlighted option and the pair direction.
+		const option = screen.getByRole('option', { name: 'Russian' });
+		fireEvent.mouseMove(option, { clientX: 10, clientY: 10 });
+		fireEvent.mouseMove(option, { clientX: 11, clientY: 10 });
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Model installed');
+	});
+
+	it('keeps the static availability line when readiness is unknown', () => {
+		renderPicker();
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent(
+			'Available for on-device translation',
+		);
+		expect(screen.queryByText('Needs download')).not.toBeInTheDocument();
+		expect(screen.queryByText('Model installed')).not.toBeInTheDocument();
+	});
+
 	it('picks a language on click', async () => {
 		const user = userEvent.setup();
 		const { onPick } = renderPicker();

@@ -20,6 +20,7 @@ export interface LanguageBarProps {
 	onTargetChange: (value: string) => void;
 	onSwap: () => void;
 	swapDisabled?: boolean;
+	pairReadiness?: Record<string, boolean>;
 }
 
 type PickerSide = 'source' | 'target';
@@ -33,6 +34,7 @@ export function LanguageBar({
 	onTargetChange,
 	onSwap,
 	swapDisabled = false,
+	pairReadiness,
 }: LanguageBarProps) {
 	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
 	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
@@ -144,6 +146,9 @@ export function LanguageBar({
 				}}
 				onClose={closePicker}
 				ariaLabel={side === 'source' ? 'Choose source language' : 'Choose target language'}
+				side={side}
+				oppositeValue={side === 'source' ? targetValue : sourceValue}
+				pairReadiness={pairReadiness}
 			/>
 		</div>
 	);
