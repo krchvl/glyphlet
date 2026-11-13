@@ -164,6 +164,41 @@ describe('LanguagePicker', () => {
 		expect(screen.queryByText('Installed')).not.toBeInTheDocument();
 	});
 
+	it('marks downloaded languages with a check icon in the list', () => {
+		renderPicker({
+			pairStatuses: {
+				'en>de': {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					ready: true,
+					status: 'installed',
+				},
+				'ru>de': {
+					sourceLanguage: 'ru',
+					targetLanguage: 'de',
+					ready: false,
+					status: 'not_installed',
+				},
+			},
+		});
+
+		expect(
+			screen
+				.getByRole('option', { name: 'English' })
+				.querySelector('.gl-language-picker__option-check'),
+		).not.toBeNull();
+		expect(
+			screen
+				.getByRole('option', { name: 'Russian' })
+				.querySelector('.gl-language-picker__option-check'),
+		).toBeNull();
+		expect(
+			screen
+				.getByRole('option', { name: 'German' })
+				.querySelector('.gl-language-picker__option-check'),
+		).not.toBeNull();
+	});
+
 	it('picks a language on click', async () => {
 		const user = userEvent.setup();
 		const { onPick } = renderPicker();

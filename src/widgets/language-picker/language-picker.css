@@ -72,11 +72,20 @@
 }
 
 .gl-language-picker__option {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gl-space-2);
 	padding: var(--gl-space-2) var(--gl-space-3);
 	border-radius: var(--gl-radius-icon-btn);
 	font-size: var(--gl-text-sm);
 	color: var(--gl-content-text);
 	cursor: pointer;
+}
+
+.gl-language-picker__option-check {
+	flex-shrink: 0;
+	color: var(--gl-success);
 }
 
 .gl-language-picker__option[data-focus] {

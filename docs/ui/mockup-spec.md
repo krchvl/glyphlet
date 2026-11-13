@@ -56,6 +56,7 @@ Requirements:
 - Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
 - Do not download a model merely because a language preference changes.
 - Auto-detect is not part of the popup text mode; it remains reserved for the future page banner mode.
+- Languages with an installed executable pair are marked with a small success-colored check icon in the list (`catalog.pairStatuses` data).
 - The info pane (design-system.md §6.7) shows the highlighted language's name and native name, meta chips (code, derived script, "Right-to-left" where applicable), a status card for the pair (`catalog.pairStatuses`, protocol.md §6.5, refreshed on model status changes): **Installed** with the download date and the size stored on this device, **Needs download** with the expected download size, or **Downloading…** while a download runs. The card stays inside design-system.md §6.7 and never exposes model identifiers or progress.
 
 ### 2.4. Primary action

@@ -1,5 +1,5 @@
 import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
@@ -170,6 +170,14 @@ export function LanguagePicker({
 											className="gl-language-picker__option"
 										>
 											<span className="gl-language-picker__option-label">{option.label}</span>
+
+											{isLanguageInstalled(option.value, pairStatuses) && (
+												<Check
+													className="gl-language-picker__option-check"
+													size={14}
+													aria-hidden="true"
+												/>
+											)}
 										</ComboboxOption>
 									))}
 
@@ -207,6 +215,23 @@ function readPairStatus(
 		side === 'source' ? pairKey(infoCode, oppositeValue) : pairKey(oppositeValue, infoCode);
 
 	return pairStatuses[key];
+}
+
+// A language counts as downloaded when any executable pair involving it has
+// its route models installed, in either direction.
+function isLanguageInstalled(
+	code: string,
+	pairStatuses?: Record<string, CatalogPairStatus>,
+): boolean {
+	if (pairStatuses === undefined) {
+		return false;
+	}
+
+	return Object.values(pairStatuses).some(
+		(status) =>
+			status.status === 'installed' &&
+			(status.sourceLanguage === code || status.targetLanguage === code),
+	);
 }
 
 const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {

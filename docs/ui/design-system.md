@@ -181,6 +181,7 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 
 - Header: language name (large) and native name (secondary text).
 - Meta chips in one row: the uppercase language code, the derived script ("Cyrillic", "Latin", …) and — only for right-to-left languages — a "Right-to-left" chip. All chips share the neutral pill styling; no additional chip types without a design decision.
+- List entries: languages whose executable pair is installed carry a small success-colored check on the right; the icon is decorative (`aria-hidden`).
 - Details block under a subtle divider: the model status card or, while readiness is unknown, the static "Available for on-device translation" line. The card is a rounded secondary-surface tile titled "Installed" (success-tinted background and title), "Needs download" or "Downloading…"; installed adds "Downloaded <date>" and the on-device size, not-installed adds the download size. It never exposes model identifiers, upstream versions, or download progress.
 - The pane exposes no model identifiers, engine internals, or download progress.
 
