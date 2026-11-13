@@ -283,7 +283,7 @@ This prevents direct access to the webpage's JavaScript scope and reduces interf
 
 The `MAIN` execution world should only be used when a clearly documented feature requires it.
 
-The page translation SPA detection uses one deliberately documented `world: "MAIN"` content script (`src/entrypoints/content-spa.ts`): page JavaScript calls the History API in the main world, so an isolated-world wrapper never sees `pushState`/`replaceState` calls. The hook only wraps `history.pushState`/`history.replaceState` and dispatches a contentless DOM event after a successful call; it sends no data across worlds and exposes no extension surface, and the isolated controller reads `location.href` itself before acting. A page can spoof the event, which costs it only spurious re-scans of its own page. The hook carries a double-install guard, and runtimes below the `world: "MAIN"` support floor (Chrome 111+, Firefox 128+) run it in the isolated world where it has no effect — SPA detection then degrades to `popstate`, `hashchange` and the URL comparison performed on every mutation batch (content.md §9).
+The page translation SPA detection uses one deliberately documented `world: "MAIN"` script (`src/entrypoints/spa-hook.ts`, an unlisted script injected on demand since issue #53): page JavaScript calls the History API in the main world, so an isolated-world wrapper never sees `pushState`/`replaceState` calls. The hook only wraps `history.pushState`/`history.replaceState` and dispatches a contentless DOM event after a successful call; it sends no data across worlds and exposes no extension surface, and the isolated controller reads `location.href` itself before acting. A page can spoof the event, which costs it only spurious re-scans of its own page. The hook carries a double-install guard, and runtimes below the `world: "MAIN"` support floor (Chrome 111+, Firefox 128+) do not receive the hook at all — SPA detection then degrades to `popstate`, `hashchange` and the URL comparison performed on every mutation batch (content.md §9).
 
 Content Scripts are responsible for DOM interaction and must communicate with background services through extension messaging.
 
@@ -301,6 +301,8 @@ These permissions serve different purposes:
 `activeTab` alone does not provide access to the scripting API.
 
 This approach avoids requesting access to every website during installation.
+
+Issue #53 adopts this model for page translation: the manifest declares `storage`, `scripting` and `activeTab` and no static `content_scripts` entries. `src/background/inject-content-scripts.ts` injects `content-runtime.js` (isolated) and, on supported browsers, `spa-hook.js` (`world: "MAIN"`) into the active tab whenever the popup asks for the page state or starts a translation. The activeTab grant follows the popup interaction, so a full page navigation drops the injected runtime and the popup re-injects it on the next open — translated content never outlives a navigation anyway, and the popup treats the fresh page as `idle`.
 
 ### 6.3. Cross-Origin Frames
 

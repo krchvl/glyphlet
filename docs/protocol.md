@@ -612,6 +612,106 @@ type ZstdCloseResult = { closed: boolean };
 
 The receiver keeps one decoder per `decoderId`: the first push creates it, the `last: true` push finalizes the stream and destroys it, and decoders that stop receiving pushes are reaped after an idle timeout. A decode failure destroys the decoder and answers `MODEL_VERIFICATION_FAILED`; the stream state is broken, so a new `decoderId` must start a new stream. `zstd.close` destroys a decoder explicitly (best-effort close after cancellation); closing an unknown id answers `closed: false`. An empty `chunk` with `last: true` is valid and finalizes the frame.
 
+### 6.5. Popup Page-Translation Messages
+
+The popup controls the page translation of the active tab through these requests. Their payloads carry **no tab addressing**: the background resolves the active tab itself (`tabs.query` with `active: true, currentWindow: true`) and reports the resolved `tabId` in every response, so a popup can neither choose nor forge the target. Actions on a running or translated page echo that id back as `expectedTabId`; the background verifies it against its own resolution and answers `reason: "tab-changed"` without acting when they disagree, and `tabId: null` when no active tab exists.
+
+#### `catalog.languages`
+
+Returns the language pairs the popup may offer. Only **executable** pairs are listed — those resolvable through a direct route. Pivot-only pairs stay hidden until the worker executes multi-model routes (issue #60); the alternative would offer pairs that the TranslationService rejects with `UNSUPPORTED_ROUTE`.
+
+```ts
+type CatalogLanguagesPayload = Record<string, never>;
+type CatalogLanguagesResult = {
+  languages: string[];  // unique codes appearing in pairs
+  pairs: { sourceLanguage: string; targetLanguage: string }[];
+};
+```
+
+#### `translation.page.prepare`
+
+Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the route's models without starting anything. Used by the popup on open so the downloading phase survives a popup close.
+
+```ts
+type TranslationPagePreparePayload = {
+  sourceLanguage: string;  // "auto" or an explicit code
+  targetLanguage: string;
+  expectedTabId?: number;
+};
+type TranslationPagePrepareResult = {
+  sourceLanguage: string;  // resolved
+  missingModels?: { modelId: string; status: ModelStatus }[];
+  tabId: number | null;
+};
+```
+
+#### `translation.page.start`
+
+Runs the preflight for the resolved pair and, when every required model is installed, forwards the start to the active tab's content script. Missing models are reported, never downloaded implicitly: the popup decides to download and retries the start afterwards. The source language is resolved only for `"auto"`; an explicit code is forwarded unchanged and an undetectable page language fails with `SOURCE_LANGUAGE_UNDETECTED`. The active tab is re-verified right before the content script is asked to start.
+
+```ts
+type TranslationPageStartPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+  expectedTabId?: number;
+};
+type TranslationPageStartResult = {
+  started: boolean;
+  state?: PageStateSnapshot;
+  missingModels?: { modelId: string; status: ModelStatus }[];
+  reason?: "tab-changed";
+  tabId: number | null;
+};
+```
+
+#### `translation.page.state`
+
+Answers the content controller's serializable snapshot (below) for the active tab, or `state: null` when the tab has no translatable content runtime (an unserviceable page such as `chrome://`, or a failed injection).
+
+```ts
+type TranslationPageStatePayload = Record<string, never>;
+type TranslationPageStateResult = { state: PageStateSnapshot | null; tabId: number | null };
+
+type PageStateSnapshot = {
+  state: "idle" | "detecting" | "translating" | "translated" | "partially_translated" | "restoring" | "error";
+  sourceLanguage: string | null;
+  targetLanguage: string | null;
+  counts: { applied: number; failed: number; skipped: number; deferred: number };
+  hasAppliedContent: boolean;
+  hasRestorationConflicts: boolean;
+  error: { code: string; details?: unknown } | null;  // last request-level settlement error
+};
+```
+
+#### `translation.page.cancel` / `translation.page.restore`
+
+Forward the operation to the active tab: `cancel` stops the run through the controller's `stop()` (already applied segments stay on the page and the snapshot state reflects that), `restore` reuses the `translation.restore` path and reports `restored` (`false` when the restoration was partial).
+
+```ts
+type TranslationPageCancelResult = { stopped: boolean; reason?: "tab-changed"; tabId: number | null };
+type TranslationPageRestoreResult = { restored: boolean; reason?: "tab-changed"; tabId: number | null };
+```
+
+### 6.6. Background → Content Page Requests
+
+The four requests below are delivered from the background to a specific tab with `tabs.sendMessage` and never travel through the public background router: content-side handlers accept no sender policy, and only the extension itself can deliver into that channel (a web page cannot call `tabs.sendMessage`). This is the same delivery boundary the `translation.restore` forwarder uses.
+
+```ts
+type TranslationResolveSourcePayload = { tabId: number; frameId?: number };
+type TranslationResolveSourceResult = { sourceLanguage: string | null };
+
+type TranslationStartPagePayload = { tabId: number; frameId?: number; sourceLanguage: string; targetLanguage: string };
+type TranslationStartPageResult = { state: PageStateSnapshot };
+
+type TranslationStateQueryPayload = { tabId: number; frameId?: number };
+type TranslationStateQueryResult = { state: PageStateSnapshot };
+
+type TranslationStopPagePayload = { tabId: number; frameId?: number };
+type TranslationStopPageResult = { stopped: boolean };
+```
+
+`translation.startPage` receives an **explicit** source language; the `"auto"` resolution happens once in the background before this call, so two contexts never derive it differently. From the `error` state with the same language pair it retries the failed segments; a different pair restarts over a restored page.
+
 ## 7. Events
 
 Events communicate operation progress and state changes.
@@ -757,6 +857,7 @@ type ErrorCode =
   | "UNSUPPORTED_LANGUAGE_PAIR"
   | "UNSUPPORTED_ROUTE"
   | "TRANSLATION_FAILED"
+  | "SOURCE_LANGUAGE_UNDETECTED"
   | "UNSUPPORTED_RUNTIME"
   | "QUEUE_FULL"
   | "RESOURCE_UNAVAILABLE"
@@ -771,7 +872,9 @@ reports a rejected model unload while the model is still referenced by active or
 `UNSUPPORTED_ROUTE` reports a language pair that the catalog knows only through pivot routes
 while the runtime cannot execute pivoting (issues #44–46, pivot execution deferred to issue
 #60); it is distinct from `UNSUPPORTED_LANGUAGE_PAIR`, which reports a pair with no catalog
-route at all.
+route at all. `SOURCE_LANGUAGE_UNDETECTED` reports a `translation.page.*` request with
+`sourceLanguage: "auto"` against a page that declares no language metadata; the popup asks the
+user to pick the source explicitly rather than guessing a default.
 
 ### 8.2. Error Propagation
 

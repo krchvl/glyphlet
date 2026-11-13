@@ -793,6 +793,17 @@ The `translated` state means all eligible segments known at the time of evaluati
 
 Page state does not replace individual segment statuses or long-running model download operation states.
 
+### 13.1. Operation Trigger and Control
+
+The popup owns the user-facing trigger: it asks the background to start, cancel, or restore the translation of the active tab (`protocol.md` §6.5), and the background forwards the command to the tab's content script. The content controller is the single authority on the page's translation state; the popup holds a read model that it refreshes through state requests, including after reopening and when the active tab changes.
+
+Operation-level semantics:
+
+- **Start** begins a fresh run. Repeating it with the same language pair while translated is a no-op, and from `partially_translated` it retries the remaining segments. A different pair restores the previous translation first and then restarts. From `error` with the same pair it retries the failed work; `error` stores the last request-level `ProtocolError` code and details in the snapshot so the popup can react (for example, drive a model download).
+- **Cancel** (`stop()`) stops the run and keeps already applied segments on the page: the state becomes `partially_translated` (or `translated` when everything had already landed) whenever content was applied, and `idle` only when nothing was applied. Restoring stays a separate explicit action, so the popup never claims the page is original while translated content remains visible. Late settlements from the cancelled requests are rejected by the acceptance epoch.
+- **Restore** returns the page to `idle`; a partial restoration keeps the state `idle` and reports `restored: false` to the popup, which surfaces a human-readable warning.
+
+The source language `"auto"` is resolved once, in the background, from the page's declared language metadata (`document.documentElement.lang` primary subtag). A page without that metadata fails the start with `SOURCE_LANGUAGE_UNDETECTED` and the popup asks for an explicit source; content-based language detection remains a separate future task.
 
 ## 14. MVP Decisions Summary
 

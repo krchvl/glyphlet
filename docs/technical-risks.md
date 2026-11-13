@@ -656,6 +656,20 @@ Translated regions edited by the website keep their stale translation until the 
 
 Accepted for the MVP under the mutation-handler invariant: own operations never damage the page, foreign changes are never destroyed, and conflicting segments are safely skipped. Extending re-segmentation into managed parents requires renderer record-model work beyond the MVP (content.md §9, issue #51 contract).
 
+### R-22: On-Demand Content Injection Loses Page State on Navigation
+
+**Description**
+
+Page translation adopts the activeTab model (issue #53): no static `content_scripts` are declared, and the background injects the runtime on demand into the tab the popup is acting on (`compatibility.md` §6.2). The activeTab grant and the injected runtime do not survive a full page navigation, and the content script is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar injection targets).
+
+**Impact**
+
+After a navigation the popup sees a fresh `idle` page until the next open re-injects the runtime; a translation started on one page cannot continue across a navigation (translated DOM is gone anyway). On restricted pages the popup reports that the page cannot be translated and keeps the action disabled. Firefox below 128 does not receive the MAIN-world SPA hook and falls back to popstate-based navigation detection.
+
+**Mitigation**
+
+Accepted by design for the privacy trade-off: the extension never holds host access to every website. The popup treats missing injection (`state: null`) as a non-translatable page, and the SPA hook floor degrades to the documented fallback rather than failing (content.md §9, `compatibility.md` §6.1). If persistent per-site translation becomes a product requirement, it needs an explicit host-permission or `optional_host_permissions` decision and a new risk review.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.

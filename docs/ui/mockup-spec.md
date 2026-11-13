@@ -4,7 +4,7 @@
 
 This document defines the target popup design. It is not a description of a fully implemented interface.
 
-The static popup shell is implemented (issue #53, first step): the header, the language bar with searchable selectors, and the content area with demo cards exist in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The user-facing page-translation workflow is not implemented yet: the primary Translate page / Restore original action, the translation states, and the messaging integration arrive with the next issue #53 step. The state table below remains the behavioral design target for that step; it must not be treated as evidence that the behavior already exists.
+The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the primary action with the translation states live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The page-translation workflow is wired to the background: the language pair comes from executable catalog pairs, the primary action starts and restores the translation of the active tab, the state is refreshed from the content script (including after reopening and on tab switches), and missing models are downloaded on demand when a start requires them. A model download that was still running when the popup closed keeps the popup in the downloading phase when it reopens, while reopening never resumes the translation by itself. The demo text cards from the first shell step are gone — the popup controls page translation and shows its state, it is not a bilingual viewer.
 
 The popup should let a user translate the current page with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
@@ -12,7 +12,7 @@ The popup should let a user translate the current page with as few decisions as 
 
 The popup has one primary job: configure the language pair and start or restore page translation.
 
-Product decision (2026-11-11): the popup shell uses the following fixed structure, which replaces the earlier heading-plus-primary-action layout of this section. The primary page-translation action described in §2.4 is still required and will be added to this structure when the workflow is wired.
+Product decision (2026-11-11): the popup uses the following fixed structure, which replaces the earlier heading-plus-primary-action layout of this section. The primary page-translation action described in §2.4 sits under the language bar in the content area, together with the operation status line.
 
 ### 2.0. Implemented shell structure
 
@@ -20,7 +20,7 @@ The popup is composed of three regions:
 
 1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with pin and settings icon buttons on the right. The pin and settings actions are placeholders until their behavior is defined (settings: §5).
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
-3. **Content area** — a light region with two side-by-side cards showing the source text and the translated text, each with a copy action in its lower corner. In the static shell the cards hold demo content; with the workflow wired, they present the page-translation status per §3.
+3. **Content area** — a light region holding the primary page-translation action, a quiet status line, and the contextual secondary action (Cancel while translating). The status line carries the partial-translation note, the error message, and the model-download phase; it never shows percentages or technical progress.
 
 The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
 
@@ -55,9 +55,10 @@ Requirements:
 
 ### 2.4. Primary action
 
-Not part of the static shell yet; required for the workflow step. The main button acts on the current page:
+The main button acts on the current page:
 - Original page — **Translate page**.
 - Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
+- Missing models — **Downloading…**; the requested translation starts once the downloads finish, without another user action.
 - Translated page — **Restore original**.
 - Recoverable failure — **Try again**.
 
