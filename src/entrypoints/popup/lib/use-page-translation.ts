@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend, describeMissingModels, describePageError } from './backend';
+import type { PopupBackend } from './backend';
 
 import { AUTO_SOURCE } from '@/shared/languages';
 import type { LanguagePair } from '@/shared/languages';
@@ -37,8 +38,8 @@ const STATE_POLL_INTERVAL_MS = 500;
 const TARGET_LANGUAGE_STORAGE_KEY = 'translation:targetLanguage';
 const DEFAULT_TARGET_LANGUAGE = 'en';
 
-export function usePageTranslation(): UsePageTranslationResult {
-	const [backend] = useState(createPopupBackend);
+export function usePageTranslation(backendOverride?: PopupBackend): UsePageTranslationResult {
+	const [backend] = useState(() => backendOverride ?? createPopupBackend());
 
 	const [loading, setLoading] = useState(true);
 	const [languagePairs, setLanguagePairs] = useState<LanguagePair[]>([]);
@@ -51,6 +52,8 @@ export function usePageTranslation(): UsePageTranslationResult {
 	const [busy, setBusy] = useState(false);
 
 	const sequenceRef = useRef(0);
+	const prepareSequenceRef = useRef(0);
+	const pendingStartRef = useRef(false);
 
 	const applyStateResponse = useCallback(
 		(result: { state: PageStateSnapshot | null; tabId: number | null }) => {
@@ -71,6 +74,40 @@ export function usePageTranslation(): UsePageTranslationResult {
 		applyStateResponse(result);
 	}, [backend, applyStateResponse]);
 
+	// Restores the download phase after the popup reopens while a model
+	// download started by an earlier popup session is still running.
+	const refreshPrepare = useCallback(
+		async (source: string, target: string) => {
+			const sequence = ++prepareSequenceRef.current;
+
+			let missing: PageModelStatus[];
+
+			try {
+				const result = await backend.preparePage({
+					sourceLanguage: source,
+					targetLanguage: target,
+				});
+
+				missing = result.missingModels ?? [];
+			} catch {
+				return;
+			}
+
+			if (sequence !== prepareSequenceRef.current) {
+				return;
+			}
+
+			setMissingModels(missing.filter((model) => model.status === 'downloading'));
+		},
+		[backend],
+	);
+
+	const languagePairRef = useRef({ sourceLanguage, targetLanguage });
+
+	useEffect(() => {
+		languagePairRef.current = { sourceLanguage, targetLanguage };
+	}, [sourceLanguage, targetLanguage]);
+
 	useEffect(() => {
 		let cancelled = false;
 		const sequence = ++sequenceRef.current;
@@ -87,7 +124,7 @@ export function usePageTranslation(): UsePageTranslationResult {
 
 			setLanguagePairs(languages.pairs);
 			setTargetLanguage(storedTarget);
-			await refreshState();
+			await Promise.all([refreshState(), refreshPrepare(AUTO_SOURCE, storedTarget)]);
 			setLoading(false);
 		}
 
@@ -98,7 +135,10 @@ export function usePageTranslation(): UsePageTranslationResult {
 		});
 
 		const onTabChanged = () => {
-			void refreshState();
+			const pair = languagePairRef.current;
+
+			void refreshState().catch(() => undefined);
+			void refreshPrepare(pair.sourceLanguage, pair.targetLanguage);
 		};
 
 		browser.tabs.onActivated.addListener(onTabChanged);
@@ -109,7 +149,7 @@ export function usePageTranslation(): UsePageTranslationResult {
 			browser.tabs.onActivated.removeListener(onTabChanged);
 			browser.tabs.onRemoved.removeListener(onTabChanged);
 		};
-	}, [backend, refreshState]);
+	}, [backend, refreshState, refreshPrepare]);
 
 	const snapshotState = snapshot?.state ?? null;
 
@@ -122,14 +162,23 @@ export function usePageTranslation(): UsePageTranslationResult {
 			return;
 		}
 
-		const interval = window.setInterval(() => void refreshState(), STATE_POLL_INTERVAL_MS);
+		const interval = window.setInterval(
+			() => void refreshState().catch(() => undefined),
+			STATE_POLL_INTERVAL_MS,
+		);
 
 		return () => window.clearInterval(interval);
 	}, [snapshotState, refreshState]);
 
 	const restartAfterLanguageChange = useCallback(() => {
+		setMissingModels([]);
+		setError(null);
+
 		if (snapshotState === 'translating') {
-			void backend.cancelPage(expectedTabId ?? undefined).then(() => refreshState());
+			void backend
+				.cancelPage(expectedTabId ?? undefined)
+				.then(() => refreshState())
+				.catch(() => undefined);
 		}
 	}, [backend, expectedTabId, refreshState, snapshotState]);
 
@@ -181,29 +230,70 @@ export function usePageTranslation(): UsePageTranslationResult {
 					setSnapshot(result.state);
 				}
 
+				if (!result.started && result.reason === 'tab-changed') {
+					await refreshState();
+				}
+
 				if (!result.started && result.missingModels) {
-					setMissingModels(result.missingModels);
+					setMissingModels(
+						result.missingModels.map((model) => ({
+							modelId: model.modelId,
+							status: 'downloading',
+						})),
+					);
+					pendingStartRef.current = true;
 
 					for (const model of result.missingModels) {
-						if (model.status === 'not_installed') {
+						if (model.status !== 'downloading') {
 							void backend.downloadModel(model.modelId).catch(() => undefined);
 						}
 					}
+				} else {
+					pendingStartRef.current = false;
 				}
+			} catch (cause) {
+				pendingStartRef.current = false;
+				setError(describePageError(cause));
 			} finally {
 				setBusy(false);
 			}
 		})();
 	}, [backend, expectedTabId, sourceLanguage, targetLanguage]);
 
-	// A failed model download becomes a visible error; completed downloads
-	// continue the translation the user already requested.
+	const startRef = useRef(start);
+	useEffect(() => {
+		startRef.current = start;
+	}, [start]);
+
+	const missingModelsRef = useRef<PageModelStatus[]>([]);
+	useEffect(() => {
+		missingModelsRef.current = missingModels;
+	}, [missingModels]);
+
+	// A failed model download becomes a visible error; once every requested
+	// download completes, the translation the user asked for starts.
 	useEffect(() => {
 		const offCompleted = backend.onModelDownloadCompleted((payload) => {
-			setMissingModels((current) => current.filter((model) => model.modelId !== payload.modelId));
+			const remaining = missingModelsRef.current.filter(
+				(model) => model.modelId !== payload.modelId,
+			);
+
+			missingModelsRef.current = remaining;
+			setMissingModels(remaining);
+
+			if (remaining.length === 0 && pendingStartRef.current) {
+				pendingStartRef.current = false;
+				startRef.current();
+			}
 		});
 		const offFailed = backend.onModelDownloadFailed((payload) => {
-			setMissingModels((current) => current.filter((model) => model.modelId !== payload.modelId));
+			const remaining = missingModelsRef.current.filter(
+				(model) => model.modelId !== payload.modelId,
+			);
+
+			missingModelsRef.current = remaining;
+			setMissingModels(remaining);
+			pendingStartRef.current = false;
 			setError('The translation model download failed. Try again.');
 		});
 
@@ -220,6 +310,8 @@ export function usePageTranslation(): UsePageTranslationResult {
 			try {
 				await backend.cancelPage(expectedTabId ?? undefined);
 				await refreshState();
+			} catch (cause) {
+				setError(describePageError(cause));
 			} finally {
 				setBusy(false);
 			}
@@ -249,7 +341,7 @@ export function usePageTranslation(): UsePageTranslationResult {
 		})();
 	}, [backend, expectedTabId, refreshState]);
 
-	const phase = derivePhase(snapshot, loading, missingModels, busy);
+	const phase = derivePhase(snapshot, loading, missingModels, busy, error);
 	const statusMessage = deriveStatusMessage(snapshot, phase, missingModels, error);
 
 	return {
@@ -274,9 +366,14 @@ function derivePhase(
 	loading: boolean,
 	missingModels: PageModelStatus[],
 	busy: boolean,
+	error: string | null,
 ): PagePhase {
 	if (loading) {
 		return 'loading';
+	}
+
+	if (error !== null) {
+		return 'error';
 	}
 
 	if (missingModels.length > 0) {
