@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend, describeMissingModels, describePageError } from './backend';
 import type { PopupBackend } from './backend';
+import {
+	DEFAULT_TARGET_LANGUAGE,
+	readStoredTargetLanguage,
+	saveTargetLanguage,
+} from './preferences';
 
 import { AUTO_SOURCE } from '@/shared/languages';
 import type { LanguagePair } from '@/shared/languages';
@@ -35,8 +40,6 @@ export type UsePageTranslationResult = {
 };
 
 const STATE_POLL_INTERVAL_MS = 500;
-const TARGET_LANGUAGE_STORAGE_KEY = 'translation:targetLanguage';
-const DEFAULT_TARGET_LANGUAGE = 'en';
 
 export function usePageTranslation(backendOverride?: PopupBackend): UsePageTranslationResult {
 	const [backend] = useState(() => backendOverride ?? createPopupBackend());
@@ -465,15 +468,4 @@ function readErrorDetails(error: unknown): unknown {
 	}
 
 	return undefined;
-}
-
-async function readStoredTargetLanguage(): Promise<string> {
-	const stored = await browser.storage.local.get(TARGET_LANGUAGE_STORAGE_KEY);
-	const value = stored[TARGET_LANGUAGE_STORAGE_KEY];
-
-	return typeof value === 'string' && value.length > 0 ? value : DEFAULT_TARGET_LANGUAGE;
-}
-
-async function saveTargetLanguage(value: string): Promise<void> {
-	await browser.storage.local.set({ [TARGET_LANGUAGE_STORAGE_KEY]: value });
 }

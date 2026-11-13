@@ -24,22 +24,3 @@ body {
 	border-radius: var(--gl-radius-shell);
 	overflow: hidden;
 }
-
-.popup__content {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: var(--gl-space-3);
-	padding: var(--gl-space-5);
-}
-
-.popup__actions {
-	display: flex;
-	gap: var(--gl-space-2);
-}
-
-.popup__status {
-	font-size: var(--gl-text-sm);
-	line-height: var(--gl-leading-normal);
-	color: var(--gl-content-text-secondary);
-}
