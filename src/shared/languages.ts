@@ -86,22 +86,6 @@ function scriptDisplayName(code: string): string | null {
 	}
 }
 
-export function countCounterparts(code: string, pairs: readonly LanguagePair[]): number {
-	const counterparts = new Set<string>();
-
-	for (const pair of pairs) {
-		if (pair.sourceLanguage === code) {
-			counterparts.add(pair.targetLanguage);
-		}
-
-		if (pair.targetLanguage === code) {
-			counterparts.add(pair.sourceLanguage);
-		}
-	}
-
-	return counterparts.size;
-}
-
 export function buildLanguageOptions(codes: readonly string[]): LanguageOption[] {
 	return codes
 		.map((code) => ({ value: code, label: displayName(code) ?? code }))

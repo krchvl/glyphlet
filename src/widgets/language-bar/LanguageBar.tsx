@@ -5,7 +5,7 @@ import type { ReactNode, Ref } from 'react';
 import { IconButton } from '@/shared/ui';
 import { cx } from '@/shared/ui';
 import { AUTO_SOURCE } from '@/shared/languages';
-import type { LanguageOption, LanguagePair } from '@/shared/languages';
+import type { LanguageOption } from '@/shared/languages';
 
 import { LanguagePicker } from '@/widgets/language-picker';
 
@@ -21,7 +21,6 @@ export interface LanguageBarProps {
 	onSwap: () => void;
 	swapDisabled?: boolean;
 	pairReadiness?: Record<string, boolean>;
-	languagePairs?: LanguagePair[];
 }
 
 type PickerSide = 'source' | 'target';
@@ -36,7 +35,6 @@ export function LanguageBar({
 	onSwap,
 	swapDisabled = false,
 	pairReadiness,
-	languagePairs,
 }: LanguageBarProps) {
 	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
 	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
@@ -151,7 +149,6 @@ export function LanguageBar({
 				side={side}
 				oppositeValue={side === 'source' ? targetValue : sourceValue}
 				pairReadiness={pairReadiness}
-				languagePairs={languagePairs}
 			/>
 		</div>
 	);

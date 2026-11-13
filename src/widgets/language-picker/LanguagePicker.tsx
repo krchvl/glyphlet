@@ -3,8 +3,8 @@ import { X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
-import { countCounterparts, getLanguageInfo, pairKey } from '@/shared/languages';
-import type { LanguageInfo, LanguageOption, LanguagePair } from '@/shared/languages';
+import { getLanguageInfo, pairKey } from '@/shared/languages';
+import type { LanguageInfo, LanguageOption } from '@/shared/languages';
 import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
@@ -21,7 +21,6 @@ export interface LanguagePickerProps {
 	side?: PickerSide;
 	oppositeValue?: string;
 	pairReadiness?: Record<string, boolean>;
-	languagePairs?: LanguagePair[];
 }
 
 type PickerSide = 'source' | 'target';
@@ -38,7 +37,6 @@ export function LanguagePicker({
 	side,
 	oppositeValue,
 	pairReadiness,
-	languagePairs,
 }: LanguagePickerProps) {
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -184,9 +182,6 @@ export function LanguagePicker({
 								<LanguageInfoCard
 									info={getLanguageInfo(infoCode)}
 									readiness={readPairReadiness(pairReadiness, side, oppositeValue, infoCode)}
-									counterpartCount={
-										languagePairs ? countCounterparts(infoCode, languagePairs) : undefined
-									}
 								/>
 							</div>
 						</>
@@ -213,15 +208,7 @@ function readPairReadiness(
 	return pairReadiness[key];
 }
 
-function LanguageInfoCard({
-	info,
-	readiness,
-	counterpartCount,
-}: {
-	info: LanguageInfo;
-	readiness?: boolean;
-	counterpartCount?: number;
-}) {
+function LanguageInfoCard({ info, readiness }: { info: LanguageInfo; readiness?: boolean }) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
 
 	return (
@@ -250,12 +237,6 @@ function LanguageInfoCard({
 					>
 						{readiness ? 'Model installed' : 'Needs download'}
 					</span>
-				)}
-
-				{counterpartCount !== undefined && counterpartCount > 0 && (
-					<p className="gl-language-info__details-line">
-						Works with {counterpartCount} {counterpartCount === 1 ? 'language' : 'languages'}
-					</p>
 				)}
 			</div>
 

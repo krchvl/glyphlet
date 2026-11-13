@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLanguageOptions, countCounterparts, getLanguageInfo } from './languages';
+import { buildLanguageOptions, getLanguageInfo } from './languages';
 
 describe('buildLanguageOptions', () => {
 	it('maps codes to sorted English display names', () => {
@@ -78,18 +78,5 @@ describe('getLanguageInfo', () => {
 			script: null,
 			rightToLeft: false,
 		});
-	});
-
-	it('counts distinct counterpart languages from pairs', () => {
-		const pairs = [
-			{ sourceLanguage: 'en', targetLanguage: 'es' },
-			{ sourceLanguage: 'en', targetLanguage: 'ru' },
-			{ sourceLanguage: 'ru', targetLanguage: 'en' },
-			{ sourceLanguage: 'de', targetLanguage: 'en' },
-		];
-
-		expect(countCounterparts('en', pairs)).toBe(3);
-		expect(countCounterparts('de', pairs)).toBe(1);
-		expect(countCounterparts('fr', pairs)).toBe(0);
 	});
 });
