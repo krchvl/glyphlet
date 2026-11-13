@@ -4,9 +4,9 @@
 
 This document defines the target popup design. It is not a description of a fully implemented interface.
 
-The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs and the target language persists across sessions.
+The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs; both languages persist across sessions.
 
-Decision (2026-11-13): the popup returns to that bilingual shell while the product splits into two modes — **direct text translation inside the popup** (next UI step, not implemented) and a **"Translate?" page banner** for pages that are not in the user's language (not implemented). The page-translation backend stays implemented and tested (`translation.page.*`, the content controller, the background orchestration), but the popup no longer triggers it; until the banner lands, page translation has no UI entry point. The primary action and the operation status line described in §2.4/§3 are therefore not part of the current popup.
+Direct text translation is implemented in the popup: typing in the source card translates after a 400 ms pause, the previous result is cleared while a new request runs, and the translated card shows the result, a translating/downloading status, or a readable error with a **Try again** action. The source text is capped at 5000 UTF-16 code units. Auto-detect is not offered in this mode: typed text has no page metadata to resolve, so the source language is explicit. Multiple requests are single-flight: a new text or pair cancels the superseded request. The "Translate?" page banner for pages not in the user's language is still not implemented; the page-translation backend stays implemented and tested, and the popup does not trigger it.
 
 The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
@@ -44,16 +44,17 @@ Superseded by the §2.0 structure decision (2026-11-11): the popup has no page-t
 ### 2.3. Language pair
 
 Display two selectors:
-- **From** — defaults to **Auto-detect**.
-- **To** — uses the saved target language.
+- **From** — the saved source language; defaults to the first run pair (RU → EN).
+- **To** — the saved target language.
 
 Requirements:
 - Both selectors open a searchable language list.
 - Display readable language names; show language codes only when needed to distinguish entries.
-- Persist the target language across sessions.
-- Keep Auto-detect available as a source-language option.
-- Show a swap control only when the source is an explicit language. Do not imply that Auto-detect is a language that can be swapped.
+- Persist both languages across sessions; never write defaults while the saved values are still loading.
+- Only executable direct pairs are offered; if the saved pair is no longer executable it is clamped to an available one.
+- Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
 - Do not download a model merely because a language preference changes.
+- Auto-detect is not part of the popup text mode; it remains reserved for the future page banner mode.
 
 ### 2.4. Primary action
 
@@ -67,6 +68,18 @@ Deferred (2026-11-13): this action belongs to the page-translation mode, which m
 ### 2.5. Local-processing reassurance
 
 A quiet line in the page banner or the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
+
+### 2.6. Text-translation states
+
+| Card state | Translated card |
+|---|---|
+| Empty source | "Translation will appear here"; copy disabled |
+| Typing or request running | Previous result cleared; "Translating…" |
+| Missing models | "Downloading the translation model…"; no percentages or model names |
+| Result | Translated text; copy enabled |
+| Error | Human-readable message in the error tone and a compact **Try again** action |
+
+Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
 ## 3. Popup states
 

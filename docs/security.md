@@ -63,6 +63,8 @@ Every incoming message must be checked for:
 - Permitted operation for the sending context.
 - Valid sender metadata.
 
+The popup text-translation contract (`translation.text.start`, `protocol.md` §6.7) enforces its field limit at the runtime-validation boundary: `text` is rejected above 5000 UTF-16 code units, matching the textarea `maxLength`; payloads are never logged.
+
 The sender's tab and frame identifiers must be obtained from browser-provided message metadata, not trusted from fields supplied by a Content Script.
 
 Message handlers must use explicit allowlists. A Content Script must not be able to invoke arbitrary Background operations, access model storage directly, or request unrestricted network operations.

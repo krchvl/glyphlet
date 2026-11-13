@@ -128,10 +128,10 @@ The content script is injected only when required by the extension's permissions
 
 Responsible for:
 
-- Displaying the current tab's translation state.
-- Starting and stopping page translation.
+- Translating typed text directly (`translation.text.start`/`cancel`, debounced, single-flight).
 - Providing quick access to language settings.
 - Displaying relevant errors and model availability information.
+- Holding the page-translation state model for the future page banner; the page actions themselves are not exposed by the popup.
 
 ### 3.4. Options Entrypoint
 

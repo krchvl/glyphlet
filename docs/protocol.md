@@ -712,6 +712,24 @@ type TranslationStopPageResult = { stopped: boolean };
 
 `translation.startPage` receives an **explicit** source language; the `"auto"` resolution happens once in the background before this call, so two contexts never derive it differently. From the `error` state with the same language pair it retries the failed segments; a different pair restarts over a restored page.
 
+### 6.7. Popup Text-Translation Requests
+
+The popup translates typed text through a dedicated internal-only surface; page translation contracts are not reused because they are content-script-scoped and carry page metadata.
+
+```ts
+type TranslationTextStartPayload = {
+  sourceLanguage: string;   // explicit; no auto-detection for typed text
+  targetLanguage: string;
+  text: string;             // plain text, at most 5000 UTF-16 code units
+};
+```
+
+- `translation.text.start` answers with `TranslationResult`. The background maps the payload onto the internal single-segment `translation.start` shape (`format: "text"`, `segmentId` equal to the envelope requestId, `generation: 0`); `segmentId`/`generation` are not read by the translation service.
+- The `text` limit is measured in UTF-16 code units (`String.length`), matching the textarea `maxLength`; longer payloads fail validation with `INVALID_PAYLOAD`. Text is never interpreted as markup.
+- `translation.text.cancel` accepts the same `TranslationCancelPayload`; `targetRequestId` is the envelope requestId of the `translation.text.start` request being cancelled. Cancellation is idempotent: an active request is marked cancelled and the engine cancel is delegated without waiting for the translation to finish; an unknown or already settled request answers `cancelled: false`.
+- Missing models are never downloaded implicitly: the request fails with `MODEL_NOT_FOUND` and `details.models` entries `{ modelId, status, operationId? }`. `operationId` is present while a download is active so a reopened popup can track it through `model.operation.status`; terminal download states are `failed`, `cancelled`, `interrupted`.
+- Both request types are restricted to extension-internal senders (`docs/background.md` §3). Debounce and superseded-request cancellation are client behavior, not protocol guarantees.
+
 ## 7. Events
 
 Events communicate operation progress and state changes.
@@ -967,6 +985,7 @@ Initial recommended defaults:
 | Operation status request | 5 seconds |
 | Engine initialization | 60 seconds |
 | Translation (whole pipeline) | 300 seconds |
+| Popup text translation (whole pipeline) | 300 seconds |
 | Model download | No fixed overall timeout |
 | Model deletion | 10 seconds |
 | Cancellation request | 5 seconds |
