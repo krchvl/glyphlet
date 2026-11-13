@@ -588,6 +588,11 @@ export function useTextTranslation(
 	}, [invalidateActiveRequest, scheduleDispatch, stopWaiter]);
 
 	useEffect(() => {
+		// StrictMode runs mount -> cleanup -> mount in development; a cleanup
+		// from the simulated unmount must not leave the hook permanently
+		// "unmounted".
+		mountedRef.current = true;
+
 		return () => {
 			mountedRef.current = false;
 			clearDebounceTimer();
