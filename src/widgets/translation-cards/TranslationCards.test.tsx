@@ -35,6 +35,32 @@ describe('TranslationCards', () => {
 		expect(screen.getByRole('button', { name: 'Copy translated text' })).toBeDisabled();
 	});
 
+	it('clears the source text through the clear button', async () => {
+		const user = userEvent.setup();
+		const onSourceTextChange = vi.fn();
+
+		render(
+			<TranslationCards
+				sourceText="Привет"
+				onSourceTextChange={onSourceTextChange}
+				translatedText=""
+			/>,
+		);
+
+		const clear = screen.getByRole('button', { name: 'Clear text' });
+		expect(clear).toBeEnabled();
+
+		await user.click(clear);
+
+		expect(onSourceTextChange).toHaveBeenCalledWith('');
+	});
+
+	it('disables the clear button while the source text is empty', () => {
+		render(<TranslationCards sourceText="" onSourceTextChange={() => {}} translatedText="" />);
+
+		expect(screen.getByRole('button', { name: 'Clear text' })).toBeDisabled();
+	});
+
 	it('reports typed text to the consumer', async () => {
 		const user = userEvent.setup();
 		const onSourceTextChange = vi.fn();

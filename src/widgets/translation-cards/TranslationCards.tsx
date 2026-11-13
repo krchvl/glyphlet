@@ -1,4 +1,6 @@
-import { Card, cx } from '@/shared/ui';
+import { X } from 'lucide-react';
+
+import { Card, IconButton, cx } from '@/shared/ui';
 
 import { CopyTextButton } from './CopyTextButton';
 
@@ -53,6 +55,14 @@ export function TranslationCards({
 							{sourceText.length} / {maxSourceLength}
 						</span>
 					)}
+
+					<IconButton
+						tone="light"
+						icon={<X size={16} />}
+						label="Clear text"
+						disabled={!sourceText}
+						onClick={() => onSourceTextChange('')}
+					/>
 
 					<CopyTextButton text={sourceText} label="Copy source text" disabled={!sourceText} />
 				</div>
