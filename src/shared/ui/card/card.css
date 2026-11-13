@@ -4,4 +4,5 @@
 	border-radius: var(--gl-radius-card);
 	box-shadow: var(--gl-shadow-card);
 	padding: var(--gl-space-4);
+	transition: border-color var(--gl-duration-fast) var(--gl-ease);
 }
