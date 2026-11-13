@@ -66,9 +66,7 @@ export function LanguagePicker({
 
 			const offset = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
 
-			list.style.scrollBehavior = 'auto';
-			list.scrollTop = Math.max(0, offset);
-			list.style.scrollBehavior = '';
+			list.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
 		}, 200);
 
 		return () => window.clearTimeout(timer);
