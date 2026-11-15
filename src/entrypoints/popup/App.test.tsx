@@ -60,6 +60,7 @@ function createBackend() {
 		getPageState: vi.fn(),
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
+		showBanner: vi.fn(async () => ({ shown: true as const, tabId: 1 })),
 		downloadModel: vi.fn(),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},
@@ -182,5 +183,25 @@ describe('App text translation', () => {
 		});
 
 		expect(pending).toHaveLength(2);
+	});
+
+	it('shows the temporary banner trigger and reports injection failures', async () => {
+		const { backend } = createBackend();
+
+		backend.showBanner = vi.fn(async () => ({
+			shown: false as const,
+			tabId: 7,
+			reason: 'injection-failed' as const,
+		}));
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', { name: 'Show page banner' }));
+		});
+
+		expect(backend.showBanner).toHaveBeenCalledTimes(1);
+		expect(screen.getByRole('status')).toHaveTextContent('Page unavailable');
 	});
 });

@@ -74,6 +74,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.page.state': {},
 	'translation.page.cancel': {},
 	'translation.page.restore': {},
+	'ui.banner.show': {},
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'model.check': {
@@ -752,6 +753,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.page.cancel': { stopped: true, tabId: 1 },
 	'translation.page.restore': { restored: true, tabId: 1 },
+	'ui.banner.show': { shown: true, tabId: 1 },
 	'catalog.languages': {
 		languages: ['en', 'de'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],

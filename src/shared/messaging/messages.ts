@@ -216,6 +216,13 @@ export type TranslationPageRestoreResult = {
 	tabId: number | null;
 };
 
+export type UiBannerShowPayload = Record<string, never>;
+
+export type UiBannerShowResult =
+	| { shown: true; tabId: number }
+	| { shown: false; tabId: null; reason: 'no-tab' }
+	| { shown: false; tabId: number; reason: 'injection-failed' };
+
 export type TranslationResolveSourcePayload = {
 	tabId: number;
 	frameId?: number;
@@ -387,6 +394,7 @@ export const REQUEST_TYPES = [
 	'translation.page.state',
 	'translation.page.cancel',
 	'translation.page.restore',
+	'ui.banner.show',
 	'catalog.languages',
 	'model.check',
 	'model.download',
@@ -479,6 +487,11 @@ export type RequestMap = {
 	'translation.page.restore': {
 		request: TranslationPageRestorePayload;
 		response: TranslationPageRestoreResult;
+	};
+
+	'ui.banner.show': {
+		request: UiBannerShowPayload;
+		response: UiBannerShowResult;
 	};
 
 	'catalog.languages': {

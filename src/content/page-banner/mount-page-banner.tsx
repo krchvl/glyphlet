@@ -1,0 +1,128 @@
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+
+import { BannerRuntime } from './banner-runtime';
+import { createBannerStore } from './banner-store';
+import type { BannerStore } from './banner-store';
+import { createShadowStyles } from './shadow-styles';
+
+const HOST_TAG = 'glyphlet-page-banner';
+const CONTROLLER_KEY = '__glyphletBannerController' as const;
+
+type BannerController = {
+	host: HTMLElement;
+	root: Root;
+	store: BannerStore;
+	show: () => void;
+	dispose: () => void;
+};
+
+type GuardedWindow = Window & {
+	[CONTROLLER_KEY]?: BannerController;
+};
+
+export function mountPageBanner(): void {
+	const guarded = window as GuardedWindow;
+	const current = guarded[CONTROLLER_KEY];
+
+	if (current) {
+		if (current.host.isConnected) {
+			current.show();
+			return;
+		}
+
+		current.dispose();
+	}
+
+	for (const staleHost of document.querySelectorAll(HOST_TAG)) {
+		staleHost.remove();
+	}
+
+	const host = document.createElement(HOST_TAG);
+	host.setAttribute('data-glyphlet-ignore', '');
+
+	const shadow = host.attachShadow({ mode: 'open' });
+
+	applyShadowStyles(shadow);
+
+	const wrapper = document.createElement('div');
+	wrapper.className = 'gl-page-banner-shadow-root';
+	wrapper.lang = 'en';
+	wrapper.dir = 'ltr';
+
+	const bannerRoot = document.createElement('div');
+	const overlayTarget = document.createElement('div');
+	overlayTarget.className = 'gl-page-banner__overlay-target';
+
+	wrapper.append(bannerRoot, overlayTarget);
+	shadow.append(wrapper);
+	document.documentElement.append(host);
+
+	const store = createBannerStore();
+	const root = createRoot(bannerRoot);
+
+	bannerRoot.addEventListener('animationend', (event) => {
+		const target = event.target as Element | null;
+
+		if ((event as AnimationEvent).animationName !== 'gl-page-banner-exit') {
+			return;
+		}
+
+		if (!target?.classList.contains('gl-page-banner--exiting')) {
+			return;
+		}
+
+		store.finishHide();
+	});
+
+	root.render(<BannerRuntime store={store} overlayTarget={overlayTarget} />);
+
+	const controller: BannerController = {
+		host,
+		root,
+		store,
+		show: () => {
+			if (!host.isConnected) {
+				controller.dispose();
+				mountPageBanner();
+				return;
+			}
+
+			store.show();
+		},
+		dispose: () => {
+			store.dispose();
+			root.unmount();
+			host.remove();
+
+			if (guarded[CONTROLLER_KEY] === controller) {
+				delete guarded[CONTROLLER_KEY];
+			}
+		},
+	};
+
+	guarded[CONTROLLER_KEY] = controller;
+}
+
+export function disposePageBanner(): void {
+	const guarded = window as GuardedWindow;
+	guarded[CONTROLLER_KEY]?.dispose();
+
+	for (const host of document.querySelectorAll(HOST_TAG)) {
+		host.remove();
+	}
+}
+
+function applyShadowStyles(shadow: ShadowRoot): void {
+	const css = createShadowStyles();
+
+	try {
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(css);
+		shadow.adoptedStyleSheets = [sheet];
+	} catch {
+		const style = document.createElement('style');
+		style.textContent = css;
+		shadow.append(style);
+	}
+}

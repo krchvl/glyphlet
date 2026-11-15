@@ -757,6 +757,24 @@ type TranslationTextStartPayload = {
 - Missing models are never downloaded implicitly: the request fails with `MODEL_NOT_FOUND` and `details.models` entries `{ modelId, status, operationId? }`. `operationId` is present while a download is active so a reopened popup can track it through `model.operation.status`; terminal download states are `failed`, `cancelled`, `interrupted`.
 - Both request types are restricted to extension-internal senders (`docs/background.md` §3). Debounce and superseded-request cancellation are client behavior, not protocol guarantees.
 
+### 6.8. Temporary Page-Banner UI Request
+
+`ui.banner.show` is a temporary internal-only UI request used to mount the demo page banner in a Shadow DOM host. It is deliberately separate from the page-translation contracts: it does not start translation, call the TranslationService, download models, or change the `translation.page.*` sender policy.
+
+```ts
+type UiBannerShowPayload = Record<string, never>;
+
+type UiBannerShowResult =
+  | { shown: true; tabId: number }
+  | { shown: false; tabId: null; reason: "no-tab" }
+  | { shown: false; tabId: number; reason: "injection-failed" };
+```
+
+- The payload carries no tab addressing. The background resolves the active tab and reports it back.
+- `shown: true` means `/banner-runtime.js` was injected into the tab in the `ISOLATED` world; it does not confirm that the React component has mounted. The popup therefore reports `Banner injected`, not `Banner shown`.
+- `no-tab` means no active tab was resolved. `injection-failed` means the injection failed, including restricted pages such as `chrome://`, `about:`, the Chrome Web Store, and PDF viewers. No raw browser error text is returned.
+- The request has no dependency on the translation pipeline and is restricted to extension-internal senders (`docs/background.md` §3). It is temporary and is expected to be removed when the banner gets its product entry point.
+
 ## 7. Events
 
 Events communicate operation progress and state changes.

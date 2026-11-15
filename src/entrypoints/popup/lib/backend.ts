@@ -16,6 +16,7 @@ import type {
 	TranslationPageStateResult,
 	TranslationResult,
 	TranslationTextStartPayload,
+	UiBannerShowResult,
 } from '@/shared/messaging';
 
 export type PopupBackend = {
@@ -37,6 +38,7 @@ export type PopupBackend = {
 	getPageState: () => Promise<TranslationPageStateResult>;
 	cancelPage: (expectedTabId?: number) => Promise<TranslationPageCancelResult>;
 	restorePage: (expectedTabId?: number) => Promise<TranslationPageRestoreResult>;
+	showBanner: () => Promise<UiBannerShowResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
 	onModelDownloadCompleted: (
 		listener: (payload: { operationId: string; modelId: string }) => void,
@@ -65,6 +67,7 @@ export function createPopupBackend(): PopupBackend {
 		getPageState: () => transport.send('translation.page.state', {}),
 		cancelPage: (expectedTabId) => transport.send('translation.page.cancel', { expectedTabId }),
 		restorePage: (expectedTabId) => transport.send('translation.page.restore', { expectedTabId }),
+		showBanner: () => transport.send('ui.banner.show', {}),
 		downloadModel: (modelId) => transport.send('model.download', { modelId }),
 		onModelDownloadCompleted: (listener) => transport.onEvent('model.download.completed', listener),
 		onModelDownloadFailed: (listener) => transport.onEvent('model.download.failed', listener),

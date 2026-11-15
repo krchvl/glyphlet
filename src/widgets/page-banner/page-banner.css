@@ -10,6 +10,7 @@
 	 * near-maximum 32-bit z-index; the full language dialog sits above it. */
 	--gl-page-banner-z: 2147483000;
 	--gl-page-banner-enter-duration: 400ms;
+	--gl-page-banner-exit-duration: 400ms;
 
 	position: fixed;
 	top: var(--gl-space-4);
@@ -26,8 +27,14 @@
 	box-shadow: var(--gl-shadow-popover);
 	color: var(--gl-content-text);
 	font-family: var(--gl-font);
+	pointer-events: auto;
 	transform: translateX(-50%);
 	animation: gl-page-banner-enter var(--gl-page-banner-enter-duration) var(--gl-ease) both;
+}
+
+.gl-page-banner--exiting {
+	animation: gl-page-banner-exit var(--gl-page-banner-exit-duration) var(--gl-ease) both;
+	pointer-events: none;
 }
 
 @keyframes gl-page-banner-enter {
@@ -39,6 +46,18 @@
 	to {
 		opacity: 1;
 		transform: translate(-50%, 0);
+	}
+}
+
+@keyframes gl-page-banner-exit {
+	from {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+
+	to {
+		opacity: 0;
+		transform: translate(-50%, calc(-100% - var(--gl-space-4)));
 	}
 }
 
@@ -124,6 +143,7 @@
 }
 
 .gl-page-banner__menu {
+	pointer-events: auto;
 	z-index: 2147483647;
 	box-sizing: border-box;
 	min-width: 200px;
@@ -275,6 +295,33 @@
 	min-width: 220px;
 }
 
+.gl-page-banner__menu-portal {
+	position: fixed;
+	z-index: 2147483647;
+	width: fit-content;
+	max-width: calc(100vw - var(--gl-space-4));
+	pointer-events: none;
+	visibility: hidden;
+}
+
+.gl-page-banner__menu-portal:empty {
+	display: none;
+}
+
+.gl-page-banner__overlay-target {
+	position: fixed;
+	inset: 0;
+	z-index: 2147483647;
+	pointer-events: none;
+}
+
+.gl-page-banner__overlay-root {
+	position: fixed;
+	inset: 0;
+	z-index: 2147483647;
+	pointer-events: none;
+}
+
 .gl-page-banner__actions {
 	display: flex;
 	flex-shrink: 0;
@@ -304,6 +351,16 @@
 	box-shadow: var(--gl-focus-ring);
 }
 
+@supports selector(:has(*)) {
+	.gl-page-banner__close-control:focus-within {
+		box-shadow: none;
+	}
+
+	.gl-page-banner__close-control:has(:focus-visible) {
+		box-shadow: var(--gl-focus-ring);
+	}
+}
+
 .gl-page-banner__close-action.gl-button {
 	height: 100%;
 	padding: 0 var(--gl-space-3) 0 var(--gl-space-4);
@@ -316,6 +373,11 @@
 
 .gl-page-banner__close-action.gl-button:hover:not(:disabled) {
 	background: var(--gl-content-chip-bg-hover);
+}
+
+.gl-page-banner__close-action.gl-button:focus-visible,
+.gl-page-banner__close-menu-button:focus-visible {
+	box-shadow: none;
 }
 
 .gl-page-banner__close-menu-button {
@@ -346,6 +408,7 @@
 	inset: 0;
 	z-index: 2147483647;
 	background: color-mix(in srgb, var(--gl-dark-bg) 40%, transparent);
+	pointer-events: auto;
 	transition: opacity var(--gl-duration-base) var(--gl-ease);
 }
 
@@ -364,6 +427,7 @@
 	border-radius: var(--gl-radius-shell);
 	background: var(--gl-content-bg);
 	box-shadow: var(--gl-shadow-popover);
+	pointer-events: auto;
 	transform: translate(-50%, -50%);
 	transform-origin: center;
 	transition:
@@ -425,7 +489,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.gl-page-banner {
+	.gl-page-banner,
+	.gl-page-banner--exiting {
 		animation: none;
 	}
 

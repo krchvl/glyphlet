@@ -17,10 +17,13 @@ export interface AppProps {
 }
 
 const SPLASH_FADE_MS = 180;
+const BANNER_MESSAGE_MS = 2500;
 
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const [splashHidden, setSplashHidden] = useState(false);
+	const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+	const [bannerPending, setBannerPending] = useState(false);
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
 
@@ -33,6 +36,40 @@ function App({ backend }: AppProps) {
 
 		return () => window.clearTimeout(timer);
 	}, [session.hydrated, splashHidden]);
+
+	useEffect(() => {
+		if (bannerMessage === null) {
+			return;
+		}
+
+		const timer = window.setTimeout(() => setBannerMessage(null), BANNER_MESSAGE_MS);
+
+		return () => window.clearTimeout(timer);
+	}, [bannerMessage]);
+
+	async function handleShowBanner() {
+		if (bannerPending) {
+			return;
+		}
+
+		setBannerPending(true);
+
+		try {
+			const result = await session.showBanner();
+
+			setBannerMessage(
+				result.shown
+					? 'Banner injected'
+					: result.reason === 'no-tab'
+						? 'No active tab'
+						: 'Page unavailable',
+			);
+		} catch {
+			setBannerMessage('Could not show banner');
+		} finally {
+			setBannerPending(false);
+		}
+	}
 
 	return (
 		<>
@@ -48,7 +85,13 @@ function App({ backend }: AppProps) {
 			)}
 
 			<div className="popup">
-				<PopupHeader />
+				<PopupHeader
+					onShowBanner={() => {
+						void handleShowBanner();
+					}}
+					bannerMessage={bannerMessage}
+					bannerPending={bannerPending}
+				/>
 
 				{session.hydrated && <PopupBody session={session} backend={backend} />}
 

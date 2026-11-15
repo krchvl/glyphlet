@@ -31,5 +31,7 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.page.state': isInternalExtensionSender,
 		'translation.page.cancel': isInternalExtensionSender,
 		'translation.page.restore': isInternalExtensionSender,
+
+		'ui.banner.show': isInternalExtensionSender,
 	};
 }

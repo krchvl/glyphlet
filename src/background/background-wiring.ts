@@ -11,6 +11,9 @@ import { createTranslationRestoreForwarder } from './translation/register-transl
 import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
 import type { ContentScriptInjector } from './inject-content-scripts';
 import { createContentScriptInjector } from './inject-content-scripts';
+import { createBannerRuntimeInjector } from './ui/inject-banner-runtime';
+import type { BannerRuntimeInjector } from './ui/inject-banner-runtime';
+import { createBannerHandlerRegistration } from './ui/register-banner-handlers';
 import type { ActiveTabsQuery } from './tabs/active-tab';
 import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
@@ -33,6 +36,7 @@ export type BackgroundServicesDependencies = {
 	pageTranslationSendMessage?: TabsMessageSender;
 	tabsQuery?: ActiveTabsQuery;
 	contentScriptInjector?: ContentScriptInjector;
+	bannerRuntimeInjector?: BannerRuntimeInjector;
 };
 
 export type BackgroundServices = {
@@ -60,6 +64,15 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 	let activeServices: ActiveBackgroundServices | null = null;
 
 	const registerHandlers = (router: MessageRouter): void => {
+		createBannerHandlerRegistration({
+			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
+			injectBannerRuntime:
+				deps.bannerRuntimeInjector ??
+				createBannerRuntimeInjector({
+					executeScript: (details) => browser.scripting.executeScript(details),
+				}),
+		})(router);
+
 		const catalog = createModelCatalog(deps.catalogData);
 
 		if (!catalog.success) {

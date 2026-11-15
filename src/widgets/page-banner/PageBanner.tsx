@@ -1,11 +1,12 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { LanguageOption } from '@/shared/languages';
 import { BrandMark, Button, cx } from '@/shared/ui';
 
-import { LanguagePickerDialog } from './LanguagePickerDialog';
+import { LanguagePickerOverlay } from './LanguagePickerOverlay';
+import { ShadowMenuPortal } from './ShadowMenuPortal';
 
 import './page-banner.css';
 
@@ -30,6 +31,7 @@ export interface PageBannerProps {
 	closeLabel?: string;
 	regionLabel?: string;
 	className?: string;
+	overlayTarget?: HTMLElement | null;
 }
 
 export function PageBanner({
@@ -49,7 +51,9 @@ export function PageBanner({
 	closeLabel = 'Close',
 	regionLabel = 'Page translation suggestion',
 	className,
+	overlayTarget = null,
 }: PageBannerProps) {
+	const closeMenuTriggerRef = useRef<HTMLButtonElement>(null);
 	const detectedLanguageLabel = languageLabel(detectedLanguageOptions, detectedLanguage);
 
 	return (
@@ -68,6 +72,7 @@ export function PageBanner({
 							recentValues={recentDetectedLanguages}
 							onChange={onDetectedLanguageChange}
 							ariaLabel="Page language"
+							overlayTarget={overlayTarget}
 						/>
 						.
 					</p>
@@ -80,6 +85,7 @@ export function PageBanner({
 							recentValues={recentUserLanguages}
 							onChange={onUserLanguageChange}
 							ariaLabel="Translation language"
+							overlayTarget={overlayTarget}
 						/>
 						?
 					</p>
@@ -106,80 +112,90 @@ export function PageBanner({
 						</Button>
 
 						<Menu>
-							<MenuButton
-								type="button"
-								className="gl-page-banner__close-menu-button"
-								aria-label="More options"
-							>
-								<ChevronDown size={16} aria-hidden="true" />
-							</MenuButton>
+							{({ open }) => (
+								<>
+									<MenuButton
+										ref={closeMenuTriggerRef}
+										type="button"
+										className="gl-page-banner__close-menu-button"
+										aria-label="More options"
+									>
+										<ChevronDown size={16} aria-hidden="true" />
+									</MenuButton>
 
-							<MenuItems
-								anchor="bottom end"
-								modal={false}
-								transition
-								className="gl-page-banner__menu gl-page-banner__close-menu"
-							>
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item gl-page-banner__menu-item--danger"
-									onClick={onNeverTranslateLanguage}
-								>
-									<span className="gl-page-banner__menu-item-label">
-										Never translate {detectedLanguageLabel}
-									</span>
-								</MenuItem>
+									<ShadowMenuPortal
+										open={open}
+										target={overlayTarget}
+										anchorRef={closeMenuTriggerRef}
+										placement="end"
+									>
+										<MenuItems
+											transition
+											className="gl-page-banner__menu gl-page-banner__close-menu"
+										>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item gl-page-banner__menu-item--danger"
+												onClick={onNeverTranslateLanguage}
+											>
+												<span className="gl-page-banner__menu-item-label">
+													Never translate {detectedLanguageLabel}
+												</span>
+											</MenuItem>
 
-								<div className="gl-page-banner__menu-divider" role="separator" />
+											<div className="gl-page-banner__menu-divider" role="separator" />
 
-								<div className="gl-page-banner__menu-label">Don&apos;t show for site</div>
+											<div className="gl-page-banner__menu-label">Don&apos;t show for site</div>
 
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item"
-									onClick={() => onDontShowForSite('1h')}
-								>
-									<span className="gl-page-banner__menu-item-label">For 1 hour</span>
-								</MenuItem>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item"
+												onClick={() => onDontShowForSite('1h')}
+											>
+												<span className="gl-page-banner__menu-item-label">For 1 hour</span>
+											</MenuItem>
 
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item"
-									onClick={() => onDontShowForSite('1d')}
-								>
-									<span className="gl-page-banner__menu-item-label">For 1 day</span>
-								</MenuItem>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item"
+												onClick={() => onDontShowForSite('1d')}
+											>
+												<span className="gl-page-banner__menu-item-label">For 1 day</span>
+											</MenuItem>
 
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item"
-									onClick={() => onDontShowForSite('7d')}
-								>
-									<span className="gl-page-banner__menu-item-label">For 7 days</span>
-								</MenuItem>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item"
+												onClick={() => onDontShowForSite('7d')}
+											>
+												<span className="gl-page-banner__menu-item-label">For 7 days</span>
+											</MenuItem>
 
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item"
-									onClick={() => onDontShowForSite('30d')}
-								>
-									<span className="gl-page-banner__menu-item-label">For 30 days</span>
-								</MenuItem>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item"
+												onClick={() => onDontShowForSite('30d')}
+											>
+												<span className="gl-page-banner__menu-item-label">For 30 days</span>
+											</MenuItem>
 
-								<MenuItem
-									as="button"
-									type="button"
-									className="gl-page-banner__menu-item gl-page-banner__menu-item--danger"
-									onClick={() => onDontShowForSite('forever')}
-								>
-									<span className="gl-page-banner__menu-item-label">Forever</span>
-								</MenuItem>
-							</MenuItems>
+											<MenuItem
+												as="button"
+												type="button"
+												className="gl-page-banner__menu-item gl-page-banner__menu-item--danger"
+												onClick={() => onDontShowForSite('forever')}
+											>
+												<span className="gl-page-banner__menu-item-label">Forever</span>
+											</MenuItem>
+										</MenuItems>
+									</ShadowMenuPortal>
+								</>
+							)}
 						</Menu>
 					</div>
 				</div>
@@ -194,6 +210,7 @@ interface LanguageSelectProps {
 	recentValues?: string[];
 	onChange: (value: string) => void;
 	ariaLabel: string;
+	overlayTarget: HTMLElement | null;
 }
 
 function LanguageSelect({
@@ -202,70 +219,86 @@ function LanguageSelect({
 	recentValues = [],
 	onChange,
 	ariaLabel,
+	overlayTarget,
 }: LanguageSelectProps) {
 	const [searchOpen, setSearchOpen] = useState(false);
+	const menuTriggerRef = useRef<HTMLButtonElement>(null);
 	const selectedLabel = languageLabel(options, value);
 	const quickOptions = buildQuickOptions(options, value, recentValues);
 
 	return (
 		<>
 			<Menu>
-				<MenuButton
-					type="button"
-					className={({ open, focus }) =>
-						cx(
-							'gl-page-banner__language-trigger',
-							open && 'gl-page-banner__language-trigger--open',
-							focus && 'gl-page-banner__language-trigger--focus',
-						)
-					}
-					aria-label={`${ariaLabel}: ${selectedLabel}`}
-				>
-					{selectedLabel}
-
-					<ChevronDown className="gl-page-banner__language-chevron" size={16} aria-hidden="true" />
-				</MenuButton>
-
-				<MenuItems
-					anchor="bottom start"
-					modal={false}
-					transition
-					className="gl-page-banner__menu gl-page-banner__language-quick-menu"
-				>
-					{quickOptions.map((option) => (
-						<MenuItem
-							key={option.value}
-							as="button"
+				{({ open }) => (
+					<>
+						<MenuButton
+							ref={menuTriggerRef}
 							type="button"
-							disabled={option.disabled}
-							className={cx(
-								'gl-page-banner__menu-item',
-								option.value === value && 'gl-page-banner__menu-item--current',
-							)}
-							onClick={() => onChange(option.value)}
+							className={({ open: buttonOpen, focus }) =>
+								cx(
+									'gl-page-banner__language-trigger',
+									buttonOpen && 'gl-page-banner__language-trigger--open',
+									focus && 'gl-page-banner__language-trigger--focus',
+								)
+							}
+							aria-label={`${ariaLabel}: ${selectedLabel}`}
 						>
-							<span className="gl-page-banner__menu-item-label">{option.label}</span>
+							{selectedLabel}
 
-							{option.value === value && <Check size={14} aria-hidden="true" />}
-						</MenuItem>
-					))}
+							<ChevronDown
+								className="gl-page-banner__language-chevron"
+								size={16}
+								aria-hidden="true"
+							/>
+						</MenuButton>
 
-					<div className="gl-page-banner__menu-divider" role="separator" />
+						<ShadowMenuPortal
+							open={open}
+							target={overlayTarget}
+							anchorRef={menuTriggerRef}
+							placement="start"
+						>
+							<MenuItems
+								transition
+								className="gl-page-banner__menu gl-page-banner__language-quick-menu"
+							>
+								{quickOptions.map((option) => (
+									<MenuItem
+										key={option.value}
+										as="button"
+										type="button"
+										disabled={option.disabled}
+										className={cx(
+											'gl-page-banner__menu-item',
+											option.value === value && 'gl-page-banner__menu-item--current',
+										)}
+										onClick={() => onChange(option.value)}
+									>
+										<span className="gl-page-banner__menu-item-label">{option.label}</span>
 
-					<MenuItem
-						as="button"
-						type="button"
-						className="gl-page-banner__menu-item gl-page-banner__menu-item--more"
-						onClick={() => setSearchOpen(true)}
-					>
-						<span className="gl-page-banner__menu-item-label">More languages…</span>
+										{option.value === value && <Check size={14} aria-hidden="true" />}
+									</MenuItem>
+								))}
 
-						<ChevronRight size={14} aria-hidden="true" />
-					</MenuItem>
-				</MenuItems>
+								<div className="gl-page-banner__menu-divider" role="separator" />
+
+								<MenuItem
+									as="button"
+									type="button"
+									className="gl-page-banner__menu-item gl-page-banner__menu-item--more"
+									onClick={() => setSearchOpen(true)}
+								>
+									<span className="gl-page-banner__menu-item-label">More languages…</span>
+
+									<ChevronRight size={14} aria-hidden="true" />
+								</MenuItem>
+							</MenuItems>
+						</ShadowMenuPortal>
+					</>
+				)}
 			</Menu>
 
-			<LanguagePickerDialog
+			<LanguagePickerOverlay
 				open={searchOpen}
 				value={value}
 				options={options}
@@ -275,6 +308,8 @@ function LanguageSelect({
 				}}
 				onClose={() => setSearchOpen(false)}
 				ariaLabel={`Choose ${ariaLabel.toLowerCase()}`}
+				overlayTarget={overlayTarget}
+				restoreFocusRef={menuTriggerRef}
 			/>
 		</>
 	);

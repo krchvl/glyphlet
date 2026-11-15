@@ -131,6 +131,7 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'translation.page.state': 10_000,
 	'translation.page.cancel': 10_000,
 	'translation.page.restore': 30_000,
+	'ui.banner.show': 10_000,
 	'catalog.languages': 5_000,
 	'catalog.pairStatuses': 10_000,
 	'model.check': 5_000,

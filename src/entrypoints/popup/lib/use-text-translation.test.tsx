@@ -95,6 +95,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getPageState: vi.fn(),
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
+		showBanner: vi.fn(async () => ({ shown: true as const, tabId: 7 })),
 		downloadModel,
 		onModelDownloadCompleted: (listener) => {
 			completedListeners.add(listener);

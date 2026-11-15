@@ -55,6 +55,7 @@ import type {
 	TranslationStartPageResult,
 	TranslationStateQueryResult,
 	TranslationStopPageResult,
+	UiBannerShowResult,
 	ZstdCloseResult,
 	ZstdPushResult,
 } from '../messages';
@@ -493,6 +494,48 @@ function validateTranslationPageRestoreResult(
 	return createSuccessResult(result);
 }
 
+function validateUiBannerShowResult(value: unknown): Result<UiBannerShowResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.shown)) {
+		return invalidPayload('shown must be a boolean.');
+	}
+
+	if (value.shown) {
+		if (!isNonNegativeInteger(value.tabId)) {
+			return invalidPayload('tabId must be a non-negative integer when shown is true.');
+		}
+
+		return createSuccessResult({ shown: true, tabId: value.tabId });
+	}
+
+	if (value.reason === 'no-tab') {
+		if (value.tabId !== null) {
+			return invalidPayload('tabId must be null when reason is no-tab.');
+		}
+
+		return createSuccessResult({ shown: false, tabId: null, reason: 'no-tab' });
+	}
+
+	if (value.reason === 'injection-failed') {
+		if (!isNonNegativeInteger(value.tabId)) {
+			return invalidPayload(
+				'tabId must be a non-negative integer when reason is injection-failed.',
+			);
+		}
+
+		return createSuccessResult({
+			shown: false,
+			tabId: value.tabId,
+			reason: 'injection-failed',
+		});
+	}
+
+	return invalidPayload('reason must be no-tab or injection-failed when shown is false.');
+}
+
 function validateTranslationResolveSourceResult(
 	value: unknown,
 ): Result<TranslationResolveSourceResult> {
@@ -881,6 +924,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.state': validateTranslationPageStateResult,
 	'translation.page.cancel': validateTranslationPageCancelResult,
 	'translation.page.restore': validateTranslationPageRestoreResult,
+	'ui.banner.show': validateUiBannerShowResult,
 	'catalog.languages': validateCatalogLanguagesResult,
 	'catalog.pairStatuses': validateCatalogPairStatusesResult,
 	'model.check': validateModelCheckResult,

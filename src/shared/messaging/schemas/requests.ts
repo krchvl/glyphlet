@@ -45,6 +45,7 @@ import type {
 	TranslationStateQueryPayload,
 	TranslationStopPagePayload,
 	TranslationTextStartPayload,
+	UiBannerShowPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -395,6 +396,18 @@ function validateTranslationPagePreparePayload(
 }
 
 function validateTranslationPageStatePayload(value: unknown): Result<TranslationPageStatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+function validateUiBannerShowPayload(value: unknown): Result<UiBannerShowPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
 	}
@@ -886,6 +899,20 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'translation.page.restore',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.banner.show': {
+			const payload = validateUiBannerShowPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.banner.show',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

@@ -6,7 +6,7 @@ This document defines the target popup design. It is not a description of a full
 
 The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs; both languages persist across sessions.
 
-Direct text translation is implemented in the popup: typing in the source card translates after a 400 ms pause, the previous result is cleared while a new request runs, and the translated card shows the result, a translating/downloading status, or a readable error with a **Try again** action. The source text is capped at 5000 UTF-16 code units. Auto-detect is not offered in this mode: typed text has no page metadata to resolve, so the source language is explicit. Multiple requests are single-flight: a new text or pair cancels the superseded request. The "Translate?" page banner for pages not in the user's language is still not implemented; the page-translation backend stays implemented and tested, and the popup does not trigger it.
+Direct text translation is implemented in the popup: typing in the source card translates after a 400 ms pause, the previous result is cleared while a new request runs, and the translated card shows the result, a translating/downloading status, or a readable error with a **Try again** action. The source text is capped at 5000 UTF-16 code units. Auto-detect is not offered in this mode: typed text has no page metadata to resolve, so the source language is explicit. Multiple requests are single-flight: a new text or pair cancels the superseded request. The "Translate?" page banner is not product-integrated yet: a presentational banner shell can now be mounted in a Shadow DOM host over a page through the temporary `ui.banner.show` UI request (demo language data only; it does not trigger page translation). The page-translation backend stays implemented and tested; the popup does not trigger it.
 
 The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
@@ -61,7 +61,7 @@ Requirements:
 
 ### 2.4. Primary action
 
-Deferred (2026-11-13): this action belongs to the page-translation mode, which moves to a page banner ("Перевести?") shown when the page language differs from the user's language. The banner is not implemented, and the popup does not show a page action while the two-mode split is in progress. When it lands, the action keeps the documented states:
+Deferred (2026-11-13): this action belongs to the page-translation mode, which moves to a page banner ("Перевести?") shown when the page language differs from the user's language. A presentational banner shell can now be mounted as a demo through the temporary `ui.banner.show` UI request, but the page-translation trigger and the states below are not integrated yet. The popup does not show a page action while the two-mode split is in progress. When the trigger lands, the action keeps the documented states:
 - Original page — **Translate page**.
 - Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
 - Missing models — **Downloading…**; the requested translation starts once the downloads finish, without another user action.

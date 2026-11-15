@@ -24,6 +24,7 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.page.state',
 	'translation.page.cancel',
 	'translation.page.restore',
+	'ui.banner.show',
 ] as const satisfies readonly RequestType[];
 
 const CONTENT_ONLY_TYPES = [
@@ -160,6 +161,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.page.state': {},
 	'translation.page.cancel': {},
 	'translation.page.restore': {},
+	'ui.banner.show': {},
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
@@ -237,6 +239,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'translation.page.state': { state: null, tabId: 7 },
 	'translation.page.cancel': { stopped: true, tabId: 7 },
 	'translation.page.restore': { restored: true, tabId: 7 },
+	'ui.banner.show': { shown: true, tabId: 7 },
 	'catalog.languages': {
 		languages: ['en', 'es'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],

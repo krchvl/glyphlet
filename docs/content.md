@@ -77,6 +77,18 @@ Per `protocol.md` §6.1, `translation.restore` is handled by the Content Script:
 - Sender metadata propagation and authorization for content-routed operations (`background.md` §3): page translation currently runs in the top frame only, and no content-script request type requires per-sender authorization yet.
 - Orphaned content script handling: after an extension update or reinjection the old context loses its messaging port but its DOM observers keep running. The current runtime stops through `dispose()` on a real unload; surviving orphan incarnations are a separate compatibility concern (compatibility.md §11).
 
+## 6.1. Page Banner UI Runtime (Temporary)
+
+`src/entrypoints/banner-runtime.ts` is a separate unlisted script for the temporary page-banner UI. The background injects it in the `ISOLATED` world through `ui.banner.show` (`protocol.md` §6.8); it is not injected by `content-runtime.ts` and has no connection to the page-translation controller, TranslationService, or models.
+
+`src/content/page-banner/mount-page-banner.tsx` creates a `glyphlet-page-banner` host as a direct child of `document.documentElement`, marks it `data-glyphlet-ignore`, attaches an open Shadow DOM, and mounts the React banner into it. Tokens and base styles are scoped to an inner `.gl-page-banner-shadow-root` wrapper (`lang="en"`, `dir="ltr"`), not to `:root`; the styles are applied with Constructable Stylesheets when available and a `<style>` fallback otherwise. The host is fixed above page content with `pointer-events: none`, while the banner, menus, and picker overlay opt back into pointer events.
+
+The mount is idempotent: a window-level controller reuses the existing host/root on repeated injections, recreates the mount when the page removes the host, and removes stale hosts left by a previous extension context. The demo banner uses static language data; Translate, Close, Never translate, and Don't show only hide the banner and do not persist preferences. The close menu remains visible in demo mode, but its actions are not persisted. Closing runs the reverse of the entrance animation: the store keeps the banner mounted in an `exiting` state, completes on the `gl-page-banner-exit` animation event (with a timer fallback), and hides immediately when the user prefers reduced motion; a repeated show during the exit cancels it.
+
+Menus and the full language picker stay inside the shadow root. A custom `ShadowMenuPortal` ports Headless UI menu items into the shadow overlay container and positions them from the trigger rect; Headless UI `Portal.Group`/`anchor` portals are deliberately not used. The full picker uses a shadow-root `LanguagePickerOverlay` with a native React portal, Headless UI `FocusTrap` (`TabLock`), Escape/backdrop close, focus restoration, and scroll-lock restoration. `LanguagePicker` itself already renders its Combobox options in place.
+
+Known limitations: Glyphlet has no theme switch yet, so the wrapper uses the current fixed light content tokens; a future theme must remap the tokens inside the shadow root. Pages with strict `style-src` CSP rely on Constructable Stylesheets (verified in Chrome; the `<style>` fallback may be blocked by the page). The fixed host cannot cover browser top-layer surfaces such as a native `<dialog>`; Shadow DOM is not a security boundary and the page can remove or restyle the host.
+
 ## 7. Page Translation Discovery and Segmentation
 
 The `src/content/page-translation/` modules implement `page-translation.md` §2–§5 discovery and segmentation. They are standalone components: nothing wires them into the content entrypoint yet, and no translation request leaves the content script through them.
