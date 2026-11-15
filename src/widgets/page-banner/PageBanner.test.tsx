@@ -1,0 +1,259 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { PageBanner } from './PageBanner';
+import type { PageBannerProps } from './PageBanner';
+
+beforeAll(() => {
+	Element.prototype.scrollIntoView = vi.fn();
+	Element.prototype.scrollTo = vi.fn();
+
+	class ResizeObserverStub {
+		observe() {}
+
+		unobserve() {}
+
+		disconnect() {}
+	}
+
+	window.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+});
+
+afterEach(() => {
+	cleanup();
+});
+
+const PAGE_LANGUAGES = [
+	{ value: 'en', label: 'English' },
+	{ value: 'pt-BR', label: 'Brazilian Portuguese' },
+	{ value: 'ru', label: 'Russian' },
+	{ value: 'es', label: 'Spanish' },
+	{ value: 'de', label: 'German' },
+];
+
+const USER_LANGUAGES = [
+	{ value: 'ru', label: 'Russian' },
+	{ value: 'de', label: 'German' },
+	{ value: 'zh-Hant-HK', label: 'Simplified Chinese (Hong Kong)' },
+	{ value: 'es', label: 'Spanish' },
+];
+
+function createProps(overrides: Partial<PageBannerProps> = {}): PageBannerProps {
+	return {
+		detectedLanguage: 'en',
+		userLanguage: 'ru',
+		detectedLanguageOptions: PAGE_LANGUAGES,
+		userLanguageOptions: USER_LANGUAGES,
+		recentDetectedLanguages: ['en', 'es', 'pt-BR', 'de'],
+		recentUserLanguages: ['ru', 'de', 'zh-Hant-HK', 'es'],
+		onDetectedLanguageChange: vi.fn(),
+		onUserLanguageChange: vi.fn(),
+		onTranslate: vi.fn(),
+		onClose: vi.fn(),
+		onNeverTranslateLanguage: vi.fn(),
+		onDontShowForSite: vi.fn(),
+		...overrides,
+	};
+}
+
+describe('PageBanner', () => {
+	it('renders the page language heading and the user-language description', () => {
+		render(<PageBanner {...createProps()} />);
+
+		expect(screen.getByText(/looks like this page is in/i)).toHaveTextContent(
+			'Looks like this page is in English.',
+		);
+		expect(screen.getByText(/translate it to/i)).toHaveTextContent('Translate it to Russian?');
+		expect(screen.getByRole('button', { name: 'Page language: English' })).toHaveClass(
+			'gl-page-banner__language-trigger',
+		);
+		expect(screen.getByRole('button', { name: 'Translation language: Russian' })).toHaveClass(
+			'gl-page-banner__language-trigger',
+		);
+	});
+
+	it('opens the page language quick list and reports a selection', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Page language: English' }));
+
+		expect(screen.getByRole('menu')).toBeInTheDocument();
+		expect(screen.getByRole('menuitem', { name: 'English' })).toBeInTheDocument();
+		expect(screen.getByRole('menuitem', { name: 'More languages…' })).toBeInTheDocument();
+
+		await user.click(screen.getByRole('menuitem', { name: 'Spanish' }));
+
+		expect(props.onDetectedLanguageChange).toHaveBeenCalledWith('es');
+	});
+
+	it('puts the current user language first in the quick list', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Translation language: Russian' }));
+
+		const menuItems = screen.getAllByRole('menuitem');
+
+		expect(menuItems[0]).toHaveTextContent('Russian');
+
+		await user.click(screen.getByRole('menuitem', { name: 'German' }));
+
+		expect(props.onUserLanguageChange).toHaveBeenCalledWith('de');
+	});
+
+	it('opens the full language search and reports a selection', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Page language: English' }));
+		await user.click(screen.getByRole('menuitem', { name: 'More languages…' }));
+
+		expect(screen.getByPlaceholderText('Search languages')).toBeInTheDocument();
+		expect(screen.getByRole('option', { name: 'Russian' })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+
+		await user.click(screen.getByRole('option', { name: 'German' }));
+
+		expect(props.onDetectedLanguageChange).toHaveBeenCalledWith('de');
+	});
+
+	it('forwards translate and close actions', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Translate page' }));
+		await user.click(screen.getByRole('button', { name: 'Close' }));
+
+		expect(props.onTranslate).toHaveBeenCalledTimes(1);
+		expect(props.onClose).toHaveBeenCalledTimes(1);
+		expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('gl-button--secondary');
+	});
+
+	it('opens the close menu and reports language suppression', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'More options' }));
+
+		expect(screen.getByRole('menu')).toBeInTheDocument();
+		expect(screen.getByText("Don't show for site")).toBeInTheDocument();
+		expect(screen.getByRole('menuitem', { name: 'Never translate English' })).toHaveClass(
+			'gl-page-banner__menu-item--danger',
+		);
+
+		await user.click(screen.getByRole('menuitem', { name: 'Never translate English' }));
+
+		expect(props.onNeverTranslateLanguage).toHaveBeenCalledTimes(1);
+	});
+
+	it('reports the selected site snooze duration', async () => {
+		const user = userEvent.setup();
+		const props = createProps();
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'More options' }));
+		await user.click(screen.getByRole('menuitem', { name: 'For 1 hour' }));
+
+		expect(props.onDontShowForSite).toHaveBeenLastCalledWith('1h');
+
+		await user.click(screen.getByRole('button', { name: 'More options' }));
+		await user.click(screen.getByRole('menuitem', { name: 'For 1 day' }));
+
+		expect(props.onDontShowForSite).toHaveBeenLastCalledWith('1d');
+
+		await user.click(screen.getByRole('button', { name: 'More options' }));
+		await user.click(screen.getByRole('menuitem', { name: 'For 7 days' }));
+
+		expect(props.onDontShowForSite).toHaveBeenLastCalledWith('7d');
+
+		await user.click(screen.getByRole('button', { name: 'More options' }));
+		const forever = screen.getByRole('menuitem', { name: 'Forever' });
+
+		expect(forever).toHaveClass('gl-page-banner__menu-item--danger');
+
+		await user.click(forever);
+
+		expect(props.onDontShowForSite).toHaveBeenLastCalledWith('forever');
+	});
+
+	it('accepts custom action labels, region label, and className', () => {
+		const props = createProps({
+			translateLabel: 'Translate',
+			closeLabel: 'Dismiss',
+			regionLabel: 'Translate this page',
+			className: 'custom-banner',
+		});
+
+		const { container } = render(<PageBanner {...props} />);
+
+		expect(container.firstElementChild).toHaveClass('gl-page-banner', 'custom-banner');
+		expect(screen.getByRole('region', { name: 'Translate this page' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Translate' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+	});
+
+	it('renders every control as a plain button', () => {
+		render(<PageBanner {...createProps()} />);
+
+		for (const button of screen.getAllByRole('button')) {
+			expect(button).toHaveAttribute('type', 'button');
+		}
+	});
+
+	it('keeps long page and user language labels in the message', () => {
+		const props = createProps({
+			detectedLanguage: 'pt-BR',
+			userLanguage: 'zh-Hant-HK',
+		});
+
+		render(<PageBanner {...props} />);
+
+		expect(screen.getByText(/looks like this page is in/i)).toHaveTextContent(
+			'Looks like this page is in Brazilian Portuguese.',
+		);
+		expect(screen.getByText(/translate it to/i)).toHaveTextContent(
+			'Translate it to Simplified Chinese (Hong Kong)?',
+		);
+		expect(
+			screen.getByRole('button', { name: 'Page language: Brazilian Portuguese' }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole('button', {
+				name: 'Translation language: Simplified Chinese (Hong Kong)',
+			}),
+		).toBeInTheDocument();
+	});
+
+	it('hides decorative icons from assistive technology', () => {
+		const { container } = render(<PageBanner {...createProps()} />);
+		const brand = container.querySelector('.gl-page-banner__brand img');
+		const icons = container.querySelectorAll('svg');
+
+		expect(brand).toHaveAttribute('alt', '');
+		expect(brand).toHaveAttribute('aria-hidden', 'true');
+		expect(icons.length).toBeGreaterThan(0);
+
+		for (const icon of icons) {
+			expect(icon).toHaveAttribute('aria-hidden', 'true');
+		}
+
+		expect(screen.queryByRole('img')).not.toBeInTheDocument();
+	});
+});
