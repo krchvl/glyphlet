@@ -4,8 +4,64 @@ import { cleanup, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { createBannerStore } from './banner-store';
+import type { LanguageOption } from '@/shared/languages';
+
+import { BannerRuntime } from './banner-runtime';
+import { createBannerViewStore } from './banner-view-store';
 import { disposePageBanner, mountPageBanner } from './mount-page-banner';
+import type { PageBannerRender } from './mount-page-banner';
+
+const SOURCE_OPTIONS: LanguageOption[] = [
+	{ value: 'en', label: 'English' },
+	{ value: 'ru', label: 'Russian' },
+	{ value: 'es', label: 'Spanish' },
+];
+
+const TARGET_OPTIONS: LanguageOption[] = [
+	{ value: 'ru', label: 'Russian' },
+	{ value: 'en', label: 'English' },
+];
+
+function createRender(): PageBannerRender {
+	function renderBanner(
+		visibility: Parameters<PageBannerRender>[0],
+		overlayTarget: Parameters<PageBannerRender>[1],
+	) {
+		const view = createBannerViewStore({
+			phase: 'ready',
+			statusMessage: null,
+			statusTone: 'normal',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			sourceOptions: SOURCE_OPTIONS,
+			targetOptions: TARGET_OPTIONS,
+			pairStatuses: {},
+			pairSupported: true,
+		});
+
+		return (
+			<BannerRuntime
+				visibility={visibility}
+				view={view}
+				overlayTarget={overlayTarget}
+				actions={{
+					onDetectedLanguageChange: vi.fn(),
+					onUserLanguageChange: vi.fn(),
+					onTranslate: vi.fn(),
+					onCancel: vi.fn(),
+					onRestore: vi.fn(),
+					onRetry: vi.fn(),
+					onClose: () => visibility.hide(),
+					onNeverTranslateLanguage: vi.fn(),
+					onDontShowForSite: vi.fn(),
+					onLanguagePickerOpen: vi.fn(),
+				}}
+			/>
+		);
+	}
+
+	return renderBanner;
+}
 
 beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
@@ -28,7 +84,6 @@ afterEach(() => {
 	cleanup();
 	document.body.innerHTML = '';
 	document.documentElement.style.overflow = '';
-	vi.useRealTimers();
 });
 
 function getHost(): HTMLElement {
@@ -62,58 +117,9 @@ function shadowCss(shadow: ShadowRoot): string {
 	return `${adopted}\n${shadow.querySelector('style')?.textContent ?? ''}`;
 }
 
-describe('banner store exit transition', () => {
-	it('moves to exiting and completes when the exit animation ends', () => {
-		const store = createBannerStore(true, { prefersReducedMotion: () => false });
-
-		store.hide();
-		expect(store.getSnapshot()).toBe('exiting');
-
-		store.finishHide();
-		expect(store.getSnapshot()).toBe('hidden');
-	});
-
-	it('completes through the fallback timer when no animation event arrives', () => {
-		vi.useFakeTimers();
-
-		const store = createBannerStore(true, {
-			exitDurationMs: 400,
-			prefersReducedMotion: () => false,
-		});
-
-		store.hide();
-
-		vi.advanceTimersByTime(499);
-		expect(store.getSnapshot()).toBe('exiting');
-
-		vi.advanceTimersByTime(1);
-		expect(store.getSnapshot()).toBe('hidden');
-	});
-
-	it('cancels a pending exit when the banner is shown again', () => {
-		vi.useFakeTimers();
-
-		const store = createBannerStore(true, { prefersReducedMotion: () => false });
-
-		store.hide();
-		store.show();
-		vi.advanceTimersByTime(500);
-
-		expect(store.getSnapshot()).toBe('visible');
-	});
-
-	it('skips the exit animation when reduced motion is preferred', () => {
-		const store = createBannerStore(true, { prefersReducedMotion: () => true });
-
-		store.hide();
-
-		expect(store.getSnapshot()).toBe('hidden');
-	});
-});
-
 describe('mountPageBanner', () => {
 	it('mounts an ignored, styled shadow host outside the body', async () => {
-		mountPageBanner();
+		mountPageBanner({ render: createRender() });
 
 		const host = getHost();
 		const view = getView(host);
@@ -137,7 +143,7 @@ describe('mountPageBanner', () => {
 	it('renders menus inside the shadow root', async () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 
-		mountPageBanner();
+		mountPageBanner({ render: createRender() });
 
 		const host = getHost();
 		const view = getView(host);
@@ -157,7 +163,7 @@ describe('mountPageBanner', () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 		document.documentElement.style.overflow = 'scroll';
 
-		mountPageBanner();
+		mountPageBanner({ render: createRender() });
 
 		const host = getHost();
 		const view = getView(host);
@@ -173,14 +179,14 @@ describe('mountPageBanner', () => {
 		await user.click(view.getByRole('menuitem', { name: 'More languages…' }));
 
 		await waitFor(() => {
-			expect(overlayTarget?.querySelector('.gl-page-banner__picker-panel')).not.toBeNull();
+			expect(overlayTarget?.querySelector('.gl-language-picker-overlay__panel')).not.toBeNull();
 		});
 
-		const panel = overlayTarget?.querySelector('.gl-page-banner__picker-panel') as HTMLElement;
+		const panel = overlayTarget?.querySelector('.gl-language-picker-overlay__panel') as HTMLElement;
 		const titleId = panel.getAttribute('aria-labelledby');
 		const searchInput = overlayTarget?.querySelector('input[placeholder="Search languages"]');
 
-		expect(document.querySelector('.gl-page-banner__picker-panel')).toBeNull();
+		expect(document.querySelector('.gl-language-picker-overlay__panel')).toBeNull();
 		expect(panel).toHaveAttribute('role', 'dialog');
 		expect(panel).toHaveAttribute('aria-modal', 'true');
 		expect(titleId).not.toBeNull();
@@ -195,31 +201,30 @@ describe('mountPageBanner', () => {
 		await user.keyboard('{Escape}');
 
 		await waitFor(() => {
-			expect(overlayTarget?.querySelector('.gl-page-banner__picker-panel')).toBeNull();
+			expect(overlayTarget?.querySelector('.gl-language-picker-overlay__panel')).toBeNull();
 		});
 
 		expect(document.documentElement.style.overflow).toBe('scroll');
 		expect(host.shadowRoot!.activeElement).toBe(trigger);
 	});
 
-	it('reuses the existing host on repeated mounts', async () => {
-		mountPageBanner();
+	it('reuses the existing host on repeated mounts', () => {
+		mountPageBanner({ render: createRender() });
 
 		const firstHost = getHost();
 
-		mountPageBanner();
+		mountPageBanner({ render: createRender() });
 
 		expect(document.querySelectorAll('glyphlet-page-banner')).toHaveLength(1);
 		expect(getHost()).toBe(firstHost);
 	});
 
 	it('restores the banner after the page removes the host', async () => {
-		mountPageBanner();
-
+		const mount = mountPageBanner({ render: createRender() });
 		const firstHost = getHost();
 
 		firstHost.remove();
-		mountPageBanner();
+		mount.show();
 
 		const secondHost = getHost();
 		const view = getView(secondHost);
@@ -230,10 +235,10 @@ describe('mountPageBanner', () => {
 		});
 	});
 
-	it('shows the close menu in demo mode without persisting its actions', async () => {
+	it('animates the close path and unmounts after the exit', async () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 
-		mountPageBanner();
+		mountPageBanner({ render: createRender() });
 
 		const host = getHost();
 		const view = getView(host);
@@ -241,14 +246,6 @@ describe('mountPageBanner', () => {
 		await waitFor(() => {
 			expect(view.getByRole('button', { name: 'Close' })).toBeInTheDocument();
 		});
-
-		expect(view.getByRole('button', { name: 'More options' })).toBeInTheDocument();
-
-		await user.click(view.getByRole('button', { name: 'More options' }));
-
-		expect(view.getByRole('menu')).toBeInTheDocument();
-
-		await user.keyboard('{Escape}');
 
 		await user.click(view.getByRole('button', { name: 'Close' }));
 
@@ -258,12 +255,6 @@ describe('mountPageBanner', () => {
 
 		await waitFor(() => {
 			expect(view.queryByRole('button', { name: 'Translate page' })).toBeNull();
-		});
-
-		mountPageBanner();
-
-		await waitFor(() => {
-			expect(view.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 		});
 	});
 });

@@ -1,7 +1,7 @@
+import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 
-import { BannerRuntime } from './banner-runtime';
 import { createBannerStore } from './banner-store';
 import type { BannerStore } from './banner-store';
 import { createShadowStyles } from './shadow-styles';
@@ -9,10 +9,24 @@ import { createShadowStyles } from './shadow-styles';
 const HOST_TAG = 'glyphlet-page-banner';
 const CONTROLLER_KEY = '__glyphletBannerController' as const;
 
+export type PageBannerRender = (store: BannerStore, overlayTarget: HTMLElement) => ReactNode;
+
+export type PageBannerMountOptions = {
+	initialVisible?: boolean;
+	render: PageBannerRender;
+};
+
+export type PageBannerMount = {
+	show: () => void;
+	hide: () => void;
+	dispose: () => void;
+};
+
 type BannerController = {
 	host: HTMLElement;
 	root: Root;
 	store: BannerStore;
+	render: PageBannerRender;
 	show: () => void;
 	dispose: () => void;
 };
@@ -21,14 +35,14 @@ type GuardedWindow = Window & {
 	[CONTROLLER_KEY]?: BannerController;
 };
 
-export function mountPageBanner(): void {
+export function mountPageBanner(options: PageBannerMountOptions): PageBannerMount {
 	const guarded = window as GuardedWindow;
 	const current = guarded[CONTROLLER_KEY];
 
 	if (current) {
 		if (current.host.isConnected) {
 			current.show();
-			return;
+			return createMountHandle(current);
 		}
 
 		current.dispose();
@@ -58,7 +72,7 @@ export function mountPageBanner(): void {
 	shadow.append(wrapper);
 	document.documentElement.append(host);
 
-	const store = createBannerStore();
+	const store = createBannerStore(options.initialVisible ?? true);
 	const root = createRoot(bannerRoot);
 
 	bannerRoot.addEventListener('animationend', (event) => {
@@ -75,16 +89,17 @@ export function mountPageBanner(): void {
 		store.finishHide();
 	});
 
-	root.render(<BannerRuntime store={store} overlayTarget={overlayTarget} />);
+	root.render(options.render(store, overlayTarget));
 
 	const controller: BannerController = {
 		host,
 		root,
 		store,
+		render: options.render,
 		show: () => {
 			if (!host.isConnected) {
 				controller.dispose();
-				mountPageBanner();
+				mountPageBanner({ initialVisible: true, render: controller.render });
 				return;
 			}
 
@@ -102,6 +117,18 @@ export function mountPageBanner(): void {
 	};
 
 	guarded[CONTROLLER_KEY] = controller;
+
+	return createMountHandle(controller);
+}
+
+function createMountHandle(controller: BannerController): PageBannerMount {
+	const current = (): BannerController => (window as GuardedWindow)[CONTROLLER_KEY] ?? controller;
+
+	return {
+		show: () => current().show(),
+		hide: () => current().store.hide(),
+		dispose: () => current().dispose(),
+	};
 }
 
 export function disposePageBanner(): void {

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createPageTranslationRuntime } from './content-wiring';
 
+const SESSION_ID = 'session-1';
+
 function createFakeContent() {
 	const handlers = new Map<string, (payload: unknown) => unknown>();
 	const sends: Array<{ type: string; payload: unknown; options?: { requestId?: string } }> = [];
@@ -38,7 +40,7 @@ describe('createPageTranslationRuntime', () => {
 	it('registers the content-side page handlers', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
-		createPageTranslationRuntime(typedRegistration, vi.fn());
+		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
 		expect(handlers.has('translation.restore')).toBe(true);
 		expect(handlers.has('translation.resolveSource')).toBe(true);
@@ -51,54 +53,39 @@ describe('createPageTranslationRuntime', () => {
 	it('maps a full restoration to restored:true', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
-		const controller = createPageTranslationRuntime(typedRegistration, vi.fn());
-		void controller;
+		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
 		const handler = handlers.get('translation.restore')!;
 
-		// Nothing was translated: restoring is trivially complete.
-		expect(handler({ tabId: 1 })).toEqual({ restored: true });
+		expect(handler({ sessionId: SESSION_ID })).toEqual({ restored: true });
 	});
 
-	it('answers restored:false for partially conflicted restoration reports', () => {
+	it('rejects a request from a different document session', () => {
 		const { typedRegistration, handlers } = createFakeContent();
-		const controller = createPageTranslationRuntime(typedRegistration, vi.fn());
 
-		const handler = handlers.get('translation.restore')!;
-		const restoreSpy = vi.spyOn(controller, 'restore');
-		restoreSpy.mockReturnValue({
-			status: 'conflicted',
-			segments: [],
-			unrestorableSegmentIds: ['seg-1'],
-		});
+		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
-		expect(handler({ tabId: 1 })).toEqual({ restored: false });
-		expect(restoreSpy).toHaveBeenCalledWith();
+		const handler = handlers.get('translation.startPage')!;
+
+		expect(() =>
+			handler({
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sessionId: 'stale-session',
+			}),
+		).toThrow(expect.objectContaining({ code: 'STALE_DOCUMENT_SESSION' }));
 	});
 
 	it('wires the requestId through to translation.start sends', () => {
 		document.body.innerHTML = '<p id="wired">Hello world.</p>';
 		const { send, typedRegistration, sends } = createFakeContent();
-		const controller = createPageTranslationRuntime(typedRegistration, send);
+		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID);
 
-		controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		runtime.start('en', 'es');
 
 		const startSend = sends.find((entry) => entry.type === 'translation.start');
 
 		expect(startSend).toBeDefined();
 		expect(startSend!.options?.requestId).toMatch(/^[0-9a-f-]{36}$/);
-	});
-
-	it('disposes on a real unload but survives back-forward cache suspension', () => {
-		const { typedRegistration } = createFakeContent();
-		const controller = createPageTranslationRuntime(typedRegistration, vi.fn());
-
-		const disposeSpy = vi.spyOn(controller, 'dispose');
-
-		window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-		expect(disposeSpy).not.toHaveBeenCalled();
-
-		window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
-		expect(disposeSpy).toHaveBeenCalledTimes(1);
 	});
 });

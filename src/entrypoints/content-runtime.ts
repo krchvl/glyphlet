@@ -1,11 +1,21 @@
 import { createContentController } from '@/content/content-controller';
+import type { ContentController } from '@/content/content-controller';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import { createBannerIntegration } from '@/content/page-banner/banner-integration';
+import type { BannerIntegration, BannerStartMode } from '@/content/page-banner/banner-integration';
+import { createBannerPreferencesStore } from '@/content/page-banner/preferences-store';
+import { installPageLifecycle } from '@/content/page-banner/page-lifecycle';
 
-// The isolated-world runtime for page translation. Injected on demand by the
-// background through scripting.executeScript instead of a static manifest
-// registration (activeTab model: access follows explicit user actions).
+type GuardedWindow = Window & {
+	__glyphletRuntimeInstalled?: boolean;
+	__glyphletBannerMode?: string;
+};
+
+// The isolated-world runtime for page translation. The background injects it
+// on demand and on navigation after the user grants page access; static
+// manifest content scripts are deliberately not used.
 export default defineUnlistedScript(() => {
-	const guarded = window as Window & { __glyphletRuntimeInstalled?: boolean };
+	const guarded = window as GuardedWindow;
 
 	if (guarded.__glyphletRuntimeInstalled) {
 		return;
@@ -13,15 +23,90 @@ export default defineUnlistedScript(() => {
 
 	guarded.__glyphletRuntimeInstalled = true;
 
-	const content = createContentController({
-		registerHandlers: (registration) => {
-			// Sends happen after start(): the closure reads the controller
-			// once registration has completed.
-			createPageTranslationRuntime(registration, (type, payload, options) =>
-				content.send(type, payload, options),
-			);
-		},
+	const mode: BannerStartMode = guarded.__glyphletBannerMode === 'manual' ? 'manual' : 'automatic';
+
+	delete guarded.__glyphletBannerMode;
+
+	const sessionId = crypto.randomUUID();
+	let content: ContentController | null = null;
+	let integration: BannerIntegration | null = null;
+	let removePageLifecycle: (() => void) | null = null;
+	let destroyed = false;
+
+	const getIntegration = (): BannerIntegration | null => integration;
+
+	const destroyRuntime = () => {
+		if (destroyed) {
+			return;
+		}
+
+		destroyed = true;
+
+		removePageLifecycle?.();
+		removePageLifecycle = null;
+
+		integration?.dispose();
+		integration = null;
+		content?.destroy();
+		content = null;
+
+		delete guarded.__glyphletRuntimeInstalled;
+	};
+
+	const scheduleDestruction = () => {
+		window.setTimeout(destroyRuntime, 0);
+	};
+
+	try {
+		content = createContentController({
+			registerHandlers: (registration) => {
+				// Sends happen after start(): the closure reads the controller
+				// once registration has completed.
+				const send: ContentController['send'] = (type, payload, options) =>
+					content!.send(type, payload, options);
+				const runtime = createPageTranslationRuntime(registration, send, sessionId);
+
+				integration = createBannerIntegration({
+					send,
+					runtime,
+					preferences: createBannerPreferencesStore(),
+					sessionId,
+					mode,
+					onDisposed: scheduleDestruction,
+				});
+
+				registration.registerHandler('ui.banner.reveal', async () => ({
+					shown: (await integration?.reveal()) ?? false,
+				}));
+				registration.registerHandler(
+					'ui.banner.teardown',
+					async () =>
+						(await integration?.teardown()) ?? {
+							disposed: true,
+							restoration: 'restored' as const,
+						},
+				);
+			},
+		});
+		content.start();
+	} catch (error) {
+		destroyRuntime();
+		throw error;
+	}
+
+	removePageLifecycle = installPageLifecycle({
+		view: window,
+		sendHello: () =>
+			content?.send('translation.page.hello', { sessionId }).catch(() => undefined) ??
+			Promise.resolve(),
+		dispose: destroyRuntime,
 	});
 
-	content.start();
+	void content.send('translation.page.hello', { sessionId }).catch(() => undefined);
+
+	if (mode === 'automatic') {
+		void getIntegration()
+			?.initializeAutoShow()
+			.catch(() => undefined);
+	}
 });

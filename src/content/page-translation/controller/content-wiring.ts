@@ -1,4 +1,5 @@
 import type { ContentController } from '@/content/content-controller';
+import { createProtocolError } from '@/shared/messaging/protocol';
 import type { PageStateSnapshot } from '@/shared/messaging';
 import type { RestorationReport } from '../renderer/restoration';
 import { createSegmentRenderer } from '../renderer/renderer';
@@ -15,10 +16,23 @@ import type {
 type TranslationRegistration = Pick<ContentController, 'registerHandler'>;
 type TranslationSend = ContentController['send'];
 
+export type PageTranslationRuntime = {
+	start: (sourceLanguage: string, targetLanguage: string) => PageStateSnapshot;
+	stop: () => void;
+	restore: () => {
+		restored: boolean;
+		report: RestorationReport;
+		snapshot: PageStateSnapshot;
+	};
+	snapshot: () => PageStateSnapshot;
+	dispose: () => void;
+};
+
 export function createPageTranslationRuntime(
 	registration: TranslationRegistration,
 	send: TranslationSend,
-): PageTranslationController {
+	sessionId: string,
+): PageTranslationRuntime {
 	const view = window;
 	const renderer = createSegmentRenderer(
 		view as unknown as Parameters<typeof createSegmentRenderer>[0],
@@ -39,30 +53,62 @@ export function createPageTranslationRuntime(
 		},
 	});
 
+	const runtime: PageTranslationRuntime = {
+		start: (sourceLanguage, targetLanguage) =>
+			startPageTranslation(controller, sourceLanguage, targetLanguage),
+		stop: () => controller.stop(),
+		restore: () => {
+			const report = controller.restore();
+
+			return {
+				restored: mapRestoreResult(report),
+				report,
+				snapshot: serializeSnapshot(controller.snapshot()),
+			};
+		},
+		snapshot: () => serializeSnapshot(controller.snapshot()),
+		dispose: () => controller.dispose(),
+	};
+
 	registration.registerHandler('translation.resolveSource', () => ({
 		sourceLanguage: detectSourceLanguage(),
 	}));
-	registration.registerHandler('translation.startPage', (payload) => ({
-		state: startPageTranslation(controller, payload.sourceLanguage, payload.targetLanguage),
-	}));
-	registration.registerHandler('translation.stateQuery', () => ({
-		state: serializeSnapshot(controller.snapshot()),
-	}));
-	registration.registerHandler('translation.stopPage', () => {
-		controller.stop();
+	registration.registerHandler('translation.startPage', (payload) => {
+		assertDocumentSession(payload.sessionId, sessionId);
+
+		return { state: runtime.start(payload.sourceLanguage, payload.targetLanguage) };
+	});
+	registration.registerHandler('translation.stateQuery', (payload) => {
+		assertDocumentSession(payload.sessionId, sessionId);
+
+		return { state: runtime.snapshot() };
+	});
+	registration.registerHandler('translation.stopPage', (payload) => {
+		assertDocumentSession(payload.sessionId, sessionId);
+		runtime.stop();
 
 		return { stopped: true };
 	});
-	registration.registerHandler('translation.restore', () => ({
-		restored: mapRestoreResult(controller.restore()),
-	}));
-	window.addEventListener('pagehide', (event) => {
-		if (!event.persisted) {
-			controller.dispose();
-		}
+	registration.registerHandler('translation.restore', (payload) => {
+		assertDocumentSession(payload.sessionId, sessionId);
+
+		return { restored: runtime.restore().restored };
 	});
 
-	return controller;
+	return runtime;
+}
+
+function assertDocumentSession(
+	requestSessionId: string | undefined,
+	currentSessionId: string,
+): void {
+	if (requestSessionId !== undefined && requestSessionId !== currentSessionId) {
+		throw createProtocolError(
+			'STALE_DOCUMENT_SESSION',
+			'The request belongs to a different document session.',
+			{ retryable: false },
+		);
+	}
 }
 
 // Page-declared language metadata as the minimal source auto-detection: a full

@@ -18,7 +18,7 @@ import { createTransport } from '@/shared/transport';
 import type { TransportChannel, TransportChannelListener } from '@/shared/transport';
 import { createContentController } from '@/content/content-controller';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
-import type { PageTranslationController } from '@/content/page-translation/controller/page-translation-controller';
+import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { DEFAULT_URL_CHANGE_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
 
 const PAGE_BODY = `
@@ -47,7 +47,7 @@ type EngineHold = {
 };
 
 type Harness = {
-	runtime: PageTranslationController;
+	runtime: PageTranslationRuntime;
 	engineCalls: readonly RecordedEngineCall[];
 	hold: EngineHold;
 	internalClient: ReturnType<typeof createTransport>;
@@ -208,12 +208,14 @@ function createHarness(): Harness {
 
 	document.body.innerHTML = PAGE_BODY;
 
-	let runtime: PageTranslationController | null = null;
+	let runtime: PageTranslationRuntime | null = null;
 	const content = createContentController({
 		channel: contentChannel,
 		registerHandlers: (registration) => {
-			runtime = createPageTranslationRuntime(registration, (type, payload, options) =>
-				content.send(type, payload, options),
+			runtime = createPageTranslationRuntime(
+				registration,
+				(type, payload, options) => content.send(type, payload, options),
+				'session-1',
 			);
 		},
 	});
@@ -240,7 +242,7 @@ function createHarness(): Harness {
 	);
 
 	return {
-		runtime: runtime as unknown as PageTranslationController,
+		runtime: runtime as unknown as PageTranslationRuntime,
 		engineCalls,
 		hold,
 		internalClient,
@@ -280,7 +282,7 @@ describe('page translation end-to-end through the background', () => {
 	it('translates text and html segments with the per-format engine flag', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		expect(harness.engineCalls).toHaveLength(2);
@@ -300,7 +302,7 @@ describe('page translation end-to-end through the background', () => {
 	it('restores through translation.restore addressed by the forwarder', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		await expect(harness.internalClient.send('translation.restore', { tabId: 7 })).resolves.toEqual(
@@ -315,7 +317,7 @@ describe('page translation end-to-end through the background', () => {
 		const harness = createTrackedHarness();
 
 		harness.hold.enable();
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		expect(harness.engineCalls.length).toBeGreaterThan(0);
@@ -337,7 +339,7 @@ describe('page translation end-to-end through the background', () => {
 	it('re-scans the page after a SPA navigation signal', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		const callsBeforeSpa = harness.engineCalls.length;
