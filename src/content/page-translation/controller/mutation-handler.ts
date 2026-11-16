@@ -41,6 +41,10 @@ export type MutationHandler = {
 
 export const DEFAULT_URL_CHANGE_EVENT_NAME = 'glyphlet:url-change';
 
+// Dispatched by the content runtime when it is fully destroyed, so the
+// MAIN-world history hook can restore the wrapped history methods.
+export const DEFAULT_HOOK_TEARDOWN_EVENT_NAME = 'glyphlet:history-hook-teardown';
+
 // The DOM lib types these NodeList members loosely; cast once here.
 function nodesOf(list: NodeList): readonly Node[] {
 	return Array.from(list) as readonly Node[];

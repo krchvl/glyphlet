@@ -1,5 +1,6 @@
 import { createContentController } from '@/content/content-controller';
 import type { ContentController } from '@/content/content-controller';
+import { DEFAULT_HOOK_TEARDOWN_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { createBannerIntegration } from '@/content/page-banner/banner-integration';
 import type { BannerIntegration, BannerStartMode } from '@/content/page-banner/banner-integration';
@@ -49,6 +50,10 @@ export default defineUnlistedScript(() => {
 		integration = null;
 		content?.destroy();
 		content = null;
+
+		// The runtime is fully destroyed: the MAIN-world history hook no longer
+		// serves a listener and restores the wrapped history methods.
+		document.dispatchEvent(new CustomEvent(DEFAULT_HOOK_TEARDOWN_EVENT_NAME));
 
 		delete guarded.__glyphletRuntimeInstalled;
 	};
