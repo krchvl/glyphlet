@@ -34,6 +34,9 @@ import type {
 	RequestType,
 	TranslationCancelPayload,
 	TranslationPageCancelPayload,
+	TranslationPageDownloadPayload,
+	TranslationPageDownloadStatusPayload,
+	TranslationPageHelloPayload,
 	TranslationPagePreparePayload,
 	TranslationPageRestorePayload,
 	TranslationPageStartPayload,
@@ -45,7 +48,10 @@ import type {
 	TranslationStateQueryPayload,
 	TranslationStopPagePayload,
 	TranslationTextStartPayload,
+	UiBannerRevealPayload,
 	UiBannerShowPayload,
+	UiBannerSyncPayload,
+	UiBannerTeardownPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -214,6 +220,16 @@ function validateTranslationRestorePayload(value: unknown): Result<TranslationRe
 		payload.frameId = tabFrame.data.frameId;
 	}
 
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -227,6 +243,18 @@ function validateExpectedTabId(value: Record<string, unknown>): Result<{ expecte
 	}
 
 	return createSuccessResult({});
+}
+
+function validateOptionalSessionId(value: Record<string, unknown>): Result<{ sessionId?: string }> {
+	if (value.sessionId === undefined) {
+		return createSuccessResult({});
+	}
+
+	if (!isNonEmptyString(value.sessionId)) {
+		return invalidPayload('sessionId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ sessionId: value.sessionId });
 }
 
 function validateTranslationResolveSourcePayload(
@@ -282,6 +310,16 @@ function validateTranslationStartPagePayload(value: unknown): Result<Translation
 		payload.frameId = tabFrame.data.frameId;
 	}
 
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -306,6 +344,16 @@ function validateTranslationStateQueryPayload(
 		payload.frameId = tabFrame.data.frameId;
 	}
 
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -326,6 +374,16 @@ function validateTranslationStopPagePayload(value: unknown): Result<TranslationS
 
 	if (tabFrame.data.frameId !== undefined) {
 		payload.frameId = tabFrame.data.frameId;
+	}
+
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
 	}
 
 	return createSuccessResult(payload);
@@ -357,6 +415,16 @@ function validateTranslationPageStartPayload(value: unknown): Result<Translation
 
 	if (value.expectedTabId !== undefined) {
 		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
 	}
 
 	return createSuccessResult(payload);
@@ -392,6 +460,16 @@ function validateTranslationPagePreparePayload(
 		payload.expectedTabId = expected.data.expectedTabId;
 	}
 
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -400,11 +478,19 @@ function validateTranslationPageStatePayload(value: unknown): Result<Translation
 		return invalidPayload('Payload must be an object.');
 	}
 
-	if (Object.keys(value).length > 0) {
-		return invalidPayload('Payload must be empty.');
+	const keys = Object.keys(value);
+
+	if (keys.some((key) => key !== 'sessionId')) {
+		return invalidPayload('Payload may only contain sessionId.');
 	}
 
-	return createSuccessResult({});
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	return createSuccessResult(session.data);
 }
 
 function validateUiBannerShowPayload(value: unknown): Result<UiBannerShowPayload> {
@@ -438,6 +524,16 @@ function validateTranslationPageCancelPayload(
 		payload.expectedTabId = expected.data.expectedTabId;
 	}
 
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -458,6 +554,133 @@ function validateTranslationPageRestorePayload(
 
 	if (value.expectedTabId !== undefined) {
 		payload.expectedTabId = expected.data.expectedTabId;
+	}
+
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageDownloadPayload(
+	value: unknown,
+): Result<TranslationPageDownloadPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	const payload: TranslationPageDownloadPayload = {
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	};
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageDownloadStatusPayload(
+	value: unknown,
+): Result<TranslationPageDownloadStatusPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyStringArray(value.operationIds)) {
+		return invalidPayload('operationIds must be an array of non-empty strings.');
+	}
+
+	const session = validateOptionalSessionId(value);
+
+	if (!session.success) {
+		return session;
+	}
+
+	const payload: TranslationPageDownloadStatusPayload = {
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		operationIds: [...value.operationIds],
+	};
+
+	if (session.data.sessionId !== undefined) {
+		payload.sessionId = session.data.sessionId;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageHelloPayload(value: unknown): Result<TranslationPageHelloPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sessionId)) {
+		return invalidPayload('sessionId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ sessionId: value.sessionId });
+}
+
+function validateUiBannerSyncPayload(value: unknown): Result<UiBannerSyncPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+function validateUiBannerTabPayload(
+	value: unknown,
+): Result<UiBannerRevealPayload | UiBannerTeardownPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const tabFrame = validateTabFrameFields(value);
+
+	if (!tabFrame.success) {
+		return tabFrame;
+	}
+
+	const payload: UiBannerRevealPayload = { tabId: tabFrame.data.tabId };
+
+	if (tabFrame.data.frameId !== undefined) {
+		payload.frameId = tabFrame.data.frameId;
 	}
 
 	return createSuccessResult(payload);
@@ -904,6 +1127,48 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
+		case 'translation.page.download': {
+			const payload = validateTranslationPageDownloadPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.download',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.downloadStatus': {
+			const payload = validateTranslationPageDownloadStatusPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.downloadStatus',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.hello': {
+			const payload = validateTranslationPageHelloPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.hello',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
 		case 'ui.banner.show': {
 			const payload = validateUiBannerShowPayload(value.payload);
 
@@ -913,6 +1178,48 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'ui.banner.show',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.banner.sync': {
+			const payload = validateUiBannerSyncPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.banner.sync',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.banner.reveal': {
+			const payload = validateUiBannerTabPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.banner.reveal',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.banner.teardown': {
+			const payload = validateUiBannerTabPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.banner.teardown',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
