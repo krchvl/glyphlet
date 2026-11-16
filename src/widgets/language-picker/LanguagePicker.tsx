@@ -24,7 +24,7 @@ export interface LanguagePickerProps {
 	pairStatuses?: Record<string, CatalogPairStatus>;
 }
 
-type PickerSide = 'source' | 'target';
+export type PickerSide = 'source' | 'target';
 
 export function LanguagePicker({
 	open,

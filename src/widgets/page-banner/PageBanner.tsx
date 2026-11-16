@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import type { LanguageOption } from '@/shared/languages';
 import { BrandMark, Button, cx } from '@/shared/ui';
 
-import { LanguagePickerOverlay } from './LanguagePickerOverlay';
+import { LanguagePickerOverlay } from '@/widgets/language-picker';
 import { ShadowMenuPortal } from './ShadowMenuPortal';
 
 import './page-banner.css';

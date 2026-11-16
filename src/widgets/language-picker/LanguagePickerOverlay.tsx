@@ -3,8 +3,11 @@ import { useEffect, useId, useRef } from 'react';
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
+import type { CatalogPairStatus } from '@/shared/messaging';
 import type { LanguageOption } from '@/shared/languages';
-import { LanguagePicker } from '@/widgets/language-picker';
+
+import { LanguagePicker } from './LanguagePicker';
+import type { PickerSide } from './LanguagePicker';
 
 export interface LanguagePickerOverlayProps {
 	open: boolean;
@@ -15,6 +18,9 @@ export interface LanguagePickerOverlayProps {
 	ariaLabel: string;
 	overlayTarget: HTMLElement | null;
 	restoreFocusRef: RefObject<HTMLElement | null>;
+	side?: PickerSide;
+	oppositeValue?: string;
+	pairStatuses?: Record<string, CatalogPairStatus>;
 }
 
 export function LanguagePickerOverlay({
@@ -26,6 +32,9 @@ export function LanguagePickerOverlay({
 	ariaLabel,
 	overlayTarget,
 	restoreFocusRef,
+	side,
+	oppositeValue,
+	pairStatuses,
 }: LanguagePickerOverlayProps) {
 	const titleId = useId();
 	const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -86,10 +95,10 @@ export function LanguagePickerOverlay({
 	const container = overlayTarget ?? document.body;
 
 	return createPortal(
-		<Transition show={open} as="div" className="gl-page-banner__overlay-root">
+		<Transition show={open} as="div" className="gl-language-picker-overlay">
 			<TransitionChild
 				as="div"
-				className="gl-page-banner__picker-backdrop"
+				className="gl-language-picker-overlay__backdrop"
 				onClick={(event) => {
 					if (event.target === event.currentTarget) {
 						onClose();
@@ -99,12 +108,12 @@ export function LanguagePickerOverlay({
 
 			<TransitionChild
 				as="div"
-				className="gl-page-banner__picker-panel"
+				className="gl-language-picker-overlay__panel"
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby={titleId}
 			>
-				<h2 id={titleId} className="gl-page-banner__visually-hidden">
+				<h2 id={titleId} className="gl-language-picker-overlay__title">
 					Choose a language
 				</h2>
 
@@ -116,6 +125,9 @@ export function LanguagePickerOverlay({
 						onPick={onPick}
 						onClose={onClose}
 						ariaLabel={ariaLabel}
+						side={side}
+						oppositeValue={oppositeValue}
+						pairStatuses={pairStatuses}
 					/>
 				</FocusTrap>
 			</TransitionChild>
