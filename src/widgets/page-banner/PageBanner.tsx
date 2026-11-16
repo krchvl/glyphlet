@@ -2,15 +2,30 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import type { SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { LanguageOption } from '@/shared/languages';
+import type { CatalogPairStatus } from '@/shared/messaging';
 import { BrandMark, Button, cx } from '@/shared/ui';
-
 import { LanguagePickerOverlay } from '@/widgets/language-picker';
+import type { PickerSide } from '@/widgets/language-picker';
+
 import { ShadowMenuPortal } from './ShadowMenuPortal';
 
 import './page-banner.css';
 
-export type SiteBannerSnoozeDuration = '1h' | '1d' | '7d' | '30d' | 'forever';
+export type { SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
+
+export type PageBannerPhase =
+	| 'ready'
+	| 'preparing'
+	| 'downloading'
+	| 'translating'
+	| 'restoring'
+	| 'translated'
+	| 'partial'
+	| 'error';
+
+export type PageBannerStatusTone = 'normal' | 'warning' | 'error';
 
 const MAX_QUICK_LANGUAGES = 5;
 
@@ -27,6 +42,15 @@ export interface PageBannerProps {
 	onClose: () => void;
 	onNeverTranslateLanguage: () => void;
 	onDontShowForSite: (duration: SiteBannerSnoozeDuration) => void;
+	onCancel?: () => void;
+	onRestore?: () => void;
+	onRetry?: () => void;
+	phase?: PageBannerPhase;
+	statusMessage?: string | null;
+	statusTone?: PageBannerStatusTone;
+	pairSupported?: boolean;
+	pairStatuses?: Record<string, CatalogPairStatus>;
+	onLanguagePickerOpen?: () => void;
 	translateLabel?: string;
 	closeLabel?: string;
 	regionLabel?: string;
@@ -47,6 +71,15 @@ export function PageBanner({
 	onClose,
 	onNeverTranslateLanguage,
 	onDontShowForSite,
+	onCancel,
+	onRestore,
+	onRetry,
+	phase = 'ready',
+	statusMessage = null,
+	statusTone = 'normal',
+	pairSupported = true,
+	pairStatuses,
+	onLanguagePickerOpen,
 	translateLabel = 'Translate page',
 	closeLabel = 'Close',
 	regionLabel = 'Page translation suggestion',
@@ -55,11 +88,26 @@ export function PageBanner({
 }: PageBannerProps) {
 	const closeMenuTriggerRef = useRef<HTMLButtonElement>(null);
 	const detectedLanguageLabel = languageLabel(detectedLanguageOptions, detectedLanguage);
+	const busy =
+		phase === 'preparing' ||
+		phase === 'downloading' ||
+		phase === 'translating' ||
+		phase === 'restoring';
+	const selectorsDisabled = busy || phase === 'translated' || phase === 'partial';
+	const statusText = describePhase(phase, statusMessage);
+	const primary = primaryAction({
+		phase,
+		translateLabel,
+		pairSupported,
+		onTranslate,
+		onRetry,
+		onRestore,
+	});
 
 	return (
 		<section className={cx('gl-page-banner', className)} aria-label={regionLabel}>
 			<div className="gl-page-banner__brand">
-				<BrandMark size={40} />
+				<BrandMark size={40} animated={busy} />
 			</div>
 
 			<div className="gl-page-banner__body">
@@ -73,6 +121,11 @@ export function PageBanner({
 							onChange={onDetectedLanguageChange}
 							ariaLabel="Page language"
 							overlayTarget={overlayTarget}
+							disabled={selectorsDisabled}
+							side="source"
+							oppositeValue={userLanguage}
+							pairStatuses={pairStatuses}
+							onOpenPicker={onLanguagePickerOpen}
 						/>
 						.
 					</p>
@@ -86,9 +139,24 @@ export function PageBanner({
 							onChange={onUserLanguageChange}
 							ariaLabel="Translation language"
 							overlayTarget={overlayTarget}
+							disabled={selectorsDisabled}
+							side="target"
+							oppositeValue={detectedLanguage}
+							pairStatuses={pairStatuses}
+							onOpenPicker={onLanguagePickerOpen}
 						/>
 						?
 					</p>
+
+					{statusText !== null && (
+						<p
+							className={cx('gl-page-banner__status', `gl-page-banner__status--${statusTone}`)}
+							role="status"
+							aria-live="polite"
+						>
+							{statusText}
+						</p>
+					)}
 				</div>
 
 				<div className="gl-page-banner__actions">
@@ -96,10 +164,23 @@ export function PageBanner({
 						type="button"
 						variant="primary"
 						className="gl-page-banner__action"
-						onClick={onTranslate}
+						onClick={primary.onClick}
+						loading={primary.loading}
+						disabled={primary.disabled}
 					>
-						{translateLabel}
+						{primary.label}
 					</Button>
+
+					{onCancel !== undefined && (phase === 'preparing' || phase === 'translating') && (
+						<Button
+							type="button"
+							variant="secondary"
+							className="gl-page-banner__cancel-action"
+							onClick={onCancel}
+						>
+							Cancel
+						</Button>
+					)}
 
 					<div className="gl-page-banner__close-control">
 						<Button
@@ -211,6 +292,11 @@ interface LanguageSelectProps {
 	onChange: (value: string) => void;
 	ariaLabel: string;
 	overlayTarget: HTMLElement | null;
+	disabled: boolean;
+	side: PickerSide;
+	oppositeValue: string;
+	pairStatuses?: Record<string, CatalogPairStatus>;
+	onOpenPicker?: () => void;
 }
 
 function LanguageSelect({
@@ -220,6 +306,11 @@ function LanguageSelect({
 	onChange,
 	ariaLabel,
 	overlayTarget,
+	disabled,
+	side,
+	oppositeValue,
+	pairStatuses,
+	onOpenPicker,
 }: LanguageSelectProps) {
 	const [searchOpen, setSearchOpen] = useState(false);
 	const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -234,11 +325,13 @@ function LanguageSelect({
 						<MenuButton
 							ref={menuTriggerRef}
 							type="button"
+							disabled={disabled}
 							className={({ open: buttonOpen, focus }) =>
 								cx(
 									'gl-page-banner__language-trigger',
 									buttonOpen && 'gl-page-banner__language-trigger--open',
 									focus && 'gl-page-banner__language-trigger--focus',
+									disabled && 'gl-page-banner__language-trigger--disabled',
 								)
 							}
 							aria-label={`${ariaLabel}: ${selectedLabel}`}
@@ -286,7 +379,10 @@ function LanguageSelect({
 									as="button"
 									type="button"
 									className="gl-page-banner__menu-item gl-page-banner__menu-item--more"
-									onClick={() => setSearchOpen(true)}
+									onClick={() => {
+										onOpenPicker?.();
+										setSearchOpen(true);
+									}}
 								>
 									<span className="gl-page-banner__menu-item-label">More languages…</span>
 
@@ -310,9 +406,100 @@ function LanguageSelect({
 				ariaLabel={`Choose ${ariaLabel.toLowerCase()}`}
 				overlayTarget={overlayTarget}
 				restoreFocusRef={menuTriggerRef}
+				side={side}
+				oppositeValue={oppositeValue}
+				pairStatuses={pairStatuses}
 			/>
 		</>
 	);
+}
+
+function describePhase(
+	phase: Exclude<PageBannerPhase, 'ready'> | PageBannerPhase,
+	statusMessage: string | null,
+): string | null {
+	if (statusMessage !== null) {
+		return statusMessage;
+	}
+
+	switch (phase) {
+		case 'preparing':
+		case 'translating':
+			return 'Translating…';
+		case 'downloading':
+			return 'Downloading the translation model…';
+		case 'restoring':
+			return 'Restoring the original page…';
+		case 'translated':
+			return 'Page translated.';
+		case 'partial':
+			return 'Some parts of the page could not be translated.';
+		case 'error':
+			return 'Translation failed. Try again.';
+		default:
+			return null;
+	}
+}
+
+function primaryAction(input: {
+	phase: PageBannerPhase;
+	translateLabel: string;
+	pairSupported: boolean;
+	onTranslate: () => void;
+	onRetry?: () => void;
+	onRestore?: () => void;
+}): {
+	label: string;
+	onClick: (() => void) | undefined;
+	loading: boolean;
+	disabled: boolean;
+} {
+	switch (input.phase) {
+		case 'preparing':
+		case 'translating':
+			return {
+				label: 'Translating…',
+				onClick: undefined,
+				loading: true,
+				disabled: true,
+			};
+		case 'downloading':
+			return {
+				label: 'Downloading…',
+				onClick: undefined,
+				loading: true,
+				disabled: true,
+			};
+		case 'restoring':
+			return {
+				label: 'Restoring…',
+				onClick: undefined,
+				loading: true,
+				disabled: true,
+			};
+		case 'translated':
+		case 'partial':
+			return {
+				label: 'Restore original',
+				onClick: input.onRestore,
+				loading: false,
+				disabled: input.onRestore === undefined,
+			};
+		case 'error':
+			return {
+				label: 'Try again',
+				onClick: input.onRetry ?? input.onTranslate,
+				loading: false,
+				disabled: !input.pairSupported,
+			};
+		default:
+			return {
+				label: input.translateLabel,
+				onClick: input.onTranslate,
+				loading: false,
+				disabled: !input.pairSupported,
+			};
+	}
 }
 
 function languageLabel(options: readonly LanguageOption[], value: string): string {

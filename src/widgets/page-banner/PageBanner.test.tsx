@@ -129,6 +129,32 @@ describe('PageBanner', () => {
 		expect(props.onDetectedLanguageChange).toHaveBeenCalledWith('de');
 	});
 
+	it('requests pair statuses when the full picker opens and shows the pair card', async () => {
+		const user = userEvent.setup();
+		const onLanguagePickerOpen = vi.fn();
+		const props = createProps({
+			onLanguagePickerOpen,
+			pairStatuses: {
+				'en>ru': {
+					sourceLanguage: 'en',
+					targetLanguage: 'ru',
+					ready: false,
+					status: 'not_installed',
+					downloadBytes: 1024,
+				},
+			},
+		});
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Page language: English' }));
+		await user.click(screen.getByRole('menuitem', { name: 'More languages…' }));
+
+		expect(onLanguagePickerOpen).toHaveBeenCalledTimes(1);
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Needs download');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('1 KB to download');
+	});
+
 	it('forwards translate and close actions', async () => {
 		const user = userEvent.setup();
 		const props = createProps();
@@ -255,5 +281,73 @@ describe('PageBanner', () => {
 		}
 
 		expect(screen.queryByRole('img')).not.toBeInTheDocument();
+	});
+
+	it('shows a busy translation state with a cancel action', async () => {
+		const user = userEvent.setup();
+		const props = createProps({ phase: 'translating', onCancel: vi.fn() });
+
+		render(<PageBanner {...props} />);
+
+		expect(screen.getByRole('button', { name: 'Translating…' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: 'Page language: English' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: 'Translation language: Russian' })).toBeDisabled();
+
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+		expect(props.onCancel).toHaveBeenCalledTimes(1);
+	});
+
+	it('shows the downloading state without a cancel action', () => {
+		render(<PageBanner {...createProps({ phase: 'downloading', onCancel: vi.fn() })} />);
+
+		expect(screen.getByRole('button', { name: 'Downloading…' })).toBeDisabled();
+		expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+		expect(screen.getByText('Downloading the translation model…')).toBeInTheDocument();
+	});
+
+	it('restores the original page from the translated state', async () => {
+		const user = userEvent.setup();
+		const props = createProps({ phase: 'translated', onRestore: vi.fn() });
+
+		render(<PageBanner {...props} />);
+
+		await user.click(screen.getByRole('button', { name: 'Restore original' }));
+
+		expect(props.onRestore).toHaveBeenCalledTimes(1);
+		expect(screen.getByText('Page translated.')).toBeInTheDocument();
+	});
+
+	it('retries after a failure', async () => {
+		const user = userEvent.setup();
+		const props = createProps({
+			phase: 'error',
+			statusMessage: 'This page can’t be translated.',
+			statusTone: 'error',
+			onRetry: vi.fn(),
+		});
+
+		render(<PageBanner {...props} />);
+
+		expect(screen.getByRole('status')).toHaveTextContent('This page can’t be translated.');
+
+		await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+		expect(props.onRetry).toHaveBeenCalledTimes(1);
+	});
+
+	it('disables translation when the pair is unavailable', () => {
+		render(
+			<PageBanner
+				{...createProps({
+					pairSupported: false,
+					statusMessage: 'This language pair is not available.',
+					statusTone: 'warning',
+				})}
+			/>,
+		);
+
+		expect(screen.getByRole('button', { name: 'Translate page' })).toBeDisabled();
+		expect(screen.getByRole('status')).toHaveTextContent('This language pair is not available.');
 	});
 });
