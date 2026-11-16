@@ -7,7 +7,7 @@ import ReactDOM from 'react-dom/client';
 import '@/shared/styles/tokens.css';
 import '@/shared/styles/base.css';
 import { PageBanner } from '@/widgets/page-banner';
-import type { SiteBannerSnoozeDuration } from '@/widgets/page-banner';
+import type { PageBannerPhase, SiteBannerSnoozeDuration } from '@/widgets/page-banner';
 
 import './preview.css';
 
@@ -42,12 +42,14 @@ export function Preview() {
 	const [visible, setVisible] = useState(true);
 	const [detectedLanguage, setDetectedLanguage] = useState('en');
 	const [userLanguage, setUserLanguage] = useState('ru');
+	const [phase, setPhase] = useState<PageBannerPhase>('ready');
 	const [status, setStatus] = useState('');
 
 	function resetPreview() {
 		setVisible(true);
 		setDetectedLanguage('en');
 		setUserLanguage('ru');
+		setPhase('ready');
 		setStatus('');
 	}
 
@@ -57,6 +59,21 @@ export function Preview() {
 		setUserLanguage('zh-Hant-HK');
 		setStatus('');
 	}
+
+	const PHASES: PageBannerPhase[] = ['ready', 'translating', 'downloading', 'translated', 'error'];
+
+	const phaseButtons = PHASES.map((value) => (
+		<button
+			key={value}
+			type="button"
+			onClick={() => {
+				setVisible(true);
+				setPhase(value);
+			}}
+		>
+			{value}
+		</button>
+	));
 
 	return (
 		<div className="preview-page">
@@ -83,6 +100,8 @@ export function Preview() {
 					<button type="button" onClick={() => setVisible(false)}>
 						Hide banner
 					</button>
+
+					{phaseButtons}
 				</div>
 
 				<p className="preview-kicker">Product notes</p>
@@ -153,6 +172,21 @@ export function Preview() {
 						)
 					}
 					onClose={() => setVisible(false)}
+					onCancel={() => {
+						setPhase('ready');
+						setStatus('Translation cancelled.');
+					}}
+					onRestore={() => {
+						setPhase('ready');
+						setStatus('Original page restored.');
+					}}
+					onRetry={() => {
+						setPhase('ready');
+						setStatus('Retrying translation.');
+					}}
+					phase={phase}
+					statusMessage={phase === 'error' ? 'This page can’t be translated.' : null}
+					statusTone={phase === 'error' ? 'error' : 'normal'}
 					onNeverTranslateLanguage={() => {
 						setStatus(`Never translate ${languageLabel(PAGE_LANGUAGES, detectedLanguage)}.`);
 						setVisible(false);
