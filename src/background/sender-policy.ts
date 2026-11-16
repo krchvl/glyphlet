@@ -3,6 +3,13 @@ import type { SenderPolicy, SenderPolicyMap } from '@/shared/transport';
 
 export const allowAnySender: SenderPolicy = () => true;
 
+// The page-translation surface is callable by the extension's own internal
+// pages and by its content runtime. The handler decides which tab each sender
+// may act on: internal pages act on the active tab, content scripts on their
+// own tab.
+const isPageTranslationSender: SenderPolicy = (sender) =>
+	isInternalExtensionSender(sender) || isContentScriptSender(sender);
+
 export function createBackgroundSenderPolicy(): SenderPolicyMap {
 	return {
 		'engine.initialize': isInternalExtensionSender,
@@ -24,14 +31,18 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 
 		'translation.restore': isInternalExtensionSender,
 
-		'catalog.languages': isInternalExtensionSender,
-		'catalog.pairStatuses': isInternalExtensionSender,
-		'translation.page.start': isInternalExtensionSender,
-		'translation.page.prepare': isInternalExtensionSender,
-		'translation.page.state': isInternalExtensionSender,
-		'translation.page.cancel': isInternalExtensionSender,
-		'translation.page.restore': isInternalExtensionSender,
+		'catalog.languages': isPageTranslationSender,
+		'catalog.pairStatuses': isPageTranslationSender,
+		'translation.page.start': isPageTranslationSender,
+		'translation.page.prepare': isPageTranslationSender,
+		'translation.page.state': isPageTranslationSender,
+		'translation.page.cancel': isPageTranslationSender,
+		'translation.page.restore': isPageTranslationSender,
+		'translation.page.download': isPageTranslationSender,
+		'translation.page.downloadStatus': isPageTranslationSender,
+		'translation.page.hello': isContentScriptSender,
 
 		'ui.banner.show': isInternalExtensionSender,
+		'ui.banner.sync': isInternalExtensionSender,
 	};
 }

@@ -3,9 +3,19 @@ import type { ModelCatalogApi } from '@/models/catalog';
 import type { ModelManager } from '@/background/models/model-manager';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
-import type { TabsMessageSender } from '@/shared/transport';
-import type { PageModelStatus, PageStateSnapshot } from '@/shared/messaging';
+import type { RequestContext, TabsMessageSender } from '@/shared/transport';
+import type {
+	PageModelStatus,
+	PageStateSnapshot,
+	TranslationPageDownloadResult,
+	TranslationPageDownloadStatusResult,
+	TranslationPageHelloResult,
+	TranslationStartPagePayload,
+} from '@/shared/messaging';
 import type { ContentScriptInjector } from '@/background/inject-content-scripts';
+import { isContentScriptSender } from '@/shared/transport';
+
+import type { DocumentSessionRegistry } from '../ui/document-session-registry';
 
 export type PageTranslationHandlerOptions = {
 	catalog: ModelCatalogApi;
@@ -13,24 +23,42 @@ export type PageTranslationHandlerOptions = {
 	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
 	injectContentScripts: ContentScriptInjector;
 	sendMessage?: TabsMessageSender;
+	sessions: DocumentSessionRegistry;
 };
 
 type PageStartPayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
 	expectedTabId?: number;
+	sessionId?: string;
 };
 
 type PagePreparePayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
 	expectedTabId?: number;
+	sessionId?: string;
 };
 
-type PageExpectedPayload = { expectedTabId?: number };
+type PageExpectedPayload = { expectedTabId?: number; sessionId?: string };
+
+type PageDownloadPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	sessionId?: string;
+};
+
+type PageDownloadStatusPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	operationIds: string[];
+	sessionId?: string;
+};
+
+type PageHelloPayload = { sessionId: string };
 
 type PageContext =
-	| { kind: 'ok'; tabId: number }
+	| { kind: 'ok'; tabId: number; sessionId?: string }
 	| { kind: 'no-tab'; tabId: null }
 	| { kind: 'tab-changed'; tabId: number };
 
@@ -40,33 +68,93 @@ export function createPageTranslationHandlerRegistration(
 	options: PageTranslationHandlerOptions,
 ): (router: MessageRouter) => void {
 	return (router: MessageRouter): void => {
-		router.registerHandler('translation.page.start', (payload) => runPageStart(options, payload));
-		router.registerHandler('translation.page.prepare', (payload) =>
-			runPagePrepare(options, payload),
+		router.registerHandler('translation.page.start', (payload, context) =>
+			runPageStart(options, payload, context),
 		);
-		router.registerHandler('translation.page.state', () => runPageState(options));
-		router.registerHandler('translation.page.cancel', (payload) => runPageCancel(options, payload));
-		router.registerHandler('translation.page.restore', (payload) =>
-			runPageRestore(options, payload),
+		router.registerHandler('translation.page.prepare', (payload, context) =>
+			runPagePrepare(options, payload, context),
+		);
+		router.registerHandler('translation.page.state', (payload, context) =>
+			runPageState(options, payload, context),
+		);
+		router.registerHandler('translation.page.cancel', (payload, context) =>
+			runPageCancel(options, payload, context),
+		);
+		router.registerHandler('translation.page.restore', (payload, context) =>
+			runPageRestore(options, payload, context),
+		);
+		router.registerHandler('translation.page.download', (payload, context) =>
+			runPageDownload(options, payload, context),
+		);
+		router.registerHandler('translation.page.downloadStatus', (payload, context) =>
+			runPageDownloadStatus(options, payload, context),
+		);
+		router.registerHandler('translation.page.hello', (payload, context) =>
+			runPageHello(options, payload, context),
 		);
 	};
 }
 
 async function resolvePageContext(
 	options: PageTranslationHandlerOptions,
-	expectedTabId?: number,
+	payload: { expectedTabId?: number; sessionId?: string },
+	context: RequestContext,
 ): Promise<PageContext> {
+	if (isContentScriptSender(context.sender)) {
+		const tabId = context.sender?.tabId;
+
+		if (tabId === undefined) {
+			throw invalidPayload('The content sender does not carry a tab id.');
+		}
+
+		if (context.sender?.frameId !== undefined && context.sender.frameId !== TOP_FRAME_ID) {
+			throw invalidPayload('Page translation must be requested from the top frame.');
+		}
+
+		const sessionId = await requireDocumentSession(
+			options,
+			tabId,
+			payload.sessionId,
+			context.sender?.documentId,
+		);
+
+		return { kind: 'ok', tabId, sessionId };
+	}
+
 	const resolved = await options.resolveActiveTab();
 
 	if (resolved.tabId === null) {
 		return { kind: 'no-tab', tabId: null };
 	}
 
-	if (expectedTabId !== undefined && resolved.tabId !== expectedTabId) {
+	if (payload.expectedTabId !== undefined && resolved.tabId !== payload.expectedTabId) {
 		return { kind: 'tab-changed', tabId: resolved.tabId };
 	}
 
 	return { kind: 'ok', tabId: resolved.tabId };
+}
+
+async function requireDocumentSession(
+	options: PageTranslationHandlerOptions,
+	tabId: number,
+	sessionId: string | undefined,
+	documentId: string | undefined,
+): Promise<string> {
+	if (sessionId === undefined) {
+		throw staleDocumentSession('The request does not carry a document session.');
+	}
+
+	const status = await options.sessions.check(tabId, { sessionId, documentId });
+
+	if (status === 'stale') {
+		throw staleDocumentSession('The document session is no longer current.');
+	}
+
+	if (status === 'unknown') {
+		await options.sessions.register(tabId, { sessionId, documentId });
+	}
+
+	return sessionId;
 }
 
 async function injectAndSend<TResult>(
@@ -93,6 +181,14 @@ async function injectAndSend<TResult>(
 		.finally(() => transport.destroy())) as TResult;
 }
 
+function invalidPayload(message: string): ReturnType<typeof createProtocolError> {
+	return createProtocolError('INVALID_PAYLOAD', message, { retryable: false });
+}
+
+function staleDocumentSession(message: string): ReturnType<typeof createProtocolError> {
+	return createProtocolError('STALE_DOCUMENT_SESSION', message, { retryable: false });
+}
+
 function unsupportedLanguagePair(
 	sourceLanguage: string,
 	targetLanguage: string,
@@ -107,8 +203,39 @@ function unsupportedLanguagePair(
 	);
 }
 
+function resolveDirectModels(
+	catalog: ModelCatalogApi,
+	sourceLanguage: string,
+	targetLanguage: string,
+): string[] {
+	const resolution = catalog.resolveRouteCandidates(sourceLanguage, targetLanguage);
+
+	if (resolution.status === 'unsupported') {
+		throw unsupportedLanguagePair(sourceLanguage, targetLanguage);
+	}
+
+	if (resolution.status === 'identity') {
+		return [];
+	}
+
+	const direct = resolution.candidates.filter((candidate) => candidate.kind === 'direct');
+
+	if (direct.length === 0) {
+		throw createProtocolError(
+			'UNSUPPORTED_ROUTE',
+			`The pair ${sourceLanguage} → ${targetLanguage} is only routable via pivoting, which is not supported yet.`,
+			{
+				details: { reason: 'pivot', sourceLanguage, targetLanguage },
+				retryable: false,
+			},
+		);
+	}
+
+	return direct[0]!.route.modelIds;
+}
+
 // Resolves 'auto' through the page itself; an explicitly chosen code passes
-// through unchanged (invalid codes fail payload validation in the popup).
+// through unchanged (invalid codes fail payload validation in the caller).
 async function resolvePageSource(
 	options: PageTranslationHandlerOptions,
 	tabId: number,
@@ -137,37 +264,14 @@ async function resolvePageSource(
 }
 
 // Mirrors the TranslationService execution constraints: unsupported pairs and
-// pivot-only routes are rejected, and missing models are reported so the popup
-// can drive the download without starting the translation.
+// pivot-only routes are rejected, and missing models are reported so the UI can
+// drive the download without starting the translation.
 async function preflightModels(
 	options: PageTranslationHandlerOptions,
 	sourceLanguage: string,
 	targetLanguage: string,
 ): Promise<PageModelStatus[]> {
-	const resolution = options.catalog.resolveRouteCandidates(sourceLanguage, targetLanguage);
-
-	if (resolution.status === 'unsupported') {
-		throw unsupportedLanguagePair(sourceLanguage, targetLanguage);
-	}
-
-	if (resolution.status === 'identity') {
-		return [];
-	}
-
-	const direct = resolution.candidates.filter((candidate) => candidate.kind === 'direct');
-
-	if (direct.length === 0) {
-		throw createProtocolError(
-			'UNSUPPORTED_ROUTE',
-			`The pair ${sourceLanguage} → ${targetLanguage} is only routable via pivoting, which is not supported yet.`,
-			{
-				details: { reason: 'pivot', sourceLanguage, targetLanguage },
-				retryable: false,
-			},
-		);
-	}
-
-	const modelIds = direct[0]!.route.modelIds;
+	const modelIds = resolveDirectModels(options.catalog, sourceLanguage, targetLanguage);
 	const checks = await Promise.all(
 		modelIds.map((modelId) => options.modelManager.checkModel(modelId)),
 	);
@@ -188,6 +292,7 @@ async function preflightModels(
 async function runPageStart(
 	options: PageTranslationHandlerOptions,
 	payload: PageStartPayload,
+	requestContext: RequestContext,
 ): Promise<{
 	started: boolean;
 	state?: PageStateSnapshot;
@@ -195,7 +300,7 @@ async function runPageStart(
 	reason?: 'tab-changed';
 	tabId: number | null;
 }> {
-	const context = await resolvePageContext(options, payload.expectedTabId);
+	const context = await resolvePageContext(options, payload, requestContext);
 
 	if (context.kind === 'no-tab') {
 		return { started: false, tabId: null };
@@ -212,34 +317,62 @@ async function runPageStart(
 		return { started: false, missingModels, tabId: context.tabId };
 	}
 
-	// The active tab can change while the model checks run, so the targeting is
-	// re-verified right before the translation starts.
-	const recheck = await resolvePageContext(options, context.tabId);
+	// The active tab can change while the model checks run, so active-tab
+	// callers are re-verified right before the translation starts. Content
+	// callers are pinned to their own tab instead.
+	if (context.sessionId === undefined) {
+		const recheck = await resolvePageContext(
+			options,
+			{ expectedTabId: context.tabId },
+			requestContext,
+		);
 
-	if (recheck.kind !== 'ok') {
-		return { started: false, reason: 'tab-changed', tabId: recheck.tabId };
+		if (recheck.kind !== 'ok') {
+			return { started: false, reason: 'tab-changed', tabId: recheck.tabId };
+		}
 	}
 
 	const result = await injectAndSend<{ state: PageStateSnapshot }>(
 		options,
 		context.tabId,
 		'translation.startPage',
-		{
+		buildStartPagePayload({
 			tabId: context.tabId,
-			frameId: TOP_FRAME_ID,
 			sourceLanguage,
 			targetLanguage: payload.targetLanguage,
-		},
+			sessionId: context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId,
+		}),
 	);
 
 	return { started: true, state: result.state, tabId: context.tabId };
 }
 
+function buildStartPagePayload(input: {
+	tabId: number;
+	sourceLanguage: string;
+	targetLanguage: string;
+	sessionId?: string;
+}): TranslationStartPagePayload {
+	const payload: TranslationStartPagePayload = {
+		tabId: input.tabId,
+		frameId: TOP_FRAME_ID,
+		sourceLanguage: input.sourceLanguage,
+		targetLanguage: input.targetLanguage,
+	};
+
+	if (input.sessionId !== undefined) {
+		payload.sessionId = input.sessionId;
+	}
+
+	return payload;
+}
+
 async function runPagePrepare(
 	options: PageTranslationHandlerOptions,
 	payload: PagePreparePayload,
+	requestContext: RequestContext,
 ): Promise<{ sourceLanguage: string; missingModels?: PageModelStatus[]; tabId: number | null }> {
-	const context = await resolvePageContext(options, payload.expectedTabId);
+	const context = await resolvePageContext(options, payload, requestContext);
 
 	if (context.kind === 'no-tab') {
 		return { sourceLanguage: payload.sourceLanguage, tabId: null };
@@ -257,25 +390,32 @@ async function runPagePrepare(
 
 async function runPageState(
 	options: PageTranslationHandlerOptions,
+	payload: PageExpectedPayload,
+	requestContext: RequestContext,
 ): Promise<{ state: PageStateSnapshot | null; tabId: number | null }> {
-	const context = await resolvePageContext(options);
+	const context = await resolvePageContext(options, payload, requestContext);
 
 	if (context.kind === 'no-tab') {
 		return { state: null, tabId: null };
 	}
 
+	if (context.kind === 'tab-changed') {
+		return { state: null, tabId: context.tabId };
+	}
+
 	try {
+		const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 		const result = await injectAndSend<{ state: PageStateSnapshot }>(
 			options,
 			context.tabId,
 			'translation.stateQuery',
-			{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+			{ tabId: context.tabId, frameId: TOP_FRAME_ID, sessionId },
 		);
 
 		return { state: result.state, tabId: context.tabId };
 	} catch {
-		// The active tab is not a translatable page (no content runtime, or an
-		// injection target like chrome://), so there is no page state to report.
+		// The tab is not a translatable page (no content runtime, or a restricted
+		// injection target), so there is no page state to report.
 		return { state: null, tabId: context.tabId };
 	}
 }
@@ -283,8 +423,9 @@ async function runPageState(
 async function runPageCancel(
 	options: PageTranslationHandlerOptions,
 	payload: PageExpectedPayload,
+	requestContext: RequestContext,
 ): Promise<{ stopped: boolean; reason?: 'tab-changed'; tabId: number | null }> {
-	const context = await resolvePageContext(options, payload.expectedTabId);
+	const context = await resolvePageContext(options, payload, requestContext);
 
 	if (context.kind === 'no-tab') {
 		return { stopped: false, tabId: null };
@@ -294,11 +435,12 @@ async function runPageCancel(
 		return { stopped: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ stopped: boolean }>(
 		options,
 		context.tabId,
 		'translation.stopPage',
-		{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+		{ tabId: context.tabId, frameId: TOP_FRAME_ID, sessionId },
 	);
 
 	return { stopped: result.stopped, tabId: context.tabId };
@@ -307,8 +449,9 @@ async function runPageCancel(
 async function runPageRestore(
 	options: PageTranslationHandlerOptions,
 	payload: PageExpectedPayload,
+	requestContext: RequestContext,
 ): Promise<{ restored: boolean; reason?: 'tab-changed'; tabId: number | null }> {
-	const context = await resolvePageContext(options, payload.expectedTabId);
+	const context = await resolvePageContext(options, payload, requestContext);
 
 	if (context.kind === 'no-tab') {
 		return { restored: false, tabId: null };
@@ -318,12 +461,114 @@ async function runPageRestore(
 		return { restored: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ restored: boolean }>(
 		options,
 		context.tabId,
 		'translation.restore',
-		{ tabId: context.tabId, frameId: TOP_FRAME_ID },
+		{ tabId: context.tabId, frameId: TOP_FRAME_ID, sessionId },
 	);
 
 	return { restored: result.restored, tabId: context.tabId };
+}
+
+async function runPageDownload(
+	options: PageTranslationHandlerOptions,
+	payload: PageDownloadPayload,
+	requestContext: RequestContext,
+): Promise<TranslationPageDownloadResult> {
+	const context = await resolvePageContext(options, payload, requestContext);
+
+	if (context.kind !== 'ok') {
+		return { models: [], tabId: context.tabId };
+	}
+
+	const missingModels = await preflightModels(
+		options,
+		payload.sourceLanguage,
+		payload.targetLanguage,
+	);
+	const models: TranslationPageDownloadResult['models'] = [];
+
+	for (const missing of missingModels) {
+		let operationId = missing.operationId;
+
+		if (operationId === undefined) {
+			const accepted = await options.modelManager.download(missing.modelId);
+
+			operationId = accepted.operationId;
+		}
+
+		models.push({ modelId: missing.modelId, operationId });
+	}
+
+	return { models, tabId: context.tabId };
+}
+
+async function runPageDownloadStatus(
+	options: PageTranslationHandlerOptions,
+	payload: PageDownloadStatusPayload,
+	requestContext: RequestContext,
+): Promise<TranslationPageDownloadStatusResult> {
+	const context = await resolvePageContext(options, payload, requestContext);
+
+	if (context.kind !== 'ok') {
+		return { operations: [], tabId: context.tabId };
+	}
+
+	const modelIds = new Set(
+		resolveDirectModels(options.catalog, payload.sourceLanguage, payload.targetLanguage),
+	);
+	const operations: TranslationPageDownloadStatusResult['operations'] = [];
+
+	for (const operationId of payload.operationIds) {
+		let operation;
+
+		try {
+			operation = await options.modelManager.getOperationStatus(operationId);
+		} catch {
+			throw invalidPayload('The download operation is unknown.');
+		}
+
+		if (!modelIds.has(operation.modelId)) {
+			throw invalidPayload('The download operation does not belong to the requested pair.');
+		}
+
+		const item: TranslationPageDownloadStatusResult['operations'][number] = {
+			modelId: operation.modelId,
+			operationId: operation.operationId,
+			status: operation.status,
+		};
+
+		if (operation.error !== undefined) {
+			item.error = operation.error;
+		}
+
+		operations.push(item);
+	}
+
+	return { operations, tabId: context.tabId };
+}
+
+async function runPageHello(
+	options: PageTranslationHandlerOptions,
+	payload: PageHelloPayload,
+	context: RequestContext,
+): Promise<TranslationPageHelloResult> {
+	if (!isContentScriptSender(context.sender)) {
+		throw invalidPayload('Document sessions are registered by content scripts only.');
+	}
+
+	const tabId = context.sender?.tabId;
+
+	if (tabId === undefined) {
+		throw invalidPayload('The content sender does not carry a tab id.');
+	}
+
+	await options.sessions.register(tabId, {
+		sessionId: payload.sessionId,
+		...(context.sender?.documentId !== undefined ? { documentId: context.sender.documentId } : {}),
+	});
+
+	return { registered: true };
 }

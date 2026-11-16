@@ -2,11 +2,13 @@ import type { MessageRouter } from '@/background/message-router';
 import type { ResolvedActiveTab } from '@/background/tabs/active-tab';
 import type { UiBannerShowResult } from '@/shared/messaging';
 
-import type { BannerRuntimeInjector } from './inject-banner-runtime';
+import type { PageRuntimeInjector } from './page-runtime-injection';
 
 export type BannerHandlerOptions = {
 	resolveActiveTab: () => Promise<ResolvedActiveTab>;
-	injectBannerRuntime: BannerRuntimeInjector;
+	injectPageRuntime: PageRuntimeInjector;
+	sendReveal: (tabId: number) => Promise<boolean>;
+	syncOpenTabs: () => Promise<number>;
 };
 
 export function createBannerHandlerRegistration(
@@ -14,6 +16,9 @@ export function createBannerHandlerRegistration(
 ): (router: MessageRouter) => void {
 	return (router: MessageRouter): void => {
 		router.registerHandler('ui.banner.show', () => showBanner(options));
+		router.registerHandler('ui.banner.sync', async () => ({
+			synced: await options.syncOpenTabs(),
+		}));
 	};
 }
 
@@ -25,7 +30,11 @@ async function showBanner(options: BannerHandlerOptions): Promise<UiBannerShowRe
 	}
 
 	try {
-		await options.injectBannerRuntime(tabId);
+		await options.injectPageRuntime(tabId, 'manual');
+
+		if (!(await options.sendReveal(tabId))) {
+			return { shown: false, tabId, reason: 'injection-failed' };
+		}
 
 		return { shown: true, tabId };
 	} catch {

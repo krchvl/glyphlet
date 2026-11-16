@@ -17,6 +17,11 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.restore',
 	'translation.text.start',
 	'translation.text.cancel',
+	'ui.banner.show',
+	'ui.banner.sync',
+] as const satisfies readonly RequestType[];
+
+const EXTENSION_CONTEXT_TYPES = [
 	'catalog.languages',
 	'catalog.pairStatuses',
 	'translation.page.start',
@@ -24,12 +29,14 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.page.state',
 	'translation.page.cancel',
 	'translation.page.restore',
-	'ui.banner.show',
+	'translation.page.download',
+	'translation.page.downloadStatus',
 ] as const satisfies readonly RequestType[];
 
 const CONTENT_ONLY_TYPES = [
 	'translation.start',
 	'translation.cancel',
+	'translation.page.hello',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -94,15 +101,33 @@ describe('createBackgroundSenderPolicy', () => {
 	it.each([...PUBLIC_TYPES])('allows any sender for %s', (type) => {
 		expect(createBackgroundSenderPolicy()[type]).toBe(allowAnySender);
 	});
+
+	it.each([...EXTENSION_CONTEXT_TYPES])('allows internal and content senders for %s', (type) => {
+		const entry = createBackgroundSenderPolicy()[type];
+
+		expect(entry).toBeDefined();
+		expect(entry!(internalSender())).toBe(true);
+		expect(entry!(contentScriptSender())).toBe(true);
+		expect(entry!(undefined)).toBe(false);
+	});
+
+	it('leaves the background-to-content banner requests without an inbound policy', () => {
+		const policy = createBackgroundSenderPolicy();
+
+		expect(policy['ui.banner.reveal']).toBeUndefined();
+		expect(policy['ui.banner.teardown']).toBeUndefined();
+	});
 });
 
 type MatrixSenderKind = 'extension page' | 'content script';
 
 const MATRIX_CASES: ReadonlyArray<readonly [RequestType, MatrixSenderKind]> = [
 	...INTERNAL_ONLY_TYPES.map((type) => [type, 'content script'] as const),
+	...EXTENSION_CONTEXT_TYPES.map((type) => [type, 'content script'] as const),
 	...CONTENT_ONLY_TYPES.map((type) => [type, 'content script'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'content script'] as const),
 	...INTERNAL_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
+	...EXTENSION_CONTEXT_TYPES.map((type) => [type, 'extension page'] as const),
 	...CONTENT_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'extension page'] as const),
 ];
@@ -161,7 +186,17 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.page.state': {},
 	'translation.page.cancel': {},
 	'translation.page.restore': {},
+	'translation.page.download': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.downloadStatus': {
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		operationIds: ['op-1'],
+	},
+	'translation.page.hello': { sessionId: 'session-1' },
 	'ui.banner.show': {},
+	'ui.banner.sync': {},
+	'ui.banner.reveal': { tabId: 1 },
+	'ui.banner.teardown': { tabId: 1 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
@@ -239,7 +274,17 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'translation.page.state': { state: null, tabId: 7 },
 	'translation.page.cancel': { stopped: true, tabId: 7 },
 	'translation.page.restore': { restored: true, tabId: 7 },
+	'translation.page.download': {
+		models: [{ modelId: 'en-es', operationId: 'op-1' }],
+		tabId: 7,
+	},
+	'translation.page.downloadStatus': {
+		operations: [{ modelId: 'en-es', operationId: 'op-1', status: 'completed' }],
+		tabId: 7,
+	},
+	'translation.page.hello': { registered: true },
 	'ui.banner.show': { shown: true, tabId: 7 },
+	'ui.banner.sync': { synced: 1 },
 	'catalog.languages': {
 		languages: ['en', 'es'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],

@@ -9,21 +9,32 @@ import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
 import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
-import type { ContentScriptInjector } from './inject-content-scripts';
+import type { ContentScriptInjector, ScriptingExecuteScript } from './inject-content-scripts';
 import { createContentScriptInjector } from './inject-content-scripts';
-import { createBannerRuntimeInjector } from './ui/inject-banner-runtime';
-import type { BannerRuntimeInjector } from './ui/inject-banner-runtime';
 import { createBannerHandlerRegistration } from './ui/register-banner-handlers';
+import { createPageRuntimeInjector } from './ui/page-runtime-injection';
+import type { PageRuntimeInjector } from './ui/page-runtime-injection';
+import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
+import type { PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
+import { createDocumentSessionRegistry } from './ui/document-session-registry';
+import type { DocumentSessionRegistry } from './ui/document-session-registry';
+import { hasFullPageAccess } from './ui/page-access';
 import type { ActiveTabsQuery } from './tabs/active-tab';
 import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
-import type { CatalogPairStatus, ModelCheckResult } from '@/shared/messaging';
+import type {
+	CatalogLanguagesResult,
+	CatalogPairStatus,
+	ModelCheckResult,
+} from '@/shared/messaging';
 import type { TabsMessageSender } from '@/shared/transport';
+import { createTabTransport } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
 
 type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;
 	modelManager: ModelManager;
+	pageRuntimeLifecycle: PageRuntimeLifecycle;
 };
 
 export type BackgroundServicesDependencies = {
@@ -36,7 +47,13 @@ export type BackgroundServicesDependencies = {
 	pageTranslationSendMessage?: TabsMessageSender;
 	tabsQuery?: ActiveTabsQuery;
 	contentScriptInjector?: ContentScriptInjector;
-	bannerRuntimeInjector?: BannerRuntimeInjector;
+	scriptingExecuteScript?: ScriptingExecuteScript;
+	pageRuntimeInjector?: PageRuntimeInjector;
+	pageRuntimeLifecycle?: PageRuntimeLifecycle;
+	documentSessions?: DocumentSessionRegistry;
+	hasPageAccess?: () => Promise<boolean>;
+	bannerRevealSendMessage?: TabsMessageSender;
+	bannerTeardownSendMessage?: TabsMessageSender;
 };
 
 export type BackgroundServices = {
@@ -59,18 +76,76 @@ async function rollbackServices(
 	await engineAdapter.destroy().catch(() => {});
 }
 
+function createTabRequestSender(
+	type: 'ui.banner.reveal' | 'ui.banner.teardown',
+	sendMessage: TabsMessageSender | undefined,
+): (tabId: number) => Promise<unknown> {
+	return async (tabId: number): Promise<unknown> => {
+		const transport = createTabTransport({ tabId, frameId: 0 }, { sendMessage });
+
+		try {
+			return await transport.send(type, { tabId, frameId: 0 });
+		} finally {
+			transport.destroy();
+		}
+	};
+}
+
 export function createBackgroundServices(deps: BackgroundServicesDependencies): BackgroundServices {
 	const usageCoordinator = createModelUsageCoordinator();
 	let activeServices: ActiveBackgroundServices | null = null;
 
 	const registerHandlers = (router: MessageRouter): void => {
+		const contentScriptInjector =
+			deps.contentScriptInjector ??
+			createContentScriptInjector({
+				executeScript: (details) => browser.scripting.executeScript(details),
+				getBrowserInfo: async () => {
+					const info = (
+						browser.runtime as {
+							getBrowserInfo?: () => Promise<{ name: string; version: string }>;
+						}
+					).getBrowserInfo;
+
+					return typeof info === 'function' ? await info.call(browser.runtime) : undefined;
+				},
+			});
+
+		const pageRuntimeInjector =
+			deps.pageRuntimeInjector ??
+			createPageRuntimeInjector({
+				injectContentScripts: contentScriptInjector,
+				executeScript:
+					deps.scriptingExecuteScript ?? ((details) => browser.scripting.executeScript(details)),
+			});
+
+		const sessions = deps.documentSessions ?? createDocumentSessionRegistry();
+		const sendReveal = createTabRequestSender('ui.banner.reveal', deps.bannerRevealSendMessage);
+		const sendTeardown = createTabRequestSender(
+			'ui.banner.teardown',
+			deps.bannerTeardownSendMessage,
+		);
+
+		const pageRuntimeLifecycle =
+			deps.pageRuntimeLifecycle ??
+			createPageRuntimeLifecycle({
+				injectPageRuntime: pageRuntimeInjector,
+				hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
+				sessions,
+				sendTeardown: async (tabId) => {
+					await sendTeardown(tabId);
+				},
+			});
+
 		createBannerHandlerRegistration({
 			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
-			injectBannerRuntime:
-				deps.bannerRuntimeInjector ??
-				createBannerRuntimeInjector({
-					executeScript: (details) => browser.scripting.executeScript(details),
-				}),
+			injectPageRuntime: pageRuntimeInjector,
+			sendReveal: async (tabId) => {
+				const result = (await sendReveal(tabId)) as { shown?: unknown };
+
+				return result.shown === true;
+			},
+			syncOpenTabs: () => pageRuntimeLifecycle.syncOpenTabs(),
 		})(router);
 
 		const catalog = createModelCatalog(deps.catalogData);
@@ -115,13 +190,19 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				sendMessage: deps.translationRestoreSendMessage,
 			})(router);
 
-			router.registerHandler('catalog.languages', () => {
-				const pairs = catalog.data.listExecutablePairs();
-				const languages = [
-					...new Set(pairs.flatMap((pair) => [pair.sourceLanguage, pair.targetLanguage])),
-				];
+			let languagesResult: CatalogLanguagesResult | null = null;
 
-				return { languages, pairs: pairs.map((pair) => ({ ...pair })) };
+			router.registerHandler('catalog.languages', () => {
+				if (!languagesResult) {
+					const pairs = catalog.data.listExecutablePairs();
+					const languages = [
+						...new Set(pairs.flatMap((pair) => [pair.sourceLanguage, pair.targetLanguage])),
+					];
+
+					languagesResult = { languages, pairs: pairs.map((pair) => ({ ...pair })) };
+				}
+
+				return languagesResult;
 			});
 
 			router.registerHandler('catalog.pairStatuses', async () => {
@@ -204,28 +285,18 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				catalog: catalog.data,
 				modelManager,
 				resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
-				injectContentScripts:
-					deps.contentScriptInjector ??
-					createContentScriptInjector({
-						executeScript: (details) => browser.scripting.executeScript(details),
-						getBrowserInfo: async () => {
-							const info = (
-								browser.runtime as {
-									getBrowserInfo?: () => Promise<{ name: string; version: string }>;
-								}
-							).getBrowserInfo;
-
-							return typeof info === 'function' ? await info.call(browser.runtime) : undefined;
-						},
-					}),
+				injectContentScripts: contentScriptInjector,
 				sendMessage: deps.pageTranslationSendMessage,
+				sessions,
 			})(router);
 		} catch (error) {
 			void rollbackServices(modelManager, engineAdapter);
 			throw error;
 		}
 
-		activeServices = { engineAdapter, modelManager };
+		pageRuntimeLifecycle.start();
+
+		activeServices = { engineAdapter, modelManager, pageRuntimeLifecycle };
 	};
 
 	const onDestroy = async (): Promise<void> => {
@@ -235,6 +306,8 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		if (!current) {
 			return;
 		}
+
+		current.pageRuntimeLifecycle.stop();
 
 		const failures: unknown[] = [];
 

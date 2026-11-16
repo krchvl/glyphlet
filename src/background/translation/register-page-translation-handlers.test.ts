@@ -8,8 +8,20 @@ import { createMemoryBus } from '@/shared/transport/testing';
 import { createTransport } from '@/shared/transport';
 import { PROTOCOL_VERSION, createSuccessResult } from '@/shared/messaging/protocol';
 import { createBackgroundSenderPolicy } from '@/background/sender-policy';
+import type { DocumentSessionRegistry } from '@/background/ui/document-session-registry';
 
 type SentMessage = { type: string; payload: Record<string, unknown> };
+
+function createSessionRegistry(status: 'ok' | 'unknown' | 'stale' = 'ok'): DocumentSessionRegistry {
+	return {
+		ready: vi.fn(async () => undefined),
+		register: vi.fn(async () => undefined),
+		check: vi.fn(async () => status),
+		get: vi.fn(async () => undefined),
+		clearTab: vi.fn(async () => undefined),
+		clearAll: vi.fn(async () => undefined),
+	};
+}
 
 function snapshot() {
 	return {
@@ -29,6 +41,9 @@ function createHarness(
 		modelStatus?: Record<string, { available: boolean; status: string }>;
 		responses?: Record<string, unknown>;
 		failInjection?: boolean;
+		senderKind?: 'internal' | 'content';
+		sessionStatus?: 'ok' | 'unknown' | 'stale';
+		senderFrameId?: number;
 	} = {},
 ) {
 	const catalog = createModelCatalog(
@@ -84,12 +99,23 @@ function createHarness(
 		channel: bus.connect(),
 		senderPolicy: createBackgroundSenderPolicy(),
 	});
+	const sessions = createSessionRegistry(overrides.sessionStatus ?? 'ok');
 	const modelManager = {
 		checkModel: vi.fn(async (modelId: string) => {
 			const status = overrides.modelStatus?.[modelId] ?? { available: true, status: 'installed' };
 
 			return { modelId, ...status };
 		}),
+		download: vi.fn(async (modelId: string) => ({
+			operationId: `op-${modelId}`,
+			status: 'accepted' as const,
+		})),
+		getOperationStatus: vi.fn(async (operationId: string) => ({
+			operationId,
+			modelId: 'en-es',
+			status: 'completed' as const,
+			downloadedBytes: 1,
+		})),
 	} as unknown as Parameters<typeof createPageTranslationHandlerRegistration>[0]['modelManager'];
 
 	createPageTranslationHandlerRegistration({
@@ -108,18 +134,28 @@ function createHarness(
 			injected.push(tabId);
 		},
 		sendMessage: sendMessage as never,
+		sessions,
 	})(router);
 
 	const client = createTransport(
 		bus.connect({
-			sender: {
-				extensionId: browser.runtime.id,
-				url: `${new URL(browser.runtime.getURL('/background.js')).origin}/background.js`,
-			},
+			sender:
+				overrides.senderKind === 'content'
+					? {
+							extensionId: browser.runtime.id,
+							origin: 'https://page.example',
+							url: 'https://page.example/article',
+							tabId: 7,
+							frameId: overrides.senderFrameId ?? 0,
+						}
+					: {
+							extensionId: browser.runtime.id,
+							url: `${new URL(browser.runtime.getURL('/background.js')).origin}/background.js`,
+						},
 		}),
 	);
 
-	return { client, sent, injected, modelManager };
+	return { client, sent, injected, modelManager, sessions };
 }
 
 describe('createPageTranslationHandlerRegistration', () => {
@@ -271,6 +307,103 @@ describe('createPageTranslationHandlerRegistration', () => {
 		});
 		await expect(harness.client.send('translation.page.restore', {})).resolves.toEqual({
 			restored: true,
+			tabId: 7,
+		});
+	});
+
+	it('addresses a content sender own tab instead of the active tab', async () => {
+		const harness = createHarness({ senderKind: 'content', tabIds: [99] });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			sessionId: 'session-1',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
+		expect(harness.injected).toEqual([7]);
+		expect(harness.sent).toEqual([
+			{
+				type: 'translation.startPage',
+				payload: {
+					tabId: 7,
+					frameId: 0,
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					sessionId: 'session-1',
+				},
+			},
+		]);
+	});
+
+	it('rejects stale document sessions and non-top-frame content senders', async () => {
+		const stale = createHarness({ senderKind: 'content', sessionStatus: 'stale' });
+
+		await expect(
+			stale.client.send('translation.page.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sessionId: 'session-1',
+			}),
+		).rejects.toMatchObject({ code: 'STALE_DOCUMENT_SESSION' });
+		expect(stale.injected).toEqual([]);
+
+		const subframe = createHarness({ senderKind: 'content', senderFrameId: 1 });
+
+		await expect(
+			subframe.client.send('translation.page.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sessionId: 'session-1',
+			}),
+		).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
+	});
+
+	it('registers document sessions only from content scripts', async () => {
+		const content = createHarness({ senderKind: 'content' });
+
+		await expect(
+			content.client.send('translation.page.hello', { sessionId: 'session-1' }),
+		).resolves.toEqual({ registered: true });
+		expect(content.sessions.register).toHaveBeenCalledWith(7, { sessionId: 'session-1' });
+
+		const internal = createHarness();
+
+		await expect(
+			internal.client.send('translation.page.hello', { sessionId: 'session-1' }),
+		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+	});
+
+	it('starts downloads for the requested pair and reports their status', async () => {
+		const harness = createHarness({
+			modelStatus: { 'en-es': { available: false, status: 'not_installed' } },
+		});
+
+		await expect(
+			harness.client.send('translation.page.download', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+			}),
+		).resolves.toEqual({
+			models: [{ modelId: 'en-es', operationId: 'op-en-es' }],
+			tabId: 7,
+		});
+		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es');
+
+		await expect(
+			harness.client.send('translation.page.downloadStatus', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				operationIds: ['op-en-es'],
+			}),
+		).resolves.toEqual({
+			operations: [
+				{
+					modelId: 'en-es',
+					operationId: 'op-en-es',
+					status: 'completed',
+				},
+			],
 			tabId: 7,
 		});
 	});
