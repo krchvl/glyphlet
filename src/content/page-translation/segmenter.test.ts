@@ -133,6 +133,20 @@ describe('createSegmenter', () => {
 		expect(segments).toEqual([]);
 	});
 
+	it('produces a plain segment for block content inside a block-level link', () => {
+		const doc = createTestDocument(
+			'<div id="root"><a href="/story"><div><p>Headline</p></div></a></div>',
+		);
+		const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+		expect(segments).toHaveLength(1);
+		const segment = segments[0] as TranslationSegment;
+
+		expect(segment.input).toEqual({ format: 'text', text: 'Headline' });
+		expect(segment.rootContainer.localName).toBe('p');
+		expect(segment.snapshot.inlineElements).toEqual([]);
+	});
+
 	it('rejects the pass when the signal is already aborted', () => {
 		const doc = createTestDocument('<p>A</p>');
 		const controller = new AbortController();

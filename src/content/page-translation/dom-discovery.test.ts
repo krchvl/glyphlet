@@ -158,7 +158,7 @@ describe('discoverTextRuns', () => {
 			expect(runText(runs[0] as TextRun)).toBe('Before  After');
 		});
 
-		it('marks a run conflicted when a block element appears inside serialized inline markup', () => {
+		it('drops the inline serialization when a block element appears inside it', () => {
 			const doc = createTestDocument('<p></p>');
 			const p = doc.querySelector('p') as Element;
 			const strong = doc.createElement('strong');
@@ -171,9 +171,36 @@ describe('discoverTextRuns', () => {
 
 			const runs = discoverTextRuns(doc.body);
 
+			expect(runs.map((run) => run.conflicts)).toEqual([[], [], []]);
+			expect(runs.map(runText)).toEqual(['A B', 'x', 'C D']);
+			expect(runs.map((run) => run.container.localName)).toEqual(['p', 'div', 'p']);
+
+			for (const run of runs) {
+				expect(run.tokens.some((token) => token.kind !== 'text')).toBe(false);
+			}
+		});
+
+		it('translates block content inside a block-level link without serializing the anchor', () => {
+			const doc = createTestDocument(
+				'<div id="root"><a href="/story"><div class="body"><p>Headline</p></div></a></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
 			expect(runs).toHaveLength(1);
-			expect(runs[0]?.conflicts).toEqual(['structure']);
-			expect(runText(runs[0] as TextRun)).toBe('A BxC D');
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runs[0]?.container.localName).toBe('p');
+			expect(runText(runs[0] as TextRun)).toBe('Headline');
+		});
+
+		it('keeps text before a block inside a link as its own plain run', () => {
+			const doc = createTestDocument(
+				'<div id="root"><a href="/story">Kicker<div><p>Headline</p></div></a></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
+			expect(runs.map(runText)).toEqual(['Kicker', 'Headline']);
+			expect(runs.map((run) => run.container.localName)).toEqual(['div', 'p']);
 		});
 
 		it('accounts for the last excluded element when it precedes the end of the traversal', () => {

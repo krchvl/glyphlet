@@ -129,7 +129,7 @@ Anchor text is part of the same logical segment. The `a` tag is represented to B
 
 Text collection preserves source order and meaningful whitespace. The serializer must not concatenate raw `outerHTML` or normalize whitespace across inline boundaries.
 
-Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
+Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. A block-level descendant of an inline element (for example a whole-card link such as `<a><div><p>…</p></div></a>`) is such a boundary: the block becomes the segment container, the inline wrapper is not serialized, and the wrapper node itself stays untouched in the DOM. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
 
 ### 2.4. Text Node References
 

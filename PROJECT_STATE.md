@@ -79,7 +79,7 @@ The page-translation workflow is implemented end-to-end in the background and co
 
 ### Page Translation Rendering
 
-Page translation has one user-facing mode: **Translated**. Eligible logical blocks are replaced in place; supported inline markup and links are handled through constrained Bergamot HTML processing and identity-preserving DOM reconstruction.
+Page translation has one user-facing mode: **Translated**. Eligible logical blocks are replaced in place; supported inline markup and links are handled through constrained Bergamot HTML processing and identity-preserving DOM reconstruction. Block-level content inside an inline wrapper, such as a whole-card link (`<a><div><p>…</p></div></a>`), becomes its own run container: the wrapper's inline serialization is dropped, and the wrapper node stays untouched in the DOM, so linked card headings are translated without cloned anchors.
 
 Segments whose output cannot be mapped unambiguously to their original elements remain unchanged. There is no Bilingual mode or adjacent-translation fallback.
 

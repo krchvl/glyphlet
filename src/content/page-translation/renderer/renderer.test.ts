@@ -52,6 +52,21 @@ describe('createSegmentRenderer', () => {
 		expect(fixture.block.textContent).toBe('Перевод');
 	});
 
+	it('applies a block segment inside a block-level link without replacing the anchor', () => {
+		const doc = createTestDocument(
+			'<div id="root"><a id="link" href="/story"><div><p id="headline">Headline</p></div></a></div>',
+		);
+		const root = doc.getElementById('root') as Element;
+		const segments = createSegmenter().segmentRoot(root);
+		const renderer = createSegmentRenderer(createRendererTestView(doc));
+
+		expect(renderer.apply(requireSegment(segments, 0), textOutput('Заголовок'))).toEqual({
+			status: 'applied',
+		});
+		expect(doc.getElementById('link')?.getAttribute('href')).toBe('/story');
+		expect(doc.getElementById('headline')?.textContent).toBe('Заголовок');
+	});
+
 	it('applies a structured segment end to end through sanitize, validation, and commit', () => {
 		const fixture = createRendererFixture(
 			'Read <a href="/page" target="_blank">this important</a> page.',

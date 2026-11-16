@@ -327,6 +327,39 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		}
 	}
 
+	function isInlineTokenOf(token: RunToken, element: Element): boolean {
+		return (
+			(token.kind === 'inline-open' || token.kind === 'inline-close') && token.element === element
+		);
+	}
+
+	function detachInlineSerialization(element: Element): void {
+		for (const buffer of bufferStack) {
+			buffer.tokens = buffer.tokens.filter((token) => !isInlineTokenOf(token, element));
+		}
+	}
+
+	function abandonSerializedInlineScopes(): void {
+		while (inlineStack.length > 0) {
+			const inlineElement = inlineStack[inlineStack.length - 1];
+			if (!inlineElement) {
+				return;
+			}
+
+			while (scopeStack.length > 0) {
+				const top = scopeStack[scopeStack.length - 1];
+				if (!top || top.element === inlineElement) {
+					break;
+				}
+
+				exitScope();
+			}
+
+			exitScope();
+			detachInlineSerialization(inlineElement);
+		}
+	}
+
 	function createBuffer(sourceNode: Node): RunBuffer {
 		return {
 			container: resolveContainer(sourceNode),
@@ -486,6 +519,12 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			return;
 		}
 
+		const block = BLOCK_ELEMENTS.has(tagName) || BLOCK_LEVEL_DISPLAYS.has(style.display);
+
+		if (block && style.display !== 'contents' && inlineStack.length > 0) {
+			abandonSerializedInlineScopes();
+		}
+
 		const insideSerializedInline = inlineStack.length > 0;
 		const elementLangState = languageStateForElement(element);
 		const langChanged =
@@ -507,17 +546,6 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 				pushedContainer = true;
 			}
 			enterScope(element, 'passthrough', pushedContainer, languageRegion);
-			return;
-		}
-
-		const block = BLOCK_ELEMENTS.has(tagName) || BLOCK_LEVEL_DISPLAYS.has(style.display);
-
-		if (block && insideSerializedInline) {
-			const buffer = topBuffer();
-			if (buffer) {
-				addConflict(buffer, 'structure');
-			}
-			enterScope(element, 'passthrough', false, languageRegion);
 			return;
 		}
 
