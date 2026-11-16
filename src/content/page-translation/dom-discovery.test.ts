@@ -171,7 +171,11 @@ describe('discoverTextRuns', () => {
 
 			const runs = discoverTextRuns(doc.body);
 
-			expect(runs.map((run) => run.conflicts)).toEqual([[], [], []]);
+			// Runs whose text keeps a real parent inside the abandoned inline
+			// subtree can never be mapped back by the renderer, so they are
+			// conflicted instead of producing segments that always fail to
+			// apply. The plain-text runs keep no serialization and stay clean.
+			expect(runs.map((run) => run.conflicts)).toEqual([['structure'], [], ['structure']]);
 			expect(runs.map(runText)).toEqual(['A B', 'x', 'C D']);
 			expect(runs.map((run) => run.container.localName)).toEqual(['p', 'div', 'p']);
 
@@ -198,7 +202,11 @@ describe('discoverTextRuns', () => {
 			);
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
 
-			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
+			// The "Kicker" text node keeps the abandoned anchor as its real
+			// parent, which the dropped serialization no longer records, so its
+			// run is conflicted. The headline run belongs to its own block and
+			// stays translatable.
+			expect(runs.map((run) => run.conflicts)).toEqual([['structure'], []]);
 			expect(runs.map(runText)).toEqual(['Kicker', 'Headline']);
 			expect(runs.map((run) => run.container.localName)).toEqual(['div', 'p']);
 		});
@@ -220,6 +228,79 @@ describe('discoverTextRuns', () => {
 			expect(runs).toHaveLength(2);
 			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
 			expect(runs.map(runText)).toEqual(['Before link', 'after']);
+		});
+
+		it('marks a run conflicted when it crosses a non-serializable inline element', () => {
+			const doc = createTestDocument(
+				'<p>Plain <cite><a href="/x">citation text</a></cite> after</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual(['structure']);
+			expect(runText(runs[0] as TextRun)).toBe('Plain citation text after');
+		});
+
+		it('marks conflicts for several unsupported inline element kinds', () => {
+			for (const tag of ['cite', 'var', 'dfn', 'custom-inline']) {
+				const doc = createTestDocument(`<p>Before <${tag}>inner</${tag}> after</p>`);
+				const runs = discoverTextRuns(doc.body);
+
+				expect(runs, tag).toHaveLength(1);
+				expect(runs[0]?.conflicts, tag).toEqual(['structure']);
+			}
+		});
+
+		it('does not leak the conflict into an independent following run', () => {
+			const doc = createTestDocument(
+				'<div id="root"><p>With <cite>citation</cite> inside</p><p>Clean paragraph.</p></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(2);
+			expect(runs[0]?.conflicts).toEqual(['structure']);
+			expect(runs[1]?.conflicts).toEqual([]);
+			expect(runs[1]?.container.localName).toBe('p');
+		});
+
+		it('marks a conflict for inline markup nested inside the unsupported element', () => {
+			const doc = createTestDocument(
+				'<p><span class="reference-text"><cite class="citation"><a class="external" href="/x">Augendre 1992</a>. <i>Cycling News</i></cite></span></p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual(['structure']);
+		});
+
+		it('does not mark a conflict when the unsupported element is an ancestor of the run container', () => {
+			const doc = createTestDocument(
+				'<div id="root"><cite><p>Whole block inside cite.</p></cite></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runs[0]?.container.localName).toBe('p');
+		});
+
+		it('marks a conflict for text attached after an abandoned inline serialization', () => {
+			const doc = createTestDocument('<p></p>');
+			const p = doc.querySelector('p') as Element;
+			const anchor = doc.createElement('a');
+			anchor.append('Before block');
+			const div = doc.createElement('div');
+			div.append('block text');
+			anchor.append(div);
+			anchor.append('inside anchor');
+			p.append(anchor, ' outside');
+
+			const runs = discoverTextRuns(doc.body);
+
+			// "inside anchor" keeps the anchor as its real parent after the
+			// anchor's serialization was dropped at the block boundary.
+			expect(runs.map((run) => run.conflicts)).toEqual([['structure'], [], ['structure']]);
+			expect(runs.map(runText)).toEqual(['Before block', 'block text', 'inside anchor outside']);
 		});
 	});
 

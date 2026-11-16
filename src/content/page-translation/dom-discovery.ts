@@ -250,6 +250,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 	const scopeStack: ScopeEntry[] = [];
 	const inlineStack: Element[] = [];
 	const bufferStack: RunBuffer[] = [];
+	const abandonedInlineElements = new Set<Element>();
 	const runs: TextRun[] = [];
 
 	function topBuffer(): RunBuffer | undefined {
@@ -356,6 +357,18 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			}
 
 			exitScope();
+
+			// The detached tokens leave the surviving text without its recorded
+			// inline ancestors, so the renderer could never map a translation
+			// back onto this run. Flagging keeps it out of translation instead
+			// of producing segments that are rejected at apply time.
+			abandonedInlineElements.add(inlineElement);
+			for (const buffer of bufferStack) {
+				if (buffer.tokens.some((token) => isInlineTokenOf(token, inlineElement))) {
+					addConflict(buffer, 'structure');
+				}
+			}
+
 			detachInlineSerialization(inlineElement);
 		}
 	}
@@ -404,6 +417,10 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			bufferStack.push(buffer);
 		}
 
+		if (crossesPassthroughScope(buffer) || crossesAbandonedSerialization(buffer, sourceNode)) {
+			addConflict(buffer, 'structure');
+		}
+
 		if (
 			token.kind === 'text' &&
 			isMeaningfulText(token.text) &&
@@ -414,6 +431,41 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		}
 
 		buffer.tokens.push(token);
+	}
+
+	// Non-serializable inline elements (passthrough scopes) sit between the run
+	// container and the text in the real DOM but are absent from the token
+	// stream, so the renderer's ancestor-chain validation could never match a
+	// run that crosses one. Lang containers are excluded: they are their own
+	// run containers or tracked through the language conflict machinery.
+	function crossesPassthroughScope(buffer: RunBuffer): boolean {
+		for (let index = scopeStack.length - 1; index >= 0; index -= 1) {
+			const entry = scopeStack[index]!;
+			if (entry.kind !== 'passthrough' || entry.pushedContainer) {
+				continue;
+			}
+
+			return entry.element !== buffer.container && buffer.container.contains(entry.element);
+		}
+
+		return false;
+	}
+
+	// Text attached after its inline serialization was abandoned still sits
+	// inside the abandoned element's subtree; its real parent chain contains an
+	// element that no longer takes part in the token stream.
+	function crossesAbandonedSerialization(buffer: RunBuffer, sourceNode: Node): boolean {
+		for (
+			let parent = sourceNode.parentElement;
+			parent && parent !== buffer.container;
+			parent = parent.parentElement
+		) {
+			if (abandonedInlineElements.has(parent)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	function enterScope(

@@ -107,6 +107,12 @@ export function createPageTranslationController(
 	const segmentsByContainer = new Map<Element, Set<string>>();
 	const segmentsByTextNode = new Map<Text, Set<string>>();
 
+	// Segments the scheduler rejected because its queue limits were reached.
+	// The scheduler never drops on overflow, so the controller retains these
+	// and re-offers them as dispatched operations settle. Entries hold the
+	// segment reference itself; the registry keeps the payload data alive.
+	const pendingPool: TranslationSegment[] = [];
+
 	const scheduler = createTranslationScheduler(
 		{
 			sendTranslation: dependencies.sendTranslation,
@@ -215,6 +221,7 @@ export function createPageTranslationController(
 		outcomeCounts.skipped = 0;
 		outcomeCounts.deferred = 0;
 		pendingCount = 0;
+		pendingPool.length = 0;
 		halted = false;
 		lastError = null;
 	}
@@ -237,6 +244,10 @@ export function createPageTranslationController(
 			restore();
 		}
 
+		// The pool is cleared before the cancellation wave: dropping queued
+		// entries re-enters pumpPending through handleDropped, and pooled
+		// segments from the old run must not refill the queue.
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
 		registry.clear();
 		segmentsByContainer.clear();
@@ -246,12 +257,12 @@ export function createPageTranslationController(
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
 
-		for (const segment of segmenter.segmentRoot(root)) {
+		for (const segment of segmenter.segmentRoot(root, { onConflictedRun: countConflictedRun })) {
 			trackSegment(segment);
-			dispatchOrCache(segment);
+			dispatchSegment(segment);
 		}
 
-		setState(pendingCount > 0 ? 'translating' : terminalState());
+		setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 		mutationHandler.start();
 	}
 
@@ -268,18 +279,34 @@ export function createPageTranslationController(
 		return segment.input.format === 'text' ? segment.input.text : segment.input.html;
 	}
 
-	function dispatchOrCache(segment: TranslationSegment): void {
+	function dispatchSegment(segment: TranslationSegment): void {
+		if (dispatchOrCache(segment) === 'deferred-full') {
+			pendingPool.push(segment);
+		}
+	}
+
+	// Runs excluded by discovery conflicts never produce segments, so they have
+	// no per-segment outcome; they are counted per scan. A rescanned container
+	// with conflicted runs may therefore count them more than once.
+	function countConflictedRun(): void {
+		outcomeCounts.skipped += 1;
+	}
+
+	// Offers one segment to the output cache or the scheduler. `'deferred-full'`
+	// means the scheduler queue limits were reached: nothing was stored and the
+	// caller owns the segment until it is re-offered through pumpPending.
+	function dispatchOrCache(segment: TranslationSegment): 'accepted' | 'deferred-full' {
 		if (
 			segment.lang !== null &&
 			sourceLanguage &&
 			!isLanguageCompatible(segment.lang, sourceLanguage)
 		) {
 			setOutcome(segment.segmentId, 'skipped');
-			return;
+			return 'accepted';
 		}
 
 		if (!sourceLanguage || !targetLanguage) {
-			return;
+			return 'accepted';
 		}
 
 		const cached = outputCache.get({
@@ -296,7 +323,7 @@ export function createPageTranslationController(
 				setOutcome(segment.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
 			}
 
-			return;
+			return 'accepted';
 		}
 
 		const context: DispatchContext = {
@@ -311,8 +338,37 @@ export function createPageTranslationController(
 			priority: 'document',
 		};
 
+		if (!scheduler.enqueue(context)) {
+			return 'deferred-full';
+		}
+
 		pendingCount += 1;
-		scheduler.enqueue(context);
+		return 'accepted';
+	}
+
+	// Re-offers pooled segments once the scheduler queue has room. Each entry is
+	// re-validated against the registry first: invalidation replaces the stored
+	// segment object, so a pooled reference that no longer matches identity was
+	// superseded or deleted and must not be dispatched.
+	function pumpPending(): void {
+		if (halted) {
+			return;
+		}
+
+		while (pendingPool.length > 0) {
+			const segment = pendingPool[0]!;
+
+			if (registry.get(segment.segmentId) !== segment) {
+				pendingPool.shift();
+				continue;
+			}
+
+			if (dispatchOrCache(segment) === 'deferred-full') {
+				return;
+			}
+
+			pendingPool.shift();
+		}
 	}
 
 	// Applies a result inside an owned operation and re-validates the
@@ -401,6 +457,7 @@ export function createPageTranslationController(
 			}
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
@@ -436,6 +493,7 @@ export function createPageTranslationController(
 			scheduler.cancelAll('superseded');
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
@@ -477,11 +535,12 @@ export function createPageTranslationController(
 			}
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
 	function evaluateCompletion(): void {
-		if (state !== 'translating' || pendingCount > 0) {
+		if (state !== 'translating' || pendingCount > 0 || pendingPool.length > 0) {
 			return;
 		}
 
@@ -513,16 +572,17 @@ export function createPageTranslationController(
 		for (const segment of retryable) {
 			resetOutcome(segment.segmentId);
 			trackSegment(segment);
-			dispatchOrCache(segment);
+			dispatchSegment(segment);
 		}
 
-		setState(pendingCount > 0 ? 'translating' : terminalState());
+		setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 	}
 
 	function restore(): RestorationReport {
 		acceptanceEpoch += 1;
 
 		setState('restoring');
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
 		lastError = null;
 
@@ -541,6 +601,7 @@ export function createPageTranslationController(
 
 		// Applied content is kept: the cancel is an operation-level stop, and the
 		// state must reflect that the page still holds translated segments.
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
 		acceptanceEpoch += 1;
 		mutationHandler.stop();
@@ -629,17 +690,26 @@ export function createPageTranslationController(
 		forgetSegments(staleIds);
 
 		for (const container of containers) {
-			if (!container.isConnected || renderer.isRendererManagedNode(container)) {
+			// The region check is conservative on purpose: a container holding
+			// renderer-managed content (applied chunks, rebuilt structure) must
+			// not be re-segmented, because the scan would snapshot rebuilt DOM
+			// and produce snapshots the renderer can never map back.
+			if (!container.isConnected || !isRegionClean(container)) {
 				continue;
 			}
 
-			for (const segment of segmenter.segmentRoot(container)) {
+			for (const segment of segmenter.segmentRoot(container, {
+				onConflictedRun: countConflictedRun,
+			})) {
 				trackSegment(segment);
-				dispatchOrCache(segment);
+				dispatchSegment(segment);
 			}
 		}
 
-		if (pendingCount > 0 && (state === 'translated' || state === 'partially_translated')) {
+		if (
+			(pendingCount > 0 || pendingPool.length > 0) &&
+			(state === 'translated' || state === 'partially_translated')
+		) {
 			setState('translating');
 		}
 	}
@@ -750,6 +820,7 @@ export function createPageTranslationController(
 		acceptanceEpoch += 1;
 		documentGeneration += 1;
 
+		pendingPool.length = 0;
 		scheduler.cancelAll('navigation');
 		mutationHandler.runOwnedDomOperation(() => renderer.restoreAll());
 		mutationHandler.stop();

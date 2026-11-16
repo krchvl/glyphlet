@@ -62,6 +62,10 @@ export type SegmenterOptions = {
 
 export type SegmentRootOptions = {
 	signal?: AbortSignal;
+	// Invoked once per discovered run whose conflicts exclude it from
+	// translation, so callers can account for deliberately untranslated
+	// content in their outcome statistics.
+	onConflictedRun?: (run: TextRun) => void;
 };
 
 export type Segmenter = {
@@ -84,6 +88,7 @@ export function createSegmenter(options: SegmenterOptions = {}): Segmenter {
 
 		for (const run of runs) {
 			if (run.conflicts.length > 0) {
+				segmentOptions.onConflictedRun?.(run);
 				continue;
 			}
 
