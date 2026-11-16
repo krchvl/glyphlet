@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPopupBackend } from './backend';
 import type { PopupBackend } from './backend';
 
-import type { CatalogPairStatus, UiBannerShowResult } from '@/shared/messaging';
+import type { CatalogPairStatus } from '@/shared/messaging';
 import {
 	clearLastTextResult,
 	DEFAULT_SOURCE_LANGUAGE,
@@ -38,7 +38,6 @@ export type PopupSession = {
 	setSourceLanguage: (value: string) => void;
 	setTargetLanguage: (value: string) => void;
 	swapLanguages: () => boolean;
-	showBanner: () => Promise<UiBannerShowResult>;
 };
 
 type ResolvedPair = { sourceLanguage: string; targetLanguage: string };
@@ -259,6 +258,5 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		setSourceLanguage,
 		setTargetLanguage,
 		swapLanguages,
-		showBanner: () => backend.showBanner(),
 	};
 }

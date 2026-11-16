@@ -67,7 +67,6 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getPageState: vi.fn(async () => ({ state: createSnapshot('idle'), tabId: 7 })),
 		cancelPage: vi.fn(async () => ({ stopped: true, tabId: 7 })),
 		restorePage: vi.fn(async () => ({ restored: true, tabId: 7 })),
-		showBanner: vi.fn(async () => ({ shown: true as const, tabId: 7 })),
 		downloadModel: vi.fn(async (modelId: string) => ({
 			operationId: `op-${modelId}`,
 			status: 'accepted' as const,
