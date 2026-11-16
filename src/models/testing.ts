@@ -53,7 +53,9 @@ export function createTestModelRaw(
 	} = {},
 ): Record<string, unknown> {
 	const id = options.id ?? 'en-es';
-	const [sourceLanguage, targetLanguage] = id.split('-');
+	const [derivedSource, derivedTarget] = id.split('-');
+	const sourceLanguage = options.sourceLanguage ?? derivedSource ?? id;
+	const targetLanguage = options.targetLanguage ?? derivedTarget ?? id;
 	const architecture = options.architecture ?? 'base-memory';
 	const modelFormatVersion = options.modelFormatVersion ?? '3.0';
 	const gemmPrecision = options.gemmPrecision ?? 'int8shiftAlphaAll';
@@ -66,8 +68,8 @@ export function createTestModelRaw(
 
 	const manifest = buildRevisionManifest({
 		id,
-		sourceLanguage: sourceLanguage ?? id,
-		targetLanguage: targetLanguage ?? id,
+		sourceLanguage,
+		targetLanguage,
 		architecture,
 		modelFormatVersion,
 		gemmPrecision,
@@ -81,8 +83,8 @@ export function createTestModelRaw(
 		id,
 		revision: options.revision ?? sha256HexOfJson(manifest),
 		name: `Test ${id}`,
-		sourceLanguage: sourceLanguage ?? id,
-		targetLanguage: targetLanguage ?? id,
+		sourceLanguage,
+		targetLanguage,
 		architecture,
 		upstreamVersion: '3.0',
 		runtimeCompatibility: { modelFormatVersion, gemmPrecision },

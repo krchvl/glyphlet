@@ -44,15 +44,18 @@ function createHarness(
 		senderKind?: 'internal' | 'content';
 		sessionStatus?: 'ok' | 'unknown' | 'stale';
 		senderFrameId?: number;
+		models?: Array<{ id: string; sourceLanguage: string; targetLanguage: string }>;
 	} = {},
 ) {
 	const catalog = createModelCatalog(
 		createTestCatalogRaw({
-			models: [
-				createTestModelRaw({ id: 'en-es' }),
-				createTestModelRaw({ id: 'en-de' }),
-				createTestModelRaw({ id: 'de-en' }),
-			],
+			models: (
+				overrides.models ?? [
+					{ id: 'en-es', sourceLanguage: 'en', targetLanguage: 'es' },
+					{ id: 'en-de', sourceLanguage: 'en', targetLanguage: 'de' },
+					{ id: 'de-en', sourceLanguage: 'de', targetLanguage: 'en' },
+				]
+			).map((model) => createTestModelRaw(model)),
 		}),
 	);
 
@@ -202,6 +205,59 @@ describe('createPageTranslationHandlerRegistration', () => {
 			harness.client.send('translation.page.start', {
 				sourceLanguage: 'auto',
 				targetLanguage: 'es',
+			}),
+		).rejects.toMatchObject({ code: 'SOURCE_LANGUAGE_UNDETECTED' });
+	});
+
+	it('resolves the declared tag script- and region-aware before the preflight', async () => {
+		const cases = [
+			{
+				declared: 'zh-Hant',
+				expected: 'zh-hant',
+				models: [{ id: 'zh-hant-en', sourceLanguage: 'zh-hant', targetLanguage: 'en' }],
+			},
+			{
+				declared: 'zh-Hant-TW',
+				expected: 'zh-hant',
+				models: [{ id: 'zh-hant-en', sourceLanguage: 'zh-hant', targetLanguage: 'en' }],
+			},
+			{
+				declared: 'zh-CN',
+				expected: 'zh-hans',
+				models: [{ id: 'zh-hans-en', sourceLanguage: 'zh-hans', targetLanguage: 'en' }],
+			},
+			{ declared: 'de-DE', expected: 'de', models: undefined },
+		];
+
+		for (const testCase of cases) {
+			const harness = createHarness({
+				models: testCase.models,
+				responses: { 'translation.resolveSource': { sourceLanguage: testCase.declared } },
+			});
+
+			const result = await harness.client.send('translation.page.start', {
+				sourceLanguage: 'auto',
+				targetLanguage: 'en',
+			});
+
+			expect(result).toMatchObject({ started: true, tabId: 7 });
+			expect(harness.sent[1]!.payload.sourceLanguage).toBe(testCase.expected);
+		}
+	});
+
+	it('refuses a bare ambiguous declared language instead of guessing the script', async () => {
+		const harness = createHarness({
+			models: [
+				{ id: 'zh-hans-en', sourceLanguage: 'zh-hans', targetLanguage: 'en' },
+				{ id: 'zh-hant-en', sourceLanguage: 'zh-hant', targetLanguage: 'en' },
+			],
+			responses: { 'translation.resolveSource': { sourceLanguage: 'zh' } },
+		});
+
+		await expect(
+			harness.client.send('translation.page.start', {
+				sourceLanguage: 'auto',
+				targetLanguage: 'en',
 			}),
 		).rejects.toMatchObject({ code: 'SOURCE_LANGUAGE_UNDETECTED' });
 	});

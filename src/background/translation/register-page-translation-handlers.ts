@@ -1,6 +1,7 @@
 import type { MessageRouter } from '@/background/message-router';
 import type { ModelCatalogApi } from '@/models/catalog';
 import type { ModelManager } from '@/background/models/model-manager';
+import { resolveSupportedLanguageTag } from '@/shared/languages';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
 import type { RequestContext, TabsMessageSender } from '@/shared/transport';
@@ -260,7 +261,23 @@ async function resolvePageSource(
 		);
 	}
 
-	return result.sourceLanguage;
+	// The declared tag is resolved against the executable pairs with the same
+	// script- and region-aware policy as the banner: an explicit script must
+	// match (zh-Hant-TW → zh-hant) and an ambiguous bare language (zh against
+	// both zh-hans and zh-hant) is refused instead of guessed.
+	const resolved = resolveSupportedLanguageTag(result.sourceLanguage, [
+		...new Set(options.catalog.listExecutablePairs().map((pair) => pair.sourceLanguage)),
+	]);
+
+	if (resolved === null) {
+		throw createProtocolError(
+			'SOURCE_LANGUAGE_UNDETECTED',
+			'The page declares a language the installed models do not support; choose the source language manually.',
+			{ retryable: false },
+		);
+	}
+
+	return resolved;
 }
 
 // Mirrors the TranslationService execution constraints: unsupported pairs and

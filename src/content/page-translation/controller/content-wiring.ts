@@ -111,18 +111,12 @@ function assertDocumentSession(
 	}
 }
 
-// Page-declared language metadata as the minimal source auto-detection: a full
-// content-based LanguageDetector is a separate task.
+// Page-declared language metadata as the minimal source auto-detection: the
+// raw tag is returned so script and region information survive, and the
+// background resolves it against the catalog. A full content-based
+// LanguageDetector is a separate task.
 function detectSourceLanguage(): string | null {
-	const declared = document.documentElement.lang;
-
-	if (!declared) {
-		return null;
-	}
-
-	const primary = declared.split('-')[0]?.toLowerCase();
-
-	return primary === undefined || primary === '' ? null : primary;
+	return document.documentElement.lang || null;
 }
 
 function startPageTranslation(
