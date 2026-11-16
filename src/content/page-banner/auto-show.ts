@@ -43,16 +43,23 @@ export function resolveAutoShowPair(input: {
 		input.declaredLanguage,
 		unique(input.pairs.map((pair) => pair.sourceLanguage)),
 	);
-	const target = resolveSupportedLanguageTag(
-		input.browserLanguage,
-		unique(input.pairs.map((pair) => pair.targetLanguage)),
-	);
 
-	if (source === null || target === null || source === target) {
+	if (source === null) {
 		return null;
 	}
 
-	if (!hasPair(input.pairs, source, target)) {
+	if (resolveSupportedLanguageTag(input.browserLanguage, [source]) === source) {
+		return null;
+	}
+
+	const targetsForSource = unique(
+		input.pairs.filter((pair) => pair.sourceLanguage === source).map((pair) => pair.targetLanguage),
+	);
+
+	const preferredTarget = resolveSupportedLanguageTag(input.browserLanguage, targetsForSource);
+	const target = preferredTarget ?? targetsForSource.find((candidate) => candidate !== source);
+
+	if (target === undefined || target === source) {
 		return null;
 	}
 

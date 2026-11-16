@@ -78,8 +78,11 @@ function createHarness(options: {
 	never?: string[];
 	startResults?: Array<Record<string, unknown>>;
 	downloadOutcome?: 'completed' | 'interrupted';
+	declaredLanguage?: string;
+	pairs?: typeof PAIRS;
 }) {
-	document.documentElement.lang = 'ru';
+	document.documentElement.lang = options.declaredLanguage ?? 'ru';
+	const pairs = options.pairs ?? PAIRS;
 	const { runtime, setSnapshot } = createRuntime(options.initialSnapshot ?? idleSnapshot());
 	const preferences = createPreferences(options.never);
 	const startResults = [...(options.startResults ?? [])];
@@ -90,7 +93,12 @@ function createHarness(options: {
 	const send = vi.fn(async (type: string) => {
 		switch (type) {
 			case 'catalog.languages':
-				return { languages: ['ru', 'en'], pairs: PAIRS };
+				return {
+					languages: [
+						...new Set(pairs.flatMap((pair) => [pair.sourceLanguage, pair.targetLanguage])),
+					],
+					pairs,
+				};
 			case 'catalog.pairStatuses':
 				pairStatusCalls += 1;
 
@@ -206,6 +214,28 @@ describe('banner integration', () => {
 
 		expect(view.getByText(/looks like this page is in/i)).toHaveTextContent(
 			'Looks like this page is in Russian.',
+		);
+		expect(view.getByRole('button', { name: 'Translate page' })).toBeEnabled();
+	});
+
+	it('auto-shows with a supported fallback target when the browser language has no pair', async () => {
+		const harness = createHarness({
+			declaredLanguage: 'zh-CN',
+			pairs: [
+				{ sourceLanguage: 'en', targetLanguage: 'ru' },
+				{ sourceLanguage: 'ru', targetLanguage: 'en' },
+				{ sourceLanguage: 'zh-hans', targetLanguage: 'en' },
+			],
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		const view = getBannerView();
+
+		expect(view.getByText(/looks like this page is in/i)).toHaveTextContent(
+			'Looks like this page is in Simplified Chinese.',
 		);
 		expect(view.getByRole('button', { name: 'Translate page' })).toBeEnabled();
 	});

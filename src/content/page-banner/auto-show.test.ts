@@ -44,13 +44,51 @@ describe('resolveAutoShowPair', () => {
 		expect(resolveAutoShowPair({ ...base, declaredLanguage: 'de' })).toBeNull();
 	});
 
-	it('stays silent when no direct pair exists', () => {
+	it('stays silent when the declared language has no supported pairs', () => {
 		expect(
 			resolveAutoShowPair({
 				...base,
 				declaredLanguage: 'ru',
 				browserLanguage: 'en',
 				pairs: [{ sourceLanguage: 'en', targetLanguage: 'ru' }],
+			}),
+		).toBeNull();
+	});
+
+	it('shows a supported fallback target when the browser language has no pair', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				declaredLanguage: 'zh-CN',
+				browserLanguage: 'ru',
+			}),
+		).toEqual({
+			sourceLanguage: 'zh-hans',
+			targetLanguage: 'en',
+			supported: true,
+		});
+	});
+
+	it('prefers the browser language when the source has a pair for it', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				declaredLanguage: 'zh-CN',
+				browserLanguage: 'en',
+			}),
+		).toEqual({
+			sourceLanguage: 'zh-hans',
+			targetLanguage: 'en',
+			supported: true,
+		});
+	});
+
+	it('stays silent when the resolved browser language matches the page language', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				declaredLanguage: 'zh-CN',
+				browserLanguage: 'zh',
 			}),
 		).toBeNull();
 	});
