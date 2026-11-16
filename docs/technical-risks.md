@@ -55,6 +55,8 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-19 | Output cache cannot key on the model revision | Low | Medium | Medium | Accepted MVP limitation |
 | R-20 | Duplicate-request joining resolves a route before the background resolves it | Low | Medium | Low | Accepted MVP limitation |
 | R-21 | Website edits inside translated content are not re-translated | Low | Medium | Medium | Accepted MVP limitation |
+| R-22 | Page-access permission and injection lifecycle | Medium | High | High | Mitigation implemented |
+| R-23 | Content inside non-serializable inline elements stays untranslated | High | Low | Medium | Accepted MVP limitation |
 
 ## 4. Risk Details and Mitigation
 
@@ -613,6 +615,11 @@ Bergamot reconstructs inline markup using internal source-to-target hard alignme
 
 Marker preservation and identity-preserving reuse are implemented and verified against the pinned runtime for a link and nested formatting through the en-es HTML-mode integration test (`engine-worker.integration.test.ts`). Discontinuous tag spans, empty or void elements, and long multi-sentence outputs are not covered by fixtures yet; the renderer's conservative rejection rules handle them by leaving such segments unchanged, so the residual alignment risk stays open.
 
+**Live-run observations (2026-11-16, Wikipedia article with ~1120 segments)**
+
+- A small share of segments (~1%) is rejected with duplicated reference markers — the engine split a sentence that crosses an inline element and re-emitted its tag per sentence fragment. The renderer rejects the whole segment (the marker no longer occurs exactly once); the segment stays untranslated and is retryable, because rejected results are never written to the output cache and a retry re-requests them from the engine.
+- The engine can also move link text out of its element while keeping the marker count intact; such outputs map back unambiguously and render, so the visual result is produced by Bergamot's HTML mode, not by Glyphlet's matching.
+
 **Related documents:** `bergamot.md`, `page-translation.md`, `security.md`.
 
 ### R-19: Output Cache Cannot Key on the Model Revision
@@ -670,6 +677,24 @@ The install-time grant is broad and increases the impact of a content-script vul
 **Mitigation**
 
 The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. The manual reveal path remains internal-only; the popup no longer exposes it. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
+
+### R-23: Content Inside Non-Serializable Inline Elements Stays Untranslated
+
+**Description**
+
+Inline-display elements outside the serializer allowlist (`cite`, `var`, `dfn`, custom elements) are transparent to discovery: their text joins the surrounding run, but they are not serialized and the renderer cannot rebuild them. A run crossing such an element is structurally conflicted and excluded at discovery (page-translation.md §2.3), together with text left inside an inline subtree whose serialization was dropped at a block boundary. This includes the surrounding text of the same run, so a citation list (each entry crossing a `cite`) stays entirely untranslated. Before the 2026-11-16 fix these runs were dispatched anyway and always failed at the renderer with a stale-source rejection, so the visible coverage is unchanged; the failure moved from a late renderer rejection to an honest discovery-time conflict.
+
+The same guarantee applies to DOM nodes the token stream cannot represent at all — HTML comments and `display:contents` elements inside a serialized parent: their segments are rejected at apply (`noncontiguous-range`, "untracked child nodes"). A live run against a large Wikipedia article (2026-11-16, ~1050 dispatched segments) measured 47 such rejections (~4.5%); before the scheduling fix most of these segments were silently dropped by queue backpressure instead of reaching the renderer.
+
+**Impact**
+
+Citation lists, bibliography blocks and any block whose text crosses a non-allowlist inline element keep their original language; paragraphs containing HTML comments (common in wiki markup) are rejected whole. The partial-translation status now reflects this through `counts.skipped` (discovery conflicts) and `counts.failed` (renderer rejections), so the untranslated share is visible instead of silently reported as fully translated.
+
+**Mitigation**
+
+Accepted for the MVP: serializing these elements would widen the sanitizer allowlist (security.md §4.2) and require the renderer to rebuild elements it deliberately does not own; re-parenting the text around them would change the page DOM. Extending discovery to flag comment/`display:contents`-bearing runs as conflicts (moving the remaining rejections to `skipped`) is a possible follow-up; a dedicated representation for unsupported inline elements (serialize with markers and rebuild by identity) would remove the gap and needs design work in the renderer's structured-builder contract.
+
+**Related documents:** `page-translation.md`, `content.md`, `security.md`.
 
 ## 5. Unresolved Architectural Questions
 

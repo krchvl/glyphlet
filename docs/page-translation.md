@@ -131,6 +131,8 @@ Text collection preserves source order and meaningful whitespace. The serializer
 
 Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. A block-level descendant of an inline element (for example a whole-card link such as `<a><div><p>…</p></div></a>`) is such a boundary: the block becomes the segment container, the inline wrapper is not serialized, and the wrapper node itself stays untouched in the DOM. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
 
+Inline-display elements that are not on the serializer allowlist (for example `<cite>`, `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
+
 ### 2.4. Text Node References
 
 Each segment retains references to:
@@ -385,12 +387,15 @@ Concurrency can be increased after profiling and confirmation of thread safety i
 
 When text discovery is faster than translation:
 
-- the queue is bounded;
-- duplicate segments are merged or replaced by their latest version;
+- the scheduler queue is bounded (by queued segment count, total queued characters, and subscribers per merged operation);
+- duplicate segments are merged into a shared operation;
+- overflow is lossless: a segment that does not fit is never dropped, the controller retains it in a pending pool and re-offers it as dispatched operations settle;
 - stale entries are removed;
 - newly visible segments receive higher priority.
 
-Glyphlet must not accumulate an unlimited amount of text in the queue during infinite scrolling or on highly dynamic pages.
+The only condition that discards a dispatched segment is cancellation (stop, restore, navigation, superseding rescan); overflow must not lose work.
+
+The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Repeated rescans of the same content are served from the output cache and do not accumulate.
 
 ## 7. Visibility-Based Prioritization
 
