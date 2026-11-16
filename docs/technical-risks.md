@@ -350,7 +350,7 @@ Implemented in `src/content/page-translation/renderer/`: the sanitizer runs DOMP
 
 **Description**
 
-The MVP uses a sequential translation queue inside the Bergamot Worker. This simplifies resource management but limits throughput when translating large pages or processing multiple requests.
+The MVP uses a sequential translation queue inside the Bergamot Worker. This simplifies resource management but limits throughput when translating large pages or processing multiple requests. Additionally, the discovery pass is fully synchronous and runs before the scheduler sees any work: the traversal, segmentation, and enqueueing of a large document happen in one task and cannot be interrupted mid-flight (page-translation.md §6.4 covers the scheduling side; chunked traversal is a dedicated follow-up).
 
 **Potential impact**
 - Long translation delays.
