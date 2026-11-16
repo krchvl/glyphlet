@@ -96,12 +96,22 @@ function getHost(): HTMLElement {
 	return host;
 }
 
-function getView(host: HTMLElement) {
-	if (!host.shadowRoot) {
+// The shadow root is closed: page JavaScript sees `host.shadowRoot === null`,
+// and the tests reach it through the content-script-world controller handle.
+function getShadowRoot(): ShadowRoot {
+	const controller = (
+		window as unknown as { __glyphletBannerController?: { shadowRoot?: ShadowRoot } }
+	).__glyphletBannerController;
+
+	if (!controller?.shadowRoot) {
 		throw new Error('The banner shadow root was not created.');
 	}
 
-	return within(host.shadowRoot as unknown as HTMLElement);
+	return controller.shadowRoot;
+}
+
+function getView() {
+	return within(getShadowRoot() as unknown as HTMLElement);
 }
 
 function shadowCss(shadow: ShadowRoot): string {
@@ -122,16 +132,17 @@ describe('mountPageBanner', () => {
 		mountPageBanner({ render: createRender() });
 
 		const host = getHost();
-		const view = getView(host);
+		const view = getView();
+		const shadow = getShadowRoot();
 
 		expect(host.getAttribute('data-glyphlet-ignore')).toBe('');
 		expect(host.parentElement).toBe(document.documentElement);
-		expect(host.shadowRoot).not.toBeNull();
-		expect(shadowCss(host.shadowRoot!)).toContain(':host');
-		expect(shadowCss(host.shadowRoot!)).toContain('display: contents');
+		// Closed shadow root: page JavaScript cannot reach the banner controls.
+		expect(host.shadowRoot).toBeNull();
+		expect(shadowCss(shadow)).toContain(':host');
+		expect(shadowCss(shadow)).toContain('display: contents');
 		expect(
-			(host.shadowRoot!.adoptedStyleSheets?.length ?? 0) +
-				host.shadowRoot!.querySelectorAll('style').length,
+			(shadow.adoptedStyleSheets?.length ?? 0) + shadow.querySelectorAll('style').length,
 		).toBeGreaterThan(0);
 		expect(document.head.querySelector('style')).toBeNull();
 
@@ -145,9 +156,8 @@ describe('mountPageBanner', () => {
 
 		mountPageBanner({ render: createRender() });
 
-		const host = getHost();
-		const view = getView(host);
-		const overlayTarget = host.shadowRoot!.querySelector('.gl-page-banner__overlay-target');
+		const view = getView();
+		const overlayTarget = getShadowRoot().querySelector('.gl-page-banner__overlay-target');
 
 		await waitFor(() => {
 			expect(view.getByRole('button', { name: 'Page language: English' })).toBeInTheDocument();
@@ -165,12 +175,12 @@ describe('mountPageBanner', () => {
 
 		mountPageBanner({ render: createRender() });
 
-		const host = getHost();
-		const view = getView(host);
-		const overlayTarget = host.shadowRoot!.querySelector('.gl-page-banner__overlay-target');
+		const view = getView();
+		const shadow = getShadowRoot();
+		const overlayTarget = shadow.querySelector('.gl-page-banner__overlay-target');
 
 		await waitFor(() => {
-			expect(host.shadowRoot!.querySelector('.gl-page-banner')).not.toBeNull();
+			expect(shadow.querySelector('.gl-page-banner')).not.toBeNull();
 		});
 
 		const trigger = view.getByRole('button', { name: 'Page language: English' });
@@ -195,7 +205,7 @@ describe('mountPageBanner', () => {
 		expect(searchInput).not.toBeNull();
 
 		await waitFor(() => {
-			expect(host.shadowRoot!.activeElement).toBe(searchInput);
+			expect(shadow.activeElement).toBe(searchInput);
 		});
 
 		await user.keyboard('{Escape}');
@@ -205,7 +215,7 @@ describe('mountPageBanner', () => {
 		});
 
 		expect(document.documentElement.style.overflow).toBe('scroll');
-		expect(host.shadowRoot!.activeElement).toBe(trigger);
+		expect(shadow.activeElement).toBe(trigger);
 	});
 
 	it('reuses the existing host on repeated mounts', () => {
@@ -227,7 +237,7 @@ describe('mountPageBanner', () => {
 		mount.show();
 
 		const secondHost = getHost();
-		const view = getView(secondHost);
+		const view = getView();
 
 		expect(secondHost).not.toBe(firstHost);
 		await waitFor(() => {
@@ -240,8 +250,7 @@ describe('mountPageBanner', () => {
 
 		mountPageBanner({ render: createRender() });
 
-		const host = getHost();
-		const view = getView(host);
+		const view = getView();
 
 		await waitFor(() => {
 			expect(view.getByRole('button', { name: 'Close' })).toBeInTheDocument();
@@ -249,9 +258,7 @@ describe('mountPageBanner', () => {
 
 		await user.click(view.getByRole('button', { name: 'Close' }));
 
-		expect(host.shadowRoot!.querySelector('.gl-page-banner')).toHaveClass(
-			'gl-page-banner--exiting',
-		);
+		expect(getShadowRoot().querySelector('.gl-page-banner')).toHaveClass('gl-page-banner--exiting');
 
 		await waitFor(() => {
 			expect(view.queryByRole('button', { name: 'Translate page' })).toBeNull();

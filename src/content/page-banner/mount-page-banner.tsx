@@ -20,10 +20,14 @@ export type PageBannerMount = {
 	show: () => void;
 	hide: () => void;
 	dispose: () => void;
+	// The closed shadow root is unreachable from page JavaScript; exposing it
+	// here keeps it inside the content-script world for tests and teardown.
+	shadowRoot: ShadowRoot;
 };
 
 type BannerController = {
 	host: HTMLElement;
+	shadowRoot: ShadowRoot;
 	root: Root;
 	store: BannerStore;
 	render: PageBannerRender;
@@ -55,7 +59,10 @@ export function mountPageBanner(options: PageBannerMountOptions): PageBannerMoun
 	const host = document.createElement(HOST_TAG);
 	host.setAttribute('data-glyphlet-ignore', '');
 
-	const shadow = host.attachShadow({ mode: 'open' });
+	// Page JavaScript must not reach the banner controls: a closed shadow root
+	// keeps the shadow tree unreachable and stops event delivery into it,
+	// because dispatched events never descend from the host into the shadow.
+	const shadow = host.attachShadow({ mode: 'closed' });
 
 	applyShadowStyles(shadow);
 
@@ -93,6 +100,7 @@ export function mountPageBanner(options: PageBannerMountOptions): PageBannerMoun
 
 	const controller: BannerController = {
 		host,
+		shadowRoot: shadow,
 		root,
 		store,
 		render: options.render,
@@ -128,6 +136,7 @@ function createMountHandle(controller: BannerController): PageBannerMount {
 		show: () => current().show(),
 		hide: () => current().store.hide(),
 		dispose: () => current().dispose(),
+		shadowRoot: current().shadowRoot,
 	};
 }
 

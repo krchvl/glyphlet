@@ -170,13 +170,16 @@ function createHarness(options: {
 }
 
 function getBannerView() {
-	const host = document.querySelector('glyphlet-page-banner');
+	// The shadow root is closed; tests reach it through the mount controller.
+	const controller = (
+		window as unknown as { __glyphletBannerController?: { shadowRoot?: ShadowRoot } }
+	).__glyphletBannerController;
 
-	if (!(host instanceof HTMLElement) || !host.shadowRoot) {
+	if (!controller?.shadowRoot) {
 		throw new Error('The banner host was not mounted.');
 	}
 
-	return within(host.shadowRoot as unknown as HTMLElement);
+	return within(controller.shadowRoot as unknown as HTMLElement);
 }
 
 beforeAll(() => {
