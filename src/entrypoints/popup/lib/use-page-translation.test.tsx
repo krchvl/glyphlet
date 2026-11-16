@@ -349,4 +349,52 @@ describe('usePageTranslation', () => {
 		await waitFor(() => expect(result.current.phase).toBe('error'));
 		expect(result.current.statusMessage).toBe('The translation model download failed. Try again.');
 	});
+
+	it('ignores download failures of models outside the pending pair', async () => {
+		const startPage = vi.fn(async () => ({
+			started: false,
+			missingModels: createMissingModels('model-a', 'not_installed'),
+			tabId: 7,
+		}));
+		const { backend, emitFailed } = createBackend({ startPage });
+		const { result } = renderHook(() => usePageTranslation(backend));
+
+		await waitFor(() => expect(result.current.phase).toBe('ready'));
+
+		act(() => result.current.start());
+		await waitFor(() => expect(result.current.phase).toBe('downloading'));
+
+		act(() => emitFailed({ operationId: 'op-model-b', modelId: 'model-b' }));
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(result.current.phase).toBe('downloading');
+		expect(result.current.statusMessage).not.toBe(
+			'The translation model download failed. Try again.',
+		);
+	});
+
+	it('ignores download events of another operation for the same model', async () => {
+		const startPage = vi.fn(async () => ({
+			started: false,
+			missingModels: [{ modelId: 'model-a', status: 'downloading' as const, operationId: 'op-1' }],
+			tabId: 7,
+		}));
+		const { backend, emitFailed } = createBackend({ startPage });
+		const { result } = renderHook(() => usePageTranslation(backend));
+
+		await waitFor(() => expect(result.current.phase).toBe('ready'));
+
+		act(() => result.current.start());
+		await waitFor(() => expect(result.current.phase).toBe('downloading'));
+
+		act(() => emitFailed({ operationId: 'op-stale', modelId: 'model-a' }));
+
+		await new Promise((resolve) => setTimeout(resolve, 10));
+
+		expect(result.current.phase).toBe('downloading');
+		expect(result.current.statusMessage).not.toBe(
+			'The translation model download failed. Try again.',
+		);
+	});
 });

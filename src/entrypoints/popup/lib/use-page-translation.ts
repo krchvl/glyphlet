@@ -57,6 +57,12 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 	const sequenceRef = useRef(0);
 	const prepareSequenceRef = useRef(0);
 	const pendingStartRef = useRef(false);
+	const missingModelsRef = useRef<PageModelStatus[]>([]);
+
+	const trackMissingModels = useCallback((models: PageModelStatus[]) => {
+		missingModelsRef.current = models;
+		setMissingModels(models);
+	}, []);
 
 	const applyStateResponse = useCallback(
 		(result: { state: PageStateSnapshot | null; tabId: number | null }) => {
@@ -101,7 +107,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				return;
 			}
 
-			setMissingModels(missing);
+			trackMissingModels(missing);
 
 			if (missing.length === 0 && pendingStartRef.current) {
 				pendingStartRef.current = false;
@@ -197,7 +203,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 	}, [missingModels.length, refreshPrepare]);
 
 	const restartAfterLanguageChange = useCallback(() => {
-		setMissingModels([]);
+		trackMissingModels([]);
 		setError(null);
 		pendingStartRef.current = false;
 
@@ -207,7 +213,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				.then(() => refreshState())
 				.catch(() => undefined);
 		}
-	}, [backend, expectedTabId, refreshState, snapshotState]);
+	}, [backend, expectedTabId, refreshState, snapshotState, trackMissingModels]);
 
 	const setSourceLanguage = useCallback(
 		(value: string) => {
@@ -262,10 +268,11 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				}
 
 				if (!result.started && result.missingModels) {
-					setMissingModels(
+					trackMissingModels(
 						result.missingModels.map((model) => ({
 							modelId: model.modelId,
 							status: 'downloading',
+							operationId: model.operationId,
 						})),
 					);
 					pendingStartRef.current = true;
@@ -288,7 +295,7 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				setBusy(false);
 			}
 		})();
-	}, [backend, expectedTabId, sourceLanguage, targetLanguage]);
+	}, [backend, expectedTabId, sourceLanguage, targetLanguage, trackMissingModels]);
 
 	const startRef = useRef(start);
 	useEffect(() => {
@@ -297,13 +304,30 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 
 	// A failed model download becomes a visible error; a completed one only
 	// triggers the readiness check, because the download may still be settling.
+	// Only the downloads of the pending page pair are observed: an unrelated
+	// model finishing must not reset the pending start.
+	const isAwaitedDownload = (event: { modelId: string; operationId: string }): boolean =>
+		missingModelsRef.current.some(
+			(model) =>
+				model.modelId === event.modelId &&
+				(model.operationId === undefined || model.operationId === event.operationId),
+		);
+
 	useEffect(() => {
-		const offCompleted = backend.onModelDownloadCompleted(() => {
+		const offCompleted = backend.onModelDownloadCompleted((event) => {
+			if (!isAwaitedDownload(event)) {
+				return;
+			}
+
 			const pair = languagePairRef.current;
 
 			void refreshPrepare(pair.sourceLanguage, pair.targetLanguage);
 		});
-		const offFailed = backend.onModelDownloadFailed(() => {
+		const offFailed = backend.onModelDownloadFailed((event) => {
+			if (!isAwaitedDownload(event)) {
+				return;
+			}
+
 			pendingStartRef.current = false;
 			setError('The translation model download failed. Try again.');
 
