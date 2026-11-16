@@ -209,6 +209,39 @@ describe('createPageTranslationHandlerRegistration', () => {
 		).rejects.toMatchObject({ code: 'SOURCE_LANGUAGE_UNDETECTED' });
 	});
 
+	it('rejects the start when the tab navigated to a new document during the preflight', async () => {
+		const harness = createHarness();
+
+		vi.mocked(harness.sessions.get)
+			.mockResolvedValueOnce({ sessionId: 'session-1' })
+			.mockResolvedValueOnce({ sessionId: 'session-2' });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			expectedTabId: 7,
+		});
+
+		expect(result).toMatchObject({ started: false, reason: 'tab-changed', tabId: 7 });
+		expect(harness.sent.some((message) => message.type === 'translation.startPage')).toBe(false);
+	});
+
+	it('starts normally when the document session survives the preflight', async () => {
+		const harness = createHarness();
+
+		vi.mocked(harness.sessions.get)
+			.mockResolvedValueOnce({ sessionId: 'session-1' })
+			.mockResolvedValueOnce({ sessionId: 'session-1' });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			expectedTabId: 7,
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
+	});
+
 	it('resolves the declared tag script- and region-aware before the preflight', async () => {
 		const cases = [
 			{

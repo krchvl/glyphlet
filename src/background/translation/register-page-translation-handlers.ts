@@ -327,6 +327,13 @@ async function runPageStart(
 		return { started: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	// For active-tab callers the document identity is captured before the
+	// preflight and re-verified right before the start: a navigation inside
+	// the same tab would otherwise leave the translation running on the new
+	// document. Content callers carry their own session instead.
+	const capturedSession =
+		context.sessionId === undefined ? await options.sessions.get(context.tabId) : null;
+
 	const sourceLanguage = await resolvePageSource(options, context.tabId, payload.sourceLanguage);
 	const missingModels = await preflightModels(options, sourceLanguage, payload.targetLanguage);
 
@@ -346,6 +353,12 @@ async function runPageStart(
 
 		if (recheck.kind !== 'ok') {
 			return { started: false, reason: 'tab-changed', tabId: recheck.tabId };
+		}
+
+		const currentSession = await options.sessions.get(context.tabId);
+
+		if ((capturedSession?.sessionId ?? null) !== (currentSession?.sessionId ?? null)) {
+			return { started: false, reason: 'tab-changed', tabId: context.tabId };
 		}
 	}
 
