@@ -131,7 +131,7 @@ Responsible for:
 - Translating typed text directly (`translation.text.start`/`cancel`, debounced, single-flight).
 - Providing quick access to language settings.
 - Displaying relevant errors and model availability information.
-- Holding the page-translation state model for the future page banner; the page actions themselves are not exposed by the popup.
+- Leaving page actions and page-translation state to the page banner.
 
 ### 3.4. Options Entrypoint
 

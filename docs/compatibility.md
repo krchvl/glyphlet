@@ -289,20 +289,9 @@ Content Scripts are responsible for DOM interaction and must communicate with ba
 
 ### 6.2. Programmatic Injection
 
-The preferred approach is on-demand Content Script injection initiated by a user action.
+Page translation uses on-demand programmatic injection through the `scripting` permission. The manifest declares required `http://*/*` + `https://*/*` host permissions because automatic page translation must observe navigations without a user gesture; Chrome grants them at install, while Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI.
 
-The `activeTab` and `scripting` permissions allow the extension to inject scripts into the current tab after the user explicitly invokes the extension.
-
-These permissions serve different purposes:
-
-- `activeTab` grants temporary access to the active tab after a user action.
-- `scripting` enables programmatic script and CSS injection.
-
-`activeTab` alone does not provide access to the scripting API.
-
-This approach avoids requesting access to every website during installation.
-
-Issue #53 adopts this model for page translation: the manifest declares `storage`, `scripting` and `activeTab` and no static `content_scripts` entries. `src/background/inject-content-scripts.ts` injects `content-runtime.js` (isolated) and, on supported browsers, `spa-hook.js` (`world: "MAIN"`) into the active tab whenever the popup asks for the page state or starts a translation. The activeTab grant follows the popup interaction, so a full page navigation drops the injected runtime and the popup re-injects it on the next open — translated content never outlives a navigation anyway, and the popup treats the fresh page as `idle`.
+Issue #53 adopted the on-demand model for page translation: no static `content_scripts` entries. The 2026-11-16 banner integration injects `content-runtime.js` (isolated) and, where supported, `spa-hook.js` (`world: "MAIN"`) on completed http/https navigations through the shared injector while both patterns are granted; grant/revoke events synchronize already-open tabs or tear their runtimes down. Every injection is gated on `permissions.contains`.
 
 ### 6.3. Cross-Origin Frames
 
@@ -345,18 +334,16 @@ The extension must request only permissions required by shipped functionality.
 
 | Permission | Purpose | Scope |
 |---|---|---|
-| `activeTab` | Temporary access to the active tab after user interaction | Chrome and Firefox |
 | `scripting` | Programmatic injection of Content Scripts and styles | Chrome and Firefox |
 | `storage` | Access to extension storage APIs | Chrome and Firefox |
 | `offscreen` | Create and manage the Offscreen Document | Chrome only |
 | `contextMenus` | Provide context menu translation actions | Only if the feature is enabled |
-| Host permissions | Access model catalogs and download sources | Only required domains |
-| `optional_host_permissions` | Request additional site or frame access at runtime | Where supported |
+| Host permissions | Page translation and model catalog/download | `http://*/*` and `https://*/*` for page translation; the model CDN origin |
 | `unlimitedStorage` | Increase storage limits and protect extension data from eviction | Only if justified by storage requirements |
 
 The table describes available permission mechanisms, not a requirement to request every listed permission in the initial release.
 
-The extension should avoid broad permissions such as `<all_urls>` unless a documented feature requires them.
+The extension declares broad `http://*/*` and `https://*/*` access because automatic page translation is a core feature and must start without a user gesture. Product decision (2026-11-16): request this access at install instead of through an optional permission flow. Chrome grants required host permissions at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The extension does not declare `<all_urls>` and keeps the model CDN permission separate.
 
 Model catalog and download domains must be explicitly identified before the final permission list is defined. The implemented download layer requests one host permission: `https://firefox-settings-attachments.cdn.mozilla.net/*`, the attachment host of the bundled Remote Settings catalog (`models.md` §5.4). A Glyphlet mirror would add its own host permission only when a verified mirror is actually configured; no mirror domain is included today.
 
@@ -379,6 +366,8 @@ It is not suitable for storing large translation model binaries.
 In Chrome, `storage.local` has a default quota of 10 MB in modern versions, with an older 5 MB limit before Chrome 113. Firefox applies different storage quota rules.
 
 The implementation must not depend on identical quotas across browsers.
+
+The banner stores its suppression preferences (`banner:neverTranslateLanguages`, `banner:siteSnoozes`) in `storage.local`. The document-session registry uses `storage.session` so it survives MV3 background restarts but clears at browser restart (Chrome 102+, Firefox 115+); when that area is unavailable the registry stays in memory and the final protection is the content-side session check.
 
 ### 8.2. IndexedDB and Cache Storage
 
@@ -465,11 +454,10 @@ Remote servers may provide model binaries and metadata, subject to integrity and
 | WebAssembly | Supported | Supported | Local runtime package |
 | WebAssembly SIMD | Supported | Supported | Runtime capability check |
 | Offscreen Document detection | `runtime.getContexts()` from 116; `clients.matchAll()` fallback before 116 | Not applicable | Keep context discovery browser-specific |
-| `activeTab` | Supported | Supported | Test permission lifetime differences |
 | `scripting` | Supported | Supported | Verify injection targets and permissions |
 | IndexedDB | Supported | Supported | Common storage abstraction |
 | Cache Storage | Supported | Supported | Verify persistence and quota behavior |
-| `optional_host_permissions` | Supported | Supported from Firefox 128 | Version-aware permission requests |
+| Required host permissions | Granted at install | Granted ad hoc through the browser's extension UI | Check `permissions.contains` before every injection |
 
 The implementation should use shared application logic and browser-specific adapters only where API behavior differs.
 

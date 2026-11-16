@@ -493,6 +493,7 @@ Although translation is intended to run locally, model downloads and other exter
 - Keep translation processing local.
 - Do not transmit page content to external translation services.
 - Restrict external requests to documented model sources and necessary update resources.
+- Automatic page translation declares `http://*/*` + `https://*/*` as required host permissions, granted at install in Chrome and ad hoc in Firefox; the manifest keeps no `<all_urls>` access, both schemes are required, and revocation tears active runtimes down.
 - Document all permissions and their purposes.
 - Validate that telemetry or diagnostics do not collect page content.
 
@@ -656,19 +657,19 @@ Translated regions edited by the website keep their stale translation until the 
 
 Accepted for the MVP under the mutation-handler invariant: own operations never damage the page, foreign changes are never destroyed, and conflicting segments are safely skipped. Extending re-segmentation into managed parents requires renderer record-model work beyond the MVP (content.md §9, issue #51 contract).
 
-### R-22: On-Demand Content Injection Loses Page State on Navigation
+### R-22: Page-Access Permission and Injection Lifecycle
 
 **Description**
 
-Page translation adopts the activeTab model (issue #53): no static `content_scripts` are declared, and the background injects the runtime on demand into the tab the popup is acting on (`compatibility.md` §6.2). The activeTab grant and the injected runtime do not survive a full page navigation, and the content script is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar injection targets).
+Page translation previously used the activeTab model for a manual banner reveal (issue #53). Automatic display needs access without a popup gesture, so the 2026-11-16 integration declares `http://*/*` + `https://*/*` as required host permissions; Chrome grants them at install. When both schemes are granted, the background injects the content runtime on completed http/https navigations and synchronizes already-open tabs; a partial or revoked grant keeps automatic mode off. Revocation is handled by a best-effort `ui.banner.teardown`, and the runtime is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar targets).
 
 **Impact**
 
-After a navigation the popup sees a fresh `idle` page until the next open re-injects the runtime; a translation started on one page cannot continue across a navigation (translated DOM is gone anyway). On restricted pages the popup reports that the page cannot be translated and keeps the action disabled. Firefox below 128 does not receive the MAIN-world SPA hook and falls back to popstate-based navigation detection.
+The install-time grant is broad and increases the impact of a content-script vulnerability; the install prompt shows full site access. Automatic display relies on declared `documentElement.lang` and starts only when it matches an executable direct pair. Teardown after revocation can miss a tab when tab messaging fails, leaving the runtime until navigation. Firefox treats MV3 host permissions as ad hoc: injection stays off until the user grants them through the browser's extension UI, and Firefox versions without the MAIN-world SPA hook fall back to popstate-based navigation detection. In Chrome page access is granted at install; in Firefox it may remain ungranted.
 
 **Mitigation**
 
-Accepted by design for the privacy trade-off: the extension never holds host access to every website. The popup treats missing injection (`state: null`) as a non-translatable page, and the SPA hook floor degrades to the documented fallback rather than failing (content.md §9, `compatibility.md` §6.1). If persistent per-site translation becomes a product requirement, it needs an explicit host-permission or `optional_host_permissions` decision and a new risk review.
+The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. The manual reveal path remains internal-only; the popup no longer exposes it. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
 
 ## 5. Unresolved Architectural Questions
 

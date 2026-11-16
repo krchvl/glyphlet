@@ -167,7 +167,9 @@ The exact CSP and worker loading behavior must be verified in the generated Chro
 
 Glyphlet must follow least privilege.
 
-Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience if optional host permissions or a user-initiated permission flow can provide the required access.
+Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience; the documented page-translation requirement below is the only exception.
+
+Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The runtime is injected only into http/https top frames, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
 
 Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins.
 
@@ -296,7 +298,8 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 | Catalog trust | Bundled, versioned catalog |
 | Dictionary import | Strict schema validation and atomic commit |
 | MAIN-world history hook | One documented hook (`content-spa.ts`): wraps `pushState`/`replaceState`, dispatches a contentless DOM event; no data or control crosses MAIN→ISOLATED, page spoofing degrades UX only |
-| `translation.*` sender policy | `start`/`cancel` content scripts only; `restore` internal contexts only (background.md §3) |
+| `translation.*` sender policy | Segment `start`/`cancel` content scripts only; `restore` internal contexts only. Page-level `translation.page.*` accepts internal pages and content scripts; content senders act on their own top-frame tab and must present the registered document session. |
+| Document sessions | Content runtime registers a per-document `sessionId`; the background rejects stale sessions and the content runtime re-validates every forwarded page request. The registry lives in `storage.session`; trusted `sender.documentId` is stored when available. |
 | Dynamic code execution | Prohibited |
 | External transmission of page text | Not part of MVP |
 

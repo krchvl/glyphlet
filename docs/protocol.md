@@ -337,6 +337,7 @@ Request payload:
 type TranslationRestorePayload = {
   tabId: number;
   frameId?: number;
+  sessionId?: string;
 };
 ```
 
@@ -618,9 +619,11 @@ type ZstdCloseResult = { closed: boolean };
 
 The receiver keeps one decoder per `decoderId`: the first push creates it, the `last: true` push finalizes the stream and destroys it, and decoders that stop receiving pushes are reaped after an idle timeout. A decode failure destroys the decoder and answers `MODEL_VERIFICATION_FAILED`; the stream state is broken, so a new `decoderId` must start a new stream. `zstd.close` destroys a decoder explicitly (best-effort close after cancellation); closing an unknown id answers `closed: false`. An empty `chunk` with `last: true` is valid and finalizes the frame.
 
-### 6.5. Popup Page-Translation Messages
+### 6.5. Page-Translation Messages
 
-The extension's page-translation surface controls the translation of the active tab through these requests. The popup used it in issue #53; since the 2026-11-13 UI split the trigger belongs to the planned "Translate?" page banner, and the popup returns to direct text translation. The payloads carry **no tab addressing**: the background resolves the active tab itself (`tabs.query` with `active: true, currentWindow: true`) and reports the resolved `tabId` in every response, so a caller can neither choose nor forge the target. Actions on a running or translated page echo that id back as `expectedTabId`; the background verifies it against its own resolution and answers `reason: "tab-changed"` without acting when they disagree, and `tabId: null` when no active tab exists.
+The extension's page-translation surface controls a page tab. The popup used it in issue #53; since the 2026-11-16 product integration the "Translate?" page banner is the primary caller. Internal extension pages act on the **active tab** (`tabs.query` with `active: true, currentWindow: true`); content-script senders act on **their own tab** (`sender.tabId`) and must originate in the top frame (`frameId === 0`). The payloads carry no caller-chosen tab id, so a caller can neither choose nor forge another tab. Internal callers may echo the resolved id back as `expectedTabId`; the background verifies it and answers `reason: "tab-changed"` without acting when it disagrees, and `tabId: null` when no active tab exists.
+
+Content-script callers also carry a `sessionId` for the document that sent the request. `translation.page.hello` registers it for the tab; the background rejects a different registered session with `STALE_DOCUMENT_SESSION`, and the content runtime validates the id again on every forwarded page request so a request from a previous document cannot start translation in the new one. The registry is kept in `storage.session` and survives a background restart; a missing entry is adopted again by the live document, while a BFCache restore re-sends `hello` with the same id.
 
 #### `catalog.languages`
 
@@ -636,7 +639,7 @@ type CatalogLanguagesResult = {
 
 #### `catalog.pairStatuses`
 
-Reports per executable pair whether its direct-route models are installed and summarizes what the popup may show in the picker's info pane. No model identifiers or engine details are exposed. The background answers `model.check` per required model and deduplicates shared models across pairs.
+Reports per executable pair whether its direct-route models are installed and summarizes what user-facing language pickers (the popup and the page banner) may show in the info pane. No model identifiers or engine details are exposed. The background answers `model.check` per required model and deduplicates shared models across pairs.
 
 ```ts
 type CatalogPairStatusesPayload = Record<string, never>;
@@ -657,13 +660,14 @@ type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
 
 #### `translation.page.prepare`
 
-Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the route's models without starting anything. Used by the popup on open so the downloading phase survives a popup close.
+Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the route's models without starting anything, initializing the engine, downloading models, or writing operations. The banner calls it once after a model download settles, with a bounded retry while an installation completes.
 
 ```ts
 type TranslationPagePreparePayload = {
   sourceLanguage: string;  // "auto" or an explicit code
   targetLanguage: string;
   expectedTabId?: number;
+  sessionId?: string;      // content-script callers
 };
 type TranslationPagePrepareResult = {
   sourceLanguage: string;  // resolved
@@ -674,13 +678,14 @@ type TranslationPagePrepareResult = {
 
 #### `translation.page.start`
 
-Runs the preflight for the resolved pair and, when every required model is installed, forwards the start to the active tab's content script. Missing models are reported, never downloaded implicitly: the popup decides to download and retries the start afterwards. The source language is resolved only for `"auto"`; an explicit code is forwarded unchanged and an undetectable page language fails with `SOURCE_LANGUAGE_UNDETECTED`. The active tab is re-verified right before the content script is asked to start.
+Runs the preflight for the resolved pair and, when every required model is installed, forwards the start to the addressed tab's content script. Missing models are reported, never downloaded implicitly: the caller decides to download and retries the start afterwards. The source language is resolved only for `"auto"`; an explicit code is forwarded unchanged and an undetectable page language fails with `SOURCE_LANGUAGE_UNDETECTED`. Internal callers are re-verified against the active tab right before the content script is asked to start; content callers are pinned to their own tab and their document session is forwarded to the content runtime.
 
 ```ts
 type TranslationPageStartPayload = {
   sourceLanguage: string;
   targetLanguage: string;
   expectedTabId?: number;
+  sessionId?: string;      // content-script callers
 };
 type TranslationPageStartResult = {
   started: boolean;
@@ -693,10 +698,10 @@ type TranslationPageStartResult = {
 
 #### `translation.page.state`
 
-Answers the content controller's serializable snapshot (below) for the active tab, or `state: null` when the tab has no translatable content runtime (an unserviceable page such as `chrome://`, or a failed injection).
+Answers the content controller's serializable snapshot for the addressed tab, or `state: null` when the tab has no translatable content runtime (an unserviceable page such as `chrome://`, or a failed injection).
 
 ```ts
-type TranslationPageStatePayload = Record<string, never>;
+type TranslationPageStatePayload = { sessionId?: string };
 type TranslationPageStateResult = { state: PageStateSnapshot | null; tabId: number | null };
 
 type PageStateSnapshot = {
@@ -712,11 +717,61 @@ type PageStateSnapshot = {
 
 #### `translation.page.cancel` / `translation.page.restore`
 
-Forward the operation to the active tab: `cancel` stops the run through the controller's `stop()` (already applied segments stay on the page and the snapshot state reflects that), `restore` reuses the `translation.restore` path and reports `restored` (`false` when the restoration was partial).
+Forward the operation to the addressed tab: `cancel` stops the run through the controller's `stop()` (already applied segments stay on the page and the snapshot state reflects that), `restore` reuses the `translation.restore` path and reports `restored` (`false` when the restoration was partial).
 
 ```ts
+type TranslationPageCancelPayload = { expectedTabId?: number; sessionId?: string };
+type TranslationPageRestorePayload = { expectedTabId?: number; sessionId?: string };
 type TranslationPageCancelResult = { stopped: boolean; reason?: "tab-changed"; tabId: number | null };
 type TranslationPageRestoreResult = { restored: boolean; reason?: "tab-changed"; tabId: number | null };
+```
+
+#### `translation.page.download`
+
+Starts the missing direct-route models for the requested pair. Downloads remain background-owned operations; the response exposes only the accepted operation ids so the caller can observe terminal state through `translation.page.downloadStatus`. Models already downloading reuse their active operation, and the ModelManager per-model lock prevents a duplicate download.
+
+```ts
+type TranslationPageDownloadPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+  sessionId?: string;
+};
+type TranslationPageDownloadResult = {
+  models: { modelId: string; operationId: string }[];
+  tabId: number | null;
+};
+```
+
+#### `translation.page.downloadStatus`
+
+Returns the persisted operation state for the requested pair's direct-route models. An operation id that does not belong to that route is rejected with `INVALID_PAYLOAD`; the general `model.operation.status` request is not used by the banner. After a background restart an interrupted operation is still readable as `interrupted` because operations are persisted in IndexedDB.
+
+```ts
+type TranslationPageDownloadStatusPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+  operationIds: string[];
+  sessionId?: string;
+};
+type TranslationPageDownloadOperation = {
+  modelId: string;
+  operationId: string;
+  status: OperationStatus;
+  error?: ProtocolError;
+};
+type TranslationPageDownloadStatusResult = {
+  operations: TranslationPageDownloadOperation[];
+  tabId: number | null;
+};
+```
+
+#### `translation.page.hello`
+
+Registers the sender's document session for its tab. It is accepted only from content-script senders; the trusted `sender.documentId`, when the browser provides one, is stored alongside the session. The request is re-sent unchanged after a BFCache restore.
+
+```ts
+type TranslationPageHelloPayload = { sessionId: string };
+type TranslationPageHelloResult = { registered: boolean };
 ```
 
 ### 6.6. Background → Content Page Requests
@@ -727,17 +782,17 @@ The four requests below are delivered from the background to a specific tab with
 type TranslationResolveSourcePayload = { tabId: number; frameId?: number };
 type TranslationResolveSourceResult = { sourceLanguage: string | null };
 
-type TranslationStartPagePayload = { tabId: number; frameId?: number; sourceLanguage: string; targetLanguage: string };
+type TranslationStartPagePayload = { tabId: number; frameId?: number; sourceLanguage: string; targetLanguage: string; sessionId?: string };
 type TranslationStartPageResult = { state: PageStateSnapshot };
 
-type TranslationStateQueryPayload = { tabId: number; frameId?: number };
+type TranslationStateQueryPayload = { tabId: number; frameId?: number; sessionId?: string };
 type TranslationStateQueryResult = { state: PageStateSnapshot };
 
-type TranslationStopPagePayload = { tabId: number; frameId?: number };
+type TranslationStopPagePayload = { tabId: number; frameId?: number; sessionId?: string };
 type TranslationStopPageResult = { stopped: boolean };
 ```
 
-`translation.startPage` receives an **explicit** source language; the `"auto"` resolution happens once in the background before this call, so two contexts never derive it differently. From the `error` state with the same language pair it retries the failed segments; a different pair restarts over a restored page.
+`translation.startPage` receives an **explicit** source language; the `"auto"` resolution happens once in the background before this call, so two contexts never derive it differently. From the `error` state with the same language pair it retries the failed segments; a different pair restarts over a restored page. When a session id is present, the content runtime rejects a mismatch with `STALE_DOCUMENT_SESSION`; a request from the background for an internal caller may omit it.
 
 ### 6.7. Popup Text-Translation Requests
 
@@ -757,9 +812,13 @@ type TranslationTextStartPayload = {
 - Missing models are never downloaded implicitly: the request fails with `MODEL_NOT_FOUND` and `details.models` entries `{ modelId, status, operationId? }`. `operationId` is present while a download is active so a reopened popup can track it through `model.operation.status`; terminal download states are `failed`, `cancelled`, `interrupted`.
 - Both request types are restricted to extension-internal senders (`docs/background.md` §3). Debounce and superseded-request cancellation are client behavior, not protocol guarantees.
 
-### 6.8. Temporary Page-Banner UI Request
+### 6.8. Page-Banner UI Requests
 
-`ui.banner.show` is a temporary internal-only UI request used to mount the demo page banner in a Shadow DOM host. It is deliberately separate from the page-translation contracts: it does not start translation, call the TranslationService, download models, or change the `translation.page.*` sender policy.
+The banner is part of the page-translation content runtime; these UI requests only inject, reveal, synchronize or tear down that runtime. They never start a translation, download a model or bypass `translation.page.*`.
+
+#### `ui.banner.show`
+
+Internal-only manual reveal. The background injects the page runtime in `manual` mode (the shared `/spa-hook.js` plus `/content-runtime.js` injector), then sends `ui.banner.reveal` to the top frame and waits for its acknowledgement.
 
 ```ts
 type UiBannerShowPayload = Record<string, never>;
@@ -771,9 +830,35 @@ type UiBannerShowResult =
 ```
 
 - The payload carries no tab addressing. The background resolves the active tab and reports it back.
-- `shown: true` means `/banner-runtime.js` was injected into the tab in the `ISOLATED` world; it does not confirm that the React component has mounted. The popup therefore reports `Banner injected`, not `Banner shown`.
-- `no-tab` means no active tab was resolved. `injection-failed` means the injection failed, including restricted pages such as `chrome://`, `about:`, the Chrome Web Store, and PDF viewers. No raw browser error text is returned.
-- The request has no dependency on the translation pipeline and is restricted to extension-internal senders (`docs/background.md` §3). It is temporary and is expected to be removed when the banner gets its product entry point.
+- `shown: true` now means the content runtime acknowledged the reveal, not merely that a script was injected.
+- `no-tab` means no active tab was resolved. `injection-failed` covers injection and reveal failures, including restricted pages such as `chrome://`, `about:`, the Chrome Web Store, and PDF viewers. No raw browser error text is returned.
+- Manual injection takes priority over automatic display: the injected runtime skips auto-show and waits for `ui.banner.reveal`.
+
+#### `ui.banner.sync`
+
+Internal-only. Injects the automatic runtime into every open http/https tab when full page access is granted. Returns the number of successfully injected tabs; restricted or discarded tabs are skipped. `permissions.onAdded` performs the same synchronization; the request remains available to extension-internal callers so already-open tabs do not need a reload.
+
+```ts
+type UiBannerSyncPayload = Record<string, never>;
+type UiBannerSyncResult = { synced: number };
+```
+
+#### Background → Content
+
+`ui.banner.reveal` and `ui.banner.teardown` are delivered with `tabs.sendMessage` to the top frame and have no inbound sender-policy entries.
+
+```ts
+type UiBannerRevealPayload = { tabId: number; frameId?: number };
+type UiBannerRevealResult = { shown: boolean };
+
+type UiBannerTeardownPayload = { tabId: number; frameId?: number };
+type UiBannerTeardownResult = {
+  disposed: boolean;
+  restoration: "restored" | "partial" | "failed";
+};
+```
+
+Teardown runs after page access is revoked: the runtime invalidates the pending intent, stops translation, restores the original DOM and disposes itself. A partial restoration keeps the renderer state and the banner available for another Restore instead of discarding it.
 
 ## 7. Events
 
@@ -921,6 +1006,7 @@ type ErrorCode =
   | "UNSUPPORTED_ROUTE"
   | "TRANSLATION_FAILED"
   | "SOURCE_LANGUAGE_UNDETECTED"
+  | "STALE_DOCUMENT_SESSION"
   | "UNSUPPORTED_RUNTIME"
   | "QUEUE_FULL"
   | "RESOURCE_UNAVAILABLE"
@@ -938,6 +1024,9 @@ while the runtime cannot execute pivoting (issues #44–46, pivot execution defe
 route at all. `SOURCE_LANGUAGE_UNDETECTED` reports a `translation.page.*` request with
 `sourceLanguage: "auto"` against a page that declares no language metadata; the popup asks the
 user to pick the source explicitly rather than guessing a default.
+`STALE_DOCUMENT_SESSION` reports a page request whose document session is no longer current for the
+tab (a new document registered after a navigation, or a missing `sessionId` from a content caller);
+the request is not executed.
 
 ### 8.2. Error Propagation
 
