@@ -28,6 +28,99 @@ export type LanguagePair = {
 	targetLanguage: string;
 };
 
+type ParsedLanguageTag = {
+	canonical: string;
+	language: string;
+	script: string | null;
+	region: string | null;
+	maximizedScript: string | null;
+};
+
+function parseLanguageTag(tag: string): ParsedLanguageTag | null {
+	try {
+		const [canonical] = Intl.getCanonicalLocales(tag);
+
+		if (!canonical) {
+			return null;
+		}
+
+		const locale = new Intl.Locale(canonical);
+		const maximized = locale.maximize();
+
+		return {
+			canonical: canonical.toLowerCase(),
+			language: locale.language.toLowerCase(),
+			script: locale.script?.toLowerCase() ?? null,
+			region: locale.region?.toLowerCase() ?? null,
+			maximizedScript: maximized.script?.toLowerCase() ?? null,
+		};
+	} catch {
+		return null;
+	}
+}
+
+function scriptsMatch(inputScript: string, candidate: ParsedLanguageTag): boolean {
+	const candidateScript = candidate.script ?? candidate.maximizedScript;
+
+	return candidateScript === inputScript;
+}
+
+function regionsConflict(input: ParsedLanguageTag, candidate: ParsedLanguageTag): boolean {
+	return input.region !== null && candidate.region !== null && input.region !== candidate.region;
+}
+
+// Resolves a declared or preferred language against the catalog without
+// collapsing meaningful script or region variants into a different language.
+// Returns null when the match is ambiguous; callers must then ask the user.
+export function resolveSupportedLanguageTag(
+	tag: string,
+	supported: readonly string[],
+): string | null {
+	const input = parseLanguageTag(tag);
+
+	if (!input) {
+		return null;
+	}
+
+	const candidates = supported
+		.map((code) => ({ code, parsed: parseLanguageTag(code) }))
+		.filter(
+			(candidate): candidate is { code: string; parsed: ParsedLanguageTag } =>
+				candidate.parsed !== null,
+		);
+
+	const exact = candidates.find((candidate) => candidate.parsed.canonical === input.canonical);
+
+	if (exact) {
+		return exact.code;
+	}
+
+	const primary = candidates.filter((candidate) => candidate.parsed.language === input.language);
+
+	if (primary.length === 0) {
+		return null;
+	}
+
+	// A missing script is only inferred from the region. A bare language such
+	// as `zh` or `sr` stays ambiguous when the catalog carries several scripts.
+	const inputScript = input.script ?? (input.region !== null ? input.maximizedScript : null);
+
+	if (inputScript !== null) {
+		const scriptMatches = primary.filter(
+			(candidate) =>
+				scriptsMatch(inputScript, candidate.parsed) && !regionsConflict(input, candidate.parsed),
+		);
+
+		return scriptMatches.length === 1 ? scriptMatches[0]!.code : null;
+	}
+
+	if (primary.length === 1 && !regionsConflict(input, primary[0]!.parsed)) {
+		return primary[0]!.code;
+	}
+
+	return null;
+}
+
 export function pairKey(sourceLanguage: string, targetLanguage: string): string {
 	return `${sourceLanguage}>${targetLanguage}`;
 }
