@@ -836,7 +836,7 @@ type UiBannerShowResult =
 
 #### `ui.banner.sync`
 
-Internal-only. Injects the automatic runtime into every open http/https tab when full page access is granted. Returns the number of successfully injected tabs; restricted or discarded tabs are skipped. `permissions.onAdded` performs the same synchronization; the request remains available to extension-internal callers so already-open tabs do not need a reload.
+Internal-only. Injects the automatic runtime into every open completed http/https tab when full page access is granted. Returns the number of successfully injected tabs; restricted, discarded or still-loading tabs are skipped. The background start and `permissions.onAdded` perform the same synchronization; the request remains available to extension-internal callers so already-open tabs do not need a reload.
 
 ```ts
 type UiBannerSyncPayload = Record<string, never>;

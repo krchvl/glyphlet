@@ -291,7 +291,7 @@ Content Scripts are responsible for DOM interaction and must communicate with ba
 
 Page translation uses on-demand programmatic injection through the `scripting` permission. The manifest declares required `http://*/*` + `https://*/*` host permissions because automatic page translation must observe navigations without a user gesture; Chrome grants them at install, while Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI.
 
-Issue #53 adopted the on-demand model for page translation: no static `content_scripts` entries. The 2026-11-16 banner integration injects `content-runtime.js` (isolated) and, where supported, `spa-hook.js` (`world: "MAIN"`) on completed http/https navigations through the shared injector while both patterns are granted; grant/revoke events synchronize already-open tabs or tear their runtimes down. Every injection is gated on `permissions.contains`.
+Issue #53 adopted the on-demand model for page translation: no static `content_scripts` entries. The 2026-11-16 banner integration injects `content-runtime.js` (isolated) and, where supported, `spa-hook.js` (`world: "MAIN"`) on completed http/https navigations through the shared injector while both patterns are granted; the background start synchronizes already-open completed tabs, and grant/revoke events synchronize already-open tabs or tear their runtimes down. Every injection is gated on `permissions.contains`.
 
 ### 6.3. Cross-Origin Frames
 

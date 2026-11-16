@@ -5,6 +5,7 @@ import type { PageRuntimeInjector } from './page-runtime-injection';
 type TabInfo = {
 	id?: number;
 	url?: string;
+	status?: string;
 };
 
 type TabsUpdatedListener = (tabId: number, changeInfo: { status?: string }, tab: TabInfo) => void;
@@ -72,6 +73,12 @@ export function createPageRuntimeLifecycle(deps: {
 
 		for (const tab of openTabs) {
 			if (tab.id === undefined || !isPageUrl(tab.url)) {
+				continue;
+			}
+
+			// Injecting into a still-loading document would land in content that
+			// is about to be replaced; the completed navigation injects instead.
+			if (tab.status !== undefined && tab.status !== 'complete') {
 				continue;
 			}
 
@@ -161,6 +168,11 @@ export function createPageRuntimeLifecycle(deps: {
 				permissionListenersAttached = false;
 			}
 		}
+
+		// Tabs whose navigation completed before the background started never
+		// fire tabs.onUpdated again, and an already-granted permission produces
+		// no permissions.onAdded event; the open tabs are synchronized here.
+		void syncOpenTabs().catch(() => undefined);
 	};
 
 	const stop = (): void => {

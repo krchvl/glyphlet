@@ -4,7 +4,7 @@ import type { DocumentSessionRegistry } from './document-session-registry';
 import { createPageRuntimeLifecycle } from './page-runtime-lifecycle';
 import type { PermissionsLifecycleApi, TabsApi } from './page-runtime-lifecycle';
 
-function createTabs(tabs: Array<{ id?: number; url?: string }>) {
+function createTabs(tabs: Array<{ id?: number; url?: string; status?: string }>) {
 	const updated = {
 		addListener: vi.fn(),
 		removeListener: vi.fn(),
@@ -44,7 +44,7 @@ function createSessions(): DocumentSessionRegistry {
 
 function createHarness(options: {
 	pageAccess: boolean;
-	tabs: Array<{ id?: number; url?: string }>;
+	tabs: Array<{ id?: number; url?: string; status?: string }>;
 }) {
 	const tabs = createTabs(options.tabs);
 	const permissions = createPermissions();
@@ -142,16 +142,20 @@ describe('createPageRuntimeLifecycle', () => {
 
 		lifecycle.start();
 
-		await lifecycle.syncOpenTabs();
-		expect(injectPageRuntime.mock.calls).toEqual([
-			[1, 'automatic'],
-			[3, 'automatic'],
-		]);
+		// The startup synchronization already injected the open page tabs.
+		await vi.waitFor(() => {
+			expect(injectPageRuntime.mock.calls).toEqual([
+				[1, 'automatic'],
+				[3, 'automatic'],
+			]);
+		});
+
+		injectPageRuntime.mockClear();
 
 		const onAdded = permissions.added.addListener.mock.calls[0]![0] as () => void;
 		onAdded();
 		await vi.waitFor(() => {
-			expect(injectPageRuntime).toHaveBeenCalledTimes(4);
+			expect(injectPageRuntime).toHaveBeenCalledTimes(2);
 		});
 
 		const onRemoved = permissions.removed.addListener.mock.calls[0]![0] as () => void;
@@ -163,6 +167,55 @@ describe('createPageRuntimeLifecycle', () => {
 			expect(sessions.clearTab).toHaveBeenCalledWith(1);
 			expect(sessions.clearTab).toHaveBeenCalledWith(3);
 		});
+	});
+
+	it('synchronizes already-open completed tabs at start', async () => {
+		const { lifecycle, injectPageRuntime } = createHarness({
+			pageAccess: true,
+			tabs: [
+				{ id: 1, url: 'https://one.example/article', status: 'complete' },
+				{ id: 2, url: 'https://two.example/loading', status: 'loading' },
+				{ id: 3, url: 'chrome://extensions', status: 'complete' },
+				{ id: 4, url: 'http://three.example' },
+			],
+		});
+
+		lifecycle.start();
+
+		await vi.waitFor(() => {
+			expect(injectPageRuntime.mock.calls).toEqual([
+				[1, 'automatic'],
+				[4, 'automatic'],
+			]);
+		});
+	});
+
+	it('does not inject into open tabs at start without page access', async () => {
+		const { lifecycle, injectPageRuntime } = createHarness({
+			pageAccess: false,
+			tabs: [{ id: 1, url: 'https://one.example', status: 'complete' }],
+		});
+
+		lifecycle.start();
+
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(injectPageRuntime).not.toHaveBeenCalled();
+	});
+
+	it('re-syncs open tabs when started again after stop', async () => {
+		const { lifecycle, injectPageRuntime } = createHarness({
+			pageAccess: true,
+			tabs: [{ id: 1, url: 'https://one.example', status: 'complete' }],
+		});
+
+		lifecycle.start();
+		await vi.waitFor(() => expect(injectPageRuntime).toHaveBeenCalledTimes(1));
+
+		lifecycle.stop();
+		lifecycle.start();
+
+		await vi.waitFor(() => expect(injectPageRuntime).toHaveBeenCalledTimes(2));
 	});
 
 	it('removes its listeners on stop', () => {
