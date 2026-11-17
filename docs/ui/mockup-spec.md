@@ -20,7 +20,7 @@ Product decision (2026-11-11, amended 2026-11-13): the popup uses the following 
 
 The popup is composed of three regions:
 
-1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with a settings icon button on the right. Settings is a placeholder until its page exists (§5). The pin control was removed (2026-11-13): an action popup always closes on focus loss, so a pinned-popup mode cannot be implemented with this container.
+1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with a menu icon button on the right that opens the in-popup menu view (§5). The pin control was removed (2026-11-13): an action popup always closes on focus loss, so a pinned-popup mode cannot be implemented with this container.
 2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
 3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner; the source card also carries a clear action that empties the text (and with it the shown result and the stored session state). The cards sit flush against the dark region and split it in half.
 
@@ -34,7 +34,7 @@ The popup window keeps a constant height: the selector menu renders as an overla
 
 Contains:
 - Glyphlet app icon and wordmark.
-- Settings button.
+- Menu button (opens the menu view, §5).
 
 Use the current dark brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
 
@@ -133,9 +133,13 @@ Its compact interface may appear near selected text and contain:
 
 The activation mechanism remains a separate product decision. Do not add an unapproved popup mode switch or imply that the selected-text entry point is already implemented.
 
-## 5. Settings
+## 5. Menu (settings)
 
-The settings page is opened from the popup header. It may contain:
+Decision (2026-11-17): the header menu button opens a menu view rendered as a full-shell overlay inside the popup, replacing the earlier "settings page" concept for the MVP.
+
+The view reveals with a circular clip-path wipe expanding from the menu button's center and collapses back into the same point on close. The reveal origin is measured from the live button and shell rects at open time and is reused unchanged for the close animation. While the menu is open, the underlying translation view dims toward the dark background; the menu itself stays at full contrast. The overlay must not change the popup's dimensions.
+
+The menu shell is implemented as a dark header band (back action and title) over the light content area; its content sections are not implemented yet. The view may contain:
 - General — theme preference and default target language.
 - Languages — language preferences and source detection behavior.
 - Translation — user-facing translation preferences.
@@ -148,7 +152,7 @@ Do not move model installation, model deletion, WASM diagnostics, or technical d
 
 Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
 
-Decision (2026-11-11): the popup shell ships with the fixed regional composition described in §2.0 — a dark header and language bar over a light content area — and does not switch themes yet. Both palettes are defined as design tokens, so reintroducing System/Light/Dark switching is a token remapping rather than a component refactor; it is tracked as an open question (`docs/technical-risks.md` §5) and is expected to land together with the settings page.
+Decision (2026-11-11): the popup shell ships with the fixed regional composition described in §2.0 — a dark header and language bar over a light content area — and does not switch themes yet. Both palettes are defined as design tokens, so reintroducing System/Light/Dark switching is a token remapping rather than a component refactor; it is tracked as an open question (`docs/technical-risks.md` §5) and is expected to land together with the settings menu (§5).
 
 See `design-system.md` for exact color and component tokens.
 

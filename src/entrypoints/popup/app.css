@@ -71,3 +71,17 @@ body {
 .popup__canvas-dimming--fading {
 	opacity: 0;
 }
+
+.popup__scrim {
+	position: absolute;
+	inset: 0;
+	z-index: calc(var(--gl-z-popover) - 1);
+	background: var(--gl-dark-bg);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--gl-duration-reveal) var(--gl-ease);
+}
+
+.popup__scrim--visible {
+	opacity: 0.4;
+}

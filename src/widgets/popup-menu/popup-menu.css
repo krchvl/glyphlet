@@ -1,0 +1,58 @@
+.gl-popup-menu {
+	position: absolute;
+	inset: 0;
+	z-index: var(--gl-z-popover);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--gl-content-bg);
+	visibility: hidden;
+	pointer-events: none;
+	clip-path: circle(0px at var(--gl-menu-reveal-x, 0px) var(--gl-menu-reveal-y, 0px));
+	transition:
+		clip-path var(--gl-duration-reveal) var(--gl-ease),
+		visibility 0s linear var(--gl-duration-reveal);
+}
+
+.gl-popup-menu--open {
+	visibility: visible;
+	pointer-events: auto;
+	clip-path: circle(
+		var(--gl-menu-reveal-r, 0px) at var(--gl-menu-reveal-x, 0px) var(--gl-menu-reveal-y, 0px)
+	);
+	transition:
+		clip-path var(--gl-duration-reveal) var(--gl-ease),
+		visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gl-popup-menu {
+		transition: none;
+	}
+}
+
+.gl-popup-menu__content {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+}
+
+.gl-popup-menu__header {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-4) var(--gl-space-5);
+	background: var(--gl-header-bg);
+	color: var(--gl-header-text);
+}
+
+.gl-popup-menu__title {
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+}
+
+.gl-popup-menu__body {
+	flex: 1;
+	background: var(--gl-content-bg);
+}

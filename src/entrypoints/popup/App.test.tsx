@@ -97,7 +97,7 @@ async function flushEffects() {
 }
 
 describe('App text translation', () => {
-	it('keeps the settings action and no longer renders the pin control', async () => {
+	it('keeps the menu action and no longer renders the pin control', async () => {
 		const { backend } = createBackend();
 
 		render(<App backend={backend} />);
@@ -116,7 +116,7 @@ describe('App text translation', () => {
 
 		expect(document.querySelector('.popup__loading')).toBeNull();
 
-		expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Pin popup' })).not.toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: 'Unpin popup' })).not.toBeInTheDocument();
 	});
@@ -182,5 +182,75 @@ describe('App text translation', () => {
 		});
 
 		expect(pending).toHaveLength(2);
+	});
+});
+
+describe('App menu view', () => {
+	async function renderHydratedApp() {
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		return screen.getByRole('button', { name: 'Menu' });
+	}
+
+	it('opens the menu with the reveal overlay and moves focus to the back action', async () => {
+		const menuButton = await renderHydratedApp();
+
+		menuButton.focus();
+
+		fireEvent.click(menuButton);
+
+		expect(document.querySelector('.gl-popup-menu--open')).not.toBeNull();
+		expect(document.querySelector('.popup__scrim--visible')).not.toBeNull();
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
+	});
+
+	it('closes the menu on Escape and returns focus to the menu button', async () => {
+		const menuButton = await renderHydratedApp();
+
+		menuButton.focus();
+		fireEvent.click(menuButton);
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(document.querySelector('.gl-popup-menu--open')).toBeNull();
+		expect(document.querySelector('.popup__scrim--visible')).toBeNull();
+		expect(document.activeElement).toBe(menuButton);
+	});
+
+	it('closes the menu via the back button and returns focus to the menu button', async () => {
+		const menuButton = await renderHydratedApp();
+
+		menuButton.focus();
+		fireEvent.click(menuButton);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+		expect(document.querySelector('.gl-popup-menu--open')).toBeNull();
+		expect(document.querySelector('.popup__scrim--visible')).toBeNull();
+		expect(document.activeElement).toBe(menuButton);
+	});
+
+	it('keeps a single menu overlay across rapid toggles', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		fireEvent.click(menuButton);
+
+		expect(document.querySelectorAll('.gl-popup-menu')).toHaveLength(1);
+		expect(document.querySelector('.gl-popup-menu--open')).not.toBeNull();
+		expect(document.querySelector('.popup__scrim--visible')).not.toBeNull();
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(document.querySelector('.gl-popup-menu--open')).toBeNull();
+		expect(document.querySelector('.popup__scrim--visible')).toBeNull();
 	});
 });

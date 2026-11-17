@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
-import { BrandMark, ProgressBar } from '@/shared/ui';
+import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
 import { PopupHeader } from '@/widgets/popup-header';
+import { PopupMenu } from '@/widgets/popup-menu';
 import { TranslationCards } from '@/widgets/translation-cards';
 
 import type { PopupBackend } from './lib/backend';
+import { applyRevealOrigin, computeRevealOrigin } from './lib/menu-reveal';
 import { usePopupSession } from './lib/use-popup-session';
 import { useTextTranslation } from './lib/use-text-translation';
 
@@ -21,6 +24,9 @@ const SPLASH_FADE_MS = 180;
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const [splashHidden, setSplashHidden] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const shellRef = useRef<HTMLDivElement | null>(null);
+	const menuRootRef = useRef<HTMLDivElement | null>(null);
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
 
@@ -33,6 +39,31 @@ function App({ backend }: AppProps) {
 
 		return () => window.clearTimeout(timer);
 	}, [session.hydrated, splashHidden]);
+
+	const handleMenuOpen = (event: MouseEvent<HTMLButtonElement>) => {
+		const shell = shellRef.current;
+		const menuRoot = menuRootRef.current;
+
+		if (!shell || !menuRoot) {
+			return;
+		}
+
+		const origin = computeRevealOrigin(
+			shell.getBoundingClientRect(),
+			event.currentTarget.getBoundingClientRect(),
+		);
+
+		// Land the origin with transitions suppressed and flush the styles, so
+		// the var change cannot start a stale zero-radius transition whose kept
+		// start value would otherwise pull the reveal off the button.
+		menuRoot.style.transition = 'none';
+		applyRevealOrigin(menuRoot, origin);
+
+		getComputedStyle(menuRoot).getPropertyValue('clip-path');
+
+		menuRoot.style.transition = '';
+		setMenuOpen(true);
+	};
 
 	return (
 		<>
@@ -47,10 +78,15 @@ function App({ backend }: AppProps) {
 				/>
 			)}
 
-			<div className="popup">
-				<PopupHeader />
+			<div className="popup" ref={shellRef}>
+				<PopupHeader onMenuOpen={handleMenuOpen} />
 
 				{session.hydrated && <PopupBody session={session} backend={backend} />}
+
+				<div
+					className={cx('popup__scrim', menuOpen && 'popup__scrim--visible')}
+					aria-hidden="true"
+				/>
 
 				{splashVisible && (
 					<div
@@ -64,6 +100,8 @@ function App({ backend }: AppProps) {
 						<ProgressBar tone="dark" />
 					</div>
 				)}
+
+				<PopupMenu open={menuOpen} onClose={() => setMenuOpen(false)} rootRef={menuRootRef} />
 			</div>
 		</>
 	);

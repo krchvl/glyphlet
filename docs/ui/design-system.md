@@ -192,6 +192,7 @@ Motion must communicate a state change or ongoing work.
 - Use the static brand asset in Ready, Translated, and Error states.
 - During Translating, use the matching animated Glyphlet icon asset from `src/assets/brand/`.
 - Stop the animation when the operation ends or is cancelled.
+- Overlay views expand from the control that triggered them and collapse back into it (see `mockup-spec.md` §5 for the popup menu reveal); keep the triggering point stable across both directions of the transition.
 - Respect `prefers-reduced-motion`; do not rely on animation to communicate status.
 - Avoid unrelated perpetual motion, bouncing controls, or decorative loops.
 
