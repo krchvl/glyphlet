@@ -54,7 +54,7 @@
 }
 
 .gl-popup-section__label {
-	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-1);
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-2);
 	font-size: var(--gl-text-2xs);
 	font-weight: var(--gl-weight-medium);
 	letter-spacing: 0.06em;
@@ -75,35 +75,128 @@
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-popup-section__option {
+.gl-popup-section__theme-cards {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: var(--gl-space-3);
+	padding: 0 var(--gl-space-5);
+}
+
+.gl-popup-section__theme-card {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
+	flex-direction: column;
 	gap: var(--gl-space-2);
-	width: 100%;
-	padding: var(--gl-space-2) var(--gl-space-5);
-	text-align: left;
+	padding: 0;
+	background: transparent;
+	border: none;
 	cursor: pointer;
-	transition: background-color var(--gl-duration-base) var(--gl-ease);
+	border-radius: var(--gl-radius-control);
 }
 
-.gl-popup-section__option:hover {
-	background: var(--gl-content-option-bg-hover);
+.gl-popup-section__theme-thumb {
+	position: relative;
+	display: block;
+	height: 64px;
+	overflow: hidden;
+	background: var(--gl-card-bg);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	transition:
+		box-shadow var(--gl-duration-base) var(--gl-ease),
+		border-color var(--gl-duration-base) var(--gl-ease);
 }
 
-.gl-popup-section__option-label {
-	font-size: var(--gl-text-sm);
+.gl-popup-section__theme-card:not(.gl-popup-section__theme-card--selected):hover
+	.gl-popup-section__theme-thumb {
+	border-color: color-mix(in srgb, var(--gl-accent) 45%, var(--gl-card-border));
+}
+
+.gl-popup-section__theme-card--selected .gl-popup-section__theme-thumb {
+	border-color: transparent;
+	box-shadow: 0 0 0 2px var(--gl-accent);
+}
+
+.gl-popup-section__theme-label {
+	font-size: var(--gl-text-xs);
+	text-align: center;
+	color: var(--gl-content-text-secondary);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__theme-card:hover .gl-popup-section__theme-label {
 	color: var(--gl-content-text);
 }
 
-.gl-popup-section__option--selected .gl-popup-section__option-label {
+.gl-popup-section__theme-card--selected .gl-popup-section__theme-label {
 	font-weight: var(--gl-weight-medium);
-	color: var(--gl-accent);
+	color: var(--gl-content-text);
 }
 
-.gl-popup-section__option-check {
-	flex-shrink: 0;
-	color: var(--gl-accent);
+.gl-popup-section__theme-check {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	color: var(--gl-white);
+}
+
+/* The miniatures depict the palettes themselves, so they use the palette
+ * primitives instead of the region tokens that follow the current theme. */
+.gl-popup-section__theme-composition {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--gl-light-bg);
+}
+
+.gl-popup-section__theme-composition--dark {
+	background: var(--gl-dark-bg);
+}
+
+.gl-popup-section__theme-fold {
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.gl-popup-section__theme-header {
+	height: 14px;
+	background: var(--gl-dark-bg);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-header {
+	background: var(--gl-dark-surface);
+}
+
+.gl-popup-section__theme-body {
+	display: flex;
+	flex: 1;
+	gap: var(--gl-space-1);
+	padding: 6px;
+}
+
+.gl-popup-section__theme-card-sample {
+	flex: 1;
+	border-radius: var(--gl-space-1);
+	background: var(--gl-light-surface);
+}
+
+.gl-popup-section__theme-card-sample--secondary {
+	background: var(--gl-light-surface-secondary);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample {
+	background: var(--gl-dark-surface);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample--secondary {
+	background: var(--gl-dark-surface-secondary);
 }
 
 .gl-popup-section__navigate {

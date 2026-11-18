@@ -30,24 +30,36 @@ export function SettingsSection({
 
 			<p className="gl-popup-section__label">Theme</p>
 
-			{THEME_PREFERENCES.map((option) => (
-				<button
-					key={option}
-					type="button"
-					className={cx(
-						'gl-popup-section__option',
-						theme === option && 'gl-popup-section__option--selected',
-					)}
-					aria-pressed={theme === option}
-					onClick={() => onThemeChange(option)}
-				>
-					<span className="gl-popup-section__option-label">{THEME_LABELS[option]}</span>
+			<div className="gl-popup-section__theme-cards" role="group" aria-label="Theme">
+				{THEME_PREFERENCES.map((option) => {
+					const selected = theme === option;
 
-					{theme === option && (
-						<Check size={16} aria-hidden="true" className="gl-popup-section__option-check" />
-					)}
-				</button>
-			))}
+					return (
+						<button
+							key={option}
+							type="button"
+							className={cx(
+								'gl-popup-section__theme-card',
+								selected && 'gl-popup-section__theme-card--selected',
+							)}
+							aria-pressed={selected}
+							onClick={() => onThemeChange(option)}
+						>
+							<span className="gl-popup-section__theme-thumb">
+								<ThemeThumbnail variant={option} />
+
+								{selected && (
+									<span className="gl-popup-section__theme-check">
+										<Check size={10} aria-hidden="true" />
+									</span>
+								)}
+							</span>
+
+							<span className="gl-popup-section__theme-label">{THEME_LABELS[option]}</span>
+						</button>
+					);
+				})}
+			</div>
 
 			<div className="gl-popup-section__divider" role="separator" />
 
@@ -72,5 +84,46 @@ export function SettingsSection({
 				<ChevronRight size={16} aria-hidden="true" className="gl-popup-section__row-chevron" />
 			</button>
 		</section>
+	);
+}
+
+function ThemeThumbnail({ variant }: { variant: ThemePreference }) {
+	const light = <ThemeComposition dark={false} />;
+	const dark = <ThemeComposition dark />;
+
+	if (variant === 'light') {
+		return light;
+	}
+
+	if (variant === 'dark') {
+		return dark;
+	}
+
+	return (
+		<>
+			{light}
+
+			<span className="gl-popup-section__theme-fold">{dark}</span>
+		</>
+	);
+}
+
+function ThemeComposition({ dark }: { dark: boolean }) {
+	return (
+		<span
+			className={cx(
+				'gl-popup-section__theme-composition',
+				dark && 'gl-popup-section__theme-composition--dark',
+			)}
+			aria-hidden="true"
+		>
+			<span className="gl-popup-section__theme-header" />
+
+			<span className="gl-popup-section__theme-body">
+				<span className="gl-popup-section__theme-card-sample" />
+
+				<span className="gl-popup-section__theme-card-sample gl-popup-section__theme-card-sample--secondary" />
+			</span>
+		</span>
 	);
 }

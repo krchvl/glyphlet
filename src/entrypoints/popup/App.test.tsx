@@ -391,6 +391,10 @@ describe('App menu sections', () => {
 
 		expect(document.documentElement.dataset.theme).toBe('dark');
 
+		const darkCard = within(sectionBody()).getByText('Dark').closest('button');
+		expect(darkCard).toHaveClass('gl-popup-section__theme-card--selected');
+		expect(darkCard).toHaveAttribute('aria-pressed', 'true');
+
 		await act(async () => {});
 
 		await expect(fakeBrowser.storage.local.get('settings:theme')).resolves.toEqual({
