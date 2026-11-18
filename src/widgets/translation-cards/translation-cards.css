@@ -12,12 +12,14 @@
 	justify-content: space-between;
 	gap: var(--gl-space-3);
 	padding: var(--gl-space-5);
-	/* The cards hang off the dark region, so their top corners stay square. */
-	border-radius: 0 0 var(--gl-radius-card) var(--gl-radius-card);
+	/* The cards hang off the dark region, so their top corners stay square; the
+	 * corners on the seam between the cards stay square so no notch forms. */
+	border-radius: 0 0 0 var(--gl-radius-card);
 	min-height: 0;
 }
 
 .gl-translation-cards .gl-translation-cards__card--translated {
+	border-radius: 0 0 var(--gl-radius-card) 0;
 	background: var(--gl-card-translated-bg);
 }
 
