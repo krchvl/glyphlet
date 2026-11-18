@@ -105,6 +105,11 @@
 
 .gl-popup-menu__item-chevron {
 	flex-shrink: 0;
+	color: var(--gl-content-text);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-menu__item:hover .gl-popup-menu__item-chevron {
 	color: var(--gl-accent);
 }
 

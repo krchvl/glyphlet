@@ -250,6 +250,11 @@
 
 .gl-popup-section__row-chevron {
 	flex-shrink: 0;
+	color: var(--gl-content-text);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__navigate:hover .gl-popup-section__row-chevron {
 	color: var(--gl-accent);
 }
 
