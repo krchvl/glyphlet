@@ -351,6 +351,11 @@ describe('App menu sections', () => {
 		expect(within(sectionBody()).getByText('Theme')).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Back' })).toBe(menuButton);
 
+		// The crossed lines stay in the X state under the crossfade, so the
+		// toggle transitions from X to the arrow instead of un-crossing first.
+		expect(menuButton).toHaveClass('gl-popup-header__menu-toggle--back');
+		expect(menuButton).toHaveClass('gl-popup-header__menu-toggle--section');
+
 		fireEvent.click(menuButton);
 
 		expect(sectionState()).toEqual({ open: false, menuPushed: false, menuInert: false });

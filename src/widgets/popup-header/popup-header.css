@@ -37,7 +37,9 @@
 	height: 18px;
 }
 
-.gl-popup-header__burger {
+/* Scoped through the toggle so these transitions outrank the generic
+ * `.gl-icon-button svg` fill transition, which would otherwise drop them. */
+.gl-popup-header__menu-toggle .gl-popup-header__burger {
 	position: absolute;
 	inset: 0;
 	display: block;
@@ -46,7 +48,7 @@
 		transform var(--gl-duration-base) var(--gl-ease);
 }
 
-.gl-popup-header__arrow {
+.gl-popup-header__menu-toggle .gl-popup-header__arrow {
 	position: absolute;
 	inset: 0;
 	opacity: 0;

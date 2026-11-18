@@ -28,7 +28,7 @@ export function PopupHeader({
 					tone="dark"
 					className={cx(
 						'gl-popup-header__menu-toggle',
-						!sectionOpen && menuOpen && 'gl-popup-header__menu-toggle--back',
+						menuOpen && 'gl-popup-header__menu-toggle--back',
 						sectionOpen && 'gl-popup-header__menu-toggle--section',
 					)}
 					label={menuOpen || sectionOpen ? 'Back' : 'Menu'}
