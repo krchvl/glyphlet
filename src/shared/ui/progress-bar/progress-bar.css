@@ -27,6 +27,11 @@
 	animation: gl-progress-bar-slide 1.2s var(--gl-ease) infinite;
 }
 
+.gl-progress-bar--determinate .gl-progress-bar__fill {
+	animation: none;
+	transition: width var(--gl-duration-slow) var(--gl-ease);
+}
+
 @keyframes gl-progress-bar-slide {
 	from {
 		transform: translateX(-100%);
@@ -41,7 +46,14 @@
 	.gl-progress-bar__fill {
 		animation: none;
 		transform: none;
+	}
+
+	.gl-progress-bar:not(.gl-progress-bar--determinate) .gl-progress-bar__fill {
 		width: 100%;
 		opacity: 0.6;
+	}
+
+	.gl-progress-bar--determinate .gl-progress-bar__fill {
+		transition: none;
 	}
 }

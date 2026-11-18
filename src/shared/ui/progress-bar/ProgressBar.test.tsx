@@ -30,4 +30,24 @@ describe('ProgressBar', () => {
 
 		expect(container.firstElementChild).toHaveClass('custom-class');
 	});
+
+	it('renders a determinate progressbar when a value is provided', () => {
+		const { container } = render(<ProgressBar value={42} />);
+		const track = container.firstElementChild;
+
+		expect(track).toHaveClass('gl-progress-bar--determinate');
+		expect(track).toHaveAttribute('role', 'progressbar');
+		expect(track).toHaveAttribute('aria-valuenow', '42');
+		expect(track).toHaveAttribute('aria-valuemin', '0');
+		expect(track).toHaveAttribute('aria-valuemax', '100');
+		expect(container.querySelector('.gl-progress-bar__fill')).toHaveStyle({ width: '42%' });
+	});
+
+	it('keeps the indeterminate mode without progressbar semantics by default', () => {
+		const { container } = render(<ProgressBar />);
+
+		expect(container.firstElementChild).not.toHaveClass('gl-progress-bar--determinate');
+		expect(container.firstElementChild).not.toHaveAttribute('role');
+		expect(container.querySelector('.gl-progress-bar__fill')).not.toHaveAttribute('style');
+	});
 });

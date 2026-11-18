@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import {
 	buildLanguageOptions,
@@ -6,6 +6,8 @@ import {
 	buildTargetLanguageOptions,
 } from '@/shared/languages';
 import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
+import { resolveThemePreference } from '@/shared/settings';
+import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
 import { LanguagePicker } from '@/widgets/language-picker';
@@ -28,6 +30,11 @@ export interface AppProps {
 
 const SPLASH_FADE_MS = 180;
 
+const THEME_PROGRESS_KICK_MS = 30;
+const THEME_SPLASH_HOLD_MS = 600;
+
+type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
+
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
@@ -35,6 +42,9 @@ function App({ backend }: AppProps) {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
 	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
+	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
+	const [themeProgress, setThemeProgress] = useState(0);
+	const themeSplashTimersRef = useRef<number[]>([]);
 	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
@@ -94,6 +104,48 @@ function App({ backend }: AppProps) {
 		setMenuOpen((open) => !open);
 	}, [activeSection]);
 
+	const clearThemeSplashTimers = useCallback(() => {
+		for (const timer of themeSplashTimersRef.current) {
+			window.clearTimeout(timer);
+		}
+
+		themeSplashTimersRef.current = [];
+	}, []);
+
+	useEffect(() => clearThemeSplashTimers, [clearThemeSplashTimers]);
+
+	// The resolved theme swaps instantly and its CSS transitions run under the
+	// splash, so the progress bar is a timed animation rather than real work.
+	const setTheme = settings.setTheme;
+	const handleThemeChange = useCallback(
+		(next: ThemePreference) => {
+			const resolved = resolveThemePreference(
+				next,
+				window.matchMedia('(prefers-color-scheme: dark)').matches,
+			);
+
+			setTheme(next);
+
+			if (resolved === document.documentElement.dataset.theme) {
+				return;
+			}
+
+			clearThemeSplashTimers();
+			setThemeProgress(0);
+			setThemeSplashPhase('visible');
+
+			themeSplashTimersRef.current = [
+				window.setTimeout(() => setThemeProgress(100), THEME_PROGRESS_KICK_MS),
+				window.setTimeout(() => setThemeSplashPhase('fading'), THEME_SPLASH_HOLD_MS),
+				window.setTimeout(
+					() => setThemeSplashPhase('hidden'),
+					THEME_SPLASH_HOLD_MS + SPLASH_FADE_MS,
+				),
+			];
+		},
+		[clearThemeSplashTimers, setTheme],
+	);
+
 	const clearBannerPreferences = useCallback(async () => {
 		await browser.storage.local.remove([
 			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
@@ -115,6 +167,16 @@ function App({ backend }: AppProps) {
 							? 'popup__canvas-dimming popup__canvas-dimming--fading'
 							: 'popup__canvas-dimming'
 					}
+					aria-hidden="true"
+				/>
+			)}
+
+			{themeSplashPhase !== 'hidden' && (
+				<div
+					className={cx(
+						'popup__canvas-dimming',
+						themeSplashPhase === 'fading' && 'popup__canvas-dimming--fading',
+					)}
 					aria-hidden="true"
 				/>
 			)}
@@ -148,7 +210,7 @@ function App({ backend }: AppProps) {
 						section={activeSection}
 						version={browser.runtime.getManifest().version}
 						theme={settings.theme}
-						onThemeChange={settings.setTheme}
+						onThemeChange={handleThemeChange}
 						defaultTargetLanguage={settings.defaultTargetLanguage}
 						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
 						pairStatuses={session.pairStatuses}
@@ -182,6 +244,21 @@ function App({ backend }: AppProps) {
 						<BrandMark variant="light" size={56} animated={!session.hydrated} />
 
 						<ProgressBar tone="dark" />
+					</div>
+				)}
+
+				{themeSplashPhase !== 'hidden' && (
+					<div
+						className={
+							themeSplashPhase === 'fading'
+								? 'popup__loading popup__loading--fading'
+								: 'popup__loading'
+						}
+						aria-hidden="true"
+					>
+						<BrandMark variant="light" size={56} />
+
+						<ProgressBar tone="dark" value={themeProgress} />
 					</div>
 				)}
 			</div>

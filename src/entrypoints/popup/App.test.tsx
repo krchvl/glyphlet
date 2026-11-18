@@ -406,6 +406,48 @@ describe('App menu sections', () => {
 		expect(document.documentElement.dataset.theme).toBe('light');
 	});
 
+	it('covers the theme change with the splash and its progress bar', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByText('Dark'));
+
+		expect(document.documentElement.dataset.theme).toBe('dark');
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming')).not.toBeNull();
+		expect(document.querySelector('.gl-progress-bar--determinate')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(30);
+		});
+
+		expect(document.querySelector('.gl-progress-bar__fill')).toHaveStyle({ width: '100%' });
+
+		act(() => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(document.querySelector('.popup__loading--fading')).not.toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming--fading')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(180);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming')).toBeNull();
+	});
+
+	it('skips the splash when the resolved theme stays the same', async () => {
+		await fakeBrowser.storage.local.set({ 'settings:theme': 'light' });
+
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByText('Light'));
+
+		expect(document.documentElement.dataset.theme).toBe('light');
+		expect(document.querySelector('.popup__loading')).toBeNull();
+	});
+
 	it('falls back to the system theme when the stored value is invalid', async () => {
 		await fakeBrowser.storage.local.set({ 'settings:theme': 'blue' });
 

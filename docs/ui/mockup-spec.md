@@ -157,7 +157,7 @@ A divider separates the footer: a static "Version <manifest version>" row with n
 
 Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
 
-Decision (2026-11-18): theme switching is implemented in the Settings section. The preference (`settings:theme`, values `system`/`light`/`dark`) resolves through `prefers-color-scheme` while `system` is selected; the resolved value is applied as a `data-theme` attribute on the popup document and remaps the light content-region tokens onto the dark palette (`design-system.md` §8). The dark header region stays dark in every theme. The stored theme is applied before the first paint; the splash covers the remaining latency. Verified live in Chrome MV3 on 2026-11-18 (`docs/technical-risks.md` Q-12).
+Decision (2026-11-18): theme switching is implemented in the Settings section. The preference (`settings:theme`, values `system`/`light`/`dark`) resolves through `prefers-color-scheme` while `system` is selected; the resolved value is applied as a `data-theme` attribute on the popup document and remaps the light content-region tokens onto the dark palette (`design-system.md` §8). The dark header region stays dark in every theme. The stored theme is applied before the first paint; the splash covers the remaining latency. A theme change through Settings is covered by the splash with a determinate progress bar while the swap and its transitions run underneath; the splash is skipped when the resolved theme does not change. Verified live in Chrome MV3 on 2026-11-18 (`docs/technical-risks.md` Q-12).
 
 See `design-system.md` for exact color and component tokens.
 
