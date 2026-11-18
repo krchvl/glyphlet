@@ -150,69 +150,65 @@
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-language-info__chips {
+.gl-language-info__list {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--gl-space-2);
+	flex-direction: column;
+	margin: var(--gl-space-2) 0 0;
 }
 
-.gl-language-info__chip {
-	align-self: flex-start;
-	padding: var(--gl-space-1) var(--gl-space-2);
-	background: var(--gl-content-chip-bg);
-	border: 1px solid var(--gl-content-chip-border);
-	border-radius: var(--gl-radius-full);
+.gl-language-info__row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-2) 0;
+	border-bottom: 1px solid var(--gl-card-border);
+}
+
+.gl-language-info__row:last-child {
+	border-bottom: none;
+}
+
+.gl-language-info__term {
 	font-size: var(--gl-text-xs);
-	font-weight: var(--gl-weight-medium);
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-language-info__details {
-	margin-top: var(--gl-space-3);
-	padding-top: var(--gl-space-3);
-	border-top: 1px solid var(--gl-card-border);
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--gl-space-2);
-}
-
-.gl-language-info__details-line {
+.gl-language-info__value {
+	margin: 0;
 	font-size: var(--gl-text-sm);
-	color: var(--gl-content-text-secondary);
-}
-
-.gl-model-status {
-	align-self: stretch;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--gl-space-1);
-	padding: var(--gl-space-3);
-	border: 1px solid var(--gl-card-border);
-	border-radius: var(--gl-radius-control);
-	background: var(--gl-content-chip-bg);
-}
-
-.gl-model-status--installed {
-	border-color: transparent;
-	background: color-mix(in srgb, var(--gl-success) 10%, transparent);
-}
-
-.gl-model-status__title {
-	font-size: var(--gl-text-sm);
-	font-weight: var(--gl-weight-semibold);
+	line-height: var(--gl-leading-tight);
+	text-align: right;
 	color: var(--gl-content-text);
 }
 
-.gl-model-status--installed .gl-model-status__title {
-	color: var(--gl-success);
+.gl-language-info__status {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
 }
 
-.gl-model-status__line {
+.gl-language-info__dot {
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: var(--gl-radius-full);
+}
+
+.gl-language-info__dot--installed {
+	background: var(--gl-success);
+}
+
+.gl-language-info__dot--pending {
+	background: var(--gl-content-text-secondary);
+}
+
+.gl-language-info__meta {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	margin-top: var(--gl-space-2);
 	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
 }

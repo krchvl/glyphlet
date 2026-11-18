@@ -276,6 +276,8 @@ function LanguageInfoCard({
 	pairStatus?: CatalogPairStatus;
 }) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
+	const installed = pairStatus?.status === 'installed';
+	const metaLines = pairStatus === undefined ? [] : statusLines(pairStatus);
 
 	return (
 		<div className="gl-language-info" data-testid="language-info">
@@ -283,34 +285,57 @@ function LanguageInfoCard({
 
 			{nativeNameShown && <p className="gl-language-info__native-name">{info.nativeName}</p>}
 
-			<div className="gl-language-info__chips">
-				<span className="gl-language-info__chip">{info.code}</span>
+			<dl className="gl-language-info__list">
+				<div className="gl-language-info__row">
+					<dt className="gl-language-info__term">Code</dt>
+					<dd className="gl-language-info__value">{info.code}</dd>
+				</div>
 
-				{info.script && <span className="gl-language-info__chip">{info.script}</span>}
-
-				{info.rightToLeft && <span className="gl-language-info__chip">Right-to-left</span>}
-			</div>
-
-			<div className="gl-language-info__details">
-				{pairStatus === undefined ? (
-					<p className="gl-language-info__details-line">Available for on-device translation</p>
-				) : (
-					<div
-						className={cx(
-							'gl-model-status',
-							pairStatus.status === 'installed' && 'gl-model-status--installed',
-						)}
-					>
-						<p className="gl-model-status__title">{STATUS_TITLES[pairStatus.status]}</p>
-
-						{statusLines(pairStatus).map((line) => (
-							<p key={line} className="gl-model-status__line">
-								{line}
-							</p>
-						))}
+				{info.script && (
+					<div className="gl-language-info__row">
+						<dt className="gl-language-info__term">Script</dt>
+						<dd className="gl-language-info__value">{info.script}</dd>
 					</div>
 				)}
-			</div>
+
+				<div className="gl-language-info__row">
+					<dt className="gl-language-info__term">Direction</dt>
+					<dd className="gl-language-info__value">
+						{info.rightToLeft ? 'Right-to-left' : 'Left-to-right'}
+					</dd>
+				</div>
+
+				<div className="gl-language-info__row">
+					<dt className="gl-language-info__term">On this device</dt>
+					<dd className="gl-language-info__value">
+						{pairStatus === undefined ? (
+							'Available for on-device translation'
+						) : (
+							<span className="gl-language-info__status">
+								<span
+									className={cx(
+										'gl-language-info__dot',
+										installed
+											? 'gl-language-info__dot--installed'
+											: 'gl-language-info__dot--pending',
+									)}
+									aria-hidden="true"
+								/>
+
+								{STATUS_TITLES[pairStatus.status]}
+							</span>
+						)}
+					</dd>
+				</div>
+			</dl>
+
+			{metaLines.length > 0 && (
+				<div className="gl-language-info__meta">
+					{metaLines.map((line) => (
+						<span key={line}>{line}</span>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
