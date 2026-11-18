@@ -311,8 +311,8 @@ describe('App menu view', () => {
 		const settingsRow = screen.getByText('Settings').closest('button');
 		expect(settingsRow).not.toHaveAttribute('aria-current');
 
-		expect(screen.getByText('Version 1.0.0')).toBeInTheDocument();
-		expect(screen.getByText('Version 1.0.0').closest('button')).toBeNull();
+		expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+		expect(screen.getByText('v1.0.0').closest('button')).toBeNull();
 	});
 });
 

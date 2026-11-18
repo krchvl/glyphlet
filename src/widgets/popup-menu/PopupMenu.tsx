@@ -158,7 +158,7 @@ export function PopupMenu({ open, onNavigate, section, version }: PopupMenuProps
 
 				{/* TODO: Open the project page when the version row is activated, once the URL is decided. */}
 				<div className="gl-popup-menu__version">
-					<span className="gl-popup-menu__item-title">Version {version}</span>
+					<span>v{version}</span>
 				</div>
 			</div>
 		</div>

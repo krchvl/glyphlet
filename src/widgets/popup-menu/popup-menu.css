@@ -116,6 +116,7 @@
 
 .gl-popup-menu__version {
 	padding: var(--gl-space-2) var(--gl-space-5);
+	color: var(--gl-content-text-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {
