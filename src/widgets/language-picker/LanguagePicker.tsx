@@ -6,6 +6,7 @@ import type { ChangeEvent } from 'react';
 import type { CatalogPairStatus } from '@/shared/messaging';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageInfo, LanguageOption } from '@/shared/languages';
+import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
@@ -240,26 +241,6 @@ const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {
 	downloading: 'Downloading…',
 };
 
-const installedAtFormatter = new Intl.DateTimeFormat('en', {
-	month: 'short',
-	day: 'numeric',
-	year: 'numeric',
-});
-
-function formatBytes(bytes: number): string {
-	if (bytes >= 1024 * 1024) {
-		const megabytes = Math.round((bytes / (1024 * 1024)) * 10) / 10;
-
-		return `${megabytes % 1 === 0 ? megabytes.toFixed(0) : megabytes.toFixed(1)} MB`;
-	}
-
-	if (bytes >= 1024) {
-		return `${Math.round(bytes / 1024)} KB`;
-	}
-
-	return `${bytes} B`;
-}
-
 function statusLines(pair: CatalogPairStatus): string[] {
 	if (pair.status === 'downloading') {
 		return [];
@@ -268,7 +249,7 @@ function statusLines(pair: CatalogPairStatus): string[] {
 	const lines: string[] = [];
 
 	if (pair.status === 'installed' && pair.installedAt !== undefined) {
-		lines.push(`Downloaded ${installedAtFormatter.format(pair.installedAt)}`);
+		lines.push(`Downloaded ${formatInstalledDate(pair.installedAt)}`);
 	}
 
 	const size =

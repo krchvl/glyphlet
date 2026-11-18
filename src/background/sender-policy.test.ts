@@ -14,6 +14,8 @@ const INTERNAL_ONLY_TYPES = [
 	'model.download',
 	'model.cancelDownload',
 	'model.delete',
+	'model.deletePair',
+	'model.cancelPairDownload',
 	'translation.restore',
 	'translation.text.start',
 	'translation.text.cancel',
@@ -149,6 +151,8 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'model.download': { modelId: 'en-es' },
 	'model.cancelDownload': { operationId: 'op-1' },
 	'model.delete': { modelId: 'en-es' },
+	'model.deletePair': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'model.cancelPairDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'model.operation.status': { operationId: 'op-1' },
 	'translation.start': {
 		sourceLanguage: 'en',
@@ -211,6 +215,8 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: true },
 	'model.delete': { modelId: 'en-es', deleted: true },
+	'model.deletePair': { deletedModelIds: ['en-es'], keptModelIds: [], failedModelIds: [] },
+	'model.cancelPairDownload': { cancelledModelIds: ['en-es'] },
 	'model.operation.status': {
 		operationId: 'op-1',
 		modelId: 'en-es',

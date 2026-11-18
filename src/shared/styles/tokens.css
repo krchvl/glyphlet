@@ -120,6 +120,7 @@
 	/* Effects */
 
 	--gl-scrollbar-size: 6px;
+	--gl-scrollbar-size-thin: 4px;
 	--gl-scrollbar-thumb: var(--gl-accent);
 	--gl-scrollbar-thumb-hover: var(--gl-accent-hover);
 	--gl-shadow-card: 0 1px 2px rgba(21, 22, 36, 0.06);
@@ -131,10 +132,40 @@
 	--gl-duration-fast: 120ms;
 	--gl-duration-base: 180ms;
 	--gl-duration-slow: 600ms;
-	--gl-duration-reveal: 300ms;
+	--gl-duration-menu: 440ms;
+	--gl-duration-menu-close: 320ms;
 	--gl-ease: cubic-bezier(0.2, 0, 0, 1);
+	--gl-ease-menu: cubic-bezier(0.32, 0.72, 0, 1);
 
 	/* Z-index */
 
 	--gl-z-popover: 10;
+}
+
+/* Dark theme: the dark header region is already dark; the light content region
+ * is remapped onto the dark palette. Light stays the token default (no
+ * attribute override). */
+:root[data-theme='dark'] {
+	--gl-content-bg: var(--gl-dark-bg);
+	--gl-content-text: var(--gl-dark-text);
+	--gl-content-text-secondary: var(--gl-dark-text-secondary);
+
+	--gl-card-bg: var(--gl-dark-surface);
+	--gl-card-border: var(--gl-dark-border);
+	--gl-card-translated-bg: var(--gl-dark-surface-secondary);
+
+	--gl-content-chip-bg: var(--gl-dark-surface-secondary);
+	--gl-content-chip-bg-hover: var(--gl-dark-surface-elevated);
+	--gl-content-chip-border: var(--gl-dark-border);
+
+	--gl-content-popover-bg: var(--gl-dark-surface-elevated);
+	--gl-content-popover-border: var(--gl-dark-border);
+	--gl-content-option-bg-hover: var(--gl-dark-surface-secondary);
+	--gl-content-option-bg-selected: var(--gl-accent-subtle-dark);
+	--gl-content-search-bg: var(--gl-dark-surface);
+
+	--gl-success: var(--gl-success-dark);
+	--gl-warning: var(--gl-warning-dark);
+	--gl-error: var(--gl-error-dark);
+	--gl-info: var(--gl-info-dark);
 }

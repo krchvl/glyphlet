@@ -135,24 +135,29 @@ The activation mechanism remains a separate product decision. Do not add an unap
 
 ## 5. Menu (settings)
 
-Decision (2026-11-17): the header menu button opens a menu view rendered as a full-shell overlay inside the popup, replacing the earlier "settings page" concept for the MVP.
+Decision (2026-11-17): the header menu button opens a menu view rendered as a panel inside the popup, replacing the earlier "settings page" concept for the MVP.
 
-The view reveals with a circular clip-path wipe expanding from the menu button's center and collapses back into the same point on close. The reveal origin is measured from the live button and shell rects at open time and is reused unchanged for the close animation. While the menu is open, the underlying translation view dims toward the dark background; the menu itself stays at full contrast. The overlay must not change the popup's dimensions.
+The transition is a push: the menu panel slides in from the right edge beneath the persistent header, while the translation view shifts left (−22%) and dims toward the dark background behind it. The header stays in place; its button morphs between the menu and back icons at the same spot and toggles the view. Opening runs 440 ms, closing 320 ms (iOS-style deceleration curve); transitions are disabled under reduced motion. The panel must not change the popup's dimensions.
 
-The menu shell is implemented as a dark header band (back action and title) over the light content area; its content sections are not implemented yet. The view may contain:
-- General — theme preference and default target language.
-- Languages — language preferences and source detection behavior.
-- Translation — user-facing translation preferences.
-- Shortcuts — supported keyboard shortcuts.
-- About — version, project links, license, and third-party notices.
+The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing accent chevron; rows have hover and keyboard-focus states.
+- Settings — theme preference and the default target language.
+- Dictionary — translation overrides (empty-state view; the dictionary backend is specified in `docs/dictionaries.md` but not implemented).
+- Downloaded Models — management & storage (see below).
+- Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
+- Advanced — placeholder for future options.
+- About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
-Do not move model installation, model deletion, WASM diagnostics, or technical download progress into the popup.
+Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
+
+The Downloaded Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+
+A divider separates the footer: a static "Version <manifest version>" row with no icon, no chevron, and no action yet; the version is read from the runtime manifest.
 
 ## 6. Theme behavior
 
 Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
 
-Decision (2026-11-11): the popup shell ships with the fixed regional composition described in §2.0 — a dark header and language bar over a light content area — and does not switch themes yet. Both palettes are defined as design tokens, so reintroducing System/Light/Dark switching is a token remapping rather than a component refactor; it is tracked as an open question (`docs/technical-risks.md` §5) and is expected to land together with the settings menu (§5).
+Decision (2026-11-18): theme switching is implemented in the Settings section. The preference (`settings:theme`, values `system`/`light`/`dark`) resolves through `prefers-color-scheme` while `system` is selected; the resolved value is applied as a `data-theme` attribute on the popup document and remaps the light content-region tokens onto the dark palette (`design-system.md` §8). The dark header region stays dark in every theme. The stored theme is applied before the first paint; the splash covers the remaining latency. Verified live in Chrome MV3 on 2026-11-18 (`docs/technical-risks.md` Q-12).
 
 See `design-system.md` for exact color and component tokens.
 

@@ -53,6 +53,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
+		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},
 		destroy: vi.fn(),
@@ -204,5 +206,30 @@ describe('usePopupSession', () => {
 
 		const results = await browser.storage.local.get(LAST_TEXT_RESULT_STORAGE_KEY);
 		expect(results[LAST_TEXT_RESULT_STORAGE_KEY]).toBeUndefined();
+	});
+
+	it('clearTypedText cancels the pending save so the cleared text never lands in storage', async () => {
+		const { backend } = createBackend();
+		const { result } = await renderSession(backend);
+
+		act(() => {
+			result.current.setSourceText('SECRET');
+		});
+
+		act(() => {
+			result.current.clearTypedText();
+		});
+
+		expect(result.current.sourceText).toBe('');
+
+		await new Promise((resolve) => setTimeout(resolve, 400));
+
+		const stored = await browser.storage.local.get([
+			SOURCE_TEXT_STORAGE_KEY,
+			LAST_TEXT_RESULT_STORAGE_KEY,
+		]);
+
+		expect(stored[SOURCE_TEXT_STORAGE_KEY]).toBeUndefined();
+		expect(stored[LAST_TEXT_RESULT_STORAGE_KEY]).toBeUndefined();
 	});
 });

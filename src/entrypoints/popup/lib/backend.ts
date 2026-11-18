@@ -1,7 +1,9 @@
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
 	CatalogPairStatusesResult,
+	ModelCancelPairDownloadResult,
 	ModelCheckResult,
+	ModelDeletePairResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
 	ModelStatusChangedEvent,
@@ -37,6 +39,11 @@ export type PopupBackend = {
 	cancelPage: (expectedTabId?: number) => Promise<TranslationPageCancelResult>;
 	restorePage: (expectedTabId?: number) => Promise<TranslationPageRestoreResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
+	deletePair: (sourceLanguage: string, targetLanguage: string) => Promise<ModelDeletePairResult>;
+	cancelPairDownload: (
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<ModelCancelPairDownloadResult>;
 	onModelDownloadCompleted: (
 		listener: (payload: { operationId: string; modelId: string }) => void,
 	) => () => void;
@@ -65,6 +72,10 @@ export function createPopupBackend(): PopupBackend {
 		cancelPage: (expectedTabId) => transport.send('translation.page.cancel', { expectedTabId }),
 		restorePage: (expectedTabId) => transport.send('translation.page.restore', { expectedTabId }),
 		downloadModel: (modelId) => transport.send('model.download', { modelId }),
+		deletePair: (sourceLanguage, targetLanguage) =>
+			transport.send('model.deletePair', { sourceLanguage, targetLanguage }),
+		cancelPairDownload: (sourceLanguage, targetLanguage) =>
+			transport.send('model.cancelPairDownload', { sourceLanguage, targetLanguage }),
 		onModelDownloadCompleted: (listener) => transport.onEvent('model.download.completed', listener),
 		onModelDownloadFailed: (listener) => transport.onEvent('model.download.failed', listener),
 		destroy: () => transport.destroy(),

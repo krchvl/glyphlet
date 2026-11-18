@@ -6,6 +6,7 @@ import type { PopupBackend } from './backend';
 import type { CatalogPairStatus } from '@/shared/messaging';
 import {
 	clearLastTextResult,
+	clearStoredText,
 	DEFAULT_SOURCE_LANGUAGE,
 	DEFAULT_TARGET_LANGUAGE,
 	readStoredLastTextResult,
@@ -27,12 +28,14 @@ const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
 
 export type PopupSession = {
 	hydrated: boolean;
+	languages: string[];
 	languagePairs: LanguagePair[];
 	pairStatuses: Record<string, CatalogPairStatus>;
 	sourceLanguage: string;
 	targetLanguage: string;
 	sourceText: string;
 	setSourceText: (value: string) => void;
+	clearTypedText: () => void;
 	savedResult: (LanguagePair & { translatedText: string }) | null;
 	canSwap: boolean;
 	setSourceLanguage: (value: string) => void;
@@ -67,6 +70,7 @@ function resolvePair(pairs: readonly LanguagePair[], source: string, target: str
 
 export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	const [backend] = useState(() => backendOverride ?? createPopupBackend());
+	const [languages, setLanguages] = useState<string[]>([]);
 	const [languagePairs, setLanguagePairs] = useState<LanguagePair[]>([]);
 	const [sourceLanguage, setSourceLanguageState] = useState(DEFAULT_SOURCE_LANGUAGE);
 	const [targetLanguage, setTargetLanguageState] = useState(DEFAULT_TARGET_LANGUAGE);
@@ -125,6 +129,19 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
 	}, []);
 
+	const clearTypedText = useCallback(() => {
+		setSourceText('');
+
+		// The ref is synced here, not only in the effect: the pagehide flush must
+		// not write the cleared text back if the popup closes before the effect
+		// runs.
+		sourceTextRef.current = '';
+
+		setSavedResultState(null);
+
+		void clearStoredText().catch(() => undefined);
+	}, [setSourceText]);
+
 	useEffect(() => {
 		let cancelled = false;
 
@@ -149,6 +166,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 			const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
 
+			setLanguages(languages.languages);
 			setLanguagePairs(languages.pairs);
 			setSourceLanguageState(resolved.sourceLanguage);
 			setTargetLanguageState(resolved.targetLanguage);
@@ -247,12 +265,14 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 	return {
 		hydrated,
+		languages,
 		languagePairs,
 		pairStatuses,
 		sourceLanguage,
 		targetLanguage,
 		sourceText,
 		setSourceText,
+		clearTypedText,
 		savedResult,
 		canSwap,
 		setSourceLanguage,

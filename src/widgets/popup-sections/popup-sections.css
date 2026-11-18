@@ -1,0 +1,194 @@
+.gl-popup-sections {
+	position: absolute;
+	inset: 0;
+	z-index: var(--gl-z-popover);
+	background: var(--gl-content-bg);
+	visibility: hidden;
+	pointer-events: none;
+	transform: translateX(102%);
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		visibility 0s linear var(--gl-duration-menu-close);
+}
+
+.gl-popup-sections--open {
+	visibility: visible;
+	pointer-events: auto;
+	transform: translateX(0%);
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		visibility 0s;
+}
+
+.gl-popup-sections__body {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	overflow-y: auto;
+	padding: var(--gl-space-2) 0 var(--gl-space-3);
+}
+
+.gl-popup-sections__body::-webkit-scrollbar {
+	width: var(--gl-scrollbar-size-thin);
+}
+
+/* Same trap as base.css: scrollbar-width would switch Chrome back to the
+ * native scrollbar and disable the webkit styling. */
+@supports not selector(::-webkit-scrollbar) {
+	.gl-popup-sections__body {
+		scrollbar-width: thin;
+	}
+}
+
+.gl-popup-section {
+	display: flex;
+	flex-direction: column;
+}
+
+.gl-popup-section__title {
+	padding: var(--gl-space-2) var(--gl-space-5) var(--gl-space-1);
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__label {
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-1);
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__text {
+	padding: var(--gl-space-1) var(--gl-space-5);
+	font-size: var(--gl-text-sm);
+	line-height: var(--gl-leading-normal);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__empty {
+	padding: var(--gl-space-2) var(--gl-space-5);
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__option {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gl-space-2);
+	width: 100%;
+	padding: var(--gl-space-2) var(--gl-space-5);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__option:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-popup-section__option-label {
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__option--selected .gl-popup-section__option-label {
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+}
+
+.gl-popup-section__option-check {
+	flex-shrink: 0;
+	color: var(--gl-accent);
+}
+
+.gl-popup-section__navigate {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	width: 100%;
+	padding: var(--gl-space-2) var(--gl-space-5);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__navigate:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-popup-section__row {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-2) var(--gl-space-5);
+}
+
+.gl-popup-section__row-text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-popup-section__row-title {
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__row-meta {
+	font-size: var(--gl-text-2xs);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__row-error {
+	font-size: var(--gl-text-2xs);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-error);
+}
+
+.gl-popup-section__row-chevron {
+	flex-shrink: 0;
+	color: var(--gl-accent);
+}
+
+.gl-popup-section__entry {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-1);
+}
+
+.gl-popup-section__entry .gl-popup-section__text {
+	padding: 0;
+}
+
+.gl-popup-section__link {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gl-space-1);
+	align-self: flex-start;
+	margin: var(--gl-space-1) var(--gl-space-5) 0;
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+	text-decoration: none;
+}
+
+.gl-popup-section__link:hover {
+	color: var(--gl-accent-hover);
+}
+
+.gl-popup-section__divider {
+	height: 1px;
+	margin: var(--gl-space-3) var(--gl-space-5);
+	background: var(--gl-card-border);
+}

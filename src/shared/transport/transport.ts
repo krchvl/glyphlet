@@ -144,6 +144,8 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'model.download': null,
 	'model.cancelDownload': 5_000,
 	'model.delete': 10_000,
+	'model.deletePair': 30_000,
+	'model.cancelPairDownload': 10_000,
 	'model.operation.status': 5_000,
 	'engine.initialize': 60_000,
 	'engine.dispose': 10_000,

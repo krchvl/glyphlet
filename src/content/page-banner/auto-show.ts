@@ -30,6 +30,8 @@ function normalizeDeclaredTag(tag: string): string | null {
 export function resolveAutoShowPair(input: {
 	declaredLanguage: string | null;
 	browserLanguage: string | null;
+	storedTargetLanguage: string | null;
+	defaultTargetLanguage: string | null;
 	pairs: readonly LanguagePair[];
 	preferences: BannerPreferences;
 	origin: string;
@@ -56,8 +58,21 @@ export function resolveAutoShowPair(input: {
 		input.pairs.filter((pair) => pair.sourceLanguage === source).map((pair) => pair.targetLanguage),
 	);
 
-	const preferredTarget = resolveSupportedLanguageTag(input.browserLanguage, targetsForSource);
-	const target = preferredTarget ?? targetsForSource.find((candidate) => candidate !== source);
+	// Target priority: the last explicitly selected language, then the global
+	// default preference, then the browser UI language.
+	const preferredTargets = [
+		input.storedTargetLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.storedTargetLanguage, targetsForSource),
+		input.defaultTargetLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.defaultTargetLanguage, targetsForSource),
+		resolveSupportedLanguageTag(input.browserLanguage, targetsForSource),
+	];
+
+	const target =
+		preferredTargets.find((candidate): candidate is string => candidate !== null) ??
+		targetsForSource.find((candidate) => candidate !== source);
 
 	if (target === undefined || target === source) {
 		return null;
@@ -77,6 +92,7 @@ export function resolveManualPair(input: {
 	declaredLanguage: string | null;
 	browserLanguage: string | null;
 	storedTargetLanguage: string | null;
+	defaultTargetLanguage: string | null;
 	pairs: readonly LanguagePair[];
 }): BannerPair | null {
 	if (input.pairs.length === 0) {
@@ -99,13 +115,18 @@ export function resolveManualPair(input: {
 		input.pairs.filter((pair) => pair.sourceLanguage === source).map((pair) => pair.targetLanguage),
 	);
 
+	// Same target priority as the auto path: last selected, global default,
+	// then the browser UI language.
 	const preferredTargets = [
-		input.browserLanguage === null
-			? null
-			: resolveSupportedLanguageTag(input.browserLanguage, targetsForSource),
 		input.storedTargetLanguage === null
 			? null
 			: resolveSupportedLanguageTag(input.storedTargetLanguage, targetsForSource),
+		input.defaultTargetLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.defaultTargetLanguage, targetsForSource),
+		input.browserLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.browserLanguage, targetsForSource),
 	];
 
 	let target =

@@ -92,6 +92,10 @@ export async function clearLastTextResult(): Promise<void> {
 	await browser.storage.local.remove(LAST_TEXT_RESULT_STORAGE_KEY);
 }
 
+export async function clearStoredText(): Promise<void> {
+	await browser.storage.local.remove([SOURCE_TEXT_STORAGE_KEY, LAST_TEXT_RESULT_STORAGE_KEY]);
+}
+
 export async function saveLanguagePair(
 	sourceLanguage: string,
 	targetLanguage: string,

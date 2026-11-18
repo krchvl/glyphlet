@@ -192,7 +192,7 @@ Motion must communicate a state change or ongoing work.
 - Use the static brand asset in Ready, Translated, and Error states.
 - During Translating, use the matching animated Glyphlet icon asset from `src/assets/brand/`.
 - Stop the animation when the operation ends or is cancelled.
-- Overlay views expand from the control that triggered them and collapse back into it (see `mockup-spec.md` §5 for the popup menu reveal); keep the triggering point stable across both directions of the transition.
+- Screen-level views swap with a push: the incoming view slides over the outgoing one, which shifts aside and dims, while shared chrome (such as the popup header) stays put and its triggering control morphs in place (see `mockup-spec.md` §5 for the popup menu).
 - Respect `prefers-reduced-motion`; do not rely on animation to communicate status.
 - Avoid unrelated perpetual motion, bouncing controls, or decorative loops.
 
@@ -205,7 +205,7 @@ Glyphlet supports:
 
 System is the default. Both themes use the same component geometry, spacing, and hierarchy. Theme changes must not alter interaction behavior.
 
-The popup currently ships with the fixed regional composition recorded in `mockup-spec.md` §6 and does not switch themes yet; System/Light/Dark switching for the popup is deferred to the settings work.
+The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, and the semantic status colors) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
 
 ## 9. Accessibility
 

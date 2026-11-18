@@ -1,15 +1,20 @@
-import { Menu } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { ArrowLeft } from 'lucide-react';
 
-import { BrandMark, IconButton } from '@/shared/ui';
+import { BrandMark, cx, IconButton } from '@/shared/ui';
 
 import './popup-header.css';
 
 export interface PopupHeaderProps {
-	onMenuOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
+	menuOpen?: boolean;
+	sectionOpen?: boolean;
+	onMenuButtonClick?: () => void;
 }
 
-export function PopupHeader({ onMenuOpen }: PopupHeaderProps) {
+export function PopupHeader({
+	menuOpen = false,
+	sectionOpen = false,
+	onMenuButtonClick,
+}: PopupHeaderProps) {
 	return (
 		<header className="gl-popup-header">
 			<div className="gl-popup-header__brand">
@@ -19,7 +24,36 @@ export function PopupHeader({ onMenuOpen }: PopupHeaderProps) {
 			</div>
 
 			<div className="gl-popup-header__actions">
-				<IconButton tone="dark" icon={<Menu size={18} />} label="Menu" onClick={onMenuOpen} />
+				<IconButton
+					tone="dark"
+					className={cx(
+						'gl-popup-header__menu-toggle',
+						!sectionOpen && menuOpen && 'gl-popup-header__menu-toggle--back',
+						sectionOpen && 'gl-popup-header__menu-toggle--section',
+					)}
+					label={menuOpen || sectionOpen ? 'Back' : 'Menu'}
+					onClick={onMenuButtonClick}
+					icon={
+						<span className="gl-popup-header__toggle-icons">
+							<svg
+								className="gl-popup-header__burger"
+								viewBox="0 0 24 24"
+								width={18}
+								height={18}
+								aria-hidden="true"
+							>
+								<path className="gl-popup-header__burger-line" d="M4 6h16" />
+								<path
+									className="gl-popup-header__burger-line gl-popup-header__burger-line--middle"
+									d="M4 12h16"
+								/>
+								<path className="gl-popup-header__burger-line" d="M4 18h16" />
+							</svg>
+
+							<ArrowLeft size={18} aria-hidden="true" className="gl-popup-header__arrow" />
+						</span>
+					}
+				/>
 			</div>
 		</header>
 	);

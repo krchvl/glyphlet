@@ -106,6 +106,14 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'model.delete': {
 		modelId: 'deen',
 	},
+	'model.deletePair': {
+		sourceLanguage: 'de',
+		targetLanguage: 'en',
+	},
+	'model.cancelPairDownload': {
+		sourceLanguage: 'de',
+		targetLanguage: 'en',
+	},
 	'model.operation.status': {
 		operationId: 'op-1',
 	},
@@ -804,6 +812,12 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: false },
 	'model.delete': { modelId: 'deen', deleted: true },
+	'model.deletePair': {
+		deletedModelIds: ['deen-en'],
+		keptModelIds: ['shared'],
+		failedModelIds: [],
+	},
+	'model.cancelPairDownload': { cancelledModelIds: ['deen-en'] },
 	'model.operation.status': {
 		operationId: 'op-1',
 		modelId: 'deen',

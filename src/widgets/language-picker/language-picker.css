@@ -31,6 +31,14 @@
 		visibility 0s;
 }
 
+/* The popup hosts the picker directly in the language bar; fixed anchors it to
+ * the popup viewport so it covers the whole window including the header. The
+ * banner toast hosts its instance inside the overlay panel, which keeps the
+ * absolute base rule. */
+.gl-language-bar > .gl-language-picker {
+	position: fixed;
+}
+
 .gl-language-picker__list-pane {
 	display: flex;
 	flex-direction: column;

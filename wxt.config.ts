@@ -32,17 +32,17 @@ export default defineConfig({
 				32: '/icon-32.png',
 				48: '/icon-48.png',
 				128: '/icon-128.png',
-				...(browser === 'firefox'
-					? {
-							theme_icons: [
-								{ light: '/icon-16.png', dark: '/icon-dark-16.png', size: 16 },
-								{ light: '/icon-32.png', dark: '/icon-dark-32.png', size: 32 },
-								{ light: '/icon-48.png', dark: '/icon-dark-48.png', size: 48 },
-								{ light: '/icon-128.png', dark: '/icon-dark-128.png', size: 128 },
-							],
-						}
-					: {}),
 			},
+			...(browser === 'firefox'
+				? {
+						theme_icons: [
+							{ light: '/icon-16.png', dark: '/icon-dark-16.png', size: 16 },
+							{ light: '/icon-32.png', dark: '/icon-dark-32.png', size: 32 },
+							{ light: '/icon-48.png', dark: '/icon-dark-48.png', size: 48 },
+							{ light: '/icon-128.png', dark: '/icon-dark-128.png', size: 128 },
+						],
+					}
+				: {}),
 		},
 		...(browser === 'chrome'
 			? {

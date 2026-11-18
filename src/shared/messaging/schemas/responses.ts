@@ -35,7 +35,9 @@ import type {
 	EngineTranslateResult,
 	EngineUnloadModelResult,
 	ModelCancelDownloadResult,
+	ModelCancelPairDownloadResult,
 	ModelCheckResult,
+	ModelDeletePairResult,
 	ModelDeleteResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
@@ -829,6 +831,44 @@ function validateModelDeleteResult(value: unknown): Result<ModelDeleteResult> {
 	});
 }
 
+function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	const deletedModelIds = value.deletedModelIds;
+	const keptModelIds = value.keptModelIds;
+	const failedModelIds = value.failedModelIds;
+
+	if (
+		!isNonEmptyStringArray(deletedModelIds) ||
+		!isNonEmptyStringArray(keptModelIds) ||
+		!isNonEmptyStringArray(failedModelIds)
+	) {
+		return invalidPayload('Model id lists must be arrays of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		deletedModelIds,
+		keptModelIds,
+		failedModelIds,
+	});
+}
+
+function validateModelCancelPairDownloadResult(
+	value: unknown,
+): Result<ModelCancelPairDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyStringArray(value.cancelledModelIds)) {
+		return invalidPayload('cancelledModelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({ cancelledModelIds: value.cancelledModelIds });
+}
+
 function validateModelOperationStatusResult(value: unknown): Result<ModelOperationStatusResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
@@ -1072,6 +1112,8 @@ const RESPONSE_DATA_VALIDATORS: {
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,
 	'model.delete': validateModelDeleteResult,
+	'model.deletePair': validateModelDeletePairResult,
+	'model.cancelPairDownload': validateModelCancelPairDownloadResult,
 	'model.operation.status': validateModelOperationStatusResult,
 	'engine.initialize': validateEngineInitializeResult,
 	'engine.dispose': validateEngineDisposeResult,

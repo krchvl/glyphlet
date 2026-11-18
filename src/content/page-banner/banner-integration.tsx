@@ -372,9 +372,21 @@ export function createBannerIntegration(deps: {
 		}
 
 		pairs = catalog.pairs;
+
+		const [storedTargetLanguage, defaultTargetLanguage] = await Promise.all([
+			deps.preferences.readStoredTargetLanguage().catch(() => null),
+			deps.preferences.readStoredDefaultTargetLanguage().catch(() => null),
+		]);
+
+		if (manualReveal || disposed) {
+			return;
+		}
+
 		const pair = resolveAutoShowPair({
 			declaredLanguage,
 			browserLanguage,
+			storedTargetLanguage,
+			defaultTargetLanguage,
 			pairs,
 			preferences,
 			origin: readOrigin(),
@@ -419,13 +431,15 @@ export function createBannerIntegration(deps: {
 			}
 
 			pairs = catalog.pairs;
-			const storedTargetLanguage = await deps.preferences
-				.readStoredTargetLanguage()
-				.catch(() => null);
+			const [storedTargetLanguage, defaultTargetLanguage] = await Promise.all([
+				deps.preferences.readStoredTargetLanguage().catch(() => null),
+				deps.preferences.readStoredDefaultTargetLanguage().catch(() => null),
+			]);
 			const pair = resolveManualPair({
 				declaredLanguage: readDeclaredLanguage(),
 				browserLanguage: readBrowserLanguage(),
 				storedTargetLanguage,
+				defaultTargetLanguage,
 				pairs,
 			});
 

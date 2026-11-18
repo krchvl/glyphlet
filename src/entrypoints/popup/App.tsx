@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
-import { buildSourceLanguageOptions, buildTargetLanguageOptions } from '@/shared/languages';
+import {
+	buildLanguageOptions,
+	buildSourceLanguageOptions,
+	buildTargetLanguageOptions,
+} from '@/shared/languages';
+import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
+import { LanguagePicker } from '@/widgets/language-picker';
 import { PopupHeader } from '@/widgets/popup-header';
 import { PopupMenu } from '@/widgets/popup-menu';
+import { PopupSections } from '@/widgets/popup-sections';
+import type { PopupSectionId } from '@/widgets/popup-sections';
 import { TranslationCards } from '@/widgets/translation-cards';
 
 import type { PopupBackend } from './lib/backend';
-import { applyRevealOrigin, computeRevealOrigin } from './lib/menu-reveal';
 import { usePopupSession } from './lib/use-popup-session';
+import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 
 import './app.css';
@@ -23,10 +30,12 @@ const SPLASH_FADE_MS = 180;
 
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
+	const settings = usePopupSettings();
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
-	const shellRef = useRef<HTMLDivElement | null>(null);
-	const menuRootRef = useRef<HTMLDivElement | null>(null);
+	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
+	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
+	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
 
@@ -40,30 +49,62 @@ function App({ backend }: AppProps) {
 		return () => window.clearTimeout(timer);
 	}, [session.hydrated, splashHidden]);
 
-	const handleMenuOpen = (event: MouseEvent<HTMLButtonElement>) => {
-		const shell = shellRef.current;
-		const menuRoot = menuRootRef.current;
-
-		if (!shell || !menuRoot) {
+	// Escape closes exactly one layer, topmost first: the default-language
+	// picker, then the section, then the menu.
+	useEffect(() => {
+		if (!menuOpen) {
 			return;
 		}
 
-		const origin = computeRevealOrigin(
-			shell.getBoundingClientRect(),
-			event.currentTarget.getBoundingClientRect(),
-		);
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) {
+				return;
+			}
 
-		// Land the origin with transitions suppressed and flush the styles, so
-		// the var change cannot start a stale zero-radius transition whose kept
-		// start value would otherwise pull the reveal off the button.
-		menuRoot.style.transition = 'none';
-		applyRevealOrigin(menuRoot, origin);
+			if (defaultPickerOpen) {
+				setDefaultPickerOpen(false);
+				event.preventDefault();
 
-		getComputedStyle(menuRoot).getPropertyValue('clip-path');
+				return;
+			}
 
-		menuRoot.style.transition = '';
-		setMenuOpen(true);
-	};
+			if (activeSection !== null) {
+				setActiveSection(null);
+				event.preventDefault();
+
+				return;
+			}
+
+			setMenuOpen(false);
+			event.preventDefault();
+		};
+
+		document.addEventListener('keydown', handleKeyDown);
+
+		return () => document.removeEventListener('keydown', handleKeyDown);
+	}, [menuOpen, activeSection, defaultPickerOpen]);
+
+	const handleMenuButtonClick = useCallback(() => {
+		if (activeSection !== null) {
+			setActiveSection(null);
+
+			return;
+		}
+
+		setMenuOpen((open) => !open);
+	}, [activeSection]);
+
+	const clearBannerPreferences = useCallback(async () => {
+		await browser.storage.local.remove([
+			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
+			BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes,
+		]);
+	}, []);
+
+	const defaultTargetOptions = buildLanguageOptions(session.languages).map((option) => ({
+		...option,
+		disabled: !session.languagePairs.some((pair) => pair.targetLanguage === option.value),
+	}));
 
 	return (
 		<>
@@ -78,14 +119,57 @@ function App({ backend }: AppProps) {
 				/>
 			)}
 
-			<div className="popup" ref={shellRef}>
-				<PopupHeader onMenuOpen={handleMenuOpen} />
+			<div className="popup">
+				<PopupHeader
+					menuOpen={menuOpen}
+					sectionOpen={sectionOpen}
+					onMenuButtonClick={handleMenuButtonClick}
+				/>
 
-				{session.hydrated && <PopupBody session={session} backend={backend} />}
+				<div className="popup__stage">
+					<div
+						className={cx(
+							'popup__translate',
+							(menuOpen || sectionOpen) && 'popup__translate--pushed',
+						)}
+						inert={menuOpen || sectionOpen || undefined}
+					>
+						{session.hydrated && <PopupBody session={session} backend={backend} />}
+					</div>
 
-				<div
-					className={cx('popup__scrim', menuOpen && 'popup__scrim--visible')}
-					aria-hidden="true"
+					<PopupMenu
+						open={menuOpen}
+						section={activeSection}
+						onNavigate={setActiveSection}
+						version={browser.runtime.getManifest().version}
+					/>
+
+					<PopupSections
+						section={activeSection}
+						version={browser.runtime.getManifest().version}
+						theme={settings.theme}
+						onThemeChange={settings.setTheme}
+						defaultTargetLanguage={settings.defaultTargetLanguage}
+						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
+						pairStatuses={session.pairStatuses}
+						onDeletePair={backend?.deletePair}
+						onCancelPairDownload={backend?.cancelPairDownload}
+						onClearBannerPreferences={clearBannerPreferences}
+						onClearTypedText={session.clearTypedText}
+					/>
+				</div>
+
+				<LanguagePicker
+					open={defaultPickerOpen}
+					value={settings.defaultTargetLanguage ?? ''}
+					options={defaultTargetOptions}
+					onPick={(picked) => {
+						settings.setDefaultTargetLanguage(picked);
+						setDefaultPickerOpen(false);
+					}}
+					onClose={() => setDefaultPickerOpen(false)}
+					ariaLabel="Choose default target language"
+					pairStatuses={session.pairStatuses}
 				/>
 
 				{splashVisible && (
@@ -100,8 +184,6 @@ function App({ backend }: AppProps) {
 						<ProgressBar tone="dark" />
 					</div>
 				)}
-
-				<PopupMenu open={menuOpen} onClose={() => setMenuOpen(false)} rootRef={menuRootRef} />
 			</div>
 		</>
 	);

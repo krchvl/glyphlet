@@ -455,6 +455,54 @@ type ModelDeleteResult = {
 
 A model must not be deleted while it is being used by an active translation operation unless the engine has first released the corresponding resources.
 
+#### `model.deletePair`
+
+Deletes the models behind a language pair on behalf of the popup's "Downloaded Models" view. The background resolves the pair's direct-route models from the catalog and keeps every model that another executable pair still references (direct or pivot routes reuse models that already exist as direct pairs, so scanning direct routes covers all references). Deletion runs sequentially through `model.delete` semantics; a failure of one model does not abort the others.
+
+Request payload:
+
+```ts
+type ModelDeletePairPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+};
+```
+
+Successful response data:
+
+```ts
+type ModelDeletePairResult = {
+  deletedModelIds: string[];
+  keptModelIds: string[];
+  failedModelIds: string[];
+};
+```
+
+`keptModelIds` lists models that were left in place because other pairs still need them; when every model of the pair is kept, the pair remains installed and the caller should explain the sharing instead of reporting an error. Extension-internal senders only.
+
+#### `model.cancelPairDownload`
+
+Cancels the in-flight downloads of a pair's route models. Cancelling a shared download is allowed: it is non-destructive, and any other pair waiting on the same model sees the download stop.
+
+Request payload:
+
+```ts
+type ModelCancelPairDownloadPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+};
+```
+
+Successful response data:
+
+```ts
+type ModelCancelPairDownloadResult = {
+  cancelledModelIds: string[];
+};
+```
+
+Extension-internal senders only.
+
 #### `model.operation.status`
 
 Retrieves the current state of a long-running operation.

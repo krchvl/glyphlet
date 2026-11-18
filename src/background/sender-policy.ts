@@ -19,6 +19,8 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'model.download': isInternalExtensionSender,
 		'model.cancelDownload': isInternalExtensionSender,
 		'model.delete': isInternalExtensionSender,
+		'model.deletePair': isInternalExtensionSender,
+		'model.cancelPairDownload': isInternalExtensionSender,
 
 		'model.check': allowAnySender,
 		'model.operation.status': allowAnySender,

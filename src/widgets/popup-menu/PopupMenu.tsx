@@ -1,90 +1,166 @@
-import { FocusTrap, FocusTrapFeatures } from '@headlessui/react';
-import { ArrowLeft } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
-import type { Ref } from 'react';
+import { useEffect, useRef } from 'react';
+import {
+	ArrowDownToLine,
+	Book,
+	ChevronRight,
+	CircleQuestionMark,
+	Info,
+	Settings,
+	ShieldCheck,
+	SlidersHorizontal,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
-import { cx, IconButton } from '@/shared/ui';
+import { cx } from '@/shared/ui';
+import type { PopupSectionId } from '@/widgets/popup-sections';
 
 import './popup-menu.css';
 
 export interface PopupMenuProps {
 	open: boolean;
-	onClose: () => void;
-	rootRef?: Ref<HTMLDivElement>;
+	onNavigate: (section: PopupSectionId) => void;
+	section: PopupSectionId | null;
+	version: string;
 }
 
-export function PopupMenu({ open, onClose, rootRef }: PopupMenuProps) {
-	const titleId = useId();
-	const backButtonRef = useRef<HTMLButtonElement | null>(null);
-	const previousFocusRef = useRef<HTMLElement | null>(null);
+interface MenuItem {
+	id: PopupSectionId;
+	title: string;
+	description: string;
+	Icon: LucideIcon;
+}
+
+interface MenuSection {
+	id: string;
+	label?: string;
+	items: MenuItem[];
+}
+
+const MENU_SECTIONS: MenuSection[] = [
+	{
+		id: 'settings-group',
+		items: [
+			{
+				id: 'settings',
+				title: 'Settings',
+				description: 'Languages, models, behavior',
+				Icon: Settings,
+			},
+			{
+				id: 'dictionary',
+				title: 'Dictionary',
+				description: 'Translation overrides',
+				Icon: Book,
+			},
+			{
+				id: 'models',
+				title: 'Downloaded Models',
+				description: 'Management & storage',
+				Icon: ArrowDownToLine,
+			},
+			{
+				id: 'privacy',
+				title: 'Privacy',
+				description: 'Data, permissions, security',
+				Icon: ShieldCheck,
+			},
+			{
+				id: 'advanced',
+				title: 'Advanced',
+				description: 'Advanced settings',
+				Icon: SlidersHorizontal,
+			},
+		],
+	},
+	{
+		id: 'about-group',
+		label: 'About product',
+		items: [
+			{
+				id: 'about',
+				title: 'About Glyphlet',
+				description: 'Extension info',
+				Icon: Info,
+			},
+			{
+				id: 'help',
+				title: 'Help & Support',
+				description: 'FAQ & feedback',
+				Icon: CircleQuestionMark,
+			},
+		],
+	},
+];
+
+export function PopupMenu({ open, onNavigate, section, version }: PopupMenuProps) {
+	const rowRefs = useRef(new Map<PopupSectionId, HTMLButtonElement>());
+	const previousSectionRef = useRef<PopupSectionId | null>(null);
 
 	useEffect(() => {
-		if (!open) {
-			return;
+		if (section === null && previousSectionRef.current !== null) {
+			rowRefs.current.get(previousSectionRef.current)?.focus();
 		}
 
-		const active = document.activeElement;
-
-		previousFocusRef.current = active instanceof HTMLElement ? active : null;
-
-		backButtonRef.current?.focus();
-
-		return () => {
-			const previous = previousFocusRef.current;
-
-			previousFocusRef.current = null;
-
-			if (previous?.isConnected) {
-				previous.focus();
-			}
-		};
-	}, [open]);
-
-	useEffect(() => {
-		if (!open) {
-			return;
-		}
-
-		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key === 'Escape') {
-				onClose();
-			}
-		};
-
-		document.addEventListener('keydown', handleKeyDown);
-
-		return () => document.removeEventListener('keydown', handleKeyDown);
-	}, [open, onClose]);
+		previousSectionRef.current = section;
+	}, [section]);
 
 	return (
 		<div
-			ref={rootRef}
-			className={cx('gl-popup-menu', open && 'gl-popup-menu--open')}
+			className={cx(
+				'gl-popup-menu',
+				open && 'gl-popup-menu--open',
+				open && section !== null && 'gl-popup-menu--pushed',
+			)}
 			role="dialog"
 			aria-modal="true"
-			aria-labelledby={titleId}
+			aria-label="Menu"
+			inert={open && section !== null ? true : undefined}
 		>
-			<FocusTrap
-				as="div"
-				className="gl-popup-menu__content"
-				features={open ? FocusTrapFeatures.TabLock : FocusTrapFeatures.None}
-			>
-				<div className="gl-popup-menu__header">
-					<IconButton
-						ref={backButtonRef}
-						tone="dark"
-						icon={<ArrowLeft size={18} />}
-						label="Back"
-						onClick={onClose}
-					/>
+			<div className="gl-popup-menu__body">
+				{MENU_SECTIONS.map((menuSection) => (
+					<section key={menuSection.id} className="gl-popup-menu__section">
+						{menuSection.label && (
+							<h2 className="gl-popup-menu__section-label">{menuSection.label}</h2>
+						)}
 
-					<span id={titleId} className="gl-popup-menu__title">
-						Menu
-					</span>
+						{menuSection.items.map((item) => (
+							<button
+								key={item.id}
+								ref={(node) => {
+									if (node) {
+										rowRefs.current.set(item.id, node);
+									} else {
+										rowRefs.current.delete(item.id);
+									}
+								}}
+								type="button"
+								className="gl-popup-menu__item"
+								onClick={() => onNavigate(item.id)}
+							>
+								<item.Icon size={18} aria-hidden="true" className="gl-popup-menu__item-icon" />
+
+								<span className="gl-popup-menu__item-text">
+									<span className="gl-popup-menu__item-title">{item.title}</span>
+									<span className="gl-popup-menu__item-description">{item.description}</span>
+								</span>
+
+								<ChevronRight
+									size={16}
+									aria-hidden="true"
+									className="gl-popup-menu__item-chevron"
+								/>
+							</button>
+						))}
+					</section>
+				))}
+
+				<div className="gl-popup-menu__divider" role="separator" />
+
+				{/* TODO: Open the project page when the version row is activated, once the URL is decided. */}
+				<div className="gl-popup-menu__version">
+					<span className="gl-popup-menu__item-title">Version {version}</span>
 				</div>
-
-				<div className="gl-popup-menu__body" />
-			</FocusTrap>
+			</div>
 		</div>
 	);
 }

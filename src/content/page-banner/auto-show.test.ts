@@ -11,6 +11,8 @@ const PAIRS = [
 	{ sourceLanguage: 'zh-hant', targetLanguage: 'en' },
 ];
 
+const PAIRS_WITH_ES = [...PAIRS, { sourceLanguage: 'en', targetLanguage: 'es' }];
+
 const NO_PREFERENCES: BannerPreferences = {
 	neverTranslateLanguages: [],
 	siteSnoozes: {},
@@ -20,6 +22,8 @@ describe('resolveAutoShowPair', () => {
 	const base = {
 		declaredLanguage: 'en',
 		browserLanguage: 'ru',
+		storedTargetLanguage: null,
+		defaultTargetLanguage: null,
 		pairs: PAIRS,
 		preferences: NO_PREFERENCES,
 		origin: 'https://example.com',
@@ -53,6 +57,40 @@ describe('resolveAutoShowPair', () => {
 				pairs: [{ sourceLanguage: 'en', targetLanguage: 'ru' }],
 			}),
 		).toBeNull();
+	});
+
+	it('prefers the stored target over the browser language', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				browserLanguage: 'es',
+				storedTargetLanguage: 'ru',
+				pairs: PAIRS_WITH_ES,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('prefers the default target over the browser language when nothing is stored', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				browserLanguage: 'es',
+				defaultTargetLanguage: 'ru',
+				pairs: PAIRS_WITH_ES,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('falls back to the browser language when stored and default targets have no pair', () => {
+		expect(
+			resolveAutoShowPair({
+				...base,
+				browserLanguage: 'es',
+				storedTargetLanguage: 'de',
+				defaultTargetLanguage: 'de',
+				pairs: PAIRS_WITH_ES,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'es', supported: true });
 	});
 
 	it('shows a supported fallback target when the browser language has no pair', () => {
@@ -122,13 +160,26 @@ describe('resolveAutoShowPair', () => {
 });
 
 describe('resolveManualPair', () => {
-	it('prefers the browser language and falls back to the stored target', () => {
+	it('prefers the stored target over the browser language', () => {
 		expect(
 			resolveManualPair({
 				declaredLanguage: 'en',
-				browserLanguage: 'en',
+				browserLanguage: 'es',
 				storedTargetLanguage: 'ru',
-				pairs: PAIRS,
+				defaultTargetLanguage: null,
+				pairs: PAIRS_WITH_ES,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('prefers the default target over the browser language when nothing is stored', () => {
+		expect(
+			resolveManualPair({
+				declaredLanguage: 'en',
+				browserLanguage: 'es',
+				storedTargetLanguage: null,
+				defaultTargetLanguage: 'ru',
+				pairs: PAIRS_WITH_ES,
 			}),
 		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
 	});
@@ -138,7 +189,8 @@ describe('resolveManualPair', () => {
 			resolveManualPair({
 				declaredLanguage: 'ru',
 				browserLanguage: 'en',
-				storedTargetLanguage: 'ru',
+				storedTargetLanguage: null,
+				defaultTargetLanguage: null,
 				pairs: PAIRS,
 			}),
 		).toEqual({ sourceLanguage: 'ru', targetLanguage: 'en', supported: true });
@@ -150,6 +202,7 @@ describe('resolveManualPair', () => {
 				declaredLanguage: 'de',
 				browserLanguage: 'de',
 				storedTargetLanguage: null,
+				defaultTargetLanguage: null,
 				pairs: [{ sourceLanguage: 'en', targetLanguage: 'ru' }],
 			}),
 		).toEqual({ sourceLanguage: 'de', targetLanguage: 'ru', supported: false });
@@ -161,6 +214,7 @@ describe('resolveManualPair', () => {
 				declaredLanguage: 'en',
 				browserLanguage: 'ru',
 				storedTargetLanguage: null,
+				defaultTargetLanguage: null,
 				pairs: [],
 			}),
 		).toBeNull();

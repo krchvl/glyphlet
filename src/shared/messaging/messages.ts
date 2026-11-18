@@ -385,6 +385,26 @@ export type ModelOperationStatusPayload = {
 	operationId: string;
 };
 
+export type ModelDeletePairPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type ModelDeletePairResult = {
+	deletedModelIds: string[];
+	keptModelIds: string[];
+	failedModelIds: string[];
+};
+
+export type ModelCancelPairDownloadPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type ModelCancelPairDownloadResult = {
+	cancelledModelIds: string[];
+};
+
 export type ModelOperationStatusResult = {
 	operationId: string;
 	modelId: string;
@@ -486,6 +506,8 @@ export const REQUEST_TYPES = [
 	'model.download',
 	'model.cancelDownload',
 	'model.delete',
+	'model.deletePair',
+	'model.cancelPairDownload',
 	'model.operation.status',
 	'engine.initialize',
 	'engine.dispose',
@@ -638,6 +660,16 @@ export type RequestMap = {
 	'model.delete': {
 		request: ModelDeletePayload;
 		response: ModelDeleteResult;
+	};
+
+	'model.deletePair': {
+		request: ModelDeletePairPayload;
+		response: ModelDeletePairResult;
+	};
+
+	'model.cancelPairDownload': {
+		request: ModelCancelPairDownloadPayload;
+		response: ModelCancelPairDownloadResult;
 	};
 
 	'model.operation.status': {

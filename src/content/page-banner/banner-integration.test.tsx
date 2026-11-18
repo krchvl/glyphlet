@@ -65,6 +65,7 @@ function createPreferences(never: string[] = []) {
 			siteSnoozes: {},
 		})),
 		readStoredTargetLanguage: vi.fn(async () => null),
+		readStoredDefaultTargetLanguage: vi.fn(async () => null),
 		saveNeverTranslateLanguage: vi.fn(async () => undefined),
 		saveSiteSnooze: vi.fn(async () => undefined),
 	};

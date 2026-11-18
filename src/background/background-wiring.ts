@@ -5,6 +5,10 @@ import { createModelUsageCoordinator } from './models/model-usage-coordinator';
 import { createDownloadManager } from './models/download/download-manager';
 import type { ModelManager, ModelManagerOptions } from './models/model-manager';
 import { createModelHandlerRegistration } from './models/register-model-handlers';
+import {
+	createPairModelHandlerRegistration,
+	createPairModelOperations,
+} from './models/pair-operations';
 import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
@@ -177,6 +181,9 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 			createEngineHandlerRegistration(engineAdapter)(router);
 			createModelHandlerRegistration(modelManager)(router);
+			createPairModelHandlerRegistration(
+				createPairModelOperations({ catalog: catalog.data, manager: activeModelManager }),
+			)(router);
 
 			const translationService = createTranslationService({
 				catalog: catalog.data,

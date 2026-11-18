@@ -2,57 +2,124 @@
 	position: absolute;
 	inset: 0;
 	z-index: var(--gl-z-popover);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
 	background: var(--gl-content-bg);
 	visibility: hidden;
 	pointer-events: none;
-	clip-path: circle(0px at var(--gl-menu-reveal-x, 0px) var(--gl-menu-reveal-y, 0px));
+	transform: translateX(102%);
 	transition:
-		clip-path var(--gl-duration-reveal) var(--gl-ease),
-		visibility 0s linear var(--gl-duration-reveal);
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		visibility 0s linear var(--gl-duration-menu-close);
 }
 
 .gl-popup-menu--open {
 	visibility: visible;
 	pointer-events: auto;
-	clip-path: circle(
-		var(--gl-menu-reveal-r, 0px) at var(--gl-menu-reveal-x, 0px) var(--gl-menu-reveal-y, 0px)
-	);
+	transform: translateX(0%);
 	transition:
-		clip-path var(--gl-duration-reveal) var(--gl-ease),
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
 		visibility 0s;
+}
+
+.gl-popup-menu--pushed {
+	transform: translateX(-22%);
+	opacity: 0.45;
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu) var(--gl-ease-menu);
+}
+
+.gl-popup-menu__body {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	overflow-y: auto;
+	padding: var(--gl-space-2) 0 var(--gl-space-3);
+}
+
+.gl-popup-menu__body::-webkit-scrollbar {
+	width: var(--gl-scrollbar-size-thin);
+}
+
+/* Same trap as base.css: scrollbar-width would switch Chrome back to the
+ * native scrollbar and disable the webkit styling. */
+@supports not selector(::-webkit-scrollbar) {
+	.gl-popup-menu__body {
+		scrollbar-width: thin;
+	}
+}
+
+.gl-popup-menu__section {
+	display: flex;
+	flex-direction: column;
+}
+
+.gl-popup-menu__section-label {
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-1);
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-menu__item {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	width: 100%;
+	padding: var(--gl-space-2) var(--gl-space-5);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-menu__item:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-popup-menu__item-icon {
+	flex-shrink: 0;
+	color: var(--gl-accent);
+}
+
+.gl-popup-menu__item-text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-popup-menu__item-title {
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-menu__item-description {
+	font-size: var(--gl-text-2xs);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-menu__item-chevron {
+	flex-shrink: 0;
+	color: var(--gl-accent);
+}
+
+.gl-popup-menu__divider {
+	height: 1px;
+	margin: var(--gl-space-2) var(--gl-space-5);
+	background: var(--gl-card-border);
+}
+
+.gl-popup-menu__version {
+	padding: var(--gl-space-2) var(--gl-space-5);
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.gl-popup-menu {
 		transition: none;
 	}
-}
-
-.gl-popup-menu__content {
-	display: flex;
-	flex-direction: column;
-	width: 100%;
-	height: 100%;
-}
-
-.gl-popup-menu__header {
-	display: flex;
-	align-items: center;
-	gap: var(--gl-space-3);
-	padding: var(--gl-space-4) var(--gl-space-5);
-	background: var(--gl-header-bg);
-	color: var(--gl-header-text);
-}
-
-.gl-popup-menu__title {
-	font-size: var(--gl-text-lg);
-	font-weight: var(--gl-weight-semibold);
-}
-
-.gl-popup-menu__body {
-	flex: 1;
-	background: var(--gl-content-bg);
 }

@@ -96,6 +96,27 @@ function validateModelIdPayload(value: unknown): Result<{ modelId: string }> {
 	return createSuccessResult({ modelId: value.modelId });
 }
 
+function validateLanguagePairPayload(
+	value: unknown,
+): Result<{ sourceLanguage: string; targetLanguage: string }> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	});
+}
+
 function validateOperationIdPayload(value: unknown): Result<{ operationId: string }> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
@@ -1304,6 +1325,34 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'model.delete',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.deletePair': {
+			const payload = validateLanguagePairPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.deletePair',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'model.cancelPairDownload': {
+			const payload = validateLanguagePairPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'model.cancelPairDownload',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

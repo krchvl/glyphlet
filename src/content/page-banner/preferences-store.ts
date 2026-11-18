@@ -7,6 +7,7 @@ import {
 	snoozeExpiry,
 } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
+import { DEFAULT_TARGET_LANGUAGE_STORAGE_KEY, parseDefaultTargetLanguage } from '@/shared/settings';
 
 type StorageArea = {
 	get: (keys: string[]) => Promise<Record<string, unknown>>;
@@ -18,6 +19,7 @@ const STORED_TARGET_LANGUAGE_KEY = 'translation:targetLanguage';
 export type BannerPreferencesStore = {
 	load: () => Promise<BannerPreferences>;
 	readStoredTargetLanguage: () => Promise<string | null>;
+	readStoredDefaultTargetLanguage: () => Promise<string | null>;
 	saveNeverTranslateLanguage: (language: string) => Promise<void>;
 	saveSiteSnooze: (origin: string, duration: SiteBannerSnoozeDuration) => Promise<void>;
 };
@@ -48,6 +50,12 @@ export function createBannerPreferencesStore(
 		return typeof value === 'string' && value !== '' ? value : null;
 	};
 
+	const readStoredDefaultTargetLanguage = async (): Promise<string | null> => {
+		const stored = await area.get([DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
+
+		return parseDefaultTargetLanguage(stored[DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
+	};
+
 	const saveNeverTranslateLanguage = async (language: string): Promise<void> => {
 		const current = await load();
 		const next = addNeverTranslateLanguage(current, language);
@@ -69,5 +77,11 @@ export function createBannerPreferencesStore(
 		});
 	};
 
-	return { load, readStoredTargetLanguage, saveNeverTranslateLanguage, saveSiteSnooze };
+	return {
+		load,
+		readStoredTargetLanguage,
+		readStoredDefaultTargetLanguage,
+		saveNeverTranslateLanguage,
+		saveSiteSnooze,
+	};
 }

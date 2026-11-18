@@ -1,0 +1,41 @@
+import {
+	DEFAULT_TARGET_LANGUAGE_STORAGE_KEY,
+	THEME_STORAGE_KEY,
+	parseDefaultTargetLanguage,
+	parseThemePreference,
+	resolveThemePreference,
+} from '@/shared/settings';
+import type { ThemePreference } from '@/shared/settings';
+
+export type { ThemePreference };
+
+export async function readStoredTheme(): Promise<ThemePreference> {
+	const stored = await browser.storage.local.get(THEME_STORAGE_KEY);
+
+	return parseThemePreference(stored[THEME_STORAGE_KEY]);
+}
+
+export async function saveTheme(preference: ThemePreference): Promise<void> {
+	await browser.storage.local.set({ [THEME_STORAGE_KEY]: preference });
+}
+
+export async function readStoredDefaultTargetLanguage(): Promise<string | null> {
+	const stored = await browser.storage.local.get(DEFAULT_TARGET_LANGUAGE_STORAGE_KEY);
+
+	return parseDefaultTargetLanguage(stored[DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
+}
+
+export async function saveDefaultTargetLanguage(value: string): Promise<void> {
+	await browser.storage.local.set({ [DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]: value });
+}
+
+export function applyTheme(preference: ThemePreference): 'light' | 'dark' {
+	const resolved = resolveThemePreference(
+		preference,
+		window.matchMedia('(prefers-color-scheme: dark)').matches,
+	);
+
+	document.documentElement.dataset.theme = resolved;
+
+	return resolved;
+}

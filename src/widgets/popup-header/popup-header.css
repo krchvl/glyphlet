@@ -29,3 +29,64 @@
 	position: relative;
 	right: -7px;
 }
+
+.gl-popup-header__toggle-icons {
+	position: relative;
+	display: block;
+	width: 18px;
+	height: 18px;
+}
+
+.gl-popup-header__burger {
+	position: absolute;
+	inset: 0;
+	display: block;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-header__arrow {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	transform: scale(0.6);
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-header__menu-toggle--section .gl-popup-header__burger {
+	opacity: 0;
+	transform: scale(0.6);
+}
+
+.gl-popup-header__menu-toggle--section .gl-popup-header__arrow {
+	opacity: 1;
+	transform: scale(1);
+}
+
+.gl-popup-header__burger-line {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	transform-box: fill-box;
+	transform-origin: center;
+	transition:
+		transform var(--gl-duration-base) var(--gl-ease),
+		opacity var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line:first-child {
+	transform: translateY(6px) rotate(45deg);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line--middle {
+	opacity: 0;
+	transform: scaleX(0.2);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line:last-child {
+	transform: translateY(-6px) rotate(-45deg);
+}
