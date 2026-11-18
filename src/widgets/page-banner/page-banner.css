@@ -19,7 +19,10 @@
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-3);
-	width: min(720px, calc(100vw - var(--gl-space-8)));
+	/* Content-driven width: the banner hugs its copy and controls and only
+	 * wraps once the viewport cannot fit them. */
+	width: max-content;
+	max-width: min(720px, calc(100vw - var(--gl-space-8)));
 	padding: var(--gl-space-4) var(--gl-space-5);
 	background: var(--gl-card-bg);
 	border: 1px solid var(--gl-card-border);
@@ -72,7 +75,7 @@
 	flex: 1;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--gl-space-4);
+	gap: var(--gl-space-5);
 	min-width: 0;
 }
 
