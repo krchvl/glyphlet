@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 
 import { createBannerStore } from './banner-store';
 import type { BannerStore } from './banner-store';
+import { createBannerThemeController } from './banner-theme';
 import { createShadowStyles } from './shadow-styles';
 
 const HOST_TAG = 'glyphlet-page-banner';
@@ -71,6 +72,8 @@ export function mountPageBanner(options: PageBannerMountOptions): PageBannerMoun
 	wrapper.lang = 'en';
 	wrapper.dir = 'ltr';
 
+	const themeController = createBannerThemeController({ wrapper });
+
 	const bannerRoot = document.createElement('div');
 	const overlayTarget = document.createElement('div');
 	overlayTarget.className = 'gl-page-banner__overlay-target';
@@ -114,6 +117,7 @@ export function mountPageBanner(options: PageBannerMountOptions): PageBannerMoun
 			store.show();
 		},
 		dispose: () => {
+			themeController.dispose();
 			store.dispose();
 			root.unmount();
 			host.remove();

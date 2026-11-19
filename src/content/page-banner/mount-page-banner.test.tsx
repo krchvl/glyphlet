@@ -151,6 +151,14 @@ describe('mountPageBanner', () => {
 		});
 	});
 
+	it('applies the resolved theme to the shadow wrapper', () => {
+		mountPageBanner({ render: createRender() });
+
+		const wrapper = getShadowRoot().querySelector('.gl-page-banner-shadow-root');
+
+		expect(wrapper).toHaveAttribute('data-theme', 'light');
+	});
+
 	it('renders menus inside the shadow root', async () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 

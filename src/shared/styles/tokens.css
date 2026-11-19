@@ -168,4 +168,7 @@
 	--gl-warning: var(--gl-warning-dark);
 	--gl-error: var(--gl-error-dark);
 	--gl-info: var(--gl-info-dark);
+
+	--gl-accent-hover: var(--gl-accent-hover-on-dark);
+	--gl-focus-ring: 0 0 0 3px rgba(104, 103, 244, 0.36);
 }

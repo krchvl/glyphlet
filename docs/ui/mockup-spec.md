@@ -68,6 +68,8 @@ Implemented in the page banner (2026-11-16). The action belongs to the page-tran
 - Translated page — **Restore original**.
 - Recoverable failure — **Try again**.
 
+The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
+
 ### 2.5. Local-processing reassurance
 
 A quiet line in the page banner or the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
