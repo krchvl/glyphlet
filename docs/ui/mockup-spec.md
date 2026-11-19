@@ -142,14 +142,14 @@ The transition is a push: the menu panel slides in from the right edge beneath t
 The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing chevron in the text color (black in the light theme, white in the dark theme) that turns accent-colored on hover; rows have hover and keyboard-focus states.
 - Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
 - Dictionary — translation overrides (empty-state view; the dictionary backend is specified in `docs/dictionaries.md` but not implemented).
-- Downloaded Models — management & storage (see below).
+- Models — management & storage (see below).
 - Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
 - Advanced — placeholder for future options.
 - About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
 
-The Downloaded Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+The Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
 
 A divider separates the footer: a static "Version <manifest version>" row with no icon, no chevron, and no action yet; the version is read from the runtime manifest.
 

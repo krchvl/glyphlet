@@ -457,7 +457,7 @@ A model must not be deleted while it is being used by an active translation oper
 
 #### `model.deletePair`
 
-Deletes the models behind a language pair on behalf of the popup's "Downloaded Models" view. The background resolves the pair's direct-route models from the catalog and keeps every model that another executable pair still references (direct or pivot routes reuse models that already exist as direct pairs, so scanning direct routes covers all references). Deletion runs sequentially through `model.delete` semantics; a failure of one model does not abort the others.
+Deletes the models behind a language pair on behalf of the popup's "Models" view. The background resolves the pair's direct-route models from the catalog and keeps every model that another executable pair still references (direct or pivot routes reuse models that already exist as direct pairs, so scanning direct routes covers all references). Deletion runs sequentially through `model.delete` semantics; a failure of one model does not abort the others.
 
 Request payload:
 

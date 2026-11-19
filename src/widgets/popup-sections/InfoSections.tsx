@@ -77,8 +77,8 @@ export function HelpSection() {
 				<p className="gl-popup-section__row-title">Which languages are supported?</p>
 
 				<p className="gl-popup-section__text">
-					Check Downloaded Models in the menu to see the languages ready on this device. Other pairs
-					download automatically when you first translate them.
+					Check Models in the menu to see the languages ready on this device. Other pairs download
+					automatically when you first translate them.
 				</p>
 			</div>
 

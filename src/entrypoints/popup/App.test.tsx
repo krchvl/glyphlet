@@ -296,7 +296,7 @@ describe('App menu view', () => {
 		for (const title of [
 			'Settings',
 			'Dictionary',
-			'Downloaded Models',
+			'Models',
 			'Privacy',
 			'Advanced',
 			'About Glyphlet',
@@ -513,7 +513,7 @@ describe('App menu sections', () => {
 		});
 
 		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
-		fireEvent.click(screen.getByText('Downloaded Models'));
+		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
 		expect(models.getByText('English → Spanish')).toBeInTheDocument();
@@ -561,7 +561,7 @@ describe('App menu sections', () => {
 		});
 
 		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
-		fireEvent.click(screen.getByText('Downloaded Models'));
+		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
 		fireEvent.click(models.getByText('Delete'));

@@ -31,8 +31,8 @@ export function ModelsSection({
 	);
 
 	return (
-		<section className="gl-popup-section" aria-label="Downloaded Models">
-			<h2 className="gl-popup-section__title">Downloaded Models</h2>
+		<section className="gl-popup-section" aria-label="Models">
+			<h2 className="gl-popup-section__title">Models</h2>
 
 			{rows.length === 0 && (
 				<p className="gl-popup-section__empty">

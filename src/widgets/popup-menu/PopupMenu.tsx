@@ -54,7 +54,7 @@ const MENU_SECTIONS: MenuSection[] = [
 			},
 			{
 				id: 'models',
-				title: 'Downloaded Models',
+				title: 'Models',
 				description: 'Management & storage',
 				Icon: ArrowDownToLine,
 			},
