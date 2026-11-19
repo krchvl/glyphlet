@@ -612,7 +612,11 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			pushedContainer = true;
 		}
 
-		const serializedInline = !langChanged && INLINE_ALLOWLIST.has(tagName);
+		// A block-level element from the allowlist pushes itself as a run
+		// container; serializing it into the parent run as well would couple the
+		// parent run to a container owned by another run, which can never be
+		// rebuilt. Its text is translated through its own container instead.
+		const serializedInline = !block && !langChanged && INLINE_ALLOWLIST.has(tagName);
 		enterScope(
 			element,
 			serializedInline ? 'inline' : 'passthrough',

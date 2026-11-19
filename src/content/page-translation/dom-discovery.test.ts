@@ -196,6 +196,19 @@ describe('discoverTextRuns', () => {
 			expect(runText(runs[0] as TextRun)).toBe('Headline');
 		});
 
+		it('translates a block-styled allowlist span inside an anchor through its own container', () => {
+			const doc = createTestDocument(
+				'<div id="root"><li><a href="/talk"><span style="display: block">Talk</span></a>\n</li></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runs[0]?.container.localName).toBe('span');
+			expect(runText(runs[0] as TextRun)).toBe('Talk');
+			expect((runs[0] as TextRun).tokens.some((token) => token.kind !== 'text')).toBe(false);
+		});
+
 		it('keeps text before a block inside a link as its own plain run', () => {
 			const doc = createTestDocument(
 				'<div id="root"><a href="/story">Kicker<div><p>Headline</p></div></a></div>',
