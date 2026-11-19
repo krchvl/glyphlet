@@ -180,8 +180,8 @@ Use a consistent simple line-icon set. Keep stroke widths and optical sizes cons
 The picker's right pane is a quiet, structured summary of the highlighted language:
 
 - Header: language name (large) and native name (secondary text).
-- Specification rows (label–value) under the header: Code (the language tag), Script ("Cyrillic", "Latin", …; omitted when unknown), Direction ("Left-to-right" or "Right-to-left"), and On this device. Rows are separated by subtle 1px dividers in `--gl-card-border`; values are right-aligned.
-- The On this device value is a status dot plus text: success dot with "Installed", neutral dot with "Needs download" or "Downloading…" (`catalog.pairStatuses`), or the static "Available for on-device translation" line while readiness is unknown.
+- Specification rows (label–value) under the header: Code (the language tag), Script ("Cyrillic", "Latin", …; omitted when unknown), and On device. Rows are separated by subtle 1px dividers in `--gl-card-border`; values are right-aligned.
+- The On device value is a status dot plus text: success dot with "Installed", neutral dot with "Needs download" or "Downloading…" (`catalog.pairStatuses`), or the static "Available" line while readiness is unknown.
 - Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
 - List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).
 

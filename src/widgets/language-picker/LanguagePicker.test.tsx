@@ -157,9 +157,7 @@ describe('LanguagePicker', () => {
 	it('keeps the static availability line when the pair status is unknown', () => {
 		renderPicker();
 
-		expect(screen.getByTestId('language-info')).toHaveTextContent(
-			'Available for on-device translation',
-		);
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Available');
 		expect(screen.queryByText('Needs download')).not.toBeInTheDocument();
 		expect(screen.queryByText('Installed')).not.toBeInTheDocument();
 	});

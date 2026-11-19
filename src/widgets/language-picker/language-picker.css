@@ -158,7 +158,7 @@
 
 .gl-language-info__row {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	justify-content: space-between;
 	gap: var(--gl-space-3);
 	padding: var(--gl-space-2) 0;
@@ -183,16 +183,15 @@
 }
 
 .gl-language-info__status {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 6px;
+	display: inline;
 }
 
 .gl-language-info__dot {
-	flex-shrink: 0;
-	width: 8px;
-	height: 8px;
+	display: inline-block;
+	vertical-align: middle;
+	margin-inline-end: calc(var(--gl-space-3) / 2);
+	width: var(--gl-space-2);
+	height: var(--gl-space-2);
 	border-radius: var(--gl-radius-full);
 }
 

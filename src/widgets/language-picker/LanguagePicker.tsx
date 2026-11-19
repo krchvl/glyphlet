@@ -299,17 +299,10 @@ function LanguageInfoCard({
 				)}
 
 				<div className="gl-language-info__row">
-					<dt className="gl-language-info__term">Direction</dt>
-					<dd className="gl-language-info__value">
-						{info.rightToLeft ? 'Right-to-left' : 'Left-to-right'}
-					</dd>
-				</div>
-
-				<div className="gl-language-info__row">
-					<dt className="gl-language-info__term">On this device</dt>
+					<dt className="gl-language-info__term">On device</dt>
 					<dd className="gl-language-info__value">
 						{pairStatus === undefined ? (
-							'Available for on-device translation'
+							'Available'
 						) : (
 							<span className="gl-language-info__status">
 								<span
