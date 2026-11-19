@@ -16,7 +16,9 @@ import type {
 import { worstRestorationStatus } from './renderer-types';
 import type { TextApplicationEngine } from './text-application';
 
-type PlanTextNode = { readonly kind: 'create-text'; readonly node: Text };
+type PlanTextNode = { readonly kind: 'create-text'; readonly node: Text | Comment };
+
+type PlanCreatedElement = { readonly kind: 'create-element'; readonly node: Element };
 
 type PlanReuseNode = {
 	readonly kind: 'reuse';
@@ -24,7 +26,7 @@ type PlanReuseNode = {
 	readonly children: readonly PlanNode[];
 };
 
-type PlanNode = PlanTextNode | PlanReuseNode;
+type PlanNode = PlanTextNode | PlanCreatedElement | PlanReuseNode;
 
 type ParentPlan = {
 	readonly parent: Element;
@@ -338,7 +340,10 @@ export function createStructuredBuilder(
 					outsideAfter: span.outsideAfter,
 					removedChildren,
 					anchor,
-					appliedChildren,
+					appliedChildren: [
+						...appliedChildren,
+						...createRecreatedFillers(span.children, span.recreated, container.ownerDocument),
+					],
 					existingRangeIndex,
 				},
 				elementPlans: elementPlans.plans,
@@ -350,6 +355,10 @@ export function createStructuredBuilder(
 		| {
 				readonly ok: true;
 				readonly children: ChildNode[];
+				readonly recreated: ReadonlySet<Node>;
+				readonly tokenChildren: ReadonlySet<Node>;
+				readonly markerChildren: ReadonlySet<Node>;
+				readonly rangeByNode: ReadonlyMap<Node, SegmentTextRange>;
 				readonly outsideBefore: ChildNode[];
 				readonly outsideAfter: ChildNode[];
 				readonly textRanges: SegmentTextRange[];
@@ -398,19 +407,29 @@ export function createStructuredBuilder(
 		}
 
 		const children: ChildNode[] = [];
+		const recreated = new Set<Node>();
+		const tokenChildren = new Set<Node>(rangeByNode.keys());
 		const textRanges: SegmentTextRange[] = [];
 
 		for (const child of childList.slice(firstIndex, lastIndex + 1)) {
 			const textRange = rangeByNode.get(child);
 
 			if (!textRange && !topLevelElements.has(child)) {
-				return {
-					ok: false,
-					outcome: outcomeOf(
-						'noncontiguous-range',
-						'Unrepresented node inside the replaced range.',
-					),
-				};
+				// Whitespace text, comments, <br> and contentless inline pairs are
+				// dropped from the token stream but stay in the DOM; they are
+				// re-created verbatim around the applied content instead of
+				// rejecting the segment.
+				if (!isKeepableNonTokenChild(child)) {
+					return {
+						ok: false,
+						outcome: outcomeOf(
+							'noncontiguous-range',
+							'Unrepresented node inside the replaced range.',
+						),
+					};
+				}
+
+				recreated.add(child);
 			}
 
 			children.push(child);
@@ -423,7 +442,17 @@ export function createStructuredBuilder(
 		const outsideBefore = childList.slice(0, firstIndex);
 		const outsideAfter = childList.slice(lastIndex + 1);
 
-		return { ok: true, children, outsideBefore, outsideAfter, textRanges };
+		return {
+			ok: true,
+			children,
+			recreated,
+			tokenChildren,
+			markerChildren: topLevelElements,
+			rangeByNode,
+			outsideBefore,
+			outsideAfter,
+			textRanges,
+		};
 	}
 
 	function classifyBoundaries(ranges: readonly SegmentTextRange[]):
@@ -488,6 +517,46 @@ export function createStructuredBuilder(
 		}
 
 		return null;
+	}
+
+	// The applied fragment children follow the payload's token order. Recreated
+	// fillers (whitespace text, comments, contentless elements dropped from the
+	// token stream) are re-created verbatim at their original DOM positions.
+	// Nodes dropped from the token stream but still present in the DOM
+	// (whitespace text, comments, contentless inline pairs) are re-created
+	// verbatim after the applied content; their originals are restored by the
+	// transaction on undo.
+	function createRecreatedFillers(
+		spanChildren: readonly ChildNode[],
+		recreated: ReadonlySet<Node>,
+		document: Document,
+	): PlanNode[] {
+		const fillers: PlanNode[] = [];
+
+		for (const child of spanChildren) {
+			if (!recreated.has(child)) {
+				continue;
+			}
+
+			if (child.nodeType === Node.TEXT_NODE) {
+				fillers.push({
+					kind: 'create-text',
+					node: document.createTextNode(child.nodeValue ?? ''),
+				});
+			} else if (child.nodeType === Node.COMMENT_NODE) {
+				fillers.push({
+					kind: 'create-text',
+					node: document.createComment(child.nodeValue ?? ''),
+				});
+			} else {
+				fillers.push({
+					kind: 'create-element',
+					node: (child as Element).cloneNode(true) as Element,
+				});
+			}
+		}
+
+		return fillers;
 	}
 
 	function buildAppliedChildren(
@@ -775,7 +844,7 @@ export function createStructuredBuilder(
 		}
 
 		for (const applied of parentPlan.appliedChildren) {
-			const node = applied.kind === 'create-text' ? applied.node : applied.element;
+			const node = applied.kind === 'reuse' ? applied.element : applied.node;
 			parent.insertBefore(node, parentPlan.anchor);
 			journal.push({ kind: 'insert', node, parent });
 			reportDomWrite(node);
@@ -811,13 +880,13 @@ export function createStructuredBuilder(
 	}
 
 	function registerTransaction(parentPlan: ParentPlan, segmentId: string): AppliedTransaction {
-		const expectedTextValues = new Map<Text, string>();
+		const expectedTextValues = new Map<Text | Comment, string>();
 
 		const collectCreatedText = (nodes: readonly PlanNode[]): void => {
 			for (const node of nodes) {
 				if (node.kind === 'create-text') {
 					expectedTextValues.set(node.node, node.node.data);
-				} else {
+				} else if (node.kind === 'reuse') {
 					collectCreatedText(node.children);
 				}
 			}
@@ -838,7 +907,7 @@ export function createStructuredBuilder(
 			parent: parentPlan.parent,
 			removedChildren: parentPlan.removedChildren,
 			appliedChildren: parentPlan.appliedChildren.map((node) =>
-				node.kind === 'create-text' ? node.node : node.element,
+				node.kind === 'reuse' ? node.element : node.node,
 			),
 			expectedTextValues,
 			consumedSpans,

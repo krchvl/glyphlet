@@ -209,20 +209,31 @@ describe('createStructuredBuilder', () => {
 		expect(anchor.childNodes).toHaveLength(2);
 	});
 
-	it('rejects an unrepresented node inside the replaced range', () => {
+	it('re-creates non-token fillers around the applied content', () => {
 		const fixture = createStructuredFixture(
 			'First words.<!-- framework marker --> <a href="/x">link text</a> tail.',
-			'<a data-glyphlet-ref="1">enlace</a> final.',
+			'Primeras palabras. <a data-glyphlet-ref="1">enlace</a> final.',
 		);
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
 
-		expect(fixture.builder.buildPlan(fixture.fragment, fixture.segment)).toEqual({
-			ok: false,
-			outcome: {
-				status: 'rejected',
-				reason: 'noncontiguous-range',
-				detail: 'Unrepresented node inside the replaced range.',
-			},
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+
+		const comment = [...fixture.block.childNodes].find(
+			(node) => node.nodeType === Node.COMMENT_NODE,
+		) as Comment | undefined;
+		expect(comment?.data).toBe(' framework marker ');
+		expect(fixture.block.textContent).toBe('Primeras palabras. enlace final.');
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
 		});
+		expect(fixture.block.textContent).toBe('First words. link text tail.');
+		expect(
+			[...fixture.block.childNodes].some(
+				(node) => node.nodeType === Node.COMMENT_NODE && node.nodeValue === ' framework marker ',
+			),
+		).toBe(true);
 	});
 
 	it('rolls back all mutations when the commit fails midway', () => {
