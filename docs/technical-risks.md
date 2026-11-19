@@ -57,6 +57,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-21 | Website edits inside translated content are not re-translated | Low | Medium | Medium | Accepted MVP limitation |
 | R-22 | Page-access permission and injection lifecycle | Medium | High | High | Mitigation implemented |
 | R-23 | Content inside non-serializable inline elements stays untranslated | High | Low | Medium | Accepted MVP limitation |
+| R-24 | Un-splittable multi-marker segments stay untranslated when the engine mis-reconstructs markers | Medium | Low | Low | Mitigation implemented (marker budget + fail-closed validation) |
 
 ## 4. Risk Details and Mitigation
 
@@ -695,6 +696,22 @@ Citation lists, bibliography blocks and any block whose text crosses a non-allow
 Accepted for the MVP: serializing these elements would widen the sanitizer allowlist (security.md §4.2) and require the renderer to rebuild elements it deliberately does not own; re-parenting the text around them would change the page DOM. Extending discovery to flag comment/`display:contents`-bearing runs as conflicts (moving the remaining rejections to `skipped`) is a possible follow-up; a dedicated representation for unsupported inline elements (serialize with markers and rebuild by identity) would remove the gap and needs design work in the renderer's structured-builder contract.
 
 **Related documents:** `page-translation.md`, `content.md`, `security.md`.
+
+### R-24: Un-Splittable Multi-Marker Segments Stay Untranslated When the Engine Mis-Reconstructs Markers
+
+**Description**
+
+The pinned Bergamot build mis-reconstructs reference markers on specific multi-marker shapes: three sibling anchors in one sentence duplicate the first marker and empty later ones, and a nested-marker sentence can empty an inner marker while its text escapes the element (bergamot.md §6.5; pinned by `engine-marker-duplication.integration.test.ts`). The segmenter therefore enforces a marker budget of one marker per segment, splitting runs at sentence boundaries and at depth-0 boundaries directly before inline elements (page-translation.md §5.2). Runs that cannot be split further — nested inline markup inside one sentence, such as Wikipedia citation superscripts (`<sup><a><span><span>[</span>1<span>]</span></a></sup>`) — ship as is, and the renderer rejects them when the engine empties or duplicates a marker whose source held meaningful text. A live sweep across large sites (2026-11-20, before/after the budget) measured GitHub failed 15→4, github.blog/changelog 135→0, MDN 29→2; Wikipedia kept 67 fail-closed rejections, dominated by citation superscripts, against 196 additional applied segments.
+
+**Impact**
+
+Citation superscripts, reference brackets and any sentence whose nested inline structure cannot be split keep their original language. The empty-marker validation prevents a worse outcome observed in the probe: silently applying an output where a link's text was moved outside the link, which would erase or misplace link content.
+
+**Mitigation**
+
+Mitigated for the MVP by the marker budget plus fail-closed validation. A residual improvement would require teaching the renderer to reconstruct partial engine output for un-splittable multi-marker segments (for example, tolerating a whitespace-only or bracket-only mismatch), which needs its own engine-behavior design and is not scheduled for the MVP.
+
+**Related documents:** `bergamot.md`, `page-translation.md`.
 
 ## 5. Unresolved Architectural Questions
 

@@ -7,6 +7,8 @@ import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segm
 
 export const DEFAULT_MAX_SEGMENT_LENGTH = 2000;
 
+export const MARKER_BUDGET_PER_SEGMENT = 1;
+
 export type SegmentInput =
 	| { readonly format: 'text'; readonly text: string }
 	| { readonly format: 'html'; readonly html: string };
@@ -26,6 +28,7 @@ export type SegmentInlineElementSnapshot = {
 	readonly element: Element;
 	readonly tagName: string;
 	readonly marker: string;
+	readonly hasText: boolean;
 	readonly linkAttributes: SegmentLinkAttributes | null;
 	readonly ancestorChain: readonly InlineAncestorSnapshot[];
 };
@@ -278,26 +281,127 @@ function pushChunk(
 	}
 }
 
+function countMarkers(normalized: NormalizedRun, start: number, end: number): number {
+	let markers = 0;
+	let lastNorm = 0;
+
+	for (const token of normalized.tokens) {
+		if (token.kind === 'text') {
+			lastNorm = token.normEnd;
+		} else if (token.kind === 'inline-open') {
+			if (lastNorm >= start && lastNorm < end) {
+				markers += 1;
+			}
+		}
+	}
+
+	return markers;
+}
+
+function collectSplitPoints(normalized: NormalizedRun, locale: string | null): number[] {
+	const points = collectSentenceBoundaries(normalized.normalizedText, locale);
+
+	let depth = 0;
+	let lastNorm = 0;
+
+	for (const token of normalized.tokens) {
+		if (token.kind === 'text') {
+			lastNorm = token.normEnd;
+		} else if (token.kind === 'inline-open') {
+			if (depth === 0 && lastNorm > 0) {
+				points.push(lastNorm);
+			}
+			depth += 1;
+		} else {
+			depth -= 1;
+		}
+	}
+
+	return [...new Set(points)].sort((a, b) => a - b);
+}
+
 function splitIntoChunks(
 	normalized: NormalizedRun,
 	maxSegmentLength: number,
 	locale: string | null,
 ): ChunkRange[] {
 	const total = normalized.normalizedText.length;
-	const validPoints = collectSentenceBoundaries(normalized.normalizedText, locale).filter((point) =>
-		isValidSplitPoint(normalized, point),
+	const sentencePoints = collectSentenceBoundaries(normalized.normalizedText, locale).filter(
+		(point) => isValidSplitPoint(normalized, point),
 	);
 
+	const fitsLength = (start: number, end: number): boolean =>
+		measureChunk(normalized, start, end) <= maxSegmentLength;
+
+	const chunks = accumulateChunks(normalized, 0, total, sentencePoints, fitsLength, (start) => {
+		return measureChunk(normalized, start, total) > maxSegmentLength;
+	});
+	const result: ChunkRange[] = [];
+
+	for (const chunk of chunks) {
+		if (countMarkers(normalized, chunk.start, chunk.end) <= MARKER_BUDGET_PER_SEGMENT) {
+			result.push(chunk);
+			continue;
+		}
+
+		result.push(...splitChunkOverMarkerBudget(normalized, chunk, maxSegmentLength, locale));
+	}
+
+	return result;
+}
+
+function splitChunkOverMarkerBudget(
+	normalized: NormalizedRun,
+	chunk: ChunkRange,
+	maxSegmentLength: number,
+	locale: string | null,
+): ChunkRange[] {
+	const points = collectSplitPoints(normalized, locale)
+		.filter((point) => point > chunk.start && point < chunk.end)
+		.filter((point) => isValidSplitPoint(normalized, point));
+
+	const fitsBudget = (start: number, end: number): boolean =>
+		measureChunk(normalized, start, end) <= maxSegmentLength &&
+		countMarkers(normalized, start, end) <= MARKER_BUDGET_PER_SEGMENT;
+
+	return accumulateChunks(
+		normalized,
+		chunk.start,
+		chunk.end,
+		points,
+		fitsBudget,
+		(start, acceptedEnd) => {
+			if (measureChunk(normalized, start, chunk.end) > maxSegmentLength) {
+				return true;
+			}
+
+			return (
+				countMarkers(normalized, start, chunk.end) > MARKER_BUDGET_PER_SEGMENT &&
+				countMarkers(normalized, acceptedEnd, chunk.end) <
+					countMarkers(normalized, start, chunk.end)
+			);
+		},
+	);
+}
+
+function accumulateChunks(
+	normalized: NormalizedRun,
+	rangeStart: number,
+	rangeEnd: number,
+	points: readonly number[],
+	fits: (start: number, end: number) => boolean,
+	flushRemainder: (chunkStart: number, acceptedEnd: number) => boolean,
+): ChunkRange[] {
 	const chunks: ChunkRange[] = [];
-	let chunkStart = 0;
+	let chunkStart = rangeStart;
 	let acceptedEnd: number | null = null;
 
-	for (const point of validPoints) {
+	for (const point of points) {
 		if (point <= chunkStart) {
 			continue;
 		}
 
-		if (measureChunk(normalized, chunkStart, point) <= maxSegmentLength) {
+		if (fits(chunkStart, point)) {
 			acceptedEnd = point;
 			continue;
 		}
@@ -307,7 +411,7 @@ function splitIntoChunks(
 			chunkStart = acceptedEnd;
 			acceptedEnd = null;
 
-			if (measureChunk(normalized, chunkStart, point) <= maxSegmentLength) {
+			if (fits(chunkStart, point)) {
 				acceptedEnd = point;
 				continue;
 			}
@@ -318,16 +422,12 @@ function splitIntoChunks(
 		acceptedEnd = null;
 	}
 
-	if (
-		acceptedEnd !== null &&
-		acceptedEnd > chunkStart &&
-		measureChunk(normalized, chunkStart, total) > maxSegmentLength
-	) {
+	if (acceptedEnd !== null && acceptedEnd > chunkStart && flushRemainder(chunkStart, acceptedEnd)) {
 		pushChunk(chunks, normalized, chunkStart, acceptedEnd);
 		chunkStart = acceptedEnd;
 	}
 
-	pushChunk(chunks, normalized, chunkStart, total);
+	pushChunk(chunks, normalized, chunkStart, rangeEnd);
 
 	return chunks;
 }
@@ -367,6 +467,7 @@ function buildSegment(
 				element: token.element,
 				tagName: token.element.localName,
 				marker,
+				hasText: input.inlineElements.find((entry) => entry.marker === marker)?.hasText ?? false,
 				linkAttributes:
 					token.element.localName === 'a' ? captureLinkAttributes(token.element) : null,
 				ancestorChain: [...openAncestors].reverse(),

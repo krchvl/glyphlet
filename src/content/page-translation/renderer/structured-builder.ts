@@ -1,5 +1,5 @@
 import { isMeaningfulText } from '../dom-discovery';
-import { REFERENCE_MARKER_ATTRIBUTE } from '../element-policy';
+import { isExcludedForTranslation, REFERENCE_MARKER_ATTRIBUTE } from '../element-policy';
 import type {
 	SegmentInlineElementSnapshot,
 	SegmentTextRange,
@@ -92,6 +92,29 @@ export type StructuredBuilder = {
 export type StructuredBuilderOptions = {
 	onDomWrite?: (node: Node) => void;
 };
+
+// Children of a segment parent that discovery and the serializer deliberately
+// leave out of the token stream: whitespace-only text, comments, excluded
+// subtrees (icons, svg, aria-hidden) and contentless inline pairs dropped by
+// the serializer. They must survive apply verbatim instead of failing the
+// segment as untracked.
+function isKeepableNonTokenChild(child: ChildNode): boolean {
+	if (child.nodeType === Node.TEXT_NODE) {
+		return !isMeaningfulText(child.nodeValue ?? '');
+	}
+
+	if (child.nodeType === Node.COMMENT_NODE) {
+		return true;
+	}
+
+	if (child.nodeType !== Node.ELEMENT_NODE) {
+		return false;
+	}
+
+	const element = child as Element;
+
+	return isExcludedForTranslation(element) || !isMeaningfulText(element.textContent ?? '');
+}
 
 export function createStructuredBuilder(
 	textEngine: TextApplicationEngine,
@@ -296,6 +319,12 @@ export function createStructuredBuilder(
 			return reject('invalid-output', 'Sanitized output produced no applicable content.');
 		}
 
+		const elementPlans = collectElementPlans(appliedChildren, segment.snapshot, rangesByParent);
+
+		if (!elementPlans.ok) {
+			return elementPlans;
+		}
+
 		return {
 			ok: true,
 			plan: {
@@ -312,7 +341,7 @@ export function createStructuredBuilder(
 					appliedChildren,
 					existingRangeIndex,
 				},
-				elementPlans: collectElementPlans(appliedChildren),
+				elementPlans: elementPlans.plans,
 			},
 		};
 	}
@@ -438,12 +467,24 @@ export function createStructuredBuilder(
 		}
 
 		for (const range of rangesByParent.get(entry.element) ?? []) {
-			if (range.startOffset !== 0 || range.endOffset !== range.nodeText.length) {
-				return outcomeOf(
-					'unsupported-source-shape',
-					'Text inside an inline element is only partially covered.',
-				);
+			if (range.startOffset === 0 && range.endOffset === range.nodeText.length) {
+				continue;
 			}
+
+			// The serializer trims collapsible whitespace at run edges, so a text
+			// node inside an inline element can legitimately contribute only its
+			// non-whitespace middle; the uncovered head and tail are kept verbatim.
+			if (
+				!isMeaningfulText(range.nodeText.slice(0, range.startOffset)) &&
+				!isMeaningfulText(range.nodeText.slice(range.endOffset))
+			) {
+				continue;
+			}
+
+			return outcomeOf(
+				'unsupported-source-shape',
+				'Text inside an inline element is only partially covered.',
+			);
 		}
 
 		return null;
@@ -484,34 +525,134 @@ export function createStructuredBuilder(
 		return build(fragment);
 	}
 
-	function collectElementPlans(appliedChildren: readonly PlanNode[]): ParentPlan[] {
+	function collectElementPlans(
+		appliedChildren: readonly PlanNode[],
+		snapshot: TranslationSegment['snapshot'],
+		rangesByParent: ReadonlyMap<Element, SegmentTextRange[]>,
+	):
+		| { readonly ok: true; readonly plans: ParentPlan[] }
+		| { readonly ok: false; readonly outcome: RenderOutcome } {
 		const plans: ParentPlan[] = [];
 
-		const visit = (nodes: readonly PlanNode[]): void => {
+		const visit = (nodes: readonly PlanNode[]): RenderOutcome | null => {
 			for (const node of nodes) {
 				if (node.kind !== 'reuse') {
 					continue;
 				}
 
-				visit(node.children);
+				const nested = visit(node.children);
 
-				plans.push({
-					parent: node.element,
-					spanChildren: [...node.element.childNodes],
-					keptHead: null,
-					keptTail: null,
-					outsideBefore: [],
-					outsideAfter: [],
-					removedChildren: [...node.element.childNodes],
-					anchor: null,
-					appliedChildren: node.children,
-					existingRangeIndex: null,
-				});
+				if (nested) {
+					return nested;
+				}
+
+				const plan = buildElementPlan(node, snapshot, rangesByParent);
+
+				if (!plan.ok) {
+					return plan.outcome;
+				}
+
+				plans.push(plan.plan);
 			}
+
+			return null;
 		};
 
-		visit(appliedChildren);
-		return plans;
+		const failure = visit(appliedChildren);
+
+		if (failure) {
+			return { ok: false, outcome: failure };
+		}
+
+		return { ok: true, plans };
+	}
+
+	function buildElementPlan(
+		node: PlanReuseNode,
+		snapshot: TranslationSegment['snapshot'],
+		rangesByParent: ReadonlyMap<Element, SegmentTextRange[]>,
+	):
+		| { readonly ok: true; readonly plan: ParentPlan }
+		| { readonly ok: false; readonly outcome: RenderOutcome } {
+		const parent = node.element;
+		const ranges = rangesByParent.get(parent) ?? [];
+		const knownInlineChildren = new Set<Node>(
+			snapshot.inlineElements
+				.filter((entry) => entry.ancestorChain[0]?.element === parent)
+				.map((entry) => entry.element),
+		);
+		const knownTextNodes = new Set<Node>(ranges.map((range) => range.node));
+		const childList = [...parent.childNodes];
+
+		let firstKnownIndex = -1;
+		let lastKnownIndex = -1;
+
+		for (const [index, child] of childList.entries()) {
+			if (knownInlineChildren.has(child) || knownTextNodes.has(child)) {
+				if (firstKnownIndex < 0) {
+					firstKnownIndex = index;
+				}
+				lastKnownIndex = index;
+			}
+		}
+
+		const outsideBefore: ChildNode[] = [];
+		const outsideAfter: ChildNode[] = [];
+
+		for (const [index, child] of childList.entries()) {
+			if (knownInlineChildren.has(child) || knownTextNodes.has(child)) {
+				continue;
+			}
+
+			if (!isKeepableNonTokenChild(child)) {
+				return {
+					ok: false,
+					outcome: outcomeOf('stale-source', 'Source element contains untracked child nodes.'),
+				};
+			}
+
+			if (index < firstKnownIndex || firstKnownIndex < 0) {
+				outsideBefore.push(child);
+			} else if (index > lastKnownIndex) {
+				outsideAfter.push(child);
+			} else {
+				return {
+					ok: false,
+					outcome: outcomeOf('stale-source', 'Source element contains untracked child nodes.'),
+				};
+			}
+		}
+
+		const firstRange = ranges[0] ?? null;
+		const lastRange = ranges[ranges.length - 1] ?? null;
+		const keptHead = firstRange && firstRange.startOffset > 0 ? firstRange : null;
+		const keptTail =
+			lastRange && lastRange.endOffset < lastRange.nodeText.length ? lastRange : null;
+		const removedChildren = childList.filter(
+			(child) =>
+				!outsideBefore.includes(child) &&
+				!outsideAfter.includes(child) &&
+				child !== keptHead?.node &&
+				child !== keptTail?.node,
+		);
+		const lastKnownChild = lastKnownIndex >= 0 ? (childList[lastKnownIndex] ?? null) : null;
+		const anchor = keptTail ? keptTail.node : (lastKnownChild?.nextSibling ?? null);
+
+		return {
+			ok: true,
+			plan: {
+				parent,
+				spanChildren: [...parent.childNodes],
+				keptHead,
+				keptTail,
+				outsideBefore,
+				outsideAfter,
+				removedChildren,
+				anchor,
+				appliedChildren: node.children,
+				existingRangeIndex: null,
+			},
+		};
 	}
 
 	function commitPlan(plan: StructuredBuildPlan): RenderOutcome {
@@ -580,8 +721,19 @@ export function createStructuredBuilder(
 
 	function containerConsumedRanges(plan: StructuredBuildPlan): SegmentTextRange[] {
 		const { keptHead, keptTail } = plan.containerPlan;
+		const elementRanges = plan.elementPlans.flatMap((elementPlan) =>
+			[elementPlan.keptHead, elementPlan.keptTail].filter(
+				(range): range is SegmentTextRange => range !== null,
+			),
+		);
 
-		return [keptHead, keptTail].filter((range): range is SegmentTextRange => range !== null);
+		return [keptHead, keptTail]
+			.filter((range): range is SegmentTextRange => range !== null)
+			.concat(elementRanges)
+			.filter(
+				(range, index, all) =>
+					all.findIndex((candidate) => candidate.node === range.node) === index,
+			);
 	}
 
 	function findUntrackedChild(parent: Element, segment: TranslationSegment): RenderOutcome | null {
@@ -601,7 +753,7 @@ export function createStructuredBuilder(
 				continue;
 			}
 
-			if (child.nodeType === Node.TEXT_NODE && !isMeaningfulText(child.nodeValue ?? '')) {
+			if (isKeepableNonTokenChild(child)) {
 				continue;
 			}
 
@@ -675,6 +827,10 @@ export function createStructuredBuilder(
 
 		const consumedSpans: ConsumedSpan[] = [parentPlan.keptHead, parentPlan.keptTail]
 			.filter((range): range is SegmentTextRange => range !== null)
+			.filter(
+				(range, index, all) =>
+					all.findIndex((candidate) => candidate.node === range.node) === index,
+			)
 			.map((range) => ({ node: range.node, start: range.startOffset, end: range.endOffset }));
 
 		const transaction: AppliedTransaction = {
@@ -697,7 +853,7 @@ export function createStructuredBuilder(
 			const ranges: MutableParentRange[] = [];
 			const prefixNodes = [...parentPlan.outsideBefore];
 
-			if (parentPlan.keptHead) {
+			if (parentPlan.keptHead && parentPlan.keptHead.node !== parentPlan.keptTail?.node) {
 				prefixNodes.push(parentPlan.keptHead.node);
 			}
 

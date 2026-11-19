@@ -62,6 +62,18 @@ export function validateSanitizedFragment(
 			};
 		}
 
+		// The pinned engine can drop a marker's text entirely while moving it
+		// outside the element during realignment; applying that would silently
+		// erase the link or emphasis content. Fail the segment closed instead.
+		// Markers whose source held no meaningful text (preserved whitespace
+		// spans) are legitimately empty: the builder keeps their content.
+		if (entry.hasText && !isMeaningfulText(element.textContent ?? '')) {
+			return {
+				valid: false,
+				detail: `Reference marker ${markerAttribute.value} has no text content.`,
+			};
+		}
+
 		if (element.localName !== entry.tagName) {
 			return {
 				valid: false,

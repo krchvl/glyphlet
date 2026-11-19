@@ -321,6 +321,8 @@ Splitting must not arbitrarily divide words.
 
 The maximum segment size depends on Bergamot limitations and performance measurements for the selected models. A single global limit may not be suitable for all models.
 
+In addition to the size limit, every structured segment carries at most one reference marker (the marker budget). The pinned engine duplicates or empties markers on multi-marker inputs when alignment is discontinuous (bergamot.md §6.5), so after the size pass, a chunk holding more than one marker is re-split at sentence boundaries and at depth-0 boundaries directly before an inline element. A span that cannot be split further (nested inline markup inside one sentence) ships as is; the renderer rejects such segments when the engine mis-reconstructs them, and the segment stays untranslated.
+
 ### 5.3. Translation Context
 
 Sentences within one logical block should retain as much context as the request size permits.

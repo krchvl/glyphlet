@@ -216,6 +216,46 @@ describe('createSegmenter', () => {
 			expect(segmentText(segments[0] as TranslationSegment)).toBe(LONG_SENTENCE);
 		});
 
+		it('splits runs over the marker budget so each chunk carries one marker', () => {
+			const doc = createTestDocument(
+				'<p id="root"><a href="/a">Update to Go 1.27 (</a><a href="/b">#63902</a><a href="/c">)</a></p>',
+			);
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments.length).toBeGreaterThan(1);
+			for (const segment of segments) {
+				expect(segment.snapshot.inlineElements).toHaveLength(1);
+			}
+
+			const joined = segments.map(segmentText).join('');
+			expect(joined).toContain('Update to Go 1.27 (');
+			expect(joined).toContain('#63902');
+		});
+
+		it('keeps an un-splittable multi-marker span whole without shedding fragments', () => {
+			const doc = createTestDocument('<p id="root">Keep <b>bold <i>nested</i> text</b> here.</p>');
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments).toHaveLength(1);
+			expect(segmentText(segments[0] as TranslationSegment)).toContain('Keep');
+		});
+
+		it('splits a marker-heavy paragraph at sentence boundaries when over the budget', () => {
+			const doc = createTestDocument(
+				'<p id="root">First <a href="/x">part here</a>. Second <a href="/y">part here</a>. Third <a href="/z">part here</a>.</p>',
+			);
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments.length).toBeGreaterThanOrEqual(2);
+			for (const segment of segments) {
+				expect(segment.snapshot.inlineElements).toHaveLength(1);
+			}
+
+			const joined = segments.map(segmentText).join(' ');
+			expect(joined).toContain('First');
+			expect(joined).toContain('Third');
+		});
+
 		it('splits inside a lang-container anchor into chunks sharing the container', () => {
 			const doc = createTestDocument(
 				'<p lang="en"><a lang="de" href="/artikel">Erster Satz hier. Zweiter Satz hier. Dritter Satz hier.</a></p>',

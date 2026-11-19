@@ -563,4 +563,98 @@ describe('createStructuredBuilder', () => {
 			unrestorableSegmentIds: [],
 		});
 	});
+
+	it('applies and restores whitespace-trimmed text inside an inline element', () => {
+		const fixture = createStructuredFixture(
+			'<a href="/x">\n\t\t\tSkip to content\t\t\t</a>',
+			'<a data-glyphlet-ref="1">Перейти к контенту</a>',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+		expect(anchor.textContent?.trim()).toBe('Перейти к контенту');
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.textEngine.restoreAllTextSpans()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(anchor.textContent).toBe('\n\t\t\tSkip to content\t\t\t');
+	});
+
+	it('keeps contentless and excluded children of an inline element verbatim', () => {
+		const badgeFixture = createStructuredFixture(
+			'<a href="/x">Details<span role="img" title="Deprecated"></span></a>',
+			'<a data-glyphlet-ref="1">Подробнее</a>',
+		);
+		const badgeAnchor = badgeFixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!badgeAnchor) {
+			throw new Error('Badge fixture is missing the anchor.');
+		}
+
+		const badgePlan = requirePlan(
+			badgeFixture.builder.buildPlan(badgeFixture.fragment, badgeFixture.segment),
+		);
+
+		expect(badgeFixture.builder.commitPlan(badgePlan)).toEqual({ status: 'applied' });
+		expect(badgeAnchor.textContent).toBe('Подробнее');
+		expect(badgeAnchor.querySelectorAll('span[title="Deprecated"]')).toHaveLength(1);
+
+		expect(badgeFixture.builder.restoreSegmentTransactions(badgeFixture.segment.segmentId)).toEqual(
+			{
+				status: 'restored',
+				unrestorableSegmentIds: [],
+			},
+		);
+		expect(badgeAnchor.textContent).toBe('Details');
+
+		const iconFixture = createStructuredFixture(
+			'<a href="/x"><span role="img" title="icon"></span>Details</a>',
+			'<a data-glyphlet-ref="1">Подробнее</a>',
+		);
+		const iconAnchor = iconFixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!iconAnchor) {
+			throw new Error('Icon fixture is missing the anchor.');
+		}
+
+		const iconPlan = requirePlan(
+			iconFixture.builder.buildPlan(iconFixture.fragment, iconFixture.segment),
+		);
+
+		expect(iconFixture.builder.commitPlan(iconPlan)).toEqual({ status: 'applied' });
+		expect(iconAnchor.textContent).toBe('Подробнее');
+		expect(iconAnchor.querySelectorAll('span[title="icon"]')).toHaveLength(1);
+
+		expect(iconFixture.builder.restoreSegmentTransactions(iconFixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(iconAnchor.textContent).toBe('Details');
+	});
+
+	it('rejects a contentless child interleaved between segment text nodes', () => {
+		const fixture = createStructuredFixture(
+			'<a href="/x">before<span role="img" title="x"></span>after</a>',
+			'<a data-glyphlet-ref="1">до после</a>',
+		);
+
+		const result = fixture.builder.buildPlan(fixture.fragment, fixture.segment);
+
+		expect(result.ok).toBe(false);
+
+		if (!result.ok && result.outcome.status === 'rejected') {
+			expect(result.outcome.detail).toContain('untracked child nodes');
+		}
+	});
 });
