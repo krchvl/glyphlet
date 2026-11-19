@@ -151,7 +151,7 @@ describe('PageBanner', () => {
 		await user.click(screen.getByRole('menuitem', { name: 'More languages…' }));
 
 		expect(onLanguagePickerOpen).toHaveBeenCalledTimes(1);
-		expect(screen.getByTestId('language-info')).toHaveTextContent('Needs download');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Available');
 		expect(screen.getByTestId('language-info')).toHaveTextContent('1 KB to download');
 	});
 

@@ -140,7 +140,12 @@ export type CatalogLanguagesResult = {
 
 export type CatalogPairStatusesPayload = Record<string, never>;
 
-export const CATALOG_PAIR_STATUSES = ['installed', 'not_installed', 'downloading'] as const;
+export const CATALOG_PAIR_STATUSES = [
+	'loaded',
+	'installed',
+	'not_installed',
+	'downloading',
+] as const;
 
 export type CatalogPairStatusState = (typeof CATALOG_PAIR_STATUSES)[number];
 

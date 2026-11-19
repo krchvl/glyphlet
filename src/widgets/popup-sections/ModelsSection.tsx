@@ -27,7 +27,10 @@ export function ModelsSection({
 	onCancelPairDownload,
 }: ModelsSectionProps) {
 	const rows = Object.values(pairStatuses).filter(
-		(status) => status.status === 'installed' || status.status === 'downloading',
+		(status) =>
+			status.status === 'installed' ||
+			status.status === 'loaded' ||
+			status.status === 'downloading',
 	);
 
 	return (
@@ -74,7 +77,7 @@ function modelRowMeta(status: CatalogPairStatus): string[] {
 		return ['Downloading…'];
 	}
 
-	const lines = ['Installed'];
+	const lines = [status.status === 'loaded' ? 'Loaded' : 'Installed'];
 
 	if (status.installedBytes !== undefined) {
 		lines.push(formatBytes(status.installedBytes));
@@ -188,11 +191,12 @@ function ModelRow({
 				)}
 			</span>
 
-			{status.status === 'installed' && onDeletePair !== undefined && (
-				<Button variant="secondary" onClick={handleDelete} disabled={busy}>
-					{deleteButtonLabel(phase)}
-				</Button>
-			)}
+			{(status.status === 'installed' || status.status === 'loaded') &&
+				onDeletePair !== undefined && (
+					<Button variant="secondary" onClick={handleDelete} disabled={busy}>
+						{deleteButtonLabel(phase)}
+					</Button>
+				)}
 
 			{status.status === 'downloading' && onCancelPairDownload !== undefined && (
 				<Button variant="secondary" onClick={handleCancel} disabled={busy}>

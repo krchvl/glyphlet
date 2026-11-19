@@ -57,7 +57,7 @@ Requirements:
 - Do not download a model merely because a language preference changes.
 - Auto-detect is not part of the popup text mode. The banner resolves the page's declared `documentElement.lang`; content-based detection remains deferred (technical-risks.md Q-09).
 - Languages with an installed executable pair are marked with a small success-colored check icon in the list (`catalog.pairStatuses` data).
-- The info pane (design-system.md §6.7) shows the highlighted language's name and native name over a label–value specification: Code, Script, and On device. The status value is a dot plus text from `catalog.pairStatuses` (protocol.md §6.5, refreshed on model status changes): **Installed** (success dot) with the download date and the on-device size as meta lines, **Needs download** (neutral dot) with the expected download size, or **Downloading…** while a download runs. The pane stays inside design-system.md §6.7 and never exposes model identifiers or progress.
+- The info pane (design-system.md §6.7) shows the highlighted language's name and native name over a label–value specification: Code, Script, and On device. The status value is a dot plus text from `catalog.pairStatuses` (protocol.md §6.5, refreshed on model status changes): **Loaded** (green dot) and **Installed** (yellow dot) with the download date and the on-device size as meta lines, **Available** (neutral dot; not installed or readiness unknown) with the expected download size, or **Downloading…** while a download runs. The pane stays inside design-system.md §6.7 and never exposes model identifiers or progress.
 
 ### 2.4. Primary action
 

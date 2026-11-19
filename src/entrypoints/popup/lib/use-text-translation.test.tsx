@@ -127,6 +127,7 @@ type Options = {
 	targetLanguage: string;
 	text: string;
 	enabled: boolean;
+	onRequestSettled?: () => void;
 	initialDisplayed?: {
 		sourceLanguage: string;
 		targetLanguage: string;
@@ -218,6 +219,32 @@ describe('useTextTranslation', () => {
 
 		expect(result.current.translatedText).toBe('Hola');
 		expect(result.current.status).toBe('idle');
+	});
+
+	it('notifies onRequestSettled after each text request settles', async () => {
+		const { backend, calls } = createBackend();
+		const settled = vi.fn();
+		const { update } = renderTranslation(backend, { onRequestSettled: settled });
+
+		update({ text: 'Hello' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(settled).not.toHaveBeenCalled();
+
+		await resolveCall(calls[0]!, 'Hola');
+
+		expect(settled).toHaveBeenCalledTimes(1);
+
+		update({ text: 'Hello again' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await resolveCall(calls[1]!, 'Hola de nuevo');
+
+		expect(settled).toHaveBeenCalledTimes(2);
 	});
 
 	it('cancels the in-flight request and ignores its late result', async () => {

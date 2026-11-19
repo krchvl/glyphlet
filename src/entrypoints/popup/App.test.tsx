@@ -538,6 +538,35 @@ describe('App menu sections', () => {
 		expect(models.queryByText('English → Spanish')).not.toBeInTheDocument();
 	});
 
+	it('lists a loaded pair with the Loaded meta and a delete action', async () => {
+		const loadedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'loaded' as const,
+			installedAt: new Date(2026, 10, 12).getTime(),
+			installedBytes: 44 * 1024 * 1024,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [loadedPair] })),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		expect(models.getByText('English → Spanish')).toBeInTheDocument();
+		expect(models.getByText('Loaded')).toBeInTheDocument();
+		expect(models.getByText('44 MB')).toBeInTheDocument();
+		expect(models.getByText('Delete')).toBeInTheDocument();
+	});
+
 	it('shows a retry state when only part of the pair could be removed', async () => {
 		const installedPair = {
 			sourceLanguage: 'en',

@@ -265,6 +265,55 @@ describe('createBackgroundServices', () => {
 		await controller.destroy();
 	});
 
+	it('reports the loaded state when every route model is in engine memory', async () => {
+		const adapter = createAdapterStub();
+		vi.mocked(adapter.getStatus).mockResolvedValue({
+			status: 'ready',
+			loadedModelIds: ['en-es'],
+		});
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => createManagerStub(),
+		});
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			)?.status,
+		).toBe('loaded');
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('keeps the installed state when the engine status is unavailable', async () => {
+		const adapter = createAdapterStub();
+		vi.mocked(adapter.getStatus).mockRejectedValue(new Error('offscreen unavailable'));
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => createManagerStub(),
+		});
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			)?.status,
+		).toBe('installed');
+
+		client.destroy();
+		await controller.destroy();
+	});
+
 	it('throws before creating services when the catalog fails validation', () => {
 		const createEngineAdapter = vi.fn(() => createAdapterStub());
 		const { controller, client } = createWiringHarness({ catalogData: {}, createEngineAdapter });

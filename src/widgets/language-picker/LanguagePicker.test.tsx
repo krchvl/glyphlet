@@ -141,8 +141,11 @@ describe('LanguagePicker', () => {
 			},
 		});
 
-		expect(screen.getByTestId('language-info')).toHaveTextContent('Needs download');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Available');
 		expect(screen.getByTestId('language-info')).toHaveTextContent('35 MB to download');
+		expect(screen.getByTestId('language-info').querySelector('.gl-language-info__dot')).toHaveClass(
+			'gl-language-info__dot--pending',
+		);
 
 		// The card follows the highlighted option and the pair direction.
 		const option = screen.getByRole('option', { name: 'Russian' });
@@ -152,13 +155,42 @@ describe('LanguagePicker', () => {
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Installed');
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Downloaded Jan 15, 2026');
 		expect(screen.getByTestId('language-info')).toHaveTextContent('35 MB on this device');
+		expect(screen.getByTestId('language-info').querySelector('.gl-language-info__dot')).toHaveClass(
+			'gl-language-info__dot--installed',
+		);
+	});
+
+	it('shows the loaded state for a pair whose models are in memory', () => {
+		renderPicker({
+			side: 'source',
+			oppositeValue: 'de',
+			pairStatuses: {
+				'en>de': {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					ready: true,
+					status: 'loaded',
+					installedAt: Date.UTC(2026, 0, 15),
+					installedBytes: 36_700_160,
+				},
+			},
+		});
+
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Loaded');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('Downloaded Jan 15, 2026');
+		expect(screen.getByTestId('language-info')).toHaveTextContent('35 MB on this device');
+		expect(screen.getByTestId('language-info').querySelector('.gl-language-info__dot')).toHaveClass(
+			'gl-language-info__dot--loaded',
+		);
 	});
 
 	it('keeps the static availability line when the pair status is unknown', () => {
 		renderPicker();
 
 		expect(screen.getByTestId('language-info')).toHaveTextContent('Available');
-		expect(screen.queryByText('Needs download')).not.toBeInTheDocument();
+		expect(screen.getByTestId('language-info').querySelector('.gl-language-info__dot')).toHaveClass(
+			'gl-language-info__dot--pending',
+		);
 		expect(screen.queryByText('Installed')).not.toBeInTheDocument();
 	});
 

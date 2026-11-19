@@ -284,6 +284,7 @@ function PopupBody({
 			targetLanguage: session.targetLanguage,
 			text: session.sourceText,
 			enabled: pairExists && session.sourceLanguage !== session.targetLanguage,
+			onRequestSettled: session.refreshPairStatuses,
 			initialDisplayed: session.savedResult
 				? { ...session.savedResult, sourceText: session.sourceText }
 				: undefined,

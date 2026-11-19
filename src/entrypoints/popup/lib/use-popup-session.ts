@@ -41,6 +41,7 @@ export type PopupSession = {
 	setSourceLanguage: (value: string) => void;
 	setTargetLanguage: (value: string) => void;
 	swapLanguages: () => boolean;
+	refreshPairStatuses: () => Promise<void>;
 };
 
 type ResolvedPair = { sourceLanguage: string; targetLanguage: string };
@@ -201,6 +202,13 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		};
 	}, [backend]);
 
+	const refreshPairStatuses = useCallback(() => {
+		return backend
+			.getPairStatuses()
+			.then((result) => setPairStatuses(toStatusMap(result.statuses)))
+			.catch(() => undefined);
+	}, [backend]);
+
 	// Model installs and removals arrive as background events; the readiness
 	// map is refreshed so the picker badges reflect the new state.
 	useEffect(() => {
@@ -209,12 +217,9 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		}
 
 		return backend.onModelStatusChanged(() => {
-			void backend
-				.getPairStatuses()
-				.then((result) => setPairStatuses(toStatusMap(result.statuses)))
-				.catch(() => undefined);
+			void refreshPairStatuses();
 		});
-	}, [backend, hydrated]);
+	}, [backend, hydrated, refreshPairStatuses]);
 
 	// The popup can close before the debounced save fires, so pending text is
 	// flushed on unload; storage writes are best-effort.
@@ -278,5 +283,6 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		setSourceLanguage,
 		setTargetLanguage,
 		swapLanguages,
+		refreshPairStatuses,
 	};
 }

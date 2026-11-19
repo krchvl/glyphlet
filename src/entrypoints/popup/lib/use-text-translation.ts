@@ -21,6 +21,9 @@ export type UseTextTranslationOptions = {
 	targetLanguage: string;
 	text: string;
 	enabled: boolean;
+	// The background loads engine models while a request runs; the caller
+	// refreshes derived state (pair statuses) when a request settles.
+	onRequestSettled?: () => void;
 	// The result restored from storage on popup open; it is only shown while its
 	// tuple still matches the current text and pair.
 	initialDisplayed?: {
@@ -175,6 +178,7 @@ export function useTextTranslation(
 		text: options.text,
 	});
 	const enabledRef = useRef(options.enabled);
+	const onRequestSettledRef = useRef(options.onRequestSettled);
 	const sequenceRef = useRef(0);
 	const activeRef = useRef<ActiveRequest | null>(null);
 	const displayedRef = useRef<DisplayedResult | null>(
@@ -532,51 +536,56 @@ export function useTextTranslation(
 		setTranslatedText('');
 		displayedRef.current = null;
 
-		void backend.translateText(payload, requestId).then(
-			(result) => {
-				if (
-					!mountedRef.current ||
-					activeRef.current?.requestId !== requestId ||
-					sequenceRef.current !== sequence
-				) {
-					return;
-				}
+		void backend
+			.translateText(payload, requestId)
+			.then(
+				(result) => {
+					if (
+						!mountedRef.current ||
+						activeRef.current?.requestId !== requestId ||
+						sequenceRef.current !== sequence
+					) {
+						return;
+					}
 
-				activeRef.current = null;
-				displayedRef.current = { ...desired, translatedText: result.translatedText };
-				setTranslatedText(result.translatedText);
-				setStatus('idle');
-				setErrorMessage(null);
-				void saveLastTextResult({
-					sourceLanguage: desired.sourceLanguage,
-					targetLanguage: desired.targetLanguage,
-					sourceText: desired.text,
-					translatedText: result.translatedText,
-				}).catch(() => undefined);
-			},
-			(error: unknown) => {
-				if (
-					!mountedRef.current ||
-					activeRef.current?.requestId !== requestId ||
-					sequenceRef.current !== sequence
-				) {
-					return;
-				}
+					activeRef.current = null;
+					displayedRef.current = { ...desired, translatedText: result.translatedText };
+					setTranslatedText(result.translatedText);
+					setStatus('idle');
+					setErrorMessage(null);
+					void saveLastTextResult({
+						sourceLanguage: desired.sourceLanguage,
+						targetLanguage: desired.targetLanguage,
+						sourceText: desired.text,
+						translatedText: result.translatedText,
+					}).catch(() => undefined);
+				},
+				(error: unknown) => {
+					if (
+						!mountedRef.current ||
+						activeRef.current?.requestId !== requestId ||
+						sequenceRef.current !== sequence
+					) {
+						return;
+					}
 
-				activeRef.current = null;
+					activeRef.current = null;
 
-				const missingModels = readMissingModels(error);
+					const missingModels = readMissingModels(error);
 
-				if (missingModels !== null) {
-					startWaiter(desired.sourceLanguage, desired.targetLanguage, missingModels);
+					if (missingModels !== null) {
+						startWaiter(desired.sourceLanguage, desired.targetLanguage, missingModels);
 
-					return;
-				}
+						return;
+					}
 
-				setStatus('error');
-				setErrorMessage(describeTranslationError(error));
-			},
-		);
+					setStatus('error');
+					setErrorMessage(describeTranslationError(error));
+				},
+			)
+			.finally(() => {
+				onRequestSettledRef.current?.();
+			});
 	}, [backend, invalidateActiveRequest, startWaiter, stopWaiter]);
 
 	const scheduleDispatch = useCallback(
@@ -597,6 +606,10 @@ export function useTextTranslation(
 	useEffect(() => {
 		scheduleDispatchRef.current = scheduleDispatch;
 	}, [scheduleDispatch]);
+
+	useEffect(() => {
+		onRequestSettledRef.current = options.onRequestSettled;
+	});
 
 	const retry = useCallback(() => {
 		stopWaiter();

@@ -687,11 +687,11 @@ type CatalogLanguagesResult = {
 
 #### `catalog.pairStatuses`
 
-Reports per executable pair whether its direct-route models are installed and summarizes what user-facing language pickers (the popup and the page banner) may show in the info pane. No model identifiers or engine details are exposed. The background answers `model.check` per required model and deduplicates shared models across pairs.
+Reports per executable pair whether its direct-route models are installed or currently loaded into the translation engine, and summarizes what user-facing language pickers (the popup and the page banner) may show in the info pane. No model identifiers or engine details are exposed: the loaded state only reflects whether the pair's route models are resident in engine memory. The background answers `model.check` per required model and deduplicates shared models across pairs.
 
 ```ts
 type CatalogPairStatusesPayload = Record<string, never>;
-type CatalogPairStatusState = "installed" | "not_installed" | "downloading";
+type CatalogPairStatusState = "loaded" | "installed" | "not_installed" | "downloading";
 type CatalogPairStatus = {
   sourceLanguage: string;
   targetLanguage: string;
@@ -704,7 +704,7 @@ type CatalogPairStatus = {
 type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
 ```
 
-`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `installedBytes` is only present when every model on that route is installed.
+`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `installedBytes` is only present when every model on that route is installed. `"loaded"` requires every model of that route to be resident in engine memory at answer time; the value is a snapshot and is refreshed whenever the caller re-requests the statuses.
 
 #### `translation.page.prepare`
 

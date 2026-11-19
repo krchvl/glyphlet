@@ -806,6 +806,12 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 				installedBytes: 36000000,
 				downloadBytes: 36000000,
 			},
+			{
+				sourceLanguage: 'ru',
+				targetLanguage: 'de',
+				ready: false,
+				status: 'loaded',
+			},
 		],
 	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },

@@ -230,15 +230,23 @@ function isLanguageInstalled(
 
 	return Object.values(pairStatuses).some(
 		(status) =>
-			status.status === 'installed' &&
+			(status.status === 'installed' || status.status === 'loaded') &&
 			(status.sourceLanguage === code || status.targetLanguage === code),
 	);
 }
 
 const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {
+	loaded: 'Loaded',
 	installed: 'Installed',
-	not_installed: 'Needs download',
+	not_installed: 'Available',
 	downloading: 'Downloading…',
+};
+
+const STATUS_DOT_CLASSES: Record<CatalogPairStatus['status'], string> = {
+	loaded: 'gl-language-info__dot--loaded',
+	installed: 'gl-language-info__dot--installed',
+	not_installed: 'gl-language-info__dot--pending',
+	downloading: 'gl-language-info__dot--pending',
 };
 
 function statusLines(pair: CatalogPairStatus): string[] {
@@ -246,20 +254,20 @@ function statusLines(pair: CatalogPairStatus): string[] {
 		return [];
 	}
 
+	const onDevice = pair.status === 'installed' || pair.status === 'loaded';
 	const lines: string[] = [];
 
-	if (pair.status === 'installed' && pair.installedAt !== undefined) {
+	if (onDevice && pair.installedAt !== undefined) {
 		lines.push(`Downloaded ${formatInstalledDate(pair.installedAt)}`);
 	}
 
-	const size =
-		pair.status === 'installed'
-			? pair.installedBytes !== undefined
-				? `${formatBytes(pair.installedBytes)} on this device`
-				: null
-			: pair.downloadBytes !== undefined
-				? `${formatBytes(pair.downloadBytes)} to download`
-				: null;
+	const size = onDevice
+		? pair.installedBytes !== undefined
+			? `${formatBytes(pair.installedBytes)} on this device`
+			: null
+		: pair.downloadBytes !== undefined
+			? `${formatBytes(pair.downloadBytes)} to download`
+			: null;
 
 	if (size !== null) {
 		lines.push(size);
@@ -276,7 +284,10 @@ function LanguageInfoCard({
 	pairStatus?: CatalogPairStatus;
 }) {
 	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
-	const installed = pairStatus?.status === 'installed';
+	const dotClass =
+		pairStatus === undefined
+			? 'gl-language-info__dot--pending'
+			: STATUS_DOT_CLASSES[pairStatus.status];
 	const metaLines = pairStatus === undefined ? [] : statusLines(pairStatus);
 
 	return (
@@ -301,23 +312,11 @@ function LanguageInfoCard({
 				<div className="gl-language-info__row">
 					<dt className="gl-language-info__term">On device</dt>
 					<dd className="gl-language-info__value">
-						{pairStatus === undefined ? (
-							'Available'
-						) : (
-							<span className="gl-language-info__status">
-								<span
-									className={cx(
-										'gl-language-info__dot',
-										installed
-											? 'gl-language-info__dot--installed'
-											: 'gl-language-info__dot--pending',
-									)}
-									aria-hidden="true"
-								/>
+						<span className="gl-language-info__status">
+							<span className={cx('gl-language-info__dot', dotClass)} aria-hidden="true" />
 
-								{STATUS_TITLES[pairStatus.status]}
-							</span>
-						)}
+							{pairStatus === undefined ? 'Available' : STATUS_TITLES[pairStatus.status]}
+						</span>
 					</dd>
 				</div>
 			</dl>

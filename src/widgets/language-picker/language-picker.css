@@ -195,8 +195,12 @@
 	border-radius: var(--gl-radius-full);
 }
 
-.gl-language-info__dot--installed {
+.gl-language-info__dot--loaded {
 	background: var(--gl-success);
+}
+
+.gl-language-info__dot--installed {
+	background: var(--gl-warning);
 }
 
 .gl-language-info__dot--pending {

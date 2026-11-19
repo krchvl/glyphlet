@@ -29,6 +29,7 @@ import { createTranslationService } from './translation/translation-service';
 import type {
 	CatalogLanguagesResult,
 	CatalogPairStatus,
+	CatalogPairStatusState,
 	ModelCheckResult,
 } from '@/shared/messaging';
 import type { TabsMessageSender } from '@/shared/transport';
@@ -214,6 +215,10 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 			router.registerHandler('catalog.pairStatuses', async () => {
 				const pairs = catalog.data.listExecutablePairs();
+				const loadedModelIds = await engineAdapter
+					.getStatus()
+					.then((status) => new Set(status.loadedModelIds))
+					.catch(() => new Set<string>());
 				const checks = new Map<string, Promise<ModelCheckResult>>();
 				const modelCheck = (modelId: string): Promise<ModelCheckResult> => {
 					const cached = checks.get(modelId);
@@ -263,15 +268,28 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 					const models =
 						routes.find((route) => route.every((model) => model.available)) ?? routes[0]!;
 
+					const downloading = models.some((model) => model.status === 'downloading');
+					const allAvailable = models.every((model) => model.available);
+					const allLoaded =
+						allAvailable && models.every((model) => loadedModelIds.has(model.modelId));
+
+					let pairStatus: CatalogPairStatusState;
+
+					if (downloading) {
+						pairStatus = 'downloading';
+					} else if (allLoaded) {
+						pairStatus = 'loaded';
+					} else if (allAvailable) {
+						pairStatus = 'installed';
+					} else {
+						pairStatus = 'not_installed';
+					}
+
 					statuses.push({
 						sourceLanguage: pair.sourceLanguage,
 						targetLanguage: pair.targetLanguage,
 						ready: routes.some((candidates) => candidates.every((model) => model.available)),
-						status: models.some((model) => model.status === 'downloading')
-							? 'downloading'
-							: models.every((model) => model.available)
-								? 'installed'
-								: 'not_installed',
+						status: pairStatus,
 						installedAt: models.reduce<number | undefined>(
 							(latest, model) =>
 								model.installedAt !== undefined &&
