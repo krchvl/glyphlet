@@ -155,12 +155,12 @@
 	--gl-card-translated-bg: var(--gl-dark-surface-secondary);
 
 	--gl-content-chip-bg: var(--gl-dark-surface-secondary);
-	--gl-content-chip-bg-hover: var(--gl-dark-surface-elevated);
+	--gl-content-chip-bg-hover: var(--gl-dark-border);
 	--gl-content-chip-border: var(--gl-dark-border);
 
 	--gl-content-popover-bg: var(--gl-dark-surface-elevated);
 	--gl-content-popover-border: var(--gl-dark-border);
-	--gl-content-option-bg-hover: var(--gl-dark-surface-secondary);
+	--gl-content-option-bg-hover: var(--gl-dark-border);
 	--gl-content-option-bg-selected: var(--gl-accent-subtle-dark);
 	--gl-content-search-bg: var(--gl-dark-surface);
 
