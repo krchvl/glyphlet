@@ -127,7 +127,6 @@ export function PageBanner({
 							pairStatuses={pairStatuses}
 							onOpenPicker={onLanguagePickerOpen}
 						/>
-						.
 					</p>
 
 					<p className="gl-page-banner__description">
@@ -145,7 +144,6 @@ export function PageBanner({
 							pairStatuses={pairStatuses}
 							onOpenPicker={onLanguagePickerOpen}
 						/>
-						?
 					</p>
 
 					{statusText !== null && (

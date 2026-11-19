@@ -217,7 +217,7 @@ describe('banner integration', () => {
 		const view = getBannerView();
 
 		expect(view.getByText(/looks like this page is in/i)).toHaveTextContent(
-			'Looks like this page is in Russian.',
+			'Looks like this page is in Russian',
 		);
 		expect(view.getByRole('button', { name: 'Translate page' })).toBeEnabled();
 	});
@@ -239,7 +239,7 @@ describe('banner integration', () => {
 		const view = getBannerView();
 
 		expect(view.getByText(/looks like this page is in/i)).toHaveTextContent(
-			'Looks like this page is in Simplified Chinese.',
+			'Looks like this page is in Simplified Chinese',
 		);
 		expect(view.getByRole('button', { name: 'Translate page' })).toBeEnabled();
 	});

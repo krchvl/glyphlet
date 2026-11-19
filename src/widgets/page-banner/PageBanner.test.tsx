@@ -64,9 +64,9 @@ describe('PageBanner', () => {
 		render(<PageBanner {...createProps()} />);
 
 		expect(screen.getByText(/looks like this page is in/i)).toHaveTextContent(
-			'Looks like this page is in English.',
+			'Looks like this page is in English',
 		);
-		expect(screen.getByText(/translate it to/i)).toHaveTextContent('Translate it to Russian?');
+		expect(screen.getByText(/translate it to/i)).toHaveTextContent('Translate it to Russian');
 		expect(screen.getByRole('button', { name: 'Page language: English' })).toHaveClass(
 			'gl-page-banner__language-trigger',
 		);
@@ -252,10 +252,10 @@ describe('PageBanner', () => {
 		render(<PageBanner {...props} />);
 
 		expect(screen.getByText(/looks like this page is in/i)).toHaveTextContent(
-			'Looks like this page is in Brazilian Portuguese.',
+			'Looks like this page is in Brazilian Portuguese',
 		);
 		expect(screen.getByText(/translate it to/i)).toHaveTextContent(
-			'Translate it to Simplified Chinese (Hong Kong)?',
+			'Translate it to Simplified Chinese (Hong Kong)',
 		);
 		expect(
 			screen.getByRole('button', { name: 'Page language: Brazilian Portuguese' }),
