@@ -201,7 +201,7 @@ Visibility must not be determined only by the presence of the `hidden` attribute
 
 Interactive elements require an explicit policy.
 
-`input`, `textarea`, `select`, buttons, form controls, and editable regions remain excluded from automatic page translation. Their behavior is not approximated by translating their visible labels or values.
+`input`, `textarea`, `select`, form controls, and editable regions remain excluded from automatic page translation; their values are never translated. Button label text is translated through the button's own run container (the button is treated as a boundary like a block element): the label text nodes are the only thing touched, while the button element, its attributes, icons and event listeners stay untouched. Collapse headers and accordion toggles implemented as buttons therefore translate, which static text alone would leave in the source language (2026-11-20).
 
 Anchor text (`a`) may be translated as part of its surrounding logical segment. The source `a` element is represented with a generated reference, but its URL and other attributes are not passed to Bergamot. The renderer must reuse the original anchor node, preserving its attributes and event listeners.
 

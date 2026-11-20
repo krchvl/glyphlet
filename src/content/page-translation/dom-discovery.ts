@@ -571,7 +571,10 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			return;
 		}
 
-		const block = BLOCK_ELEMENTS.has(tagName) || BLOCK_LEVEL_DISPLAYS.has(style.display);
+		const block =
+			BLOCK_ELEMENTS.has(tagName) ||
+			BLOCK_LEVEL_DISPLAYS.has(style.display) ||
+			tagName === 'button';
 
 		if (block && style.display !== 'contents' && inlineStack.length > 0) {
 			abandonSerializedInlineScopes();

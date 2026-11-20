@@ -232,15 +232,27 @@ describe('discoverTextRuns', () => {
 			expect(runText(runs[0] as TextRun)).toBe('Before ');
 		});
 
-		it('does not mark a structural conflict for an excluded sibling after a closed inline element', () => {
+		it('does not mark a structural conflict for a button sibling after a closed inline element', () => {
 			const doc = createTestDocument(
 				'<p>Before <a href="/page">link</a><button>Skip</button>after</p>',
 			);
 			const runs = discoverTextRuns(doc.body);
 
-			expect(runs).toHaveLength(2);
-			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
-			expect(runs.map(runText)).toEqual(['Before link', 'after']);
+			expect(runs).toHaveLength(3);
+			expect(runs.map((run) => run.conflicts)).toEqual([[], [], []]);
+			expect(runs.map(runText)).toEqual(['Before link', 'Skip', 'after']);
+		});
+
+		it('keeps excluded content inside buttons out of the label run', () => {
+			const doc = createTestDocument(
+				'<p id="root"><button>Filters<span aria-hidden="true">icon</span></button></p>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runs.map(runText)).toEqual(['Filters']);
+			expect(runs[0]?.container.localName).toBe('button');
 		});
 
 		it('marks a run conflicted when it crosses a non-serializable inline element', () => {
@@ -482,11 +494,13 @@ describe('discoverTextRuns', () => {
 	});
 
 	describe('exclusions', () => {
-		it('rejects excluded element subtrees and splits the surrounding run', () => {
+		it('translates button labels through their own run containers', () => {
 			const doc = createTestDocument('<p id="root">Use the <button>Save</button> button.</p>');
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
 
-			expect(runs.map(runText)).toEqual(['Use the ', ' button.']);
+			expect(runs.map(runText)).toEqual(['Use the ', 'Save', ' button.']);
+			expect(runs.map((run) => run.container.localName)).toEqual(['p', 'button', 'p']);
+			expect(runs.map((run) => run.conflicts)).toEqual([[], [], []]);
 		});
 
 		it('excludes script, style, pre and code content', () => {

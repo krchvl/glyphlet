@@ -36,7 +36,6 @@ export const INLINE_ALLOWLIST: ReadonlySet<string> = new Set([
 export const EXCLUDED_ELEMENTS: ReadonlySet<string> = new Set([
 	'applet',
 	'audio',
-	'button',
 	'canvas',
 	'code',
 	'datalist',
