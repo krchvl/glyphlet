@@ -515,9 +515,12 @@ The MVP observes:
 
 - `childList`;
 - `characterData`;
-- `subtree`.
+- `subtree`;
+- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`).
 
 Broad observation of all attributes is disabled by default because it may generate substantial event traffic on dynamic websites.
+
+Attribute mutations drive the visibility rescan: when the effective visibility of a mutated element flips (or the first observed mutation finds a visible text-bearing element), the nearest block container is re-scanned. Navigation dropdowns, drawers and tabs reveal server-rendered hidden content through a class or aria change on an ancestor, so the rescan alone is not enough: discovery reports every skipped hidden element that carries meaningful text, the controller keeps a bounded set of them (256), and each tracked element is re-checked against the mutated subtree on attribute mutations. A tracked element that became visible is re-scanned by itself — its region holds no applied content, because it was hidden during every earlier scan — so the conservative region check (content.md §9) does not block it. Tracking is one-shot per element and cleared when translation is stopped.
 
 The observer starts after the initial content root has been identified and is disconnected when translation is stopped or the page context is disposed.
 

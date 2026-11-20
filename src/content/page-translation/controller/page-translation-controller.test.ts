@@ -1097,6 +1097,52 @@ describe('rescan region guard', () => {
 		expect(hidden.textContent).toBe('Oculto traducido.');
 	});
 
+	it('translates a hidden navigation panel revealed through its item', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item"><button>World</button>' +
+				'<div id="panel" style="display:none"><p>Section One</p><p>Section Two</p></div></li></ul>' +
+				'<p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toBe('Section OneSection Two');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.classList.add('open');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Section');
+	});
+
+	it('translates a hidden navigation panel revealed through aria-expanded', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item"><button>World</button>' +
+				'<div id="panel" style="display:none"><p>Section One</p><p>Section Two</p></div></li></ul>' +
+				'<p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toContain('Section');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.setAttribute('aria-expanded', 'true');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Section');
+	});
+
 	describe('unstable-marker fallback', () => {
 		const CORRUPT_EMPTY = '<strong data-glyphlet-ref="1"></strong>Частный.';
 		const translateText = (payload: DeferredSend['payload']) =>

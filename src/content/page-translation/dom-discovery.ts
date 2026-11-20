@@ -40,6 +40,10 @@ export type TextRun = {
 
 export type DiscoveryOptions = {
 	signal?: AbortSignal;
+	// Invoked once per skipped hidden element that carries meaningful text, so
+	// callers can track content that may become visible later and must be
+	// re-scanned when it does.
+	onHiddenElement?: (element: Element) => void;
 };
 
 export function isMeaningfulText(text: string): boolean {
@@ -219,6 +223,21 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 	}
 
 	const boundaryElements: Element[] = [];
+	const reportedHiddenElements = new Set<Element>();
+
+	function reportHiddenElement(element: Element): void {
+		if (!options.onHiddenElement) {
+			return;
+		}
+
+		if (reportedHiddenElements.has(element) || !isMeaningfulText(element.textContent ?? '')) {
+			return;
+		}
+
+		reportedHiddenElements.add(element);
+		options.onHiddenElement(element);
+	}
+
 	const walker = root.ownerDocument.createTreeWalker(
 		root,
 		NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -230,11 +249,16 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 				const element = node as Element;
 				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
+					if (isAriaHidden(element)) {
+						reportHiddenElement(element);
+					}
+
 					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
 				if (isHiddenSubtree(element, styles)) {
+					reportHiddenElement(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
@@ -641,6 +665,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 		const parentStyle = styles.of(parent);
 		if (parentStyle.visibility === 'hidden' || parentStyle.visibility === 'collapse') {
+			reportHiddenElement(parent);
 			return;
 		}
 

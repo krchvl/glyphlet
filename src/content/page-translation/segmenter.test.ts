@@ -157,6 +157,50 @@ describe('createSegmenter', () => {
 		).toThrow();
 	});
 
+	it('reports hidden text-bearing elements while skipping them', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p>Visible text.</p>' +
+				'<div id="panel" style="display:none">Hidden menu item.</div>' +
+				'<span id="ghost" hidden>Hidden badge</span>' +
+				'<p><span id="invisible" style="visibility:hidden">Invisible words</span></p>' +
+				'<div id="aria" aria-hidden="true">Aria-only text</div>' +
+				'</div>',
+		);
+		const reported: string[] = [];
+		const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual(['panel', 'ghost', 'invisible', 'aria']);
+		const text = segments.map((segment) => segmentText(segment as TranslationSegment)).join(' ');
+		expect(text).toContain('Visible text.');
+		expect(text).not.toContain('Hidden');
+	});
+
+	it('reports only the topmost hidden element of a nested hidden subtree', () => {
+		const doc = createTestDocument(
+			'<div id="root"><div id="outer" style="display:none"><div id="inner" style="display:none">Deep text</div></div></div>',
+		);
+		const reported: string[] = [];
+		buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual(['outer']);
+	});
+
+	it('does not report hidden elements without meaningful text', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p>Visible text.</p><div id="empty" style="display:none">   </div><div id="spacer" hidden></div></div>',
+		);
+		const reported: string[] = [];
+		buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual([]);
+	});
+
 	describe('oversized splitting', () => {
 		it('splits a long plain-text node at sentence boundaries without dividing words', () => {
 			const doc = createTestDocument('<p>One. Two. Three. Four. Five.</p>');

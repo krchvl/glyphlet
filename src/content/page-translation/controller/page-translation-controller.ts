@@ -114,6 +114,22 @@ export function createPageTranslationController(
 	// segment reference itself; the registry keeps the payload data alive.
 	const pendingPool: TranslationSegment[] = [];
 
+	// Hidden text-bearing elements reported by discovery. A navigation dropdown
+	// or a drawer is usually server-rendered hidden and revealed later through
+	// a class or aria change on an ancestor, so each tracked element is
+	// re-checked on attribute mutations and re-scanned by itself once visible.
+	const hiddenWatch = new Set<Element>();
+	const HIDDEN_WATCH_LIMIT = 256;
+
+	function watchHiddenElement(element: Element): void {
+		if (hiddenWatch.has(element) || hiddenWatch.size >= HIDDEN_WATCH_LIMIT) {
+			return;
+		}
+
+		hiddenWatch.add(element);
+		mutationHandler.trackHiddenElements([element]);
+	}
+
 	const scheduler = createTranslationScheduler(
 		{
 			sendTranslation: dependencies.sendTranslation,
@@ -258,7 +274,10 @@ export function createPageTranslationController(
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
 
-		for (const segment of segmenter.segmentRoot(root, { onConflictedRun: countConflictedRun })) {
+		for (const segment of segmenter.segmentRoot(root, {
+			onConflictedRun: countConflictedRun,
+			onHiddenElement: watchHiddenElement,
+		})) {
 			trackSegment(segment);
 			dispatchSegment(segment);
 		}
@@ -622,6 +641,7 @@ export function createPageTranslationController(
 		// Applied content is kept: the cancel is an operation-level stop, and the
 		// state must reflect that the page still holds translated segments.
 		pendingPool.length = 0;
+		hiddenWatch.clear();
 		scheduler.cancelAll('user');
 		acceptanceEpoch += 1;
 		mutationHandler.stop();
@@ -725,6 +745,7 @@ export function createPageTranslationController(
 
 			for (const segment of segmenter.segmentRoot(container, {
 				onConflictedRun: countConflictedRun,
+				onHiddenElement: watchHiddenElement,
 			})) {
 				trackSegment(segment);
 				dispatchSegment(segment);

@@ -70,6 +70,10 @@ export type SegmentRootOptions = {
 	// translation, so callers can account for deliberately untranslated
 	// content in their outcome statistics.
 	onConflictedRun?: (run: TextRun) => void;
+	// Invoked once per skipped hidden element that carries meaningful text, so
+	// callers can track content that may become visible later and must be
+	// re-scanned when it does.
+	onHiddenElement?: (element: Element) => void;
 };
 
 export type Segmenter = {
@@ -87,7 +91,10 @@ export function createSegmenter(options: SegmenterOptions = {}): Segmenter {
 	): TranslationSegment[] {
 		segmentOptions.signal?.throwIfAborted();
 
-		const runs = discoverTextRuns(root, { signal: segmentOptions.signal });
+		const runs = discoverTextRuns(root, {
+			signal: segmentOptions.signal,
+			onHiddenElement: segmentOptions.onHiddenElement,
+		});
 		const segments: TranslationSegment[] = [];
 
 		for (const run of runs) {

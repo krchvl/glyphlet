@@ -40,9 +40,16 @@ export type MutationHandler = {
 	start: () => void;
 	stop: () => void;
 	runOwnedDomOperation: <T>(operation: () => T) => T;
+	trackHiddenElements: (elements: readonly Element[]) => void;
 };
 
 export const DEFAULT_URL_CHANGE_EVENT_NAME = 'glyphlet:url-change';
+
+// Hidden text-bearing elements discovered during scans are tracked here so a
+// reveal driven by an ancestor's class or aria change can be detected. Hidden
+// menus and panels are rare per page, so the set stays small; the cap keeps a
+// pathological page from growing it without bound.
+const TRACKED_HIDDEN_LIMIT = 256;
 
 // Dispatched by the content runtime when it is fully destroyed, so the
 // MAIN-world history hook can restore the wrapped history methods.
@@ -62,11 +69,26 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 	let flushScheduled = false;
 	let started = false;
 	let lastUrl: string | null = null;
+	const trackedHidden = new Set<Element>();
 
 	const observer = new MutationObserverCtor((records: MutationRecord[]) => {
 		pending.push(...records);
 		scheduleFlush();
 	});
+
+	function trackHiddenElements(elements: readonly Element[]): void {
+		for (const element of elements) {
+			if (!element.isConnected || trackedHidden.has(element)) {
+				continue;
+			}
+
+			if (trackedHidden.size >= TRACKED_HIDDEN_LIMIT) {
+				continue;
+			}
+
+			trackedHidden.add(element);
+		}
+	}
 
 	function start(): void {
 		if (started) {
@@ -80,7 +102,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			characterData: true,
 			subtree: true,
 			attributes: true,
-			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open'],
+			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded'],
 		});
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
@@ -95,6 +117,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		started = false;
 		observer.disconnect();
 		pending.length = 0;
+		trackedHidden.clear();
 		view.removeEventListener('popstate', handleUrlEvent);
 		view.removeEventListener('hashchange', handleUrlEvent);
 		view.document.removeEventListener(urlChangeEventName, handleUrlEvent);
@@ -226,6 +249,30 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 					}
 				}
 
+				// A tracked hidden element can be revealed by a change on an
+				// ancestor (a class or aria flip that drives descendant CSS), so
+				// the mutated element's own visibility is not enough: recheck
+				// every tracked element inside the mutated subtree and rescan the
+				// revealed one by itself — its region holds no applied content,
+				// because it was hidden during every earlier scan.
+				for (const tracked of trackedHidden) {
+					if (element !== tracked && !element.contains(tracked)) {
+						continue;
+					}
+
+					if (visibilityStateOf(tracked) !== 'shown') {
+						continue;
+					}
+
+					trackedHidden.delete(tracked);
+
+					const container = resolveRescanContainer(tracked);
+
+					if (container) {
+						visibilityChangedContainers.add(container);
+					}
+				}
+
 				continue;
 			}
 
@@ -324,5 +371,5 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		return false;
 	}
 
-	return { start, stop, runOwnedDomOperation };
+	return { start, stop, runOwnedDomOperation, trackHiddenElements };
 }
