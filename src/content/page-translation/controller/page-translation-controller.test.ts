@@ -1143,6 +1143,37 @@ describe('rescan region guard', () => {
 		expect(panel.textContent).not.toContain('Section');
 	});
 
+	it('translates a nav dropdown whose item label shares its block container', async () => {
+		// The real nested-nav shape: the item name is a link, so its segment's
+		// container is the list item that also encloses the dropdown panel. The
+		// revealed panel itself was never scanned, so the rescan must not be
+		// blocked by the item's applied label.
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item">' +
+				'<a href="/video">Video</a>' +
+				'<button aria-label="open Video">▾</button>' +
+				'<div id="panel" aria-hidden="true" style="display:none"><p>Playlists</p><p>Today\'s Videos</p></div>' +
+				'</li></ul><p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toContain('Playlists');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.setAttribute('aria-expanded', 'true');
+		panel.removeAttribute('aria-hidden');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Playlists');
+		expect(panel.textContent).not.toContain("Today's Videos");
+	});
+
 	describe('unstable-marker fallback', () => {
 		const CORRUPT_EMPTY = '<strong data-glyphlet-ref="1"></strong>Частный.';
 		const translateText = (payload: DeferredSend['payload']) =>

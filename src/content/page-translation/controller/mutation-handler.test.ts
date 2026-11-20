@@ -131,7 +131,8 @@ it('reports a tracked hidden element revealed through an ancestor attribute chan
 	await flushMicrotasks();
 
 	expect(harness.batches).toHaveLength(1);
-	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).toContain('panel');
+	expect(harness.batches[0]?.revealedContainers.map((el) => el.id)).toContain('panel');
+	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).not.toContain('panel');
 
 	harness.handler.stop();
 });
@@ -151,7 +152,7 @@ it('reports a tracked hidden element when aria-expanded flips on an ancestor', a
 	await flushMicrotasks();
 
 	expect(harness.batches).toHaveLength(1);
-	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).toContain('panel');
+	expect(harness.batches[0]?.revealedContainers.map((el) => el.id)).toContain('panel');
 
 	harness.handler.stop();
 });
@@ -190,8 +191,7 @@ it('stops tracking an element after reporting its reveal', async () => {
 	await flushMicrotasks();
 
 	const reportedAfterFirst = harness.batches.reduce(
-		(count, batch) =>
-			count + batch.visibilityChangedContainers.filter((el) => el.id === 'panel').length,
+		(count, batch) => count + batch.revealedContainers.filter((el) => el.id === 'panel').length,
 		0,
 	);
 	expect(reportedAfterFirst).toBe(1);
@@ -202,8 +202,7 @@ it('stops tracking an element after reporting its reveal', async () => {
 	await flushMicrotasks();
 
 	const reportedAfterSecond = harness.batches.reduce(
-		(count, batch) =>
-			count + batch.visibilityChangedContainers.filter((el) => el.id === 'panel').length,
+		(count, batch) => count + batch.revealedContainers.filter((el) => el.id === 'panel').length,
 		0,
 	);
 	expect(reportedAfterSecond).toBe(reportedAfterFirst);

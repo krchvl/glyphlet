@@ -669,6 +669,7 @@ export function createPageTranslationController(
 		addedNodes: readonly Node[];
 		removedNodes: readonly Node[];
 		visibilityChangedContainers: readonly Element[];
+		revealedContainers: readonly Element[];
 	}): void {
 		for (const node of batch.changedTextNodes) {
 			handleTextChanged(node);
@@ -687,6 +688,10 @@ export function createPageTranslationController(
 
 		if (batch.visibilityChangedContainers.length > 0) {
 			rescanContainers(new Set(batch.visibilityChangedContainers));
+		}
+
+		if (batch.revealedContainers.length > 0) {
+			rescanContainers(new Set(batch.revealedContainers), { revealed: true });
 		}
 	}
 
@@ -714,7 +719,10 @@ export function createPageTranslationController(
 		rescanContainers(containers);
 	}
 
-	function rescanContainers(containers: ReadonlySet<Element>): void {
+	function rescanContainers(
+		containers: ReadonlySet<Element>,
+		options: { revealed?: boolean } = {},
+	): void {
 		const staleIds = new Set<string>();
 
 		for (const container of containers) {
@@ -739,7 +747,14 @@ export function createPageTranslationController(
 			// renderer-managed content (applied chunks, rebuilt structure) must
 			// not be re-segmented, because the scan would snapshot rebuilt DOM
 			// and produce snapshots the renderer can never map back.
-			if (!container.isConnected || !isRegionClean(container)) {
+			if (!container.isConnected) {
+				continue;
+			}
+
+			const clean =
+				options.revealed === true ? isRevealedRegionClean(container) : isRegionClean(container);
+
+			if (!clean) {
 				continue;
 			}
 
@@ -789,6 +804,45 @@ export function createPageTranslationController(
 
 		for (const [container, segmentIds] of segmentsByContainer) {
 			if (!region.contains(container) && !container.contains(region)) {
+				continue;
+			}
+
+			for (const segmentId of segmentIds) {
+				if (registry.get(segmentId) !== undefined) {
+					return false;
+				}
+			}
+		}
+
+		for (const [node, segmentIds] of segmentsByTextNode) {
+			if (!region.contains(node)) {
+				continue;
+			}
+
+			for (const segmentId of segmentIds) {
+				if (registry.get(segmentId) !== undefined) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	// A revealed tracked element was hidden during every earlier scan, so no
+	// live segment can cover its text: ancestor containers that merely enclose
+	// the region (a translated nav item enclosing its dropdown) do not overlap
+	// the revealed content and must not block the rescan. Only managed nodes
+	// and live segments actually inside the region stay blocking.
+	function isRevealedRegionClean(region: Element): boolean {
+		for (const node of iterateSubtree(region)) {
+			if (renderer.isRendererManagedNode(node)) {
+				return false;
+			}
+		}
+
+		for (const [container, segmentIds] of segmentsByContainer) {
+			if (!region.contains(container)) {
 				continue;
 			}
 

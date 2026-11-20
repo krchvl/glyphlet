@@ -11,6 +11,7 @@ export type MutationBatch = {
 	readonly addedNodes: readonly Node[];
 	readonly removedNodes: readonly Node[];
 	readonly visibilityChangedContainers: readonly Element[];
+	readonly revealedContainers: readonly Element[];
 };
 
 export type MutationHandlerCallbacks = {
@@ -166,7 +167,8 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			batch.changedTextNodes.length > 0 ||
 			batch.addedNodes.length > 0 ||
 			batch.removedNodes.length > 0 ||
-			batch.visibilityChangedContainers.length > 0;
+			batch.visibilityChangedContainers.length > 0 ||
+			batch.revealedContainers.length > 0;
 
 		if (hasChanges) {
 			callbacks.onBatch(batch);
@@ -216,6 +218,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const addedNodes = new Set<Node>();
 		const removedNodes = new Set<Node>();
 		const visibilityChangedContainers = new Set<Element>();
+		const revealedContainers = new Set<Element>();
 
 		for (const record of records) {
 			if (isWebsiteCharacterData(record)) {
@@ -269,7 +272,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 					const container = resolveRescanContainer(tracked);
 
 					if (container) {
-						visibilityChangedContainers.add(container);
+						revealedContainers.add(container);
 					}
 				}
 
@@ -300,6 +303,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			addedNodes: [...addedNodes],
 			removedNodes: [...removedNodes],
 			visibilityChangedContainers: [...visibilityChangedContainers],
+			revealedContainers: [...revealedContainers],
 		};
 	}
 
