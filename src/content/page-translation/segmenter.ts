@@ -56,6 +56,7 @@ export type TranslationSegment = {
 	readonly input: SegmentInput;
 	readonly lang: string | null;
 	readonly generation: number;
+	readonly fallback?: boolean;
 	readonly snapshot: TranslationSegmentSnapshot;
 };
 

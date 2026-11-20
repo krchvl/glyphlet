@@ -94,7 +94,11 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		const validation = validateSanitizedFragment(fragment, segment);
 
 		if (!validation.valid) {
-			return { status: 'rejected', reason: 'invalid-output', detail: validation.detail };
+			return {
+				status: 'rejected',
+				reason: validation.unstableMarkers === true ? 'unstable-markers' : 'invalid-output',
+				detail: validation.detail,
+			};
 		}
 
 		const plan = structured.buildPlan(fragment, segment);

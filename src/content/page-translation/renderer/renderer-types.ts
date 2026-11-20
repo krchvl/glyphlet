@@ -9,6 +9,7 @@ export type RenderRejectionReason =
 	| 'stale-source'
 	| 'noncontiguous-range'
 	| 'unsupported-source-shape'
+	| 'unstable-markers'
 	| 'invalid-output';
 
 export type RenderOutcome =

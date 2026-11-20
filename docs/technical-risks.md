@@ -709,7 +709,7 @@ Citation superscripts, reference brackets and any sentence whose nested inline s
 
 **Mitigation**
 
-Mitigated for the MVP by the marker budget plus fail-closed validation. A residual improvement would require teaching the renderer to reconstruct partial engine output for un-splittable multi-marker segments (for example, tolerating a whitespace-only or bracket-only mismatch), which needs its own engine-behavior design and is not scheduled for the MVP.
+Mitigated by the marker budget, fail-closed validation and a single fallback retry that re-segments the rejected span into isolated marker segments and plain-text fragments (bergamot.md §6.5, page-translation.md §5.2). The residual risk is nested markers inside a fallback marker segment: if the engine corrupts a nested marker there, the structured child fails and stays untranslated, because the fallback never recurses. Teaching the renderer to reconstruct partial engine output directly (for example, tolerating a whitespace-only or bracket-only mismatch) would need its own engine-behavior design and is not scheduled for the MVP.
 
 **Related documents:** `bergamot.md`, `page-translation.md`.
 

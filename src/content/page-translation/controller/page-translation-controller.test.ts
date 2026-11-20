@@ -1075,4 +1075,123 @@ describe('rescan region guard', () => {
 		expect(report.status).toBe('restored');
 		expect(harness.root.querySelector('#big')!.childNodes[0]!.textContent).toBe('First sentence. ');
 	});
+
+	describe('unstable-marker fallback', () => {
+		const CORRUPT_EMPTY = '<strong data-glyphlet-ref="1"></strong>Частный.';
+		const translateText = (payload: DeferredSend['payload']) =>
+			payload.format === 'text' ? payload.text.toUpperCase() : payload.text;
+
+		const fallbackBody =
+			'<div id="page-root"><p>Click <strong>Create repository</strong>.</p></div>';
+
+		async function settleNext(
+			harness: Harness,
+			translate: (payload: DeferredSend['payload']) => string,
+		) {
+			await harness.settleAll(translate);
+		}
+
+		it('replaces a marker-corrupted segment with applied fallback children', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			expect(harness.sends).toHaveLength(1);
+
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			expect(harness.sends).toHaveLength(2);
+			expect(harness.sends[1]!.payload.format).toBe('text');
+
+			await settleNext(harness, translateText);
+
+			const snapshot = harness.snapshot();
+			expect(snapshot.counts).toEqual({
+				applied: 3,
+				failed: 0,
+				skipped: 0,
+				deferred: 0,
+			});
+			expect(snapshot.state).toBe('translated');
+			expect(harness.sends).toHaveLength(4);
+
+			const strong = harness.root.querySelector('strong');
+			expect(strong?.textContent).toBe('CREATE REPOSITORY');
+			expect(harness.root.textContent).toContain('CLICK ');
+		});
+
+		it('keeps the sibling fallback children valid while the first applies', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			const first = harness.sends[1]!;
+			first.release(translateText(first.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			const second = harness.sends[2];
+			expect(second).toBeDefined();
+			second!.release(translateText(second!.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			const third = harness.sends[3];
+			expect(third).toBeDefined();
+			third!.release(translateText(third!.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(harness.snapshot().counts.applied).toBe(3);
+			expect(harness.snapshot().state).toBe('translated');
+		});
+
+		it('does not recurse when a structured fallback child corrupts again', async () => {
+			const harness = createHarness(
+				'<div id="page-root"><p>Keep <b>bold <i>nested</i> text</b> here.</p></div>',
+			);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			expect(harness.sends).toHaveLength(1);
+
+			await harness.releaseCurrent(
+				() => '<b data-glyphlet-ref="1">bold <i data-glyphlet-ref="2"></i> text</b> here.',
+			);
+
+			await harness.settleAll((payload) =>
+				payload.format === 'html' ? 'bold <i data-glyphlet-ref="2"></i> text' : payload.text,
+			);
+
+			const snapshot = harness.snapshot();
+			expect(snapshot.counts.failed).toBe(1);
+			expect(snapshot.counts.applied).toBe(2);
+			expect(snapshot.state).toBe('partially_translated');
+			expect(harness.sends).toHaveLength(4);
+		});
+
+		it('cancels unapplied fallback children when the source changes', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			harness.root.querySelector('p')!.firstChild!.nodeValue = 'Website edit.';
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			await harness.settleAll(translateText);
+
+			expect(harness.snapshot().counts.applied).toBeLessThan(3);
+		});
+
+		it('dispatches no fallback work after stop', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			const pendingSends = harness.sends.length;
+			harness.controller.stop();
+
+			await harness.settleAll(translateText);
+
+			expect(harness.sends).toHaveLength(pendingSends);
+		});
+	});
 });

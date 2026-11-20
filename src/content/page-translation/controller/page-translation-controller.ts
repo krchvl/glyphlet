@@ -11,6 +11,7 @@ import type {
 import { isProtocolError } from '@/shared/messaging';
 
 import { isLanguageCompatible } from './language-compatibility';
+import { buildFallbackSegments } from '../fallback-split';
 import { createMutationHandler } from './mutation-handler';
 import type { MutationObserverLike } from './mutation-handler';
 import { createTranslationScheduler } from './translation-scheduler';
@@ -437,6 +438,25 @@ export function createPageTranslationController(
 
 			if (outcome === undefined) {
 				continue;
+			}
+
+			if (
+				outcome.status === 'rejected' &&
+				outcome.reason === 'unstable-markers' &&
+				segment.fallback !== true
+			) {
+				const fallbackSegments = buildFallbackSegments(segment);
+
+				if (fallbackSegments.length > 0) {
+					forgetSegments([context.segmentId]);
+
+					for (const fallbackSegment of fallbackSegments) {
+						trackSegment(fallbackSegment);
+						dispatchSegment(fallbackSegment);
+					}
+
+					continue;
+				}
 			}
 
 			setOutcome(context.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');

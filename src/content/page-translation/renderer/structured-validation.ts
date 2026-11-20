@@ -3,7 +3,8 @@ import { INLINE_ALLOWLIST, REFERENCE_MARKER_ATTRIBUTE } from '../element-policy'
 import type { TranslationSegment } from '../segmenter';
 
 export type StructuredValidationResult =
-	{ readonly valid: true } | { readonly valid: false; readonly detail: string };
+	| { readonly valid: true }
+	| { readonly valid: false; readonly detail: string; readonly unstableMarkers?: boolean };
 
 export function validateSanitizedFragment(
 	fragment: DocumentFragment,
@@ -58,6 +59,7 @@ export function validateSanitizedFragment(
 		if (elementsByMarker.has(markerAttribute.value)) {
 			return {
 				valid: false,
+				unstableMarkers: true,
 				detail: `Reference marker ${markerAttribute.value} occurs more than once.`,
 			};
 		}
@@ -70,6 +72,7 @@ export function validateSanitizedFragment(
 		if (entry.hasText && !isMeaningfulText(element.textContent ?? '')) {
 			return {
 				valid: false,
+				unstableMarkers: true,
 				detail: `Reference marker ${markerAttribute.value} has no text content.`,
 			};
 		}
