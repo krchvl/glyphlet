@@ -100,7 +100,7 @@ export type StructuredBuilderOptions = {
 // subtrees (icons, svg, aria-hidden) and contentless inline pairs dropped by
 // the serializer. They must survive apply verbatim instead of failing the
 // segment as untracked.
-function isKeepableNonTokenChild(child: ChildNode): boolean {
+export function isKeepableNonTokenChild(child: ChildNode): boolean {
 	if (child.nodeType === Node.TEXT_NODE) {
 		return !isMeaningfulText(child.nodeValue ?? '');
 	}

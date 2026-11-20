@@ -217,6 +217,37 @@ describe('createTextApplicationEngine', () => {
 
 	it('rejects multi-node segments with an unrepresented node between ranges', () => {
 		const doc = createTestDocument(
+			'<div id="root"><p id="block">First part. Second part.</p></div>',
+		);
+		const paragraph = doc.getElementById('block');
+		const view = doc.defaultView;
+
+		if (!paragraph || !view || !(paragraph.firstChild instanceof view.Text)) {
+			throw new Error('Expected a paragraph with a text node.');
+		}
+
+		const secondNode = paragraph.firstChild.splitText(11);
+		const root = doc.getElementById('root');
+		const segments = root ? createSegmenter().segmentRoot(root) : [];
+		const engine = createTextApplicationEngine();
+
+		expect(segments).toHaveLength(1);
+		const segment = requireSegment(segments, 0);
+		expect(segment.snapshot.textRanges).toHaveLength(2);
+
+		const stray = doc.createElement('span');
+		stray.textContent = 'Stray';
+		paragraph.insertBefore(stray, secondNode);
+
+		expect(engine.applyTextSegment(segment, 'Перевод')).toEqual({
+			status: 'rejected',
+			reason: 'noncontiguous-range',
+			detail: 'Unrepresented node between segment text ranges.',
+		});
+	});
+
+	it('keeps comment nodes between contiguous ranges while applying', () => {
+		const doc = createTestDocument(
 			'<div id="root"><p id="block">First part.<!-- framework marker --> Second part.</p></div>',
 		);
 		const root = doc.getElementById('root');
@@ -224,17 +255,13 @@ describe('createTextApplicationEngine', () => {
 		const engine = createTextApplicationEngine();
 		const paragraph = doc.getElementById('block');
 
-		expect(segments).toHaveLength(1);
 		const segment = requireSegment(segments, 0);
-		expect(segment.snapshot.textRanges.length).toBeGreaterThan(1);
 
-		expect(engine.applyTextSegment(segment, 'Перевод')).toEqual({
-			status: 'rejected',
-			reason: 'noncontiguous-range',
-			detail: 'Unrepresented node between segment text ranges.',
-		});
-		expect(paragraph?.childNodes).toHaveLength(3);
-		expect(paragraph?.textContent).toBe('First part. Second part.');
+		expect(engine.applyTextSegment(segment, 'Перевод')).toEqual({ status: 'applied' });
+		expect(paragraph?.textContent).toBe('Перевод');
+		expect(
+			[...(paragraph?.childNodes ?? [])].some((node) => node.nodeType === Node.COMMENT_NODE),
+		).toBe(true);
 	});
 
 	it('translates contiguous multi-node segments inside the first touched node', () => {
