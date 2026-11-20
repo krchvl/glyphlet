@@ -21,7 +21,8 @@
 
 	--gl-accent: #4d4ceb;
 	--gl-accent-hover: #3f3ed1;
-	--gl-accent-hover-on-dark: #6867f4;
+	--gl-accent-dark: #6867f4;
+	--gl-accent-hover-on-dark: #8b8af8;
 	--gl-accent-subtle: #ececff;
 	--gl-accent-subtle-dark: #28294d;
 
@@ -169,6 +170,7 @@
 	--gl-error: var(--gl-error-dark);
 	--gl-info: var(--gl-info-dark);
 
+	--gl-accent: var(--gl-accent-dark);
 	--gl-accent-hover: var(--gl-accent-hover-on-dark);
 	--gl-focus-ring: 0 0 0 3px rgba(104, 103, 244, 0.36);
 }

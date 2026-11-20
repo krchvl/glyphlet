@@ -31,7 +31,7 @@ The app icon uses an indigo gradient. Its current stops are:
 - `#3C40E8` at 68%.
 - `#314DF1` at 100%.
 
-The gradient is a brand treatment for the app icon and occasional high-emphasis brand surfaces. Do not apply it to every button, card, border, or the whole popup. Solid `#4D4CEB` is the default UI accent.
+The gradient is a brand treatment for the app icon and occasional high-emphasis brand surfaces. Do not apply it to every button, card, border, or the whole popup. Solid `#4D4CEB` is the default UI accent on light surfaces. On the dark palette the accent lightens to `#6867F4`: `#4D4CEB` falls below the 3:1 non-text contrast minimum against the dark surfaces, so tokens.css remaps `--gl-accent` under `data-theme='dark'` exactly like the semantic colors.
 
 ### 2.2. Logo variants
 
@@ -59,8 +59,8 @@ The popup header composes the app-icon asset with the wordmark rendered as HTML 
 | Border | `#E2E4F0` | `#30344B` |
 | Primary text | `#151624` | `#F7F8FF` |
 | Secondary text | `#707286` | `#A5A9C3` |
-| Primary accent | `#4D4CEB` | `#4D4CEB` |
-| Accent hover | `#3F3ED1` | `#6867F4` |
+| Primary accent | `#4D4CEB` | `#6867F4` |
+| Accent hover | `#3F3ED1` | `#8B8AF8` |
 | Accent subtle | `#ECECFF` | `#28294D` |
 | Focus ring | `rgba(77, 76, 235, 0.28)` | `rgba(104, 103, 244, 0.36)` |
 
@@ -207,7 +207,7 @@ System is the default. Both themes use the same component geometry, spacing, and
 
 The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, and the semantic status colors) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
 
-The page banner (the "Translate?" toast) uses the same preference: the resolved theme is applied as a `data-theme` attribute on the banner's shadow wrapper, which activates the same token-remapping block inside its shadow DOM. `system` follows `prefers-color-scheme` live, and a preference change while the banner is visible applies immediately. The banner sits fully on a theme surface, so unlike the popup it also takes the dark accent hover and focus ring from the §3.1 table; the dark remap therefore points `--gl-accent-hover` and `--gl-focus-ring` at their dark values as well. The dark chip and option hover backgrounds point at the dark border token: the dark secondary and elevated surfaces are nearly identical, so the previous mapping produced an invisible hover on the banner controls and menus.
+The page banner (the "Translate?" toast) uses the same preference: the resolved theme is applied as a `data-theme` attribute on the banner's shadow wrapper, which activates the same token-remapping block inside its shadow DOM. `system` follows `prefers-color-scheme` live, and a preference change while the banner is visible applies immediately. The banner sits fully on a theme surface, so unlike the popup it also takes the dark accent, accent hover and focus ring from the §3.1 table; the dark remap therefore points `--gl-accent`, `--gl-accent-hover` and `--gl-focus-ring` at their dark values as well. The dark chip and option hover backgrounds point at the dark border token: the dark secondary and elevated surfaces are nearly identical, so the previous mapping produced an invisible hover on the banner controls and menus.
 
 ## 9. Accessibility
 
