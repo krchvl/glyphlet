@@ -648,6 +648,7 @@ export function createPageTranslationController(
 		changedTextNodes: readonly Text[];
 		addedNodes: readonly Node[];
 		removedNodes: readonly Node[];
+		visibilityChangedContainers: readonly Element[];
 	}): void {
 		for (const node of batch.changedTextNodes) {
 			handleTextChanged(node);
@@ -662,6 +663,10 @@ export function createPageTranslationController(
 
 		for (const node of batch.addedNodes) {
 			handleNodeAdded(node);
+		}
+
+		if (batch.visibilityChangedContainers.length > 0) {
+			rescanContainers(new Set(batch.visibilityChangedContainers));
 		}
 	}
 

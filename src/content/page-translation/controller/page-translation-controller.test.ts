@@ -1076,6 +1076,27 @@ describe('rescan region guard', () => {
 		expect(harness.root.querySelector('#big')!.childNodes[0]!.textContent).toBe('First sentence. ');
 	});
 
+	it('translates content that becomes visible after an attribute change', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><p>Visible text.</p><p id="hidden" style="display: none">Hidden text.</p></div>',
+		);
+		const hidden = harness.doc.getElementById('hidden') as HTMLElement;
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.applied).toBe(1);
+		expect(hidden.textContent).toBe('Hidden text.');
+
+		hidden.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Oculto traducido.');
+
+		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(hidden.textContent).toBe('Oculto traducido.');
+	});
+
 	describe('unstable-marker fallback', () => {
 		const CORRUPT_EMPTY = '<strong data-glyphlet-ref="1"></strong>Частный.';
 		const translateText = (payload: DeferredSend['payload']) =>

@@ -64,6 +64,59 @@ function flushMicrotasks(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+it('reports the container when an attribute change reveals hidden content', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><section id="panel" style="display: none">Hidden text.</section></div>',
+	);
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	panel.style.display = 'block';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).toEqual(['panel']);
+
+	harness.handler.stop();
+});
+
+it('ignores attribute changes that do not flip visibility after the baseline', async () => {
+	const harness = createHarness('<div id="mutation-root"><p id="target">Visible text.</p></div>');
+	const target = harness.doc.getElementById('target') as HTMLElement;
+
+	harness.handler.start();
+
+	// The first observed attribute mutation on a visible, text-bearing
+	// element emits one baseline rescan so an unseen reveal is never missed.
+	target.className = 'initial';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(harness.batches).toHaveLength(1);
+
+	target.className = 'hovered';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(harness.batches).toHaveLength(1);
+
+	harness.handler.stop();
+});
+
+it('reports a container once when a drawer becomes visible through aria-hidden', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><div id="drawer" aria-hidden="true" style="visibility: hidden"><p>Menu item.</p></div></div>',
+	);
+	const drawer = harness.doc.getElementById('drawer') as HTMLElement;
+
+	harness.handler.start();
+
+	drawer.removeAttribute('aria-hidden');
+	drawer.style.visibility = 'visible';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.visibilityChangedContainers).toHaveLength(1);
+
+	harness.handler.stop();
+});
+
 describe('createMutationHandler', () => {
 	it('reports external text changes on unmanaged nodes', async () => {
 		const { handler, root, batches } = createHarness(

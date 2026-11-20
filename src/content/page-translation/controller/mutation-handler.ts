@@ -1,3 +1,5 @@
+import { BLOCK_ELEMENTS, BLOCK_LEVEL_DISPLAYS } from '../element-policy';
+
 export type RendererMutationContract = {
 	isRendererManagedNode: (node: Node) => boolean;
 	isExpectedRendererMutation: (record: MutationRecord) => boolean;
@@ -8,6 +10,7 @@ export type MutationBatch = {
 	readonly changedTextNodes: readonly Text[];
 	readonly addedNodes: readonly Node[];
 	readonly removedNodes: readonly Node[];
+	readonly visibilityChangedContainers: readonly Element[];
 };
 
 export type MutationHandlerCallbacks = {
@@ -72,7 +75,13 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 
 		started = true;
 		lastUrl = currentUrl();
-		observer.observe(root, { childList: true, characterData: true, subtree: true });
+		observer.observe(root, {
+			childList: true,
+			characterData: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open'],
+		});
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
 		view.document.addEventListener(urlChangeEventName, handleUrlEvent);
@@ -133,21 +142,90 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const hasChanges =
 			batch.changedTextNodes.length > 0 ||
 			batch.addedNodes.length > 0 ||
-			batch.removedNodes.length > 0;
+			batch.removedNodes.length > 0 ||
+			batch.visibilityChangedContainers.length > 0;
 
 		if (hasChanges) {
 			callbacks.onBatch(batch);
 		}
 	}
 
+	type VisibilityState = 'shown' | 'hidden';
+
+	const visibilityStates = new WeakMap<Element, VisibilityState>();
+
+	function visibilityStateOf(element: Element): VisibilityState {
+		const style = view.getComputedStyle(element);
+		const hidden =
+			style.display === 'none' ||
+			style.visibility === 'hidden' ||
+			style.visibility === 'collapse' ||
+			element.hasAttribute('hidden') ||
+			(element.getAttribute('aria-hidden') ?? '').trim().toLowerCase() === 'true';
+
+		return hidden ? 'hidden' : 'shown';
+	}
+
+	function containsText(element: Element): boolean {
+		return element.textContent !== null && element.textContent.trim() !== '';
+	}
+
+	function resolveRescanContainer(element: Element): Element | null {
+		for (let current: Element | null = element; current; current = current.parentElement) {
+			if (current === root) {
+				return root;
+			}
+
+			if (BLOCK_ELEMENTS.has(current.localName) || current.localName === 'button') {
+				return current;
+			}
+
+			if (BLOCK_LEVEL_DISPLAYS.has(view.getComputedStyle(current).display)) {
+				return current;
+			}
+		}
+
+		return null;
+	}
+
 	function classifyRecords(records: readonly MutationRecord[]): MutationBatch {
 		const changedTextNodes = new Set<Text>();
 		const addedNodes = new Set<Node>();
 		const removedNodes = new Set<Node>();
+		const visibilityChangedContainers = new Set<Element>();
 
 		for (const record of records) {
 			if (isWebsiteCharacterData(record)) {
 				changedTextNodes.add(record.target as Text);
+				continue;
+			}
+
+			if (record.type === 'attributes') {
+				const target = record.target;
+
+				if (target.nodeType !== Node.ELEMENT_NODE) {
+					continue;
+				}
+
+				const element = target as Element;
+				const state = visibilityStateOf(element);
+				const previousState = visibilityStates.get(element);
+				visibilityStates.set(element, state);
+
+				// The first observed mutation has no baseline: emit once for a
+				// text-bearing element that is currently visible, so a reveal that
+				// happens before any earlier hydration mutation is never missed.
+				const revealWithoutBaseline =
+					previousState === undefined && state === 'shown' && containsText(element);
+
+				if (revealWithoutBaseline || (previousState !== undefined && previousState !== state)) {
+					const container = resolveRescanContainer(element);
+
+					if (container) {
+						visibilityChangedContainers.add(container);
+					}
+				}
+
 				continue;
 			}
 
@@ -174,6 +252,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			changedTextNodes: [...changedTextNodes],
 			addedNodes: [...addedNodes],
 			removedNodes: [...removedNodes],
+			visibilityChangedContainers: [...visibilityChangedContainers],
 		};
 	}
 
