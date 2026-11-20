@@ -58,6 +58,8 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-22 | Page-access permission and injection lifecycle | Medium | High | High | Mitigation implemented |
 | R-23 | Content inside non-serializable inline elements stays untranslated | High | Low | Medium | Accepted MVP limitation |
 | R-24 | Un-splittable multi-marker segments stay untranslated when the engine mis-reconstructs markers | Medium | Low | Low | Mitigation implemented (marker budget + fail-closed validation) |
+| R-25 | Engine returns untranslated source fragments inside translations (copy mode) | Medium | Medium | Medium | Accepted MVP limitation; guard deferred |
+| R-26 | Single-word segments translate unstably (transliteration, truncation, wrong meaning) | Medium | Medium | Medium | Accepted MVP limitation; case transformation rejected by probe matrix |
 
 ## 4. Risk Details and Mitigation
 
@@ -711,7 +713,41 @@ Citation superscripts, reference brackets and any sentence whose nested inline s
 
 Mitigated by the marker budget, fail-closed validation and a single fallback retry that re-segments the rejected span into isolated marker segments and plain-text fragments (bergamot.md §6.5, page-translation.md §5.2). The residual risk is nested markers inside a fallback marker segment: if the engine corrupts a nested marker there, the structured child fails and stays untranslated, because the fallback never recurses. Teaching the renderer to reconstruct partial engine output directly (for example, tolerating a whitespace-only or bracket-only mismatch) would need its own engine-behavior design and is not scheduled for the MVP.
 
+Relocating budget cuts away from the marker-adjacent position to clause punctuation boundaries was evaluated against the real engine (2026-11-20, en→ru probes) and rejected: a single-marker payload carrying meaningful text before the marker deterministically corrupts the output — the sentence-final period after the marker is wrapped in a duplicated marker, a short single-word marker mid-clause comes back empty, and trailing text can come back with garbled marker content — while the same marker payload without preceding text reconstructs cleanly. Marker-isolated cuts are therefore load-bearing for output validity, and the dangling-clause fragments they produce are an accepted quality cost.
+
 **Related documents:** `bergamot.md`, `page-translation.md`.
+
+### R-25: Engine Returns Untranslated Source Fragments Inside Translations (Copy Mode)
+
+**Description**
+
+On fragmented or marker-heavy input the pinned en→ru model sometimes returns the source text (or a large verbatim portion of it) inside an otherwise translated segment instead of translating it, while marker structure stays valid and the output passes render validation. Observed live on MDN (2026-11-20): a sentence split at an inline marker was translated only in its first word («С тех пор map builds a new array, calling it…»), and the rest of the source came back verbatim. The cause is model degradation on truncated contexts, not a pipeline defect: the full sentence translates (imperfectly) in both text and HTML modes.
+
+**Impact**
+
+Readers see mixed-language fragments presented as translation. The frequency is low and concentrated on marker-dense pages, but the output is applied because it is structurally valid.
+
+**Mitigation**
+
+Accepted for the MVP. A candidate guard — rejecting a plain-text translation that repeats a long consecutive run of source tokens verbatim — was considered and deferred: it risks rejecting legitimate long quotations and preserved proper names, needs a relative-length threshold and stable tokenization tuned on collected examples, and must be counted as a distinct skip reason separate from DOM conflicts. The remaining options (better catalog models, engine-side fixes) are tracked through the model catalog rather than a heuristic filter.
+
+**Related documents:** `page-translation.md`, `bergamot.md`.
+
+### R-26: Single-Word Segments Translate Unstably
+
+**Description**
+
+The pinned en→ru model is unreliable on standalone single-word inputs, which the page pipeline produces for navigation labels and buttons. A 61-word UI-label matrix probed against the real engine (2026-11-20) showed the failure is word-specific in both directions and includes three shapes: transliteration of the capitalized form (`Destinations` → «Дестины», `Toggle` → «Тоггл», `Skip` → «Скип»), mid-word truncation of the generated word (`travel` → «Пут» from «Путешествия», `calendar` → «календа», `Privacy` → «Конфиденци»), and wrong-meaning translations (`checkout` → «выезд», `cart` → «теле и корзина»). The same word can translate correctly in one case and fail in the other, and a trailing period reshuffles but does not remove the instability.
+
+**Impact**
+
+Short interface labels translate into non-words, truncated words, or wrong meanings with no structural validation signal: the output is a valid word-shaped string, so the fail-closed renderer checks cannot detect it. Popup text translation of single typed words hits the same model behavior.
+
+**Mitigation**
+
+Accepted for the MVP. Sending single-word segments lowercased with the display case restored was implemented and reverted the same day: across the probe matrix the transformation fixed the transliteration shape for about four words (Destinations, Wishlist, Privacy, Toggle) but degraded about seven more frequent ones whose capitalized form translates correctly while the lowercase form truncates (Travel, Calendar, About, Checkout, Reports, Tutorials, Flights), making it net-negative. A transliteration-detection retry with the other case was considered and rejected: the retry can replace a harmless transliteration with a wrong-meaning translation (Toggle → «спотыкаться»), so no case rule wins without a dictionary or quality model. The residual mitigation is a better en→ru catalog model when one becomes available.
+
+**Related documents:** `page-translation.md`, `bergamot.md`.
 
 ## 5. Unresolved Architectural Questions
 
