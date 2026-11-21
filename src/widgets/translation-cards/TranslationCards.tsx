@@ -71,7 +71,9 @@ export function TranslationCards({
 
 			<Card className="gl-translation-cards__card gl-translation-cards__card--translated">
 				{translatedText ? (
-					<p className="gl-translation-cards__text">{translatedText}</p>
+					<p className="gl-translation-cards__text" role="status" aria-live="polite">
+						{translatedText}
+					</p>
 				) : statusMessage ? (
 					<p
 						className={
@@ -79,6 +81,8 @@ export function TranslationCards({
 								? 'gl-translation-cards__placeholder gl-translation-cards__placeholder--error'
 								: 'gl-translation-cards__placeholder'
 						}
+						role={statusTone === 'error' ? 'alert' : 'status'}
+						aria-live={statusTone === 'error' ? 'assertive' : 'polite'}
 					>
 						{statusMessage}
 					</p>
