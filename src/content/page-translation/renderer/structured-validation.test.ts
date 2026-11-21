@@ -158,4 +158,20 @@ describe('validateSanitizedFragment', () => {
 		expect(result.valid).toBe(false);
 		expect(result.valid === false && result.detail).toContain('non-text node');
 	});
+
+	it('rejects output whose nesting exceeds the supported depth instead of overflowing', () => {
+		const fixture = createSegmentFixture('Keep bold text here.');
+		const depth = 100;
+		const opening = Array.from(
+			{ length: depth },
+			(_, index) => `<b data-glyphlet-ref="${index + 1}">`,
+		).join('');
+		const closing = '</b>'.repeat(depth);
+		const fragment = sanitizeEngineOutput(fixture, `${opening}bold${closing}`);
+
+		const result = validateSanitizedFragment(fragment, fixture.segment);
+
+		expect(result.valid).toBe(false);
+		expect(result.valid === false && result.detail).toContain('exceeds the supported depth');
+	});
 });

@@ -92,30 +92,41 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function applyStructured(segment: TranslationSegment, html: string): RenderOutcome {
-		const markers = new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
-		const fragment = sanitize(html, markers);
+		try {
+			const markers = new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
+			const fragment = sanitize(html, markers);
 
-		if (!fragment) {
-			return { status: 'rejected', reason: 'invalid-output', detail: 'Sanitization failed.' };
-		}
+			if (!fragment) {
+				return { status: 'rejected', reason: 'invalid-output', detail: 'Sanitization failed.' };
+			}
 
-		const validation = validateSanitizedFragment(fragment, segment);
+			const validation = validateSanitizedFragment(fragment, segment);
 
-		if (!validation.valid) {
+			if (!validation.valid) {
+				return {
+					status: 'rejected',
+					reason: validation.unstableMarkers === true ? 'unstable-markers' : 'invalid-output',
+					detail: validation.detail,
+				};
+			}
+
+			const plan = structured.buildPlan(fragment, segment);
+
+			if (!plan.ok) {
+				return plan.outcome;
+			}
+
+			return structured.commitPlan(plan.plan);
+		} catch (error) {
+			// Validation and commit reject through RenderOutcome, but an
+			// unexpected exception (a failed rollback, deep output) must not
+			// escape into the scheduler callback.
 			return {
 				status: 'rejected',
-				reason: validation.unstableMarkers === true ? 'unstable-markers' : 'invalid-output',
-				detail: validation.detail,
+				reason: 'invalid-output',
+				detail: `Structured apply failed: ${error instanceof Error ? error.message : String(error)}`,
 			};
 		}
-
-		const plan = structured.buildPlan(fragment, segment);
-
-		if (!plan.ok) {
-			return plan.outcome;
-		}
-
-		return structured.commitPlan(plan.plan);
 	}
 
 	function isSourceUnchanged(segment: TranslationSegment): boolean {

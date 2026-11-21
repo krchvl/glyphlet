@@ -244,18 +244,22 @@ export function createTranslationScheduler(
 		operation.state = 'settled';
 		operation.subscriptions = [];
 
-		callbacks.onSettled({
-			requestId: operation.requestId,
-			subscribers,
-			result: outcome.result,
-			error: outcome.error,
-		});
+		try {
+			callbacks.onSettled({
+				requestId: operation.requestId,
+				subscribers,
+				result: outcome.result,
+				error: outcome.error,
+			});
+		} finally {
+			// A throwing callback must not stall the queue: the next operation
+			// pumps even when the settlement path failed.
+			if (inFlight.get(operation.key) === operation) {
+				inFlight.delete(operation.key);
+			}
 
-		if (inFlight.get(operation.key) === operation) {
-			inFlight.delete(operation.key);
+			pump();
 		}
-
-		pump();
 	}
 
 	function cancelSegment(segmentId: string, reason: TranslationCancelReason): void {

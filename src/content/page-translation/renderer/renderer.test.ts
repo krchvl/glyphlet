@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createSegmenter } from '../segmenter';
 import type { TranslationSegment } from '../segmenter';
@@ -50,6 +50,30 @@ describe('createSegmentRenderer', () => {
 
 		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toEqual({ status: 'applied' });
 		expect(fixture.block.textContent).toBe('Перевод');
+	});
+
+	it('converts an unexpected structured failure into a rejected outcome', () => {
+		const fixture = createRendererFixture('Read <a href="/page">this</a> page.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		// A commit whose rollback also fails throws inside the builder: the
+		// renderer must contain the exception instead of letting it escape
+		// into the scheduler callback.
+		const commitSpy = vi.spyOn(fixture.block, 'insertBefore').mockImplementation(() => {
+			throw new Error('simulated DOM failure');
+		});
+
+		const outcome = fixture.renderer.apply(
+			segment,
+			htmlOutput('Lea <a data-glyphlet-ref="1">esto</a> página.'),
+		);
+		commitSpy.mockRestore();
+
+		expect(outcome).toEqual({
+			status: 'rejected',
+			reason: 'invalid-output',
+			detail: 'Structured apply failed: Commit rollback failed: simulated DOM failure',
+		});
 	});
 
 	it('rejects a segment whose document switched to design mode after segmentation', () => {

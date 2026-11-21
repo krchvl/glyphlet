@@ -17,9 +17,15 @@ export function validateSanitizedFragment(
 	const registry = new Map(
 		segment.snapshot.inlineElements.map((entry) => [entry.marker, entry] as const),
 	);
+	const collected = collectFragmentNodes(fragment);
+
+	if (collected === null) {
+		return { valid: false, detail: 'Sanitized output nesting exceeds the supported depth.' };
+	}
+
 	const elements: Element[] = [];
 
-	for (const node of collectFragmentNodes(fragment)) {
+	for (const node of collected) {
 		if (node.nodeType === Node.ELEMENT_NODE) {
 			elements.push(node as Element);
 		} else if (node.nodeType !== Node.TEXT_NODE) {
@@ -112,19 +118,40 @@ export function validateSanitizedFragment(
 	return { valid: true };
 }
 
-function collectFragmentNodes(fragment: DocumentFragment): Node[] {
-	const nodes: Node[] = [];
+// The sanitized output is engine-controlled markup: a nesting depth beyond
+// MAX_STRUCTURED_DEPTH is rejected instead of trusting the JS stack limit.
+export const MAX_STRUCTURED_DEPTH = 64;
 
-	const visit = (parent: Node): void => {
-		for (const child of parent.childNodes) {
+export function collectFragmentNodes(fragment: DocumentFragment): Node[] | null {
+	const nodes: Node[] = [];
+	const stack: Array<{ parent: Node; depth: number }> = [{ parent: fragment, depth: 0 }];
+
+	while (stack.length > 0) {
+		const entry = stack.pop();
+
+		if (!entry) {
+			break;
+		}
+
+		const children = [...entry.parent.childNodes];
+
+		// Pushed in reverse so popping yields depth-first document order.
+		for (let index = children.length - 1; index >= 0; index -= 1) {
+			const child = children[index]!;
+
 			nodes.push(child);
 
 			if (child.nodeType === Node.ELEMENT_NODE) {
-				visit(child);
+				const depth = entry.depth + 1;
+
+				if (depth > MAX_STRUCTURED_DEPTH) {
+					return null;
+				}
+
+				stack.push({ parent: child, depth });
 			}
 		}
-	};
+	}
 
-	visit(fragment);
 	return nodes;
 }
