@@ -99,6 +99,40 @@ async function verifyBuiltTarget(engineArtifacts, target) {
 			fail(`${target}/${artifact.relativePath}: sha256 mismatch`);
 		}
 	}
+
+	await verifyLicenseFiles(target);
+}
+
+const REQUIRED_NOTICE_FILE = 'THIRD_PARTY_NOTICES.md';
+const REQUIRED_LICENSE_DIRECTORY = 'LICENSES';
+
+async function verifyLicenseFiles(target) {
+	const noticePath = join(outputRoot, target, REQUIRED_NOTICE_FILE);
+
+	try {
+		const notice = await readFile(noticePath, 'utf8');
+
+		if (!notice.includes('Production Dependencies')) {
+			fail(`${target}/${REQUIRED_NOTICE_FILE}: production dependency inventory is missing`);
+		}
+	} catch {
+		fail(`${target}: missing required ${REQUIRED_NOTICE_FILE}`);
+	}
+
+	let licenseFiles;
+
+	try {
+		licenseFiles = (await readdir(join(outputRoot, target, REQUIRED_LICENSE_DIRECTORY))).filter(
+			(name) => name.endsWith('.txt'),
+		);
+	} catch {
+		fail(`${target}: missing required ${REQUIRED_LICENSE_DIRECTORY}/ directory`);
+		return;
+	}
+
+	if (licenseFiles.length < 2) {
+		fail(`${target}/${REQUIRED_LICENSE_DIRECTORY}: expected bundled license texts`);
+	}
 }
 
 async function findReleaseZips() {
@@ -120,6 +154,14 @@ async function verifyZip(zipPath, engineArtifacts) {
 		if (!entryNames.includes(artifact.relativePath)) {
 			fail(`${zipPath}: missing required engine file ${artifact.relativePath}`);
 		}
+	}
+
+	if (!entryNames.includes(REQUIRED_NOTICE_FILE)) {
+		fail(`${zipPath}: missing required ${REQUIRED_NOTICE_FILE}`);
+	}
+
+	if (!entryNames.some((name) => name.startsWith(`${REQUIRED_LICENSE_DIRECTORY}/`))) {
+		fail(`${zipPath}: missing required ${REQUIRED_LICENSE_DIRECTORY}/ entries`);
 	}
 }
 

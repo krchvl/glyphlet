@@ -226,9 +226,9 @@ Every release containing third-party software or models must pass the following 
 5. Verify that the JS glue and WASM binary belong to the same runtime release.
 6. Verify model catalog revisions, file sizes, and SHA-256 digests.
 7. Confirm that model files and runtime artifacts retain the required attribution and license references.
-8. Generate or update `THIRD_PARTY_NOTICES.md` and the `LICENSES/` directory.
+8. Generate or update `THIRD_PARTY_NOTICES.md` and the `LICENSES/` directory. The build does this automatically: the `build:done` hook runs `scripts/generate-third-party-notices.mjs`, which writes the root notices plus the generated production-dependency inventory and copies every bundled package's verbatim license text into `LICENSES/` inside each shipped target.
 9. Verify that the source archive contains the source form and build information required for covered MPL artifacts.
-10. Run release checks on both Chrome and Firefox packages.
+10. Run release checks on both Chrome and Firefox packages. `pnpm verify:package` fails the release when a target or ZIP lacks `THIRD_PARTY_NOTICES.md`, the `LICENSES/` entries, or the pinned engine files.
 
 Any change to the runtime, model generation, model catalog, or a dependency with a different license must trigger a review before release.
 

@@ -1,4 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { defineConfig } from 'wxt';
+
+const repoRoot = dirname(fileURLToPath(import.meta.url));
 
 // See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 export default defineConfig({
@@ -75,6 +81,31 @@ export default defineConfig({
 				}
 			: {}),
 	}),
+
+	hooks: {
+		// The engine smoke page is developer tooling: it accepts caller-provided
+		// fetch/report URLs, so a production package must not ship it.
+		'entrypoints:found': (wxt, entrypoints) => {
+			if (wxt.config.command !== 'build') {
+				return;
+			}
+
+			const index = entrypoints.findIndex((entrypoint) => entrypoint.name === 'engine-smoke');
+
+			if (index >= 0) {
+				entrypoints.splice(index, 1);
+			}
+		},
+		// Every shipped package carries the production license inventory and the
+		// verbatim license texts of its bundled dependencies (docs/license.md).
+		'build:done': (wxt) => {
+			execFileSync(
+				process.execPath,
+				[join(repoRoot, 'scripts/generate-third-party-notices.mjs'), wxt.config.outDir],
+				{ cwd: repoRoot, stdio: 'inherit' },
+			);
+		},
+	},
 
 	webExt: {
 		disabled: true,
