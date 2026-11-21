@@ -776,6 +776,71 @@ a reproduced browser-level ordering test (delayed A/B/A) in real Chrome and Fire
 
 **Related documents:** `page-translation.md`, `content.md`.
 
+### R-28: Zstd Decoded Batches and Base64 Amplification Are Unmeasured
+
+**Description**
+
+Compressed input is fed to the decoder in 64 KiB pieces, but the decoded
+output of one push accumulates in full and travels as a single message; on Chrome the
+offscreen relay additionally base64-encodes the whole batch. The cumulative decoded size is
+bounded per stream (`maxDecodedBytes` rejects decompression bombs), so the memory exposure is
+a transient amplification peak — decoder buffers, staging copies, base64 strings, and the
+decoded copy — proportional to one push's output, not the stream total.
+
+**Impact**
+
+A highly compressed model file could produce a multi-megabyte single-batch spike. The peak was
+not measured, and the practical threshold depends on browser IPC and the model shapes in the
+catalog.
+
+**Mitigation**
+
+Accepted for the MVP as recorded exposure. Bounding the per-push granularity requires a
+protocol-level change (the relay would stream decoded chunks per push instead of one batch);
+that change should follow measured browser memory profiles rather than precede them.
+
+**Related documents:** `models.md`, `protocol.md`.
+
+### R-29: Segmenter Token Scans Are Quadratic in the Worst Case
+
+**Description**
+
+Sentence and marker splitting re-scan the token stream per candidate point and per chunk
+(`isValidSplitPoint`, `sliceTokens`, `countMarkers`, the final build), which approaches
+O(points × tokens) on pathological pages (static analysis; no profile captured yet).
+
+**Impact**
+
+A large page with many split candidates could stall the main thread noticeably during
+segmentation. Real-world impact is unmeasured.
+
+**Mitigation**
+
+Accepted for the MVP. The fix is indexing or prefix metadata over the token stream; it should
+follow a profile on real large pages so the added complexity is justified by a measured hotspot.
+
+**Related documents:** `page-translation.md`.
+
+### R-30: Development-Tooling Dependency Advisories
+
+**Description**
+
+`pnpm audit` reports five advisories in the development dependency tree only
+(`minimatch` moderate via the lint tooling and four `node-forge` advisories pulled through
+`wxt`/`web-ext`); `pnpm audit --prod` reports none.
+
+**Impact**
+
+The advisories affect local build and packaging tooling, not the shipped extension runtime.
+The exposure is a compromised local toolchain, which is bounded by the development environment.
+
+**Mitigation**
+
+Accepted for the MVP; the affected transitive versions should be updated together with the
+next planned `wxt`/`web-ext` upgrade, verified against the build and packaging workflows.
+
+**Related documents:** `license.md`, `compatibility.md`.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.
