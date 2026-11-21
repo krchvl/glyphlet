@@ -16,7 +16,7 @@ export function IconButton({
 	icon,
 	label,
 	tone = 'light',
-	active = false,
+	active,
 	className,
 	type,
 	...rest
@@ -26,8 +26,10 @@ export function IconButton({
 			type={type ?? 'button'}
 			className={cx('gl-icon-button', `gl-icon-button--${tone}`, className)}
 			aria-label={label}
+			// Toggle semantics are opt-in: a momentary icon action must not be
+			// announced as a toggle button by a default aria-pressed.
 			aria-pressed={active}
-			data-active={active || undefined}
+			data-active={active === true ? true : undefined}
 			{...rest}
 		>
 			{icon}

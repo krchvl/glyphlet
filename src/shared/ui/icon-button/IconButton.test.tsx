@@ -24,6 +24,7 @@ describe('IconButton', () => {
 
 		expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('data-active');
+		expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-pressed');
 	});
 
 	it('reflects the active state through aria-pressed and data-active', () => {
