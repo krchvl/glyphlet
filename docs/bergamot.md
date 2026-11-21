@@ -664,10 +664,18 @@ comparing numbers.
 Artifacts are recorded in `engine-artifacts.lock.json` (upstream repository, revision, URL,
 compressed and decompressed sizes and SHA-256 digests, license, provenance) and downloaded with
 checksum verification at build preparation time by `pnpm artifacts:fetch`
-(`scripts/fetch-engine-artifacts.mjs`). The fetched files live in `public/engine/` and are not
-committed to the repository. The extension never fetches executable engine code at runtime.
+(`scripts/fetch-engine-artifacts.mjs`). The fetch is chained into every `pnpm build`,
+`pnpm build:firefox`, `pnpm zip`, and `pnpm zip:firefox` invocation, so a clean checkout cannot
+produce a package without the engine runtime. The fetched files live in `public/engine/` and are
+not committed to the repository. The extension never fetches executable engine code at runtime.
 The lock file also pins the en→es test model (three files from `translations-models-v2`) used by
 the runtime integration tests; it is fetched into `.cache/` and is never bundled with the extension.
+
+Release packaging is verified by `pnpm verify:package`
+(`scripts/verify-extension-package.mjs`) before upload: every built target directory and every
+release ZIP in `.output/` (excluding `-sources` archives) must contain the pinned engine files
+with the exact lock-file sizes and digests. The release workflow runs this verification as a
+mandatory step.
 
 Verification status (2026-11-01): the pinned pair initializes and translates correctly with the
 real en→es model in the Node-based runtime integration suite. Browser verification passed with

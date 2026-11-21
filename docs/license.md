@@ -72,7 +72,7 @@ A release must not use an unpinned `latest` URL for the runtime. Upgrading the r
 
 Implementation of this policy for the Bergamot runtime:
 - `engine-artifacts.lock.json` records the upstream repository, exact revisions, artifact URLs, compressed and decompressed sizes, SHA-256 digests, license, and provenance for the pinned glue and WASM binary (and for the integration test model).
-- `scripts/fetch-engine-artifacts.mjs` (`pnpm artifacts:fetch`) downloads and hash-verifies the artifacts at build preparation time; fetched files are never committed and never fetched from remote sources at extension runtime.
+- `scripts/fetch-engine-artifacts.mjs` (`pnpm artifacts:fetch`, chained into every build and zip script) downloads and hash-verifies the artifacts at build preparation time; fetched files are never committed and never fetched from remote sources at extension runtime.
 - `LICENSES/bergamot-translator.MPL-2.0.txt` carries the MPL-2.0 text vendored by Mozilla with the glue, and `THIRD_PARTY_NOTICES.md` carries the component entry and provenance summary.
 
 ## 5. Firefox Translations model licenses

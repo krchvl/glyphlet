@@ -54,6 +54,10 @@ jobs:
         if: ${{ steps.release.outputs.release_created }}
         run: pnpm zip:firefox
 
+      - name: Verify package contents
+        if: ${{ steps.release.outputs.release_created }}
+        run: pnpm verify:package
+
       - name: Upload ZIP files to GitHub Release
         if: ${{ steps.release.outputs.release_created }}
         env:
