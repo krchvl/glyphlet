@@ -337,6 +337,47 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('re-downloads a model whose metadata record lost its files', async () => {
+		const databaseName = `stale-installation-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({ databaseName });
+		const testDb = await openTestRepositories(databaseName);
+
+		const first = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, first.operationId);
+
+		const installation = await testDb.models.getInstallation('en-es');
+
+		await expect(manager.download('en-es')).rejects.toMatchObject({
+			code: 'MODEL_DOWNLOAD_FAILED',
+		});
+
+		// Simulate a lost Blob: the installation record survives with file
+		// references that no longer resolve in the file store.
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: installation!.revision,
+			installedAt: installation!.installedAt,
+			fileReferences: [
+				{ fileId: 'gone.bin', sha256: 'missing-sha', sizeBytes: 10, source: 'mozilla' },
+			],
+			status: 'installed',
+		});
+
+		const second = await manager.download('en-es');
+
+		expect(second.status).toBe('accepted');
+
+		await waitForTerminalOperation(testDb, second.operationId);
+
+		const operations = await testDb.listOperations();
+
+		expect(operations).toHaveLength(2);
+		expect(operations.every((record) => record.status === 'completed')).toBe(true);
+
+		testDb.close();
+	});
+
 	it('rejects a download of a model missing from the catalog', async () => {
 		const { manager } = createHarness();
 

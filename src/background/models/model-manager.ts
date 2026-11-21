@@ -497,10 +497,20 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			const installation = await modelRepository.getInstallation(modelId);
 
 			if (installation?.status === 'installed' && installation.revision === entry.revision) {
-				throw downloadFailed(`Model "${modelId}" is already installed.`, {
-					reason: 'already-installed',
+				const physicallyInstalled = await modelRepository.isInstalled({
 					modelId,
+					revision: entry.revision,
 				});
+
+				if (physicallyInstalled) {
+					throw downloadFailed(`Model "${modelId}" is already installed.`, {
+						reason: 'already-installed',
+						modelId,
+					});
+				}
+
+				// The metadata record survived while its files did not: the stale
+				// installation must not block re-downloading the model.
 			}
 
 			const totalBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
