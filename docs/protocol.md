@@ -323,6 +323,11 @@ type TranslationCancelResult = {
 };
 ```
 
+Ownership: a content-script caller records its tab/frame at start and may cancel only the
+operations it opened; a cancellation of somebody else's `targetRequestId` answers
+`{ cancelled: false }` without touching the operation. Extension-internal callers (the popup)
+keep the omni-cancel behaviour.
+
 The cancellation request's `requestId` identifies the cancellation request itself. `targetRequestId` identifies the original translation request.
 
 Cancellation is best-effort: the translation may already have completed when the cancellation request is processed. The TranslationService registry is authoritative for the response: an active operation is marked cancelled (and, while the request is at the Worker, the cancellation is delegated to the Worker), a recently cancelled request id answers `{ cancelled: true }` for a bounded retention window so a retry after a lost response stays stable, and anything else answers `{ cancelled: false }`. A cancel that raced ahead of the translate delivery is re-applied after the request was handed to the engine, and a translation that completes despite a recorded cancellation is discarded as stale.
