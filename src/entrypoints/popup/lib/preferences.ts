@@ -80,20 +80,66 @@ export async function saveTargetLanguage(value: string): Promise<void> {
 	await browser.storage.local.set({ [TARGET_LANGUAGE_STORAGE_KEY]: value });
 }
 
-export async function saveSourceText(value: string): Promise<void> {
-	await browser.storage.local.set({ [SOURCE_TEXT_STORAGE_KEY]: value });
+// Typed-text persistence runs as write-queue entries guarded by an epoch: a
+// Clear (or a result-invalidating edit) bumps the epoch, so a write that was
+// already issued before the clear is skipped when the queue reaches it, and a
+// write that started running still loses to the queued remove.
+let textPersistenceEpoch = 0;
+let textWriteChain: Promise<unknown> = Promise.resolve();
+
+function queueTextWrite<T>(operation: () => Promise<T>): Promise<T> {
+	const run = textWriteChain.then(operation, operation);
+	textWriteChain = run.then(
+		() => undefined,
+		() => undefined,
+	);
+
+	return run;
 }
 
-export async function saveLastTextResult(result: StoredTextResult): Promise<void> {
-	await browser.storage.local.set({ [LAST_TEXT_RESULT_STORAGE_KEY]: result });
+export function currentTextPersistenceEpoch(): number {
+	return textPersistenceEpoch;
+}
+
+export async function saveSourceText(value: string, epoch = textPersistenceEpoch): Promise<void> {
+	const captured = epoch;
+
+	await queueTextWrite(async () => {
+		if (captured !== textPersistenceEpoch) {
+			return;
+		}
+
+		await browser.storage.local.set({ [SOURCE_TEXT_STORAGE_KEY]: value });
+	});
+}
+
+export async function saveLastTextResult(
+	result: StoredTextResult,
+	epoch = textPersistenceEpoch,
+): Promise<void> {
+	const captured = epoch;
+
+	await queueTextWrite(async () => {
+		if (captured !== textPersistenceEpoch) {
+			return;
+		}
+
+		await browser.storage.local.set({ [LAST_TEXT_RESULT_STORAGE_KEY]: result });
+	});
 }
 
 export async function clearLastTextResult(): Promise<void> {
-	await browser.storage.local.remove(LAST_TEXT_RESULT_STORAGE_KEY);
+	textPersistenceEpoch += 1;
+
+	await queueTextWrite(() => browser.storage.local.remove(LAST_TEXT_RESULT_STORAGE_KEY));
 }
 
 export async function clearStoredText(): Promise<void> {
-	await browser.storage.local.remove([SOURCE_TEXT_STORAGE_KEY, LAST_TEXT_RESULT_STORAGE_KEY]);
+	textPersistenceEpoch += 1;
+
+	await queueTextWrite(() =>
+		browser.storage.local.remove([SOURCE_TEXT_STORAGE_KEY, LAST_TEXT_RESULT_STORAGE_KEY]),
+	);
 }
 
 export async function saveLanguagePair(

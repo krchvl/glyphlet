@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend, describeTranslationError } from './backend';
 import type { PopupBackend } from './backend';
-import { saveLastTextResult } from './preferences';
+import { currentTextPersistenceEpoch, saveLastTextResult } from './preferences';
 
 import { generateIdentifier, isProtocolError } from '@/shared/messaging';
 import type { ModelStatus, PageModelStatus, TranslationTextStartPayload } from '@/shared/messaging';
@@ -535,6 +535,7 @@ export function useTextTranslation(
 		setErrorMessage(null);
 		setTranslatedText('');
 		displayedRef.current = null;
+		const persistenceEpoch = currentTextPersistenceEpoch();
 
 		void backend
 			.translateText(payload, requestId)
@@ -553,12 +554,15 @@ export function useTextTranslation(
 					setTranslatedText(result.translatedText);
 					setStatus('idle');
 					setErrorMessage(null);
-					void saveLastTextResult({
-						sourceLanguage: desired.sourceLanguage,
-						targetLanguage: desired.targetLanguage,
-						sourceText: desired.text,
-						translatedText: result.translatedText,
-					}).catch(() => undefined);
+					void saveLastTextResult(
+						{
+							sourceLanguage: desired.sourceLanguage,
+							targetLanguage: desired.targetLanguage,
+							sourceText: desired.text,
+							translatedText: result.translatedText,
+						},
+						persistenceEpoch,
+					).catch(() => undefined);
 				},
 				(error: unknown) => {
 					if (
