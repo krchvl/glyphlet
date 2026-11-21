@@ -130,6 +130,9 @@ function validateOperationIdPayload(value: unknown): Result<{ operationId: strin
 	return createSuccessResult({ operationId: value.operationId });
 }
 
+const PAGE_SEGMENT_MAX_LENGTH = 10_000;
+const MAX_DOWNLOAD_STATUS_OPERATION_IDS = 32;
+
 function validateTranslationStartPayload(value: unknown): Result<TranslationStartPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
@@ -157,6 +160,12 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 
 	if (!isString(value.text)) {
 		return invalidPayload('text must be a string.');
+	}
+
+	// Page segments are bounded by the segmenter, but the wire contract must
+	// not let an allowed caller push an unbounded payload into the background.
+	if (value.text.length > PAGE_SEGMENT_MAX_LENGTH) {
+		return invalidPayload(`text must be at most ${PAGE_SEGMENT_MAX_LENGTH} UTF-16 code units.`);
 	}
 
 	const payload: TranslationStartPayload = {
@@ -662,6 +671,12 @@ function validateTranslationPageDownloadStatusPayload(
 
 	if (!isNonEmptyStringArray(value.operationIds)) {
 		return invalidPayload('operationIds must be an array of non-empty strings.');
+	}
+
+	if (value.operationIds.length > MAX_DOWNLOAD_STATUS_OPERATION_IDS) {
+		return invalidPayload(
+			`operationIds must contain at most ${MAX_DOWNLOAD_STATUS_OPERATION_IDS} entries.`,
+		);
 	}
 
 	const session = validateOptionalSessionId(value);

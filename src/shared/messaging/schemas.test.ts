@@ -892,6 +892,43 @@ describe('validateResponseData', () => {
 		expect(result.success).toBe(true);
 	});
 
+	it('rejects an oversized page segment and an oversized operation-id batch', () => {
+		const oversizedSegment = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'request',
+			requestId: 'req-1',
+			payload: {
+				type: 'translation.start',
+				payload: {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					segmentId: 'seg-1',
+					format: 'text',
+					generation: 0,
+					text: 'x'.repeat(10_001),
+				},
+			},
+		});
+
+		expect(oversizedSegment.success).toBe(false);
+
+		const oversizedStatus = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'request',
+			requestId: 'req-2',
+			payload: {
+				type: 'translation.page.downloadStatus',
+				payload: {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					operationIds: Array.from({ length: 33 }, (_, index) => `op-${index}`),
+				},
+			},
+		});
+
+		expect(oversizedStatus.success).toBe(false);
+	});
+
 	it('rejects non-object result data with INVALID_PAYLOAD', () => {
 		const result = validateResponseData('translation.cancel', null);
 
