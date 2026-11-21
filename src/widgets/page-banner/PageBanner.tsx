@@ -1,6 +1,7 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Info, LoaderCircle } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 
 import type { SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { LanguageOption } from '@/shared/languages';
@@ -48,6 +49,8 @@ export interface PageBannerProps {
 	phase?: PageBannerPhase;
 	statusMessage?: string | null;
 	statusTone?: PageBannerStatusTone;
+	hideStatus?: boolean;
+	bannerRef?: (node: HTMLElement | null) => void;
 	pairSupported?: boolean;
 	pairStatuses?: Record<string, CatalogPairStatus>;
 	onLanguagePickerOpen?: () => void;
@@ -77,6 +80,8 @@ export function PageBanner({
 	phase = 'ready',
 	statusMessage = null,
 	statusTone = 'normal',
+	hideStatus = false,
+	bannerRef,
 	pairSupported = true,
 	pairStatuses,
 	onLanguagePickerOpen,
@@ -95,6 +100,8 @@ export function PageBanner({
 		phase === 'restoring';
 	const selectorsDisabled = busy || phase === 'translated' || phase === 'partial';
 	const statusText = describePhase(phase, statusMessage);
+	const phaseButtonHidden =
+		hideStatus && (phase === 'preparing' || phase === 'downloading' || phase === 'translating');
 	const primary = primaryAction({
 		phase,
 		translateLabel,
@@ -105,7 +112,7 @@ export function PageBanner({
 	});
 
 	return (
-		<section className={cx('gl-page-banner', className)} aria-label={regionLabel}>
+		<section ref={bannerRef} className={cx('gl-page-banner', className)} aria-label={regionLabel}>
 			<div className="gl-page-banner__brand">
 				<BrandMark size={40} animated={busy} />
 			</div>
@@ -146,7 +153,7 @@ export function PageBanner({
 						/>
 					</p>
 
-					{statusText !== null && (
+					{statusText !== null && !hideStatus && (
 						<p
 							className={cx('gl-page-banner__status', `gl-page-banner__status--${statusTone}`)}
 							role="status"
@@ -158,16 +165,18 @@ export function PageBanner({
 				</div>
 
 				<div className="gl-page-banner__actions">
-					<Button
-						type="button"
-						variant="primary"
-						className="gl-page-banner__action"
-						onClick={primary.onClick}
-						loading={primary.loading}
-						disabled={primary.disabled}
-					>
-						{primary.label}
-					</Button>
+					{!phaseButtonHidden && (
+						<Button
+							type="button"
+							variant="primary"
+							className="gl-page-banner__action"
+							onClick={primary.onClick}
+							loading={primary.loading}
+							disabled={primary.disabled}
+						>
+							{primary.label}
+						</Button>
+					)}
 
 					{onCancel !== undefined && (phase === 'preparing' || phase === 'translating') && (
 						<Button
@@ -279,6 +288,38 @@ export function PageBanner({
 					</div>
 				</div>
 			</div>
+		</section>
+	);
+}
+
+export interface BannerPillProps {
+	message: string;
+	kind: 'info' | 'success' | 'progress';
+	closing?: boolean;
+	style?: CSSProperties;
+}
+
+export function BannerPill({ message, kind, closing = false, style }: BannerPillProps) {
+	return (
+		<section
+			className={cx(
+				'gl-page-banner-pill',
+				`gl-page-banner-pill--${kind}`,
+				closing && 'gl-page-banner-pill--closing',
+			)}
+			style={style}
+			role="status"
+			aria-live="polite"
+		>
+			<span className="gl-page-banner-pill__icon">
+				{kind === 'success' && <Check size={16} aria-hidden="true" />}
+				{kind === 'info' && <Info size={16} aria-hidden="true" />}
+				{kind === 'progress' && (
+					<LoaderCircle size={16} aria-hidden="true" className="gl-page-banner-pill__spinner" />
+				)}
+			</span>
+
+			<span className="gl-page-banner-pill__message">{message}</span>
 		</section>
 	);
 }

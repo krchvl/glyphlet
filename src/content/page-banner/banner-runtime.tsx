@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
-import { PageBanner } from '@/widgets/page-banner';
+import { BannerPill, PageBanner } from '@/widgets/page-banner';
 
 import type { BannerStore } from './banner-store';
 import type { BannerViewStore } from './banner-view-store';
@@ -34,33 +34,81 @@ export function BannerRuntime({ visibility, view, actions, overlayTarget }: Bann
 	);
 	const state = useSyncExternalStore(view.subscribe, view.getSnapshot, view.getSnapshot);
 
-	if (visibilityState === 'hidden') {
-		return null;
-	}
+	const bannerRef = useRef<HTMLElement | null>(null);
+	const [bannerHeight, setBannerHeight] = useState(0);
+
+	const handleBannerRef = useCallback((node: HTMLElement | null) => {
+		bannerRef.current = node;
+		setBannerHeight(node === null ? 0 : node.offsetHeight);
+	}, []);
+
+	useLayoutEffect(() => {
+		const banner = bannerRef.current;
+
+		if (banner === null) {
+			return;
+		}
+
+		const measure = () => setBannerHeight(banner.offsetHeight);
+
+		measure();
+
+		if (typeof ResizeObserver !== 'function') {
+			return;
+		}
+
+		const observer = new ResizeObserver(measure);
+		observer.observe(banner);
+
+		return () => observer.disconnect();
+	});
+
+	const pillBelowBanner = visibilityState !== 'hidden' && state.pill !== null;
 
 	return (
-		<PageBanner
-			detectedLanguage={state.sourceLanguage}
-			userLanguage={state.targetLanguage}
-			detectedLanguageOptions={state.sourceOptions}
-			userLanguageOptions={state.targetOptions}
-			onDetectedLanguageChange={actions.onDetectedLanguageChange}
-			onUserLanguageChange={actions.onUserLanguageChange}
-			onTranslate={actions.onTranslate}
-			onClose={actions.onClose}
-			onNeverTranslateLanguage={actions.onNeverTranslateLanguage}
-			onDontShowForSite={actions.onDontShowForSite}
-			onCancel={actions.onCancel}
-			onRestore={actions.onRestore}
-			onRetry={actions.onRetry}
-			phase={state.phase}
-			statusMessage={state.statusMessage}
-			statusTone={state.statusTone}
-			pairSupported={state.pairSupported}
-			pairStatuses={state.pairStatuses}
-			onLanguagePickerOpen={actions.onLanguagePickerOpen}
-			overlayTarget={overlayTarget}
-			className={visibilityState === 'exiting' ? 'gl-page-banner--exiting' : undefined}
-		/>
+		<>
+			{visibilityState !== 'hidden' && (
+				<PageBanner
+					detectedLanguage={state.sourceLanguage}
+					userLanguage={state.targetLanguage}
+					detectedLanguageOptions={state.sourceOptions}
+					userLanguageOptions={state.targetOptions}
+					onDetectedLanguageChange={actions.onDetectedLanguageChange}
+					onUserLanguageChange={actions.onUserLanguageChange}
+					onTranslate={actions.onTranslate}
+					onClose={actions.onClose}
+					onNeverTranslateLanguage={actions.onNeverTranslateLanguage}
+					onDontShowForSite={actions.onDontShowForSite}
+					onCancel={actions.onCancel}
+					onRestore={actions.onRestore}
+					onRetry={actions.onRetry}
+					phase={state.phase}
+					statusMessage={state.statusMessage}
+					statusTone={state.statusTone}
+					hideStatus={state.statusHidden}
+					bannerRef={handleBannerRef}
+					pairSupported={state.pairSupported}
+					pairStatuses={state.pairStatuses}
+					onLanguagePickerOpen={actions.onLanguagePickerOpen}
+					overlayTarget={overlayTarget}
+					className={visibilityState === 'exiting' ? 'gl-page-banner--exiting' : undefined}
+				/>
+			)}
+
+			{state.pill !== null && (
+				<BannerPill
+					message={state.pill.message}
+					kind={state.pill.kind}
+					closing={state.pill.closing}
+					style={
+						pillBelowBanner
+							? {
+									top: `calc(var(--gl-space-4) + ${bannerHeight}px + var(--gl-space-2))`,
+								}
+							: undefined
+					}
+				/>
+			)}
+		</>
 	);
 }

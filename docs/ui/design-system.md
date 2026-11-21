@@ -185,6 +185,17 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 - Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
 - List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).
 
+### 6.8. Page banner status pill
+
+The page banner keeps its full card at all times; notifications are status pills on the same top-center anchor (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`):
+
+- Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
+- Confirmation: after the banner hides, the same look reports completed actions on the banner's anchor — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.`, the `--gl-success` icon for `Original page restored.` (shown as the banner's status line when the banner is visible). Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
+
+The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
+
+Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+
 ## 7. Motion
 
 Motion must communicate a state change or ongoing work.

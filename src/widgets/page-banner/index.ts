@@ -1,5 +1,6 @@
-export { PageBanner } from './PageBanner';
+export { BannerPill, PageBanner } from './PageBanner';
 export type {
+	BannerPillProps,
 	PageBannerPhase,
 	PageBannerProps,
 	PageBannerStatusTone,

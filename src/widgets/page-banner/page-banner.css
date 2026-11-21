@@ -40,6 +40,87 @@
 	pointer-events: none;
 }
 
+/* Status pill: rendered below the full banner while translation work runs,
+ * and on the banner's anchor for confirmations while the banner is hidden. */
+
+.gl-page-banner-pill {
+	position: fixed;
+	top: var(--gl-space-4);
+	left: 50%;
+	z-index: var(--gl-page-banner-z);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	width: max-content;
+	max-width: min(720px, calc(100vw - var(--gl-space-8)));
+	padding: var(--gl-space-2) var(--gl-space-4);
+	background: var(--gl-card-bg);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-full);
+	box-shadow: var(--gl-shadow-popover);
+	color: var(--gl-content-text);
+	font-family: var(--gl-font);
+	font-size: var(--gl-text-sm);
+	pointer-events: auto;
+	transform: translateX(-50%);
+	transition: top var(--gl-duration-base) var(--gl-ease);
+	animation: gl-page-banner-pill-enter var(--gl-duration-base) var(--gl-ease) both;
+}
+
+.gl-page-banner-pill--closing {
+	pointer-events: none;
+	animation: gl-page-banner-pill-exit var(--gl-duration-fast) var(--gl-ease) both;
+}
+
+.gl-page-banner-pill__icon {
+	display: grid;
+	flex-shrink: 0;
+	place-items: center;
+	color: var(--gl-info);
+}
+
+.gl-page-banner-pill--success .gl-page-banner-pill__icon {
+	color: var(--gl-success);
+}
+
+.gl-page-banner-pill--progress .gl-page-banner-pill__icon {
+	color: var(--gl-accent);
+}
+
+.gl-page-banner-pill__spinner {
+	animation: gl-page-banner-pill-spin 900ms linear infinite;
+}
+
+@keyframes gl-page-banner-pill-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.gl-page-banner-pill__message {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+@keyframes gl-page-banner-pill-enter {
+	from {
+		opacity: 0;
+		transform: translate(-50%, -8px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+}
+
+@keyframes gl-page-banner-pill-exit {
+	to {
+		opacity: 0;
+		transform: translate(-50%, -8px);
+	}
+}
+
 @keyframes gl-page-banner-enter {
 	from {
 		opacity: 0;
@@ -465,10 +546,14 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.gl-page-banner,
-	.gl-page-banner--exiting {
+	.gl-page-banner--exiting,
+	.gl-page-banner-pill,
+	.gl-page-banner-pill--closing,
+	.gl-page-banner-pill__spinner {
 		animation: none;
 	}
 
+	.gl-page-banner-pill,
 	.gl-page-banner__menu,
 	.gl-page-banner__language-option {
 		transition: none;

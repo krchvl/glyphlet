@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { PageBanner } from './PageBanner';
+import { BannerPill, PageBanner } from './PageBanner';
 import type { PageBannerProps } from './PageBanner';
 
 beforeAll(() => {
@@ -349,5 +349,35 @@ describe('PageBanner', () => {
 
 		expect(screen.getByRole('button', { name: 'Translate page' })).toBeDisabled();
 		expect(screen.getByRole('status')).toHaveTextContent('This language pair is not available.');
+	});
+
+	it('hides the phase status UI when the notification pill carries it', () => {
+		render(<PageBanner {...createProps({ phase: 'downloading', hideStatus: true })} />);
+
+		expect(screen.queryByText('Downloading the translation model…')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Downloading…' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+	});
+});
+
+describe('BannerPill', () => {
+	it('renders info and success confirmations', () => {
+		const { rerender } = render(<BannerPill message="Never translate Russian." kind="info" />);
+
+		expect(screen.getByRole('status')).toHaveTextContent('Never translate Russian.');
+		expect(screen.queryByRole('button')).toBeNull();
+
+		rerender(<BannerPill message="Original page restored." kind="success" closing />);
+
+		expect(screen.getByRole('status')).toHaveTextContent('Original page restored.');
+		expect(screen.getByRole('status')).toHaveClass('gl-page-banner-pill--closing');
+	});
+
+	it('renders the progress kind with a spinner and no controls', () => {
+		render(<BannerPill message="Translating…" kind="progress" />);
+
+		expect(screen.getByRole('status')).toHaveTextContent('Translating…');
+		expect(screen.getByRole('status')).toHaveClass('gl-page-banner-pill--progress');
+		expect(screen.queryByRole('button')).toBeNull();
 	});
 });

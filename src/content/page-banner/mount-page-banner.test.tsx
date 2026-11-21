@@ -31,6 +31,8 @@ function createRender(): PageBannerRender {
 			phase: 'ready',
 			statusMessage: null,
 			statusTone: 'normal',
+			statusHidden: false,
+			pill: null,
 			sourceLanguage: 'en',
 			targetLanguage: 'ru',
 			sourceOptions: SOURCE_OPTIONS,

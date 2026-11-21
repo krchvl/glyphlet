@@ -170,7 +170,7 @@ function createHarness(options: {
 	};
 }
 
-function getBannerView() {
+function getShadowRoot(): ShadowRoot {
 	// The shadow root is closed; tests reach it through the mount controller.
 	const controller = (
 		window as unknown as { __glyphletBannerController?: { shadowRoot?: ShadowRoot } }
@@ -180,7 +180,15 @@ function getBannerView() {
 		throw new Error('The banner host was not mounted.');
 	}
 
-	return within(controller.shadowRoot as unknown as HTMLElement);
+	return controller.shadowRoot;
+}
+
+function getBannerView() {
+	return within(getShadowRoot() as unknown as HTMLElement);
+}
+
+function queryPill(): Element | null {
+	return getShadowRoot().querySelector('.gl-page-banner-pill');
 }
 
 beforeAll(() => {
@@ -321,7 +329,11 @@ describe('banner integration', () => {
 
 		await act(async () => {});
 
-		expect(getBannerView().getByRole('button', { name: 'Downloading…' })).toBeDisabled();
+		expect(getBannerView().queryByRole('button', { name: 'Downloading…' })).toBeNull();
+		expect(getBannerView().getByRole('status')).toHaveTextContent(
+			'Downloading the translation model…',
+		);
+		expect(queryPill()).toHaveClass('gl-page-banner-pill--progress');
 
 		await act(async () => {
 			vi.advanceTimersByTime(1000);
@@ -330,7 +342,101 @@ describe('banner integration', () => {
 
 		expect(harness.getDownloadStatusCalls()).toBeGreaterThan(0);
 		expect(harness.getStartCalls()).toBe(2);
-		expect(getBannerView().getByRole('button', { name: 'Translating…' })).toBeDisabled();
+		expect(getBannerView().queryByRole('button', { name: 'Translating…' })).toBeNull();
+		expect(getBannerView().getByRole('button', { name: 'Cancel' })).toBeEnabled();
+		expect(getBannerView().getByRole('status')).toHaveTextContent('Translating…');
+	});
+
+	it('keeps only the actions when the translation completes', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		await act(async () => {});
+
+		expect(getBannerView().getByRole('status')).toHaveTextContent('Translating…');
+		expect(getBannerView().queryByRole('button', { name: 'Restore original' })).toBeNull();
+
+		harness.setSnapshot(
+			idleSnapshot({
+				state: 'translated',
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				counts: { applied: 3, failed: 0, skipped: 0, deferred: 0 },
+				hasAppliedContent: true,
+			}),
+		);
+
+		await act(async () => {
+			vi.advanceTimersByTime(500);
+		});
+		await act(async () => {});
+
+		const view = getBannerView();
+
+		expect(view.getByRole('button', { name: 'Restore original' })).toBeEnabled();
+		expect(view.queryByRole('status')).toBeNull();
+		expect(queryPill()).toBeNull();
+	});
+
+	it('shows no status line for partially translated pages', async () => {
+		const harness = createHarness({
+			initialSnapshot: idleSnapshot({
+				state: 'partially_translated',
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				counts: { applied: 3, failed: 0, skipped: 2, deferred: 0 },
+				hasAppliedContent: true,
+			}),
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		const view = getBannerView();
+
+		expect(view.getByRole('button', { name: 'Restore original' })).toBeEnabled();
+		expect(view.queryByRole('status')).toBeNull();
+		expect(view.queryByText('Some parts of the page could not be translated.')).toBeNull();
+	});
+
+	it('keeps the restore-conflict warning on partial restoration', async () => {
+		const harness = createHarness({
+			initialSnapshot: idleSnapshot({
+				state: 'translated',
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				counts: { applied: 3, failed: 0, skipped: 0, deferred: 0 },
+				hasAppliedContent: true,
+			}),
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		vi.mocked(harness.runtime.restore).mockImplementation(() => ({
+			restored: false,
+			report: { status: 'conflicted', segments: [], unrestorableSegmentIds: [] },
+			snapshot: idleSnapshot({ hasAppliedContent: true }),
+		}));
+		harness.setSnapshot(idleSnapshot({ hasAppliedContent: true }));
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Restore original' }));
+		await act(async () => {});
+
+		const view = getBannerView();
+
+		expect(view.getByRole('status')).toHaveTextContent(
+			'Some parts of the page could not be restored.',
+		);
+		expect(view.getByRole('status')).toHaveClass('gl-page-banner__status--warning');
 	});
 
 	it('does not start a translation after the banner is closed during a download', async () => {
@@ -439,5 +545,105 @@ describe('banner integration', () => {
 		);
 		expect(view.getByRole('button', { name: 'Try again' })).toBeEnabled();
 		expect(harness.getStartCalls()).toBe(1);
+	});
+
+	it('shows a confirmation pill after the language is never-translated', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'More options' }));
+		fireEvent.click(getBannerView().getByRole('menuitem', { name: 'Never translate Russian' }));
+
+		await act(async () => {});
+		await act(async () => {
+			vi.advanceTimersByTime(500);
+		});
+		await act(async () => {});
+
+		const view = getBannerView();
+
+		expect(view.getByRole('status')).toHaveTextContent('Never translate Russian.');
+		expect(view.queryByRole('button', { name: 'Translate page' })).toBeNull();
+
+		await act(async () => {
+			vi.advanceTimersByTime(4700);
+		});
+		await act(async () => {});
+
+		expect(view.getByRole('status')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(300);
+		});
+		await act(async () => {});
+
+		expect(view.queryByRole('status')).toBeNull();
+	});
+
+	it('shows a confirmation pill after the site snooze and clears it on reveal', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'More options' }));
+		fireEvent.click(getBannerView().getByRole('menuitem', { name: 'For 1 hour' }));
+
+		await act(async () => {});
+		await act(async () => {
+			vi.advanceTimersByTime(500);
+		});
+		await act(async () => {});
+
+		expect(getBannerView().getByRole('status')).toHaveTextContent('Hidden for this site.');
+
+		await act(async () => {
+			await harness.integration.reveal();
+		});
+
+		expect(getBannerView().getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
+		expect(getBannerView().queryByRole('status')).toBeNull();
+	});
+
+	it('reports the restored page as a temporary status', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({
+			initialSnapshot: idleSnapshot({
+				state: 'translated',
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				counts: { applied: 3, failed: 0, skipped: 0, deferred: 0 },
+				hasAppliedContent: true,
+			}),
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Restore original' }));
+		await act(async () => {});
+
+		const view = getBannerView();
+
+		expect(view.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
+		expect(view.getByRole('status')).toHaveTextContent('Original page restored.');
+		expect(queryPill()).toBeNull();
+
+		await act(async () => {
+			vi.advanceTimersByTime(5000);
+		});
+		await act(async () => {});
+
+		expect(view.queryByRole('status')).toBeNull();
 	});
 });

@@ -2,10 +2,18 @@ import type { LanguageOption } from '@/shared/languages';
 import type { CatalogPairStatus } from '@/shared/messaging';
 import type { PageBannerPhase, PageBannerStatusTone } from '@/widgets/page-banner';
 
+export type BannerPillState = {
+	message: string;
+	kind: 'info' | 'success' | 'progress';
+	closing: boolean;
+};
+
 export type BannerViewState = {
 	phase: PageBannerPhase;
 	statusMessage: string | null;
 	statusTone: PageBannerStatusTone;
+	statusHidden: boolean;
+	pill: BannerPillState | null;
 	sourceLanguage: string;
 	targetLanguage: string;
 	sourceOptions: LanguageOption[];

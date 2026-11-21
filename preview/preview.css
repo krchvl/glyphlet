@@ -37,6 +37,21 @@ body {
 	text-decoration: none;
 }
 
+.preview-header__nav button {
+	height: var(--gl-control-height);
+	padding: 0 var(--gl-space-4);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-card-bg);
+	color: var(--gl-content-text);
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+}
+
+.preview-header__nav button:hover {
+	background: var(--gl-content-chip-bg);
+}
+
 .preview-article {
 	width: min(760px, calc(100% - var(--gl-space-8)));
 	margin: 0 auto;

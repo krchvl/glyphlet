@@ -24,7 +24,7 @@ import { resolveAutoShowPair, resolveManualPair } from './auto-show';
 import { BannerRuntime } from './banner-runtime';
 import type { BannerRuntimeActions } from './banner-runtime';
 import { createBannerViewStore } from './banner-view-store';
-import type { BannerViewStore } from './banner-view-store';
+import type { BannerPillState, BannerViewStore } from './banner-view-store';
 import { mountPageBanner } from './mount-page-banner';
 import type { PageBannerMount } from './mount-page-banner';
 import type { BannerPreferencesStore } from './preferences-store';
@@ -52,6 +52,10 @@ const STATE_POLL_INTERVAL_MS = 500;
 const DOWNLOAD_POLL_INTERVAL_MS = 1000;
 const PREPARE_RETRY_MS = 250;
 const PREPARE_RETRIES = 3;
+const PILL_LIFETIME_MS = 5200;
+const PILL_EXIT_MS = 220;
+const RESTORED_STATUS_MS = 5000;
+const RESTORED_STATUS_MESSAGE = 'Original page restored.';
 const EMPTY_PREFERENCES = { neverTranslateLanguages: [], siteSnoozes: {} };
 
 const TERMINAL_OPERATION_STATUSES: ReadonlySet<OperationStatus> = new Set([
@@ -132,6 +136,10 @@ export function createBannerIntegration(deps: {
 	let downloadTimer: number | null = null;
 	let downloadPollBusy = false;
 	let stateTimer: number | null = null;
+	let pill: BannerPillState | null = null;
+	let pillTimer: number | null = null;
+	let pillCloseTimer: number | null = null;
+	let restoredStatusTimer: number | null = null;
 	let lastSnapshotSignature = '';
 	let lastViewSignature = '';
 
@@ -172,18 +180,33 @@ export function createBannerIntegration(deps: {
 						: 'Translation failed. Try again.');
 				statusTone = 'error';
 			} else if (phase === 'partial' && snapshot.state === 'idle') {
-				statusMessage = overrideMessage ?? 'Some parts of the page could not be restored.';
-				statusTone = 'warning';
+				statusMessage = overrideMessage;
 			} else if (phase === 'ready' && !supported && statusMessage === null) {
 				statusMessage = 'This language pair is not available.';
 				statusTone = 'warning';
 			}
 		}
 
+		const busy = phase === 'preparing' || phase === 'downloading' || phase === 'translating';
+		let pillState: BannerPillState | null = pill;
+
+		if (busy) {
+			pillState = {
+				message: phase === 'downloading' ? 'Downloading the translation model…' : 'Translating…',
+				kind: 'progress',
+				closing: false,
+			};
+		}
+
+		const statusHidden =
+			busy || phase === 'translated' || (phase === 'partial' && statusMessage === null);
+
 		return {
 			phase,
-			statusMessage,
+			statusMessage: statusHidden ? null : statusMessage,
 			statusTone,
+			statusHidden,
+			pill: pillState,
 			sourceLanguage,
 			targetLanguage,
 			sourceOptions: withCurrent(buildSourceLanguageOptions(pairs), sourceLanguage),
@@ -203,6 +226,9 @@ export function createBannerIntegration(deps: {
 			next.phase,
 			next.statusMessage ?? '',
 			next.statusTone,
+			next.pill === null
+				? ''
+				: `${next.pill.kind}|${next.pill.message}|${String(next.pill.closing)}`,
 			next.sourceLanguage,
 			next.targetLanguage,
 			next.pairSupported,
@@ -218,6 +244,53 @@ export function createBannerIntegration(deps: {
 		lastViewSignature = signature;
 		view.update(next);
 	};
+
+	function clearPillTimers(): void {
+		if (pillTimer !== null) {
+			window.clearTimeout(pillTimer);
+			pillTimer = null;
+		}
+
+		if (pillCloseTimer !== null) {
+			window.clearTimeout(pillCloseTimer);
+			pillCloseTimer = null;
+		}
+	}
+
+	function clearPill(): void {
+		clearPillTimers();
+
+		if (pill !== null) {
+			pill = null;
+			syncView();
+		}
+	}
+
+	function showPill(message: string, kind: BannerPillState['kind']): void {
+		clearPillTimers();
+		pill = { message, kind, closing: false };
+		syncView();
+
+		pillTimer = window.setTimeout(() => {
+			pillTimer = null;
+
+			if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true) {
+				pill = null;
+				syncView();
+
+				return;
+			}
+
+			pill = pill === null ? null : { ...pill, closing: true };
+			syncView();
+
+			pillCloseTimer = window.setTimeout(() => {
+				pillCloseTimer = null;
+				pill = null;
+				syncView();
+			}, PILL_EXIT_MS);
+		}, PILL_LIFETIME_MS);
+	}
 
 	function requestPairStatuses(): void {
 		if (pairStatusesRequest !== null) {
@@ -405,6 +478,7 @@ export function createBannerIntegration(deps: {
 			return;
 		}
 
+		clearPill();
 		mounted.show();
 		syncView();
 	};
@@ -417,6 +491,7 @@ export function createBannerIntegration(deps: {
 		manualReveal = true;
 
 		if (mount !== null) {
+			clearPill();
 			mount.show();
 			syncView();
 
@@ -455,6 +530,7 @@ export function createBannerIntegration(deps: {
 				return false;
 			}
 
+			clearPill();
 			mounted.show();
 			syncView();
 
@@ -760,9 +836,26 @@ export function createBannerIntegration(deps: {
 			const result = deps.runtime.restore();
 
 			forcedPhase = null;
-			overrideMessage = result.restored ? null : 'Some parts of the page could not be restored.';
+			overrideMessage = result.restored
+				? RESTORED_STATUS_MESSAGE
+				: 'Some parts of the page could not be restored.';
 			overrideTone = result.restored ? 'normal' : 'warning';
 			syncView();
+
+			if (result.restored) {
+				if (restoredStatusTimer !== null) {
+					window.clearTimeout(restoredStatusTimer);
+				}
+
+				restoredStatusTimer = window.setTimeout(() => {
+					restoredStatusTimer = null;
+
+					if (overrideMessage === RESTORED_STATUS_MESSAGE) {
+						overrideMessage = null;
+						syncView();
+					}
+				}, RESTORED_STATUS_MS);
+			}
 
 			if (revoked && result.restored) {
 				disposeAll();
@@ -833,6 +926,7 @@ export function createBannerIntegration(deps: {
 				deactivateIntent();
 				localPhase = 'none';
 				mount?.hide();
+				showPill(`Never translate ${getLanguageInfo(sourceLanguage).name}.`, 'info');
 				syncView();
 			} catch {
 				overrideMessage = 'Couldn’t save this preference.';
@@ -859,6 +953,7 @@ export function createBannerIntegration(deps: {
 				deactivateIntent();
 				localPhase = 'none';
 				mount?.hide();
+				showPill('Hidden for this site.', 'info');
 				syncView();
 			} catch {
 				overrideMessage = 'Couldn’t save this preference.';
@@ -876,6 +971,14 @@ export function createBannerIntegration(deps: {
 		disposed = true;
 		deactivateIntent();
 		clearStateTimer();
+		clearPillTimers();
+
+		if (restoredStatusTimer !== null) {
+			window.clearTimeout(restoredStatusTimer);
+			restoredStatusTimer = null;
+		}
+
+		pill = null;
 		mount?.dispose();
 		mount = null;
 		view?.dispose();
@@ -897,6 +1000,14 @@ export function createBannerIntegration(deps: {
 		localPhase = 'none';
 		clearDownloadTimer();
 		clearStateTimer();
+		clearPillTimers();
+		pill = null;
+
+		if (restoredStatusTimer !== null) {
+			window.clearTimeout(restoredStatusTimer);
+			restoredStatusTimer = null;
+		}
+
 		forcedPhase = null;
 
 		try {
