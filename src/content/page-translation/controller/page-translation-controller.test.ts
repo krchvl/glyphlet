@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import type { TranslationCancelReason, TranslationResult } from '@/shared/messaging';
+import {
+	createProtocolError,
+	type TranslationCancelReason,
+	type TranslationResult,
+} from '@/shared/messaging';
 
 import { createSegmenter } from '../segmenter';
 import { createSegmentRegistry } from '../segment-registry';
@@ -462,6 +466,87 @@ describe('createPageTranslationController', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(harness.snapshot().state).toBe('partially_translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps a stopped run out of error when a late request-level failure settles', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('partially_translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps a restored page idle when a late request-level failure settles', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.restore();
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps the restarted run translating when a stopped-run failure settles late', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[1]?.fail(createProtocolError('REQUEST_TIMEOUT', 'The request timed out.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps the SPA-restarted run translating when a cancelled-run failure settles late', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-late-error');
+		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().error).toBeNull();
 	});
 

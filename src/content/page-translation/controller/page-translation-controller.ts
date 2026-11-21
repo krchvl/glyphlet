@@ -509,6 +509,7 @@ export function createPageTranslationController(
 		pendingCount -= settlement.subscribers.length;
 
 		const cancelled = isErrorCode(settlement.error, 'REQUEST_CANCELLED');
+		const hasLiveSubscribers = settlement.subscribers.some((context) => !isStaleContext(context));
 
 		for (const context of settlement.subscribers) {
 			if (isStaleContext(context)) {
@@ -518,7 +519,7 @@ export function createPageTranslationController(
 			setOutcome(context.segmentId, cancelled ? 'deferred' : 'failed');
 		}
 
-		if (!halted && !cancelled && isRequestLevelError(settlement.error)) {
+		if (!halted && !cancelled && hasLiveSubscribers && isRequestLevelError(settlement.error)) {
 			halted = true;
 			setState('error');
 			lastError = isProtocolError(settlement.error)
