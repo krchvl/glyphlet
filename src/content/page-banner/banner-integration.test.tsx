@@ -769,8 +769,16 @@ describe('banner integration', () => {
 		fireEvent.click(getBannerView().getByRole('menuitem', { name: 'Never translate Russian' }));
 
 		await act(async () => {});
+
+		// While the banner plays its exit animation the confirmation waits: the
+		// pill must not overlap the leaving banner.
 		await act(async () => {
-			vi.advanceTimersByTime(500);
+			vi.advanceTimersByTime(100);
+		});
+		expect(queryPill()).toBeNull();
+
+		await act(async () => {
+			vi.advanceTimersByTime(400);
 		});
 		await act(async () => {});
 
@@ -787,7 +795,7 @@ describe('banner integration', () => {
 		expect(view.getByRole('status')).toBeInTheDocument();
 
 		await act(async () => {
-			vi.advanceTimersByTime(300);
+			vi.advanceTimersByTime(1200);
 		});
 		await act(async () => {});
 

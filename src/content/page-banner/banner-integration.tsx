@@ -901,6 +901,23 @@ export function createBannerIntegration(deps: {
 			.catch(() => undefined);
 	};
 
+	const hideThenShowPill = (message: string) => {
+		const mounted = mount;
+
+		if (mounted === null || !mounted.isConnected()) {
+			showPill(message, 'info');
+
+			return;
+		}
+
+		mounted.hide();
+		mounted.whenHidden(() => {
+			if (!disposed) {
+				showPill(message, 'info');
+			}
+		});
+	};
+
 	function closeBanner(): void {
 		cancelIntentDownload();
 
@@ -968,8 +985,7 @@ export function createBannerIntegration(deps: {
 
 				deactivateIntent();
 				localPhase = 'none';
-				mount?.hide();
-				showPill(`Never translate ${getLanguageInfo(language).name}.`, 'info');
+				hideThenShowPill(`Never translate ${getLanguageInfo(language).name}.`);
 				syncView();
 			} catch {
 				if (disposed) {
@@ -1005,8 +1021,7 @@ export function createBannerIntegration(deps: {
 
 				deactivateIntent();
 				localPhase = 'none';
-				mount?.hide();
-				showPill('Hidden for this site.', 'info');
+				hideThenShowPill('Hidden for this site.');
 				syncView();
 			} catch {
 				if (disposed) {

@@ -24,6 +24,9 @@ export type PageBannerMount = {
 	// The mount may be replaced internally when the host element was removed
 	// by the page: callers re-resolve the live controller on every access.
 	isConnected: () => boolean;
+	// Invokes the listener once when the banner becomes fully hidden after the
+	// exit animation, or immediately when it already is.
+	whenHidden: (listener: () => void) => () => void;
 	// The closed shadow root is unreachable from page JavaScript; exposing it
 	// here keeps it inside the content-script world for tests and teardown.
 	readonly shadowRoot: ShadowRoot;
@@ -144,6 +147,29 @@ function createMountHandle(controller: BannerController): PageBannerMount {
 		hide: () => current().store.hide(),
 		dispose: () => current().dispose(),
 		isConnected: () => current().host.isConnected,
+		whenHidden: (listener) => {
+			const store = current().store;
+			let done = false;
+			let unsubscribe = () => {};
+
+			const check = () => {
+				if (done || store.getSnapshot() !== 'hidden') {
+					return;
+				}
+
+				done = true;
+				unsubscribe();
+				listener();
+			};
+
+			unsubscribe = store.subscribe(check);
+			check();
+
+			return () => {
+				done = true;
+				unsubscribe();
+			};
+		},
 		get shadowRoot() {
 			return current().shadowRoot;
 		},
