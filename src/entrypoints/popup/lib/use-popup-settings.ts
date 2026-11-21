@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
 	applyTheme,
@@ -20,12 +20,16 @@ export function usePopupSettings(): PopupSettings {
 	const [theme, setThemeState] = useState<ThemePreference>('system');
 	const [defaultTargetLanguage, setDefaultTargetLanguageState] = useState<string | null>(null);
 
+	// Fields the user already changed during this popup session: the initial
+	// storage reads must not overwrite them when they resolve after the change.
+	const touchedFieldsRef = useRef(new Set<'theme' | 'defaultTargetLanguage'>());
+
 	useEffect(() => {
 		let cancelled = false;
 
 		void readStoredTheme()
 			.then((stored) => {
-				if (!cancelled) {
+				if (!cancelled && !touchedFieldsRef.current.has('theme')) {
 					setThemeState(stored);
 				}
 			})
@@ -33,7 +37,7 @@ export function usePopupSettings(): PopupSettings {
 
 		void readStoredDefaultTargetLanguage()
 			.then((stored) => {
-				if (!cancelled) {
+				if (!cancelled && !touchedFieldsRef.current.has('defaultTargetLanguage')) {
 					setDefaultTargetLanguageState(stored);
 				}
 			})
@@ -62,11 +66,13 @@ export function usePopupSettings(): PopupSettings {
 	}, [theme]);
 
 	const setTheme = useCallback((next: ThemePreference) => {
+		touchedFieldsRef.current.add('theme');
 		setThemeState(next);
 		void saveTheme(next).catch(() => undefined);
 	}, []);
 
 	const setDefaultTargetLanguage = useCallback((value: string) => {
+		touchedFieldsRef.current.add('defaultTargetLanguage');
 		setDefaultTargetLanguageState(value);
 		void saveDefaultTargetLanguage(value).catch(() => undefined);
 	}, []);
