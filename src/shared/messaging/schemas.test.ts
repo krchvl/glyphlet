@@ -87,6 +87,10 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		operationIds: ['op-1'],
 		sessionId: 'session-1',
 	},
+	'translation.page.cancelDownload': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+	},
 	'translation.page.hello': { sessionId: 'session-1' },
 	'ui.banner.show': {},
 	'ui.banner.sync': {},
@@ -786,6 +790,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		operations: [{ modelId: 'deen', operationId: 'op-1', status: 'completed' }],
 		tabId: 1,
 	},
+	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
 	'ui.banner.show': { shown: true, tabId: 1 },
 	'ui.banner.sync': { synced: 2 },

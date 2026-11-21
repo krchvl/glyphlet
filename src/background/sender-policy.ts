@@ -42,6 +42,7 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.page.restore': isPageTranslationSender,
 		'translation.page.download': isPageTranslationSender,
 		'translation.page.downloadStatus': isPageTranslationSender,
+		'translation.page.cancelDownload': isPageTranslationSender,
 		'translation.page.hello': isContentScriptSender,
 
 		'ui.banner.show': isInternalExtensionSender,

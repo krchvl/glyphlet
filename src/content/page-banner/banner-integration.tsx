@@ -837,6 +837,7 @@ export function createBannerIntegration(deps: {
 	};
 
 	function cancelTranslation(): void {
+		cancelIntentDownload();
 		deactivateIntent();
 		localPhase = 'none';
 		forcedPhase = null;
@@ -887,7 +888,22 @@ export function createBannerIntegration(deps: {
 		}
 	}
 
+	const cancelIntentDownload = () => {
+		if (localPhase !== 'downloading' || intent === null) {
+			return;
+		}
+
+		void deps
+			.send('translation.page.cancelDownload', {
+				sourceLanguage: intent.sourceLanguage,
+				targetLanguage: intent.targetLanguage,
+			})
+			.catch(() => undefined);
+	};
+
 	function closeBanner(): void {
+		cancelIntentDownload();
+
 		if (intent !== null && !startInFlight) {
 			deactivateIntent();
 			localPhase = 'none';

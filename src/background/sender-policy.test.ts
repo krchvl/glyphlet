@@ -33,6 +33,7 @@ const EXTENSION_CONTEXT_TYPES = [
 	'translation.page.restore',
 	'translation.page.download',
 	'translation.page.downloadStatus',
+	'translation.page.cancelDownload',
 ] as const satisfies readonly RequestType[];
 
 const CONTENT_ONLY_TYPES = [
@@ -196,6 +197,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 		targetLanguage: 'es',
 		operationIds: ['op-1'],
 	},
+	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'translation.page.hello': { sessionId: 'session-1' },
 	'ui.banner.show': {},
 	'ui.banner.sync': {},

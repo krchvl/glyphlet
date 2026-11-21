@@ -179,12 +179,14 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// Handlers run while the services are alive; the narrowed alias lets
 			// the async callbacks below use the manager without null re-checks.
 			const activeModelManager = modelManager as ModelManager;
+			const pairOperations = createPairModelOperations({
+				catalog: catalog.data,
+				manager: activeModelManager,
+			});
 
 			createEngineHandlerRegistration(engineAdapter)(router);
 			createModelHandlerRegistration(modelManager)(router);
-			createPairModelHandlerRegistration(
-				createPairModelOperations({ catalog: catalog.data, manager: activeModelManager }),
-			)(router);
+			createPairModelHandlerRegistration(pairOperations)(router);
 
 			const translationService = createTranslationService({
 				catalog: catalog.data,
@@ -309,6 +311,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			createPageTranslationHandlerRegistration({
 				catalog: catalog.data,
 				modelManager,
+				pairOperations,
 				resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
 				injectContentScripts: contentScriptInjector,
 				sendMessage: deps.pageTranslationSendMessage,

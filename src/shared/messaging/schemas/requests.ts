@@ -38,6 +38,7 @@ import type {
 	TranslationPageDownloadStatusPayload,
 	TranslationPageHelloPayload,
 	TranslationPagePreparePayload,
+	TranslationPageCancelDownloadPayload,
 	TranslationPageRestorePayload,
 	TranslationPageStartPayload,
 	TranslationPageStatePayload,
@@ -492,6 +493,27 @@ function validateTranslationPagePreparePayload(
 	}
 
 	return createSuccessResult(payload);
+}
+
+function validateTranslationPageCancelDownloadPayload(
+	value: unknown,
+): Result<TranslationPageCancelDownloadPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+	});
 }
 
 function validateTranslationPageStatePayload(value: unknown): Result<TranslationPageStatePayload> {
@@ -1101,6 +1123,20 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'translation.page.prepare',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'translation.page.cancelDownload': {
+			const payload = validateTranslationPageCancelDownloadPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'translation.page.cancelDownload',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

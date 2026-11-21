@@ -143,6 +143,8 @@ function createHarness(options: {
 				};
 			case 'translation.page.prepare':
 				return { sourceLanguage: 'ru', missingModels: [], tabId: 7 };
+			case 'translation.page.cancelDownload':
+				return { cancelled: true };
 			case 'translation.page.cancel':
 				return { stopped: true, tabId: 7 };
 			default:
@@ -467,6 +469,39 @@ describe('banner integration', () => {
 		await act(async () => {});
 
 		expect(harness.getStartCalls()).toBe(1);
+	});
+
+	it('cancels the pair download when the banner closes during a download', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({
+			startResults: [
+				{
+					started: false,
+					missingModels: [{ modelId: 'ru-en', status: 'not_installed' }],
+					tabId: 7,
+				},
+			],
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		await act(async () => {});
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Close' }));
+		await act(async () => {});
+
+		const cancelRequest = harness.send.mock.calls.find(
+			([type]) => type === 'translation.page.cancelDownload',
+		);
+
+		expect(cancelRequest).toEqual([
+			'translation.page.cancelDownload',
+			{ sourceLanguage: 'ru', targetLanguage: 'en' },
+		]);
 	});
 
 	it('allows a new start after a start that went stale behind the closed banner', async () => {

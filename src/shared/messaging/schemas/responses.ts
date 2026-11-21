@@ -48,6 +48,7 @@ import type {
 	TranslationCancelResult,
 	TranslationPageCancelResult,
 	TranslationPageDownloadResult,
+	TranslationPageCancelDownloadResult,
 	TranslationPageDownloadStatusResult,
 	TranslationPageHelloResult,
 	TranslationPagePrepareResult,
@@ -545,6 +546,20 @@ function validateUiBannerShowResult(value: unknown): Result<UiBannerShowResult> 
 	}
 
 	return invalidPayload('reason must be no-tab or injection-failed when shown is false.');
+}
+
+function validateTranslationPageCancelDownloadResult(
+	value: unknown,
+): Result<TranslationPageCancelDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.cancelled)) {
+		return invalidPayload('cancelled must be a boolean.');
+	}
+
+	return createSuccessResult({ cancelled: value.cancelled });
 }
 
 function validateTranslationPageDownloadResult(
@@ -1104,6 +1119,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.restore': validateTranslationPageRestoreResult,
 	'translation.page.download': validateTranslationPageDownloadResult,
 	'translation.page.downloadStatus': validateTranslationPageDownloadStatusResult,
+	'translation.page.cancelDownload': validateTranslationPageCancelDownloadResult,
 	'translation.page.hello': validateTranslationPageHelloResult,
 	'ui.banner.show': validateUiBannerShowResult,
 	'ui.banner.sync': validateUiBannerSyncResult,

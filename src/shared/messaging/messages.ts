@@ -197,6 +197,15 @@ export type TranslationPagePrepareResult = {
 	tabId: number | null;
 };
 
+export type TranslationPageCancelDownloadPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type TranslationPageCancelDownloadResult = {
+	cancelled: boolean;
+};
+
 export type TranslationPageStatePayload = {
 	sessionId?: string;
 };
@@ -501,6 +510,7 @@ export const REQUEST_TYPES = [
 	'translation.page.restore',
 	'translation.page.download',
 	'translation.page.downloadStatus',
+	'translation.page.cancelDownload',
 	'translation.page.hello',
 	'ui.banner.show',
 	'ui.banner.sync',
@@ -585,6 +595,11 @@ export type RequestMap = {
 	'translation.page.prepare': {
 		request: TranslationPagePreparePayload;
 		response: TranslationPagePrepareResult;
+	};
+
+	'translation.page.cancelDownload': {
+		request: TranslationPageCancelDownloadPayload;
+		response: TranslationPageCancelDownloadResult;
 	};
 
 	'translation.page.state': {

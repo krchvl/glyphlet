@@ -136,6 +136,14 @@ function createHarness(
 	createPageTranslationHandlerRegistration({
 		catalog: catalog.data,
 		modelManager,
+		pairOperations: {
+			deletePairModels: vi.fn(async () => ({
+				deletedModelIds: [],
+				keptModelIds: [],
+				failedModelIds: [],
+			})),
+			cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: ['en-es'] })),
+		},
 		resolveActiveTab: async () => {
 			const next = tabIds.length > 1 ? tabIds.shift() : tabIds[0];
 

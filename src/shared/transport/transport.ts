@@ -130,6 +130,7 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'translation.page.prepare': 15_000,
 	'translation.page.state': 10_000,
 	'translation.page.cancel': 10_000,
+	'translation.page.cancelDownload': 10_000,
 	'translation.page.restore': 30_000,
 	'translation.page.download': 15_000,
 	'translation.page.downloadStatus': 5_000,

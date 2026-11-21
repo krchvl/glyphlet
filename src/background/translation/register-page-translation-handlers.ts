@@ -15,12 +15,14 @@ import type {
 } from '@/shared/messaging';
 import type { ContentScriptInjector } from '@/background/inject-content-scripts';
 import { isContentScriptSender } from '@/shared/transport';
+import type { PairModelOperations } from '@/background/models/pair-operations';
 
 import type { DocumentSessionRegistry } from '../ui/document-session-registry';
 
 export type PageTranslationHandlerOptions = {
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
+	pairOperations: PairModelOperations;
 	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
 	injectContentScripts: ContentScriptInjector;
 	sendMessage?: TabsMessageSender;
@@ -89,6 +91,9 @@ export function createPageTranslationHandlerRegistration(
 		);
 		router.registerHandler('translation.page.downloadStatus', (payload, context) =>
 			runPageDownloadStatus(options, payload, context),
+		);
+		router.registerHandler('translation.page.cancelDownload', (payload) =>
+			runPageCancelDownload(options, payload),
 		);
 		router.registerHandler('translation.page.hello', (payload, context) =>
 			runPageHello(options, payload, context),
@@ -547,6 +552,21 @@ async function runPageDownload(
 	}
 
 	return { models, tabId: context.tabId };
+}
+
+// Closing the banner during a model download aborts it (content.md §6.1):
+// the operation-level cancel goes through the shared pair operations so the
+// banner cannot cancel models of pairs it is not translating.
+async function runPageCancelDownload(
+	options: PageTranslationHandlerOptions,
+	payload: { sourceLanguage: string; targetLanguage: string },
+): Promise<{ cancelled: boolean }> {
+	const result = await options.pairOperations.cancelPairDownload(
+		payload.sourceLanguage,
+		payload.targetLanguage,
+	);
+
+	return { cancelled: result.cancelledModelIds.length > 0 };
 }
 
 async function runPageDownloadStatus(
