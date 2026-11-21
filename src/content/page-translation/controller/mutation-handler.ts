@@ -12,6 +12,7 @@ export type MutationBatch = {
 	readonly removedNodes: readonly Node[];
 	readonly visibilityChangedContainers: readonly Element[];
 	readonly revealedContainers: readonly Element[];
+	readonly languageChangedContainers: readonly Element[];
 };
 
 export type MutationHandlerCallbacks = {
@@ -103,7 +104,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			characterData: true,
 			subtree: true,
 			attributes: true,
-			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded'],
+			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded', 'lang'],
 		});
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
@@ -168,7 +169,8 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			batch.addedNodes.length > 0 ||
 			batch.removedNodes.length > 0 ||
 			batch.visibilityChangedContainers.length > 0 ||
-			batch.revealedContainers.length > 0;
+			batch.revealedContainers.length > 0 ||
+			batch.languageChangedContainers.length > 0;
 
 		if (hasChanges) {
 			callbacks.onBatch(batch);
@@ -219,6 +221,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const removedNodes = new Set<Node>();
 		const visibilityChangedContainers = new Set<Element>();
 		const revealedContainers = new Set<Element>();
+		const languageChangedContainers = new Set<Element>();
 
 		for (const record of records) {
 			if (isWebsiteCharacterData(record)) {
@@ -234,6 +237,17 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 				}
 
 				const element = target as Element;
+
+				if (record.attributeName?.toLowerCase() === 'lang') {
+					const container = resolveRescanContainer(element);
+
+					if (container) {
+						languageChangedContainers.add(container);
+					}
+
+					continue;
+				}
+
 				const state = visibilityStateOf(element);
 				const previousState = visibilityStates.get(element);
 				visibilityStates.set(element, state);
@@ -304,6 +318,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			removedNodes: [...removedNodes],
 			visibilityChangedContainers: [...visibilityChangedContainers],
 			revealedContainers: [...revealedContainers],
+			languageChangedContainers: [...languageChangedContainers],
 		};
 	}
 

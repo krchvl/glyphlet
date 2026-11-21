@@ -790,6 +790,49 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().state).toBe('translated');
 	});
 
+	it('skips pending segments when the inherited page language becomes incompatible', async () => {
+		const harness = createHarness(`
+<div id="page-root" lang="en">
+	<p id="a">Hello world.</p>
+	<p id="b">Second paragraph.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.root.setAttribute('lang', 'fr');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.skipped).toBe(2);
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Hello world.');
+		expect(harness.root.querySelector('#b')!.textContent).toBe('Second paragraph.');
+	});
+
+	it('re-scans a container whose lang attribute changes while its segment is in flight', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Hello world.</p>
+	<p id="b">Second paragraph.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		expect(harness.sends.length).toBe(1);
+
+		const second = harness.root.querySelector('#b')!;
+		second.setAttribute('lang', 'fr');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.skipped).toBe(1);
+		expect(second.textContent).toBe('Second paragraph.');
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+	});
+
 	it('removes extension output and re-segments after SPA navigation', async () => {
 		const harness = createHarness();
 

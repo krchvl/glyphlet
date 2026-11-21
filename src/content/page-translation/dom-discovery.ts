@@ -132,6 +132,22 @@ function languageStateForElement(element: Element): LanguageState | null {
 	return { kind: 'explicit', value };
 }
 
+// The effective language metadata for an element: the nearest declared lang
+// attribute on the element itself or an ancestor, or null when the nearest
+// declaration is empty. Mirrors the traversal-time language state so apply-time
+// freshness can detect a language change after segmentation.
+export function resolveElementLanguage(element: Element): string | null {
+	for (let current: Element | null = element; current; current = current.parentElement) {
+		const state = languageStateForElement(current);
+
+		if (state) {
+			return languageStateValue(state);
+		}
+	}
+
+	return null;
+}
+
 function languageStatesEqual(a: LanguageState, b: LanguageState): boolean {
 	if (a.kind === 'unknown' || b.kind === 'unknown') {
 		return a.kind === b.kind;

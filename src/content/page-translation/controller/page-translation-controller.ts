@@ -10,6 +10,7 @@ import type {
 } from '@/shared/messaging';
 import { isProtocolError } from '@/shared/messaging';
 
+import { resolveElementLanguage } from '../dom-discovery';
 import { isLanguageCompatible } from './language-compatibility';
 import { buildFallbackSegments } from '../fallback-split';
 import { createMutationHandler } from './mutation-handler';
@@ -426,8 +427,32 @@ export function createPageTranslationController(
 				return undefined;
 			}
 
+			if (isSegmentLanguageStale(segment)) {
+				return {
+					status: 'rejected',
+					reason: 'stale-source',
+					detail: 'Segment language metadata changed since segmentation.',
+				};
+			}
+
 			return renderer.apply(current, output);
 		});
+	}
+
+	function isSegmentLanguageStale(segment: TranslationSegment): boolean {
+		const firstRange = segment.snapshot.textRanges[0];
+		const anchor = firstRange?.node.parentElement ?? segment.rootContainer;
+		const current = resolveElementLanguage(anchor);
+
+		if (current === null && segment.lang === null) {
+			return false;
+		}
+
+		if (current === null || segment.lang === null) {
+			return true;
+		}
+
+		return current.toLowerCase() !== segment.lang.toLowerCase();
 	}
 
 	function handleSettlement(settlement: {
@@ -688,6 +713,7 @@ export function createPageTranslationController(
 		removedNodes: readonly Node[];
 		visibilityChangedContainers: readonly Element[];
 		revealedContainers: readonly Element[];
+		languageChangedContainers: readonly Element[];
 	}): void {
 		for (const node of batch.changedTextNodes) {
 			handleTextChanged(node);
@@ -723,6 +749,10 @@ export function createPageTranslationController(
 				rescanContainers(revealed, { revealed: true });
 			}
 		}
+
+		if (batch.languageChangedContainers.length > 0) {
+			rescanContainers(new Set(batch.languageChangedContainers), { includeDescendants: true });
+		}
 	}
 
 	function handleTextChanged(node: Text): void {
@@ -751,17 +781,40 @@ export function createPageTranslationController(
 
 	function rescanContainers(
 		containers: ReadonlySet<Element>,
-		options: { revealed?: boolean } = {},
+		options: { revealed?: boolean; includeDescendants?: boolean } = {},
 	): void {
 		const staleIds = new Set<string>();
+		const targets = new Set<Element>();
 
 		for (const container of containers) {
 			if (!container.isConnected) {
 				continue;
 			}
 
-			for (const segmentId of segmentsByContainer.get(container) ?? []) {
-				staleIds.add(segmentId);
+			targets.add(container);
+
+			if (options.includeDescendants !== true) {
+				for (const segmentId of segmentsByContainer.get(container) ?? []) {
+					staleIds.add(segmentId);
+				}
+
+				continue;
+			}
+
+			// A language change on an ancestor invalidates every segment whose
+			// container lies inside the mutated element: their language metadata
+			// is stale even though the DOM itself did not change. Blocks with
+			// applied content stay blocked by the region check below.
+			for (const candidate of segmentsByContainer.keys()) {
+				if (candidate !== container && !container.contains(candidate)) {
+					continue;
+				}
+
+				targets.add(candidate);
+
+				for (const segmentId of segmentsByContainer.get(candidate) ?? []) {
+					staleIds.add(segmentId);
+				}
 			}
 		}
 
@@ -772,7 +825,7 @@ export function createPageTranslationController(
 
 		forgetSegments(staleIds);
 
-		for (const container of containers) {
+		for (const container of targets) {
 			// The region check is conservative on purpose: a container holding
 			// renderer-managed content (applied chunks, rebuilt structure) must
 			// not be re-segmented, because the scan would snapshot rebuilt DOM
