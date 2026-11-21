@@ -24,7 +24,10 @@ jobs:
 
     steps:
       - name: Run PR Agent
-        uses: The-PR-Agent/pr-agent@main
+        # Pinned to the v0.50.0 release commit: the workflow runs with a write
+        # token and LLM secrets, so an upstream main change must not execute
+        # here without an explicit version bump.
+        uses: The-PR-Agent/pr-agent@e673a02076ce09a4726c3d0c3cc85780e59ca52b
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
