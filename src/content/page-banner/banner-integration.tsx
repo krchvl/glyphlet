@@ -601,6 +601,7 @@ export function createBannerIntegration(deps: {
 					await cancelPage(currentIntent);
 				}
 
+				startInFlight = false;
 				localPhase = 'none';
 				syncView();
 

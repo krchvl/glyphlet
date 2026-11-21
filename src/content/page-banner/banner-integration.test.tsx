@@ -469,6 +469,44 @@ describe('banner integration', () => {
 		expect(harness.getStartCalls()).toBe(1);
 	});
 
+	it('allows a new start after a start that went stale behind the closed banner', async () => {
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		let releaseStart: (value: { started: boolean; tabId: number }) => void = () => {};
+		const startGate = new Promise<{ started: boolean; tabId: number }>((resolve) => {
+			releaseStart = resolve;
+		});
+
+		harness.send.mockImplementationOnce(() => startGate);
+		const startRequestCount = () =>
+			harness.send.mock.calls.filter(([type]) => type === 'translation.page.start').length;
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		await act(async () => {});
+
+		expect(startRequestCount()).toBe(1);
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Close' }));
+
+		await act(async () => {
+			releaseStart({ started: false, tabId: 7 });
+		});
+
+		await act(async () => {
+			await harness.integration.reveal();
+		});
+
+		await act(async () => {
+			fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		});
+
+		expect(startRequestCount()).toBe(2);
+	});
+
 	it('restores the original page from the translated state', async () => {
 		const harness = createHarness({
 			initialSnapshot: idleSnapshot({
