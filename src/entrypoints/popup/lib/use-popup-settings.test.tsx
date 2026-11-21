@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { THEME_STORAGE_KEY } from './settings';
+import { THEME_STORAGE_KEY } from '@/shared/settings';
 import { usePopupSettings } from './use-popup-settings';
 
 describe('usePopupSettings', () => {
@@ -13,7 +13,7 @@ describe('usePopupSettings', () => {
 				media: query,
 				addEventListener: () => {},
 				removeEventListener: () => {},
-			}) as MediaQueryList) as typeof window.matchMedia;
+			}) as unknown as MediaQueryList) as typeof window.matchMedia;
 	});
 
 	afterEach(() => {
