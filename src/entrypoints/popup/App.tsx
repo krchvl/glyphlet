@@ -313,10 +313,22 @@ function PopupBody({
 				sourceText={session.sourceText}
 				onSourceTextChange={session.setSourceText}
 				translatedText={translation.translatedText}
-				statusMessage={translation.statusMessage}
-				statusTone={translation.statusTone}
+				statusMessage={
+					session.hydrationError && translation.statusMessage === null
+						? 'Couldn’t load your saved session.'
+						: translation.statusMessage
+				}
+				statusTone={
+					session.hydrationError && translation.statusMessage === null
+						? 'error'
+						: translation.statusTone
+				}
 				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
-				onRetry={translation.retry}
+				onRetry={
+					session.hydrationError && translation.statusMessage === null
+						? session.retryHydration
+						: translation.retry
+				}
 			/>
 		</>
 	);

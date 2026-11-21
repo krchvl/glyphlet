@@ -25,9 +25,12 @@ import {
 import type { LanguagePair } from '@/shared/languages';
 
 const SOURCE_TEXT_SAVE_DEBOUNCE_MS = 300;
+const HYDRATION_RETRY_DELAY_MS = 400;
 
 export type PopupSession = {
 	hydrated: boolean;
+	hydrationError: boolean;
+	retryHydration: () => void;
 	languages: string[];
 	languagePairs: LanguagePair[];
 	pairStatuses: Record<string, CatalogPairStatus>;
@@ -79,6 +82,9 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	const [savedResult, setSavedResultState] = useState<PopupSession['savedResult']>(null);
 	const [pairStatuses, setPairStatuses] = useState<Record<string, CatalogPairStatus>>({});
 	const [hydrated, setHydrated] = useState(false);
+	const [hydrationError, setHydrationError] = useState(false);
+	const [hydrationRetryToken, setHydrationRetryToken] = useState(0);
+	const pairStatusesSequenceRef = useRef(0);
 	const textSaveTimerRef = useRef<number | null>(null);
 	const sourceTextRef = useRef('');
 
@@ -145,67 +151,99 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 	useEffect(() => {
 		let cancelled = false;
+		let retryTimer: number | null = null;
 
-		void (async () => {
-			const [languages, storedSource, storedTarget, storedText, storedResult, statuses] =
-				await Promise.all([
-					backend.getLanguages(),
-					readStoredSourceLanguage(),
-					readStoredTargetLanguage(),
-					readStoredSourceText(),
-					readStoredLastTextResult(),
-					backend.getPairStatuses().catch(() => null),
-				]);
+		const runAttempt = (isRetry: boolean): void => {
+			void (async () => {
+				const [languages, storedSource, storedTarget, storedText, storedResult, statuses] =
+					await Promise.all([
+						backend.getLanguages(),
+						readStoredSourceLanguage(),
+						readStoredTargetLanguage(),
+						readStoredSourceText(),
+						readStoredLastTextResult(),
+						backend.getPairStatuses().catch(() => null),
+					]);
 
-			if (cancelled) {
-				return;
-			}
+				if (cancelled) {
+					return;
+				}
 
-			if (statuses !== null) {
-				setPairStatuses(toStatusMap(statuses.statuses));
-			}
+				if (statuses !== null) {
+					setPairStatuses(toStatusMap(statuses.statuses));
+				}
 
-			const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
+				const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
 
-			setLanguages(languages.languages);
-			setLanguagePairs(languages.pairs);
-			setSourceLanguageState(resolved.sourceLanguage);
-			setTargetLanguageState(resolved.targetLanguage);
-			setSourceTextState(storedText);
+				setLanguages(languages.languages);
+				setLanguagePairs(languages.pairs);
+				setSourceLanguageState(resolved.sourceLanguage);
+				setTargetLanguageState(resolved.targetLanguage);
+				setSourceTextState(storedText);
 
-			// The stored result is only kept when it belongs to the resolved
-			// language pair and the restored text; otherwise it is dropped and
-			// the text is translated on the next edit.
-			if (
-				storedResult !== null &&
-				storedResult.sourceLanguage === resolved.sourceLanguage &&
-				storedResult.targetLanguage === resolved.targetLanguage &&
-				storedResult.sourceText === storedText
-			) {
-				setSavedResultState({
-					sourceLanguage: resolved.sourceLanguage,
-					targetLanguage: resolved.targetLanguage,
-					translatedText: storedResult.translatedText,
-				});
-			}
+				// The stored result is only kept when it belongs to the resolved
+				// language pair and the restored text; otherwise it is dropped and
+				// the text is translated on the next edit.
+				if (
+					storedResult !== null &&
+					storedResult.sourceLanguage === resolved.sourceLanguage &&
+					storedResult.targetLanguage === resolved.targetLanguage &&
+					storedResult.sourceText === storedText
+				) {
+					setSavedResultState({
+						sourceLanguage: resolved.sourceLanguage,
+						targetLanguage: resolved.targetLanguage,
+						translatedText: storedResult.translatedText,
+					});
+				}
 
-			hydratedRef.current = true;
-			setHydrated(true);
-		})().catch(() => {
-			if (!cancelled) {
+				hydratedRef.current = true;
+				setHydrationError(false);
 				setHydrated(true);
-			}
-		});
+			})().catch(() => {
+				if (cancelled) {
+					return;
+				}
+
+				// The background can be restarting while the popup opens: retry
+				// once before surfacing the failure, so a transient delivery
+				// failure does not leave an uninitialized body.
+				if (!isRetry) {
+					retryTimer = window.setTimeout(() => {
+						retryTimer = null;
+						runAttempt(true);
+					}, HYDRATION_RETRY_DELAY_MS);
+
+					return;
+				}
+
+				hydratedRef.current = true;
+				setHydrationError(true);
+				setHydrated(true);
+			});
+		};
+
+		runAttempt(false);
 
 		return () => {
 			cancelled = true;
+
+			if (retryTimer !== null) {
+				window.clearTimeout(retryTimer);
+			}
 		};
-	}, [backend]);
+	}, [backend, hydrationRetryToken]);
 
 	const refreshPairStatuses = useCallback(() => {
+		const sequence = ++pairStatusesSequenceRef.current;
+
 		return backend
 			.getPairStatuses()
-			.then((result) => setPairStatuses(toStatusMap(result.statuses)))
+			.then((result) => {
+				if (sequence === pairStatusesSequenceRef.current) {
+					setPairStatuses(toStatusMap(result.statuses));
+				}
+			})
 			.catch(() => undefined);
 	}, [backend]);
 
@@ -270,6 +308,11 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 	return {
 		hydrated,
+		hydrationError,
+		retryHydration: () => {
+			setHydrationError(false);
+			setHydrationRetryToken((token) => token + 1);
+		},
 		languages,
 		languagePairs,
 		pairStatuses,

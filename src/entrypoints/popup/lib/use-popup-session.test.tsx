@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { CatalogPairStatusesResult } from '@/shared/messaging';
 import type { PopupBackend } from './backend';
 import {
 	LAST_TEXT_RESULT_STORAGE_KEY,
@@ -231,5 +232,121 @@ describe('usePopupSession', () => {
 
 		expect(stored[SOURCE_TEXT_STORAGE_KEY]).toBeUndefined();
 		expect(stored[LAST_TEXT_RESULT_STORAGE_KEY]).toBeUndefined();
+	});
+
+	it('applies only the latest pair-status response when an older one settles last', async () => {
+		let releaseSecond: (
+			value: Awaited<ReturnType<PopupBackend['getPairStatuses']>>,
+		) => void = () => {};
+		const secondGate = new Promise((resolve) => {
+			releaseSecond = resolve;
+		});
+		let callCount = 0;
+
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async (): Promise<CatalogPairStatusesResult> => {
+				callCount += 1;
+
+				if (callCount === 2) {
+					return secondGate as unknown as CatalogPairStatusesResult;
+				}
+
+				return {
+					statuses: [
+						{
+							sourceLanguage: 'en',
+							targetLanguage: 'es',
+							ready: true,
+							status: 'installed' as const,
+						},
+					],
+				};
+			}),
+		});
+
+		const rendered = renderHook(() => usePopupSession(backend));
+		await waitFor(() => expect(rendered.result.current.hydrated).toBe(true));
+
+		const stale = rendered.result.current.refreshPairStatuses();
+		const fresh = rendered.result.current.refreshPairStatuses();
+
+		await act(async () => {
+			releaseSecond({
+				statuses: [
+					{ sourceLanguage: 'ru', targetLanguage: 'en', ready: true, status: 'installed' as const },
+				],
+			});
+			await stale;
+			await fresh;
+		});
+
+		expect(rendered.result.current.pairStatuses['ru>en']).toBeUndefined();
+		expect(rendered.result.current.pairStatuses['en>es']).toBeDefined();
+	});
+
+	it('retries a failed hydration and reports the failure when the retry fails too', async () => {
+		vi.useFakeTimers();
+
+		let attempts = 0;
+		const { backend } = createBackend({
+			getLanguages: vi.fn(async () => {
+				attempts += 1;
+				throw new Error('The background is unavailable.');
+			}),
+		});
+
+		const rendered = renderHook(() => usePopupSession(backend));
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		expect(rendered.result.current.hydrated).toBe(false);
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(400);
+		});
+
+		expect(attempts).toBe(2);
+		expect(rendered.result.current.hydrated).toBe(true);
+		expect(rendered.result.current.hydrationError).toBe(true);
+
+		vi.useRealTimers();
+	});
+
+	it('recovers when a manual retry succeeds after a failed hydration', async () => {
+		vi.useFakeTimers();
+
+		let attempts = 0;
+		const { backend } = createBackend({
+			getLanguages: vi.fn(async () => {
+				attempts += 1;
+
+				if (attempts < 3) {
+					throw new Error('The background is unavailable.');
+				}
+
+				return { languages: ['de', 'en', 'es', 'ru'], pairs: PAIRS };
+			}),
+		});
+
+		const rendered = renderHook(() => usePopupSession(backend));
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(400);
+		});
+
+		expect(rendered.result.current.hydrationError).toBe(true);
+
+		await act(async () => {
+			rendered.result.current.retryHydration();
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		expect(rendered.result.current.hydrationError).toBe(false);
+		expect(rendered.result.current.hydrated).toBe(true);
+		expect(rendered.result.current.languages).toContain('ru');
+
+		vi.useRealTimers();
 	});
 });
