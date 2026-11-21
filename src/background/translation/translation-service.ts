@@ -25,18 +25,33 @@ export type TranslationServiceOptions = {
 	usageCoordinator: ModelUsageCoordinator;
 };
 
+export type TranslationStartOwnership = {
+	requestId: string;
+	// Identifies the caller that opened the translation; null means a trusted
+	// internal caller that may cancel any operation.
+	ownerKey?: string | null;
+};
+
+export type TranslationCancelOwnership = {
+	ownerKey?: string | null;
+};
+
 export type TranslationService = {
 	start: (
 		payload: TranslationStartPayload,
-		context: { requestId: string },
+		context: TranslationStartOwnership,
 	) => Promise<TranslationResult>;
-	cancel: (payload: TranslationCancelPayload) => Promise<TranslationCancelResult>;
+	cancel: (
+		payload: TranslationCancelPayload,
+		context?: TranslationCancelOwnership,
+	) => Promise<TranslationCancelResult>;
 };
 
 type ActiveTranslation = {
 	stage: 'preparing' | 'translating';
 	cancelled: boolean;
 	cancelReason?: TranslationCancelReason;
+	ownerKey: string | null;
 };
 
 const RECENT_CANCELLATION_TTL_MS = 60_000;
@@ -53,7 +68,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 
 	async function start(
 		payload: TranslationStartPayload,
-		context: { requestId: string },
+		context: TranslationStartOwnership,
 	): Promise<TranslationResult> {
 		const requestId = context.requestId;
 
@@ -65,7 +80,11 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			);
 		}
 
-		const operation: ActiveTranslation = { stage: 'preparing', cancelled: false };
+		const operation: ActiveTranslation = {
+			stage: 'preparing',
+			cancelled: false,
+			ownerKey: context.ownerKey ?? null,
+		};
 		activeTranslations.set(requestId, operation);
 
 		try {
@@ -321,13 +340,24 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		};
 	}
 
-	async function cancel(payload: TranslationCancelPayload): Promise<TranslationCancelResult> {
+	async function cancel(
+		payload: TranslationCancelPayload,
+		context: TranslationCancelOwnership = {},
+	): Promise<TranslationCancelResult> {
 		pruneRecentCancellations();
 
 		const operation = activeTranslations.get(payload.targetRequestId);
 
 		if (!operation) {
 			return { cancelled: recentCancellations.has(payload.targetRequestId) };
+		}
+
+		// Content callers may cancel only the operations their own tab opened;
+		// internal callers are trusted with any operation.
+		const callerKey = context.ownerKey ?? null;
+
+		if (callerKey !== null && operation.ownerKey !== callerKey) {
+			return { cancelled: false };
 		}
 
 		operation.cancelled = true;

@@ -357,6 +357,32 @@ describe('createTranslationService', () => {
 		});
 	});
 
+	it('refuses a cancellation from a caller that does not own the operation', async () => {
+		const { service } = createHarness();
+
+		const translation = service.start(startPayload(), {
+			requestId: 'req-1',
+			ownerKey: 'tab:7:frame:0',
+		});
+
+		await vi.waitFor(() => {
+			expect(service.cancel).toBeDefined();
+		});
+
+		const foreign = await service.cancel(
+			{ targetRequestId: 'req-1' },
+			{ ownerKey: 'tab:8:frame:0' },
+		);
+
+		expect(foreign).toEqual({ cancelled: false });
+
+		const owned = await service.cancel({ targetRequestId: 'req-1' }, { ownerKey: 'tab:7:frame:0' });
+
+		expect(owned).toEqual({ cancelled: true });
+
+		await expect(translation).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+	});
+
 	it('answers cancelled:false for an unknown request', async () => {
 		const { service } = createHarness();
 
