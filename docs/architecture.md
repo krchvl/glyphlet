@@ -842,9 +842,10 @@ src/
   models/
     catalog.ts                createModelCatalog factory
     catalog-schema.ts, types.ts, language.ts, route-planner.ts, canonical-json.ts, sha256.ts
-  entrypoints/                WXT entrypoints: background.ts, content.ts,
-                              content-spa.ts (MAIN-world history hook, content.md §9),
-                              offscreen/, popup/, engine-smoke/ (dev-only)
+  entrypoints/                WXT entrypoints: background.ts, content-runtime.ts (isolated
+                              content runtime), spa-hook.ts (MAIN-world history hook, content.md §9),
+                              offscreen/, popup/, engine-smoke/ (dev-only; excluded from
+                              production builds)
 ```
 
 Layout rules:
