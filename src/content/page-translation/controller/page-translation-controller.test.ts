@@ -584,6 +584,38 @@ describe('createPageTranslationController', () => {
 		expect(snapshot.error).toBeNull();
 	});
 
+	it('re-offers pooled segments when a retry follows a request-level failure', async () => {
+		const harness = createHarness(
+			`
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<p id="second">Second paragraph.</p>
+	<p id="third">Third paragraph.</p>
+</div>
+`,
+			{ maxQueuedSegments: 1 },
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The queue holds one entry behind the in-flight request; the third
+		// segment overflows the scheduler and stays in the controller pool.
+		expect(harness.sends.length).toBe(1);
+
+		harness.sends[0]!.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+
+		harness.controller.retry();
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('#second')!.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('#third')!.textContent).toBe('Traducido.');
+	});
+
 	it('treats a repeat translate call for the translated pair as a no-op', async () => {
 		const harness = createHarness();
 

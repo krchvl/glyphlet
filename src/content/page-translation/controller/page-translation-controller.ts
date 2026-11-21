@@ -597,7 +597,11 @@ export function createPageTranslationController(
 			.map(([segmentId]) => registry.get(segmentId))
 			.filter((segment): segment is TranslationSegment => segment !== undefined);
 
-		if (retryable.length === 0) {
+		// Pooled segments carry no outcome: they were never dispatched, only
+		// held back by the queue limits. A retry must re-offer them together
+		// with the failed work instead of relying on a later settlement to
+		// pump the pool.
+		if (retryable.length === 0 && pendingPool.length === 0) {
 			return;
 		}
 
@@ -609,6 +613,8 @@ export function createPageTranslationController(
 			trackSegment(segment);
 			dispatchSegment(segment);
 		}
+
+		pumpPending();
 
 		setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 	}
