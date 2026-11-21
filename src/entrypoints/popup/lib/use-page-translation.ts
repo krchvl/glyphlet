@@ -238,10 +238,11 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 		}
 
 		const nextSource = targetLanguage;
+		const nextTarget = sourceLanguage;
 
 		setSourceLanguageState(nextSource);
-		setTargetLanguageState(sourceLanguage);
-		void saveTargetLanguage(nextSource);
+		setTargetLanguageState(nextTarget);
+		void saveTargetLanguage(nextTarget);
 		restartAfterLanguageChange();
 	}, [sourceLanguage, targetLanguage, restartAfterLanguageChange]);
 

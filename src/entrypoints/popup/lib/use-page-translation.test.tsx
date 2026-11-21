@@ -132,6 +132,27 @@ describe('usePageTranslation', () => {
 		});
 	});
 
+	it('persists the new target language after a swap', async () => {
+		await browser.storage.local.set({ [TARGET_LANGUAGE_STORAGE_KEY]: 'es' });
+		const { backend } = createBackend();
+		const { result } = renderHook(() => usePageTranslation(backend));
+
+		await waitFor(() => expect(result.current.loading).toBe(false));
+
+		act(() => {
+			result.current.setSourceLanguage('en');
+		});
+		act(() => {
+			result.current.swapLanguages();
+		});
+
+		await waitFor(async () => {
+			const stored = await browser.storage.local.get(TARGET_LANGUAGE_STORAGE_KEY);
+
+			expect(stored[TARGET_LANGUAGE_STORAGE_KEY]).toBe('en');
+		});
+	});
+
 	it('restores the download phase when a model download is still running', async () => {
 		const preparePage = vi.fn(async () => ({
 			sourceLanguage: 'en',

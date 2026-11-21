@@ -198,7 +198,7 @@ function StackDemo() {
 			nextIdRef.current += 1;
 
 			setToasts((current) => [
-				...current.slice(-STACK_MAX_KEPT),
+				...current.slice(-(STACK_MAX_KEPT - 1)),
 				{
 					id,
 					kind,
@@ -343,6 +343,11 @@ function StackDemo() {
 		setDrag({ id: state.id, dx });
 	};
 
+	const onFrontPointerCancel = () => {
+		dragRef.current = null;
+		setDrag(null);
+	};
+
 	const onFrontPointerUp = () => {
 		const state = dragRef.current;
 		dragRef.current = null;
@@ -463,6 +468,7 @@ function StackDemo() {
 				onPointerDown={isFront ? onFrontPointerDown : undefined}
 				onPointerMove={isFront ? onFrontPointerMove : undefined}
 				onPointerUp={isFront ? onFrontPointerUp : undefined}
+				onPointerCancel={isFront ? onFrontPointerCancel : undefined}
 			>
 				<div className="gl-stack-pill" role={toast.kind === 'error' ? 'alert' : 'status'}>
 					<span className={cx('gl-stack-pill__icon', `gl-stack-pill__icon--${toast.kind}`)}>
@@ -690,6 +696,11 @@ function GlassDemo() {
 		setDrag({ dx });
 	};
 
+	const onPointerCancel = () => {
+		dragRef.current = null;
+		setDrag(null);
+	};
+
 	const onPointerUp = () => {
 		const state = dragRef.current;
 		dragRef.current = null;
@@ -802,6 +813,7 @@ function GlassDemo() {
 						onPointerDown={onPointerDown}
 						onPointerMove={onPointerMove}
 						onPointerUp={onPointerUp}
+						onPointerCancel={onPointerCancel}
 					>
 						{ringLifetime !== null ? (
 							<span
