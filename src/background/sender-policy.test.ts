@@ -290,6 +290,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		operations: [{ modelId: 'en-es', operationId: 'op-1', status: 'completed' }],
 		tabId: 7,
 	},
+	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
 	'ui.banner.show': { shown: true, tabId: 7 },
 	'ui.banner.sync': { synced: 1 },

@@ -813,6 +813,18 @@ type TranslationPageDownloadStatusResult = {
 };
 ```
 
+#### `translation.page.cancelDownload`
+
+Cancels the active download operations of the requested pair's direct-route models. The banner sends it when the banner is closed or the user cancels during the downloading phase (`content.md` §6.1). The request runs the same pair-level cancel as `model.cancelPairDownload` but is accepted from page senders, so the banner can only cancel downloads of the pair it is translating; the response reports whether anything was cancelled.
+
+```ts
+type TranslationPageCancelDownloadPayload = {
+  sourceLanguage: string;
+  targetLanguage: string;
+};
+type TranslationPageCancelDownloadResult = { cancelled: boolean };
+```
+
 #### `translation.page.hello`
 
 Registers the sender's document session for its tab. It is accepted only from content-script senders; the trusted `sender.documentId`, when the browser provides one, is stored alongside the session. The request is re-sent unchanged after a BFCache restore.
