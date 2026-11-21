@@ -73,9 +73,14 @@ export function createDocumentSessionRegistry(
 	let loadPromise: Promise<void> | null = null;
 	let writeChain: Promise<void> = Promise.resolve();
 
-	const persist = () => {
+	// Mutations await their persistence attempt before completing: a caller that
+	// observed the registration must not race a service-worker restart against
+	// an unwritten record. A rejected write is tolerated (the in-memory session
+	// stays authoritative for this worker lifetime); only restart recovery
+	// degrades, so the failure is not surfaced to the page.
+	const persist = (): Promise<void> => {
 		if (!storage) {
-			return;
+			return Promise.resolve();
 		}
 
 		const stored: StoredSessions = {};
@@ -87,6 +92,8 @@ export function createDocumentSessionRegistry(
 		writeChain = writeChain
 			.then(() => storage.set({ [STORAGE_KEY]: stored }))
 			.catch(() => undefined);
+
+		return writeChain;
 	};
 
 	const ensureLoaded = async (): Promise<void> => {
@@ -113,7 +120,7 @@ export function createDocumentSessionRegistry(
 		await ensureLoaded();
 
 		sessions.set(tabId, session);
-		persist();
+		await persist();
 	};
 
 	const check = async (tabId: number, session: DocumentSession): Promise<DocumentSessionStatus> => {
@@ -153,7 +160,7 @@ export function createDocumentSessionRegistry(
 			return;
 		}
 
-		persist();
+		await persist();
 	};
 
 	const clearAll = async (): Promise<void> => {
@@ -164,7 +171,7 @@ export function createDocumentSessionRegistry(
 		}
 
 		sessions.clear();
-		persist();
+		await persist();
 	};
 
 	return {

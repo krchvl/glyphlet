@@ -17,6 +17,39 @@ function createStorage(initial: Record<string, unknown> = {}) {
 }
 
 describe('createDocumentSessionRegistry', () => {
+	it('completes a registration only after its persistence attempt settles', async () => {
+		const data: Record<string, unknown> = {};
+		let releaseSet: () => void = () => {};
+		const setGate = new Promise<void>((resolve) => {
+			releaseSet = resolve;
+		});
+
+		const area: SessionStorageArea = {
+			get: vi.fn(async (key: string) => ({ [key]: data[key] })),
+			set: vi.fn(async (items: Record<string, unknown>) => {
+				await setGate;
+				Object.assign(data, items);
+			}),
+		};
+
+		const registry = createDocumentSessionRegistry(area);
+
+		let registered = false;
+		const registration = registry.register(7, { sessionId: 's1' }).then(() => {
+			registered = true;
+		});
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(registered).toBe(false);
+
+		releaseSet();
+		await registration;
+
+		expect(registered).toBe(true);
+		expect(data['banner:documentSessions']).toEqual({ 7: { sessionId: 's1' } });
+	});
+
 	it('registers, reads and clears sessions', async () => {
 		const { area } = createStorage();
 		const registry = createDocumentSessionRegistry(area);
