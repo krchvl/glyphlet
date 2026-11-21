@@ -15,6 +15,7 @@ import { isTerminalOperationStatus } from '@/background/operations/operation.rep
 import {
 	openDatabase,
 	requestToPromise,
+	OPERATION_STORE,
 	transactionDone,
 } from '@/background/storage/model-database';
 import {
@@ -801,6 +802,38 @@ describe('createModelManager', () => {
 		expect(await testDb.listStagedChunks()).toHaveLength(0);
 
 		testDb.close();
+	});
+
+	it('sweeps staging leftovers of terminal operations at startup', async () => {
+		const databaseName = `terminal-sweep-${(nextHarnessId += 1)}`;
+
+		const first = createHarness({ databaseName, downloadFile: downloadThatHangsAfterFirstFile() });
+
+		const accepted = await first.manager.download('en-es');
+
+		const testDb = await openTestRepositories(databaseName);
+		const [operation] = await testDb.listOperations();
+
+		// Force the operation into a terminal state without its cleanup: the
+		// staging chunks model an abort whose repository write failed.
+		const tx = testDb.db.transaction([OPERATION_STORE], 'readwrite');
+		tx.objectStore(OPERATION_STORE).get(operation!.operationId).onsuccess = (event) => {
+			const record = (event.target as IDBRequest<{ status: string }>).result;
+			record.status = 'cancelled';
+			tx.objectStore(OPERATION_STORE).put(record);
+		};
+		await transactionDone(tx);
+
+		expect((await testDb.listStagedChunks()).length).toBeGreaterThan(0);
+
+		const restarted = createHarness({ databaseName });
+
+		await restarted.manager.getOperationStatus(operation!.operationId);
+
+		expect(await testDb.listStagedChunks()).toHaveLength(0);
+
+		testDb.close();
+		void accepted;
 	});
 
 	it('completes an installing operation when the installation already exists', async () => {

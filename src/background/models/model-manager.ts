@@ -346,6 +346,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			}
 		}
 
+		// A terminal operation whose abort-time cleanup failed keeps its staging
+		// chunks until the retention trim; the startup sweep retries the
+		// cleanup so one swallowed error self-heals on the next start.
+		const terminal = (await operationRepository.listOperations()).filter((operation) =>
+			isTerminalOperationStatus(operation.status),
+		);
+
+		for (const operation of terminal) {
+			await modelRepository.abortStaging(operation.operationId).catch(() => undefined);
+		}
+
 		await modelRepository.removeOrphanedFiles();
 		await operationRepository.removeTerminalOperations({
 			olderThanMs: TERMINAL_OPERATION_RETENTION_MS,
