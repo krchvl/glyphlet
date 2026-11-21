@@ -41,6 +41,7 @@ function createHarness(
 		modelStatus?: Record<string, { available: boolean; status: string }>;
 		responses?: Record<string, unknown>;
 		failInjection?: boolean;
+		errorResponses?: Record<string, { code: string; message: string; retryable?: boolean }>;
 		senderKind?: 'internal' | 'content';
 		sessionStatus?: 'ok' | 'unknown' | 'stale';
 		senderFrameId?: number;
@@ -74,6 +75,17 @@ function createHarness(
 			payload: Record<string, unknown>;
 		};
 		sent.push({ type: request.type, payload: request.payload });
+
+		const scriptedError = overrides.errorResponses?.[request.type];
+
+		if (scriptedError) {
+			return {
+				protocolVersion: PROTOCOL_VERSION,
+				type: 'response',
+				requestId: request.requestId,
+				payload: { success: false, error: scriptedError },
+			};
+		}
 
 		const data =
 			overrides.responses?.[request.type] ??
@@ -391,6 +403,40 @@ describe('createPageTranslationHandlerRegistration', () => {
 		await expect(harness.client.send('translation.page.state', {})).resolves.toEqual({
 			state: null,
 			tabId: 7,
+		});
+	});
+
+	it('reports a null state when the tab has no content receiver', async () => {
+		const harness = createHarness({
+			errorResponses: {
+				'translation.stateQuery': {
+					code: 'TRANSPORT_ERROR',
+					message:
+						'Message delivery failed: Could not establish connection. Receiving end does not exist.',
+					retryable: true,
+				},
+			},
+		});
+
+		await expect(harness.client.send('translation.page.state', {})).resolves.toEqual({
+			state: null,
+			tabId: 7,
+		});
+	});
+
+	it('surfaces a stale document session from the state query instead of masking it', async () => {
+		const harness = createHarness({
+			errorResponses: {
+				'translation.stateQuery': {
+					code: 'STALE_DOCUMENT_SESSION',
+					message: 'The document session is no longer current.',
+					retryable: false,
+				},
+			},
+		});
+
+		await expect(harness.client.send('translation.page.state', {})).rejects.toMatchObject({
+			code: 'STALE_DOCUMENT_SESSION',
 		});
 	});
 

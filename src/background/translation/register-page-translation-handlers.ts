@@ -2,7 +2,7 @@ import type { MessageRouter } from '@/background/message-router';
 import type { ModelCatalogApi } from '@/models/catalog';
 import type { ModelManager } from '@/background/models/model-manager';
 import { resolveSupportedLanguageTag } from '@/shared/languages';
-import { createProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError, isProtocolError } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
 import type { RequestContext, TabsMessageSender } from '@/shared/transport';
 import type {
@@ -450,9 +450,16 @@ async function runPageState(
 		);
 
 		return { state: result.state, tabId: context.tabId };
-	} catch {
-		// The tab is not a translatable page (no content runtime, or a restricted
-		// injection target), so there is no page state to report.
+	} catch (error) {
+		// A tab that cannot carry the content runtime (restricted injection
+		// target, no receiver yet, closed tab) has no page state to report.
+		// Any other protocol error — a stale session, a validation failure, an
+		// internal error — is a meaningful verdict the caller must see instead
+		// of a masked idle state.
+		if (isProtocolError(error) && error.code !== 'TRANSPORT_ERROR') {
+			throw error;
+		}
+
 		return { state: null, tabId: context.tabId };
 	}
 }
