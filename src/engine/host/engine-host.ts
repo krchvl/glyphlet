@@ -292,6 +292,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			timeouts.translate,
 			'ENGINE_NOT_READY',
 			options?.requestId,
+			undefined,
+			(_requestId, error) => {
+				// A translate that outlives its deadline blocks the worker's event
+				// loop for everything queued behind it, so the worker cannot be
+				// trusted again: the runtime goes through the fatal failure path.
+				handleWorkerFailure(active, error);
+			},
 		);
 	}
 
@@ -562,19 +569,18 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		deliveryFailureCode: WorkerErrorCode,
 		requestId?: string,
 		transfer?: Transferable[],
-		onTimeout?: (requestId: string) => void,
+		onTimeout?: (requestId: string, error: ProtocolError) => void,
 	): Promise<WorkerRequestMap[T]['result']> {
 		return new Promise((resolve, reject) => {
 			const requestIdValue = requestId ?? crypto.randomUUID();
 			const timeoutId = setTimeout(() => {
 				active.pending.delete(requestIdValue);
-				onTimeout?.(requestIdValue);
-				reject(
-					createProtocolError(
-						'REQUEST_TIMEOUT',
-						`The engine worker did not answer the ${type} request within ${timeoutMs} ms.`,
-					),
+				const error = createProtocolError(
+					'REQUEST_TIMEOUT',
+					`The engine worker did not answer the ${type} request within ${timeoutMs} ms.`,
 				);
+				onTimeout?.(requestIdValue, error);
+				reject(error);
 			}, timeoutMs);
 
 			active.pending.set(requestIdValue, {

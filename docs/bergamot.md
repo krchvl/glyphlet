@@ -857,10 +857,19 @@ Final states:
 | worker failure during init | `error` |
 | init timeout | `error` |
 | worker failure with pending requests (any state except destroyed) | `error` |
+| translate deadline | `error` (the hung worker blocks everything queued behind it; §8.1) |
 | dispose send failure | forced terminate, `uninitialized` |
 | worker failure during dispose | `error`, then the dispose resolves its forced termination as `uninitialized` |
 | graceful dispose timeout | forced terminate, `uninitialized` |
 | successful dispose | `uninitialized` |
+
+A translate deadline is the one command deadline that means the Worker is unresponsive:
+translations run synchronously on the worker's event loop, so an unanswered translate blocks
+every queued command and even a `cancel` cannot be processed. The host treats it as a fatal
+worker failure: the Worker is terminated, pending requests are settled with the timeout error,
+loaded models are dropped from the host registry, and the next `initialize` creates a fresh
+Worker. A `cancel` deadline is not fatal for the same reason: a worker busy inside a long
+translation legitimately cannot answer a cancel until that translation returns.
 
 In every forced-termination case `{ disposed: true }` means that EngineHost no longer considers
 the Worker live, not that the Worker confirmed a successful runtime release.

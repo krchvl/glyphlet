@@ -1214,7 +1214,7 @@ describe('createEngineHost', () => {
 			await expect(second).resolves.toEqual({ initialized: true, loadedModelIds: [] });
 		});
 
-		it('fails a translate after the translate deadline', async () => {
+		it('fails a translate after the translate deadline and marks the runtime failed', async () => {
 			vi.useFakeTimers();
 			try {
 				const { host, workers } = createHostHarness();
@@ -1230,8 +1230,45 @@ describe('createEngineHost', () => {
 				await vi.advanceTimersByTimeAsync(55_000);
 				await rejection;
 
-				// A sender-side timeout does not terminate the remote operation.
-				expect(host.getStatus().status).toBe('ready');
+				// A translate that outlives its deadline blocks the worker's event
+				// loop, so the runtime goes through the fatal failure path.
+				expect(host.getStatus()).toEqual({ status: 'error', loadedModelIds: [] });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('recovers with a fresh worker after a translate deadline', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers } = createHostHarness();
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const hung = host.translate({ modelIds: ['en-es'], segments: ['Hello'] });
+				const hungRejection = expect(hung).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(55_000);
+				await hungRejection;
+
+				const reinitialize = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[1]!);
+				await reinitialize;
+
+				expect(workers).toHaveLength(2);
+
+				const retried = host.translate({ modelIds: ['en-es'], segments: ['Hello'] });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[1]!, 'translate', {
+					segments: [{ index: 0, text: 'Hola', sentences: [] }],
+				});
+
+				await expect(retried).resolves.toEqual({
+					segments: [{ index: 0, text: 'Hola', sentences: [] }],
+				});
 			} finally {
 				vi.useRealTimers();
 			}
