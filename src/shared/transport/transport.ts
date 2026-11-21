@@ -218,6 +218,16 @@ export function createTransport(
 				}
 			};
 
+			if (pendingRequests.has(requestMessage.requestId)) {
+				reject(
+					createProtocolError(
+						'INTERNAL_ERROR',
+						`A pending request with id "${requestMessage.requestId}" already exists.`,
+					),
+				);
+				return;
+			}
+
 			registerPendingRequest(type, requestMessage.requestId, settle, options);
 
 			channel.send(requestMessage).then(

@@ -85,6 +85,25 @@ describe('createTransport', () => {
 			server.destroy();
 		});
 
+		it('rejects a duplicate explicit requestId without disturbing the original request', async () => {
+			const [clientChannel, serverChannel] = createMemoryChannelPair();
+			const client = createTransport(clientChannel);
+			const server = createTransport(serverChannel);
+
+			server.onRequest('engine.status', () => ({ status: 'ready', loadedModelIds: ['deen'] }));
+
+			const first = client.send('engine.status', {}, { requestId: 'duplicate-1' });
+
+			await expect(
+				client.send('engine.status', {}, { requestId: 'duplicate-1' }),
+			).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+
+			await expect(first).resolves.toEqual({ status: 'ready', loadedModelIds: ['deen'] });
+
+			client.destroy();
+			server.destroy();
+		});
+
 		it('correlates concurrent requests independently of response order', async () => {
 			const [clientChannel, serverChannel] = createMemoryChannelPair();
 			const client = createTransport(clientChannel);
