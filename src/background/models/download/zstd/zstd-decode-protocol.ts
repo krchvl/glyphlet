@@ -62,6 +62,11 @@ export function isZstdDecodeWorkerResponse(value: unknown): value is ZstdDecodeW
 
 // Stable message for the worker-side decoded-output limit: the download
 // pipeline distinguishes this verification failure from a dead decode session.
+// Prefix for decode errors caused by the compressed data itself (malformed
+// stream): the download pipeline classifies them as verification failures and
+// stops restarting the attempt, unlike dead-session errors.
+export const ZSTD_MALFORMED_DATA_PREFIX = 'zstd-malformed-data: ';
+
 export const ZSTD_OUTPUT_LIMIT_MESSAGE =
 	'Decoded output exceeds the decoded-size limit of this stream.';
 

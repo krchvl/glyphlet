@@ -3,7 +3,11 @@ import { createSha256 } from '@/models/sha256';
 import type { DownloadSourceProvider, ModelFileEntry } from '@/models/types';
 import { isStorageError } from '@/background/storage/storage-errors';
 
-import { ZSTD_OUTPUT_LIMIT_MESSAGE, ZSTD_PUSH_CHUNK_BYTES } from './zstd/zstd-decode-protocol';
+import {
+	ZSTD_MALFORMED_DATA_PREFIX,
+	ZSTD_OUTPUT_LIMIT_MESSAGE,
+	ZSTD_PUSH_CHUNK_BYTES,
+} from './zstd/zstd-decode-protocol';
 import type { ZstdDecoder } from './zstd/zstd-decoder';
 
 export const DEFAULT_STAGING_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -212,10 +216,16 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 				} catch (error) {
 					await reader.cancel().catch(() => {});
 
-					// The worker-side decoded-size limit is a verification failure over
-					// valid stream state, not a dead session.
-					if (error instanceof Error && error.message === ZSTD_OUTPUT_LIMIT_MESSAGE) {
-						throw createDownloadAttemptFailure('verification', error.message);
+					// The worker-side decoded-size limit and malformed compressed
+					// data are verification failures: restarting the attempt would
+					// re-download the same bytes, so the attempt is not restartable.
+					const message = error instanceof Error ? error.message : String(error);
+
+					if (
+						message === ZSTD_OUTPUT_LIMIT_MESSAGE ||
+						message.startsWith(ZSTD_MALFORMED_DATA_PREFIX)
+					) {
+						throw createDownloadAttemptFailure('verification', message);
 					}
 
 					// A failed push kills the decode session (worker error, lost relay

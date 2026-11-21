@@ -1,6 +1,6 @@
 import { Decompress } from 'fzstd';
 
-import { ZSTD_OUTPUT_LIMIT_MESSAGE } from './zstd-decode-protocol';
+import { ZSTD_MALFORMED_DATA_PREFIX, ZSTD_OUTPUT_LIMIT_MESSAGE } from './zstd-decode-protocol';
 
 export type ZstdDecodeSink = {
 	onDecoded: (chunks: Uint8Array<ArrayBuffer>[]) => void;
@@ -51,7 +51,14 @@ export function createZstdPushHandler(
 			stream.push(chunk, last);
 		} catch (error) {
 			failed = true;
-			sink.onError(error instanceof Error ? error.message : String(error));
+
+			// The output-limit guard rethrows its own exact message; anything
+			// else coming out of the stream is malformed compressed data.
+			const raw = error instanceof Error ? error.message : String(error);
+			const message =
+				raw === ZSTD_OUTPUT_LIMIT_MESSAGE ? raw : `${ZSTD_MALFORMED_DATA_PREFIX}${raw}`;
+
+			sink.onError(message);
 
 			return;
 		}
