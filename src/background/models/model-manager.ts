@@ -104,6 +104,15 @@ function mapDownloadError(error: unknown): ProtocolError {
 			});
 		}
 
+		// A commit-time verification failure means the staged bytes do not match
+		// the catalog; retrying the download cannot succeed, so it maps to the
+		// dedicated non-retryable code instead of a retryable storage failure.
+		if (error.code === 'verification-failed') {
+			return createProtocolError('MODEL_VERIFICATION_FAILED', error.message, {
+				retryable: false,
+			});
+		}
+
 		return downloadFailed(error.message, { reason: 'storage', storageCode: error.code }, true);
 	}
 
@@ -315,7 +324,18 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			if (operation.status === 'installing') {
 				const installation = await modelRepository.getInstallation(operation.modelId);
 
-				if (installation) {
+				// A record alone is not proof: the commit must have produced an
+				// installed record whose files still resolve, or the operation
+				// reported completed for an unavailable model.
+				const physicallyInstalled =
+					installation?.status === 'installed'
+						? await modelRepository.isInstalled({
+								modelId: operation.modelId,
+								revision: installation.revision,
+							})
+						: false;
+
+				if (installation && physicallyInstalled) {
 					// The commit transaction already created the installation, so the
 					// operation succeeded regardless of the catalog revision it came from.
 					await operationRepository.update(operation.operationId, {
@@ -538,18 +558,31 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
 			await ensureDiskSpace(totalBytes + existingBytes);
 
+			// Downloaded models are long-lived origin data; ask for persistent
+			// storage where the browser grants it, so quota pressure cannot evict
+			// them between sessions. Best-effort: unsupported or denied is fine.
+			try {
+				await navigator.storage?.persist?.();
+			} catch {}
+
 			const operationId = generateIdentifier();
 			const now = Date.now();
 
-			await operationRepository.create({
-				operationId,
-				modelId,
-				status: 'accepted',
-				downloadedBytes: 0,
-				totalBytes,
-				createdAt: now,
-				updatedAt: now,
-			});
+			await operationRepository
+				.create({
+					operationId,
+					modelId,
+					status: 'accepted',
+					downloadedBytes: 0,
+					totalBytes,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.catch((error: unknown) => {
+					// A quota failure while creating the operation must surface as
+					// insufficient storage, not as a generic internal error.
+					throw mapDownloadError(error);
+				});
 
 			const controller = new AbortController();
 			const previousModelStatus = deriveModelStatus(modelId, installation?.status ?? null);

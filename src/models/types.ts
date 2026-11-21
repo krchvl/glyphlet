@@ -6,7 +6,9 @@ export const DOWNLOAD_SOURCE_PROVIDERS = ['mozilla', 'glyphlet-mirror'] as const
 
 export type DownloadSourceProvider = (typeof DOWNLOAD_SOURCE_PROVIDERS)[number];
 
-export const DOWNLOAD_SOURCE_ENCODINGS = ['zstd', 'gzip', 'identity'] as const;
+// The downloader decodes zstd and identity payloads; gzip is declared unsupported
+// so a schema-valid catalog cannot describe a source the fetcher cannot read.
+export const DOWNLOAD_SOURCE_ENCODINGS = ['zstd', 'identity'] as const;
 
 export type DownloadSourceEncoding = (typeof DOWNLOAD_SOURCE_ENCODINGS)[number];
 

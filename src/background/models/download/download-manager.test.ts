@@ -312,7 +312,8 @@ describe('createDownloadManager', () => {
 		});
 		const input = createInput({
 			file: fileEntry(
-				[wireSource(MOZILLA_URL, wire, 'mozilla', 'gzip')],
+				// The schema no longer admits gzip; the downloader keeps its own runtime guard.
+				[wireSource(MOZILLA_URL, wire, 'mozilla', 'gzip' as never)],
 				0,
 				sha256Hex(new Uint8Array(0)),
 			),

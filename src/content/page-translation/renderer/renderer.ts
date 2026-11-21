@@ -35,7 +35,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	const { sanitize } = createTranslationSanitizer(view);
 	const restoration = createRestorationExecutor(structured, textEngine);
 
-	const appliedOrder: string[] = [];
+	const appliedOrder = new Set<string>();
 
 	function apply(segment: TranslationSegment, output: SegmentOutput): RenderOutcome {
 		if (output.format !== segment.input.format) {
@@ -53,7 +53,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		}
 
 		if (
-			appliedOrder.includes(segment.segmentId) ||
+			appliedOrder.has(segment.segmentId) ||
 			structured.hasAppliedTransaction(segment.segmentId)
 		) {
 			return {
@@ -85,7 +85,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 				: applyStructured(segment, output.html);
 
 		if (outcome.status === 'applied') {
-			appliedOrder.push(segment.segmentId);
+			appliedOrder.add(segment.segmentId);
 		}
 
 		return outcome;
@@ -144,7 +144,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function restoreAll(): RestorationReport {
-		const report = restoration.restoreAll(appliedOrder);
+		const report = restoration.restoreAll([...appliedOrder]);
 
 		for (const segmentReport of report.segments) {
 			if (segmentReport.status !== 'conflicted') {
@@ -163,11 +163,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function removeApplied(segmentId: string): void {
-		const index = appliedOrder.indexOf(segmentId);
-
-		if (index >= 0) {
-			appliedOrder.splice(index, 1);
-		}
+		appliedOrder.delete(segmentId);
 	}
 
 	function isExpectedRendererMutation(record: MutationRecord): boolean {
@@ -202,7 +198,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		restoreSegment,
 		restoreAll,
 		discardSegment,
-		hasAppliedContent: () => appliedOrder.length > 0,
+		hasAppliedContent: () => appliedOrder.size > 0,
 		hasRestorationConflicts: () => restoration.hasConflicts(),
 		isRendererManagedNode,
 		isExpectedRendererMutation,
