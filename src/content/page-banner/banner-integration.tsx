@@ -791,6 +791,10 @@ export function createBannerIntegration(deps: {
 			}
 
 			if (missing === 0) {
+				if (!isIntentActive(currentIntent)) {
+					return;
+				}
+
 				requestPairStatuses();
 				await runStart(currentIntent);
 

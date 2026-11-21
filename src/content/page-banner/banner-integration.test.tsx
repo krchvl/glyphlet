@@ -507,6 +507,64 @@ describe('banner integration', () => {
 		expect(startRequestCount()).toBe(2);
 	});
 
+	it('does not start a translation after the intent went stale during prepare', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({
+			startResults: [
+				{
+					started: false,
+					missingModels: [{ modelId: 'ru-en', status: 'not_installed' }],
+					tabId: 7,
+				},
+			],
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		const startRequestCount = () =>
+			harness.send.mock.calls.filter(([type]) => type === 'translation.page.start').length;
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		await act(async () => {});
+
+		expect(startRequestCount()).toBe(1);
+
+		const originalSend = harness.send.getMockImplementation();
+		let releasePrepare: (value: {
+			sourceLanguage: string;
+			missingModels: unknown[];
+			tabId: number;
+		}) => void = () => {};
+
+		harness.send.mockImplementation(async (type: string, payload: unknown) => {
+			if (type === 'translation.page.prepare') {
+				return new Promise((resolve) => {
+					releasePrepare = resolve as typeof releasePrepare;
+				});
+			}
+
+			return originalSend(type, payload);
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(1000);
+		});
+
+		// The user suppresses the language while the prepare round-trip is in
+		// flight: the intent deactivates without disposing the integration.
+		fireEvent.click(getBannerView().getByRole('button', { name: 'More options' }));
+		fireEvent.click(getBannerView().getByRole('menuitem', { name: 'Never translate Russian' }));
+
+		await act(async () => {
+			releasePrepare({ sourceLanguage: 'ru', missingModels: [], tabId: 7 });
+		});
+
+		expect(startRequestCount()).toBe(1);
+	});
+
 	it('restores the original page from the translated state', async () => {
 		const harness = createHarness({
 			initialSnapshot: idleSnapshot({
