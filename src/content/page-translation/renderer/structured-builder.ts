@@ -20,13 +20,15 @@ type PlanTextNode = { readonly kind: 'create-text'; readonly node: Text | Commen
 
 type PlanCreatedElement = { readonly kind: 'create-element'; readonly node: Element };
 
+type PlanKeepNode = { readonly kind: 'keep'; readonly node: ChildNode };
+
 type PlanReuseNode = {
 	readonly kind: 'reuse';
 	readonly element: Element;
 	readonly children: readonly PlanNode[];
 };
 
-type PlanNode = PlanTextNode | PlanCreatedElement | PlanReuseNode;
+type PlanNode = PlanTextNode | PlanCreatedElement | PlanKeepNode | PlanReuseNode;
 
 type ParentPlan = {
 	readonly parent: Element;
@@ -327,6 +329,18 @@ export function createStructuredBuilder(
 			return elementPlans;
 		}
 
+		const interleaved = interleaveKeepableChildren(
+			span.children,
+			span.recreated,
+			span.tokenChildren,
+			span.markerChildren,
+			appliedChildren,
+		);
+
+		if (!interleaved.ok) {
+			return interleaved;
+		}
+
 		return {
 			ok: true,
 			plan: {
@@ -340,10 +354,7 @@ export function createStructuredBuilder(
 					outsideAfter: span.outsideAfter,
 					removedChildren,
 					anchor,
-					appliedChildren: [
-						...appliedChildren,
-						...createRecreatedFillers(span.children, span.recreated, container.ownerDocument),
-					],
+					appliedChildren: interleaved.nodes,
 					existingRangeIndex,
 				},
 				elementPlans: elementPlans.plans,
@@ -416,9 +427,8 @@ export function createStructuredBuilder(
 
 			if (!textRange && !topLevelElements.has(child)) {
 				// Whitespace text, comments, <br> and contentless inline pairs are
-				// dropped from the token stream but stay in the DOM; they are
-				// re-created verbatim around the applied content instead of
-				// rejecting the segment.
+				// dropped from the token stream but stay in the DOM; they re-enter
+				// the applied sequence in place instead of rejecting the segment.
 				if (!isKeepableNonTokenChild(child)) {
 					return {
 						ok: false,
@@ -519,44 +529,112 @@ export function createStructuredBuilder(
 		return null;
 	}
 
-	// The applied fragment children follow the payload's token order. Recreated
-	// fillers (whitespace text, comments, contentless elements dropped from the
-	// token stream) are re-created verbatim at their original DOM positions.
-	// Nodes dropped from the token stream but still present in the DOM
-	// (whitespace text, comments, contentless inline pairs) are re-created
-	// verbatim after the applied content; their originals are restored by the
-	// transaction on undo.
-	function createRecreatedFillers(
+	// Keepable non-token children (whitespace text, comments, excluded subtrees,
+	// contentless inline pairs dropped by the serializer) re-enter the applied
+	// sequence as the original nodes themselves, placed at their original DOM
+	// positions: the commit moves them, never clones or reorders them. Their
+	// position is derivable from markers and run edges only; a filler whose
+	// neighbors on both sides are plain text nodes cannot be placed back
+	// precisely because the serializer merges those nodes into one payload text
+	// run, so that source shape is rejected.
+	type InterleavedChildrenResult =
+		| { readonly ok: true; readonly nodes: PlanNode[] }
+		| { readonly ok: false; readonly outcome: RenderOutcome };
+
+	function interleaveKeepableChildren(
 		spanChildren: readonly ChildNode[],
 		recreated: ReadonlySet<Node>,
-		document: Document,
-	): PlanNode[] {
-		const fillers: PlanNode[] = [];
+		tokenChildren: ReadonlySet<Node>,
+		markerChildren: ReadonlySet<Node>,
+		applied: readonly PlanNode[],
+	): InterleavedChildrenResult {
+		// Whitespace-only text tokens do not anchor a filler position: their
+		// content is merged into the surrounding payload text piece either way.
+		const isToken = (child: ChildNode): boolean =>
+			markerChildren.has(child) ||
+			(tokenChildren.has(child) && isMeaningfulText(child.nodeValue ?? ''));
+		const sequence: PlanNode[] = [...applied];
+		const prefix: PlanNode[] = [];
+		const suffix: PlanNode[] = [];
+		const missingMarkerOutcome = () =>
+			outcomeOf('invalid-output', 'Sanitized output is missing an expected marker.');
 
-		for (const child of spanChildren) {
+		for (const [index, child] of spanChildren.entries()) {
 			if (!recreated.has(child)) {
 				continue;
 			}
 
-			if (child.nodeType === Node.TEXT_NODE) {
-				fillers.push({
-					kind: 'create-text',
-					node: document.createTextNode(child.nodeValue ?? ''),
-				});
-			} else if (child.nodeType === Node.COMMENT_NODE) {
-				fillers.push({
-					kind: 'create-text',
-					node: document.createComment(child.nodeValue ?? ''),
-				});
-			} else {
-				fillers.push({
-					kind: 'create-element',
-					node: (child as Element).cloneNode(true) as Element,
-				});
+			let previousToken: ChildNode | null = null;
+
+			for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+				const candidate = spanChildren[cursor];
+
+				if (candidate && isToken(candidate)) {
+					previousToken = candidate;
+					break;
+				}
 			}
+
+			let nextToken: ChildNode | null = null;
+
+			for (let cursor = index + 1; cursor < spanChildren.length; cursor += 1) {
+				const candidate = spanChildren[cursor];
+
+				if (candidate && isToken(candidate)) {
+					nextToken = candidate;
+					break;
+				}
+			}
+
+			if (previousToken === null) {
+				prefix.push({ kind: 'keep', node: child });
+				continue;
+			}
+
+			if (nextToken === null) {
+				suffix.push({ kind: 'keep', node: child });
+				continue;
+			}
+
+			const anchorToken = markerChildren.has(nextToken)
+				? nextToken
+				: markerChildren.has(previousToken)
+					? previousToken
+					: null;
+
+			if (anchorToken === null) {
+				return {
+					ok: false,
+					outcome: outcomeOf(
+						'unsupported-source-shape',
+						'Keepable content sits between two plain text nodes of the same payload run.',
+					),
+				};
+			}
+
+			const markerPosition = sequence.findIndex(
+				(node) => node.kind === 'reuse' && node.element === anchorToken,
+			);
+
+			if (markerPosition < 0) {
+				return { ok: false, outcome: missingMarkerOutcome() };
+			}
+
+			if (anchorToken === nextToken) {
+				sequence.splice(markerPosition, 0, { kind: 'keep', node: child });
+				continue;
+			}
+
+			let insertAt = markerPosition + 1;
+
+			while (sequence[insertAt]?.kind === 'keep') {
+				insertAt += 1;
+			}
+
+			sequence.splice(insertAt, 0, { kind: 'keep', node: child });
 		}
 
-		return fillers;
+		return { ok: true, nodes: [...prefix, ...sequence, ...suffix] };
 	}
 
 	function buildAppliedChildren(
