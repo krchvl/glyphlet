@@ -681,6 +681,46 @@ describe('banner integration', () => {
 		expect(harness.getStartCalls()).toBe(1);
 	});
 
+	it('keeps a banner reopened during a pending never-translate save', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		let releaseSave: () => void = () => {};
+		const saveGate = new Promise<void>((resolve) => {
+			releaseSave = resolve;
+		});
+
+		vi.mocked(harness.preferences.saveNeverTranslateLanguage).mockImplementationOnce(
+			() => saveGate,
+		);
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'More options' }));
+		fireEvent.click(getBannerView().getByRole('menuitem', { name: 'Never translate Russian' }));
+		await act(async () => {});
+
+		// The user re-reveals the banner for a fresh interaction while the
+		// preference write is still in flight.
+		await act(async () => {
+			await harness.integration.reveal();
+		});
+
+		await act(async () => {
+			releaseSave();
+		});
+		await act(async () => {
+			vi.advanceTimersByTime(500);
+		});
+		await act(async () => {});
+
+		expect(getBannerView().getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
+		expect(queryPill()).toBeNull();
+	});
+
 	it('shows a confirmation pill after the language is never-translated', async () => {
 		vi.useFakeTimers();
 

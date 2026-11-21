@@ -142,6 +142,10 @@ export function createBannerIntegration(deps: {
 	let restoredStatusTimer: number | null = null;
 	let lastSnapshotSignature = '';
 	let lastViewSignature = '';
+	// Bumped every time the banner is (re)shown for a fresh interaction, so an
+	// async preference completion from a previous interaction can detect that
+	// it went stale and leave the current UI alone.
+	let uiGeneration = 0;
 
 	const actions: BannerRuntimeActions = {
 		onDetectedLanguageChange: changeSourceLanguage,
@@ -482,6 +486,7 @@ export function createBannerIntegration(deps: {
 		}
 
 		clearPill();
+		uiGeneration += 1;
 		mounted.show();
 		syncView();
 	};
@@ -495,6 +500,7 @@ export function createBannerIntegration(deps: {
 
 		if (mount !== null && mount.isConnected()) {
 			clearPill();
+			uiGeneration += 1;
 			mount.show();
 			syncView();
 
@@ -538,6 +544,7 @@ export function createBannerIntegration(deps: {
 			}
 
 			clearPill();
+			uiGeneration += 1;
 			mounted.show();
 			syncView();
 
@@ -932,15 +939,27 @@ export function createBannerIntegration(deps: {
 	}
 
 	function neverTranslateLanguage(): void {
+		const language = sourceLanguage;
+		const generation = uiGeneration;
+
 		void (async () => {
 			try {
-				await deps.preferences.saveNeverTranslateLanguage(sourceLanguage);
+				await deps.preferences.saveNeverTranslateLanguage(language);
+
+				if (disposed || uiGeneration !== generation) {
+					return;
+				}
+
 				deactivateIntent();
 				localPhase = 'none';
 				mount?.hide();
-				showPill(`Never translate ${getLanguageInfo(sourceLanguage).name}.`, 'info');
+				showPill(`Never translate ${getLanguageInfo(language).name}.`, 'info');
 				syncView();
 			} catch {
+				if (disposed) {
+					return;
+				}
+
 				overrideMessage = 'Couldn’t save this preference.';
 				overrideTone = 'error';
 				syncView();
@@ -949,9 +968,10 @@ export function createBannerIntegration(deps: {
 	}
 
 	function dontShowForSite(duration: SiteBannerSnoozeDuration): void {
-		void (async () => {
-			const origin = readOrigin();
+		const origin = readOrigin();
+		const generation = uiGeneration;
 
+		void (async () => {
 			if (origin === '') {
 				overrideMessage = 'Couldn’t save this preference.';
 				overrideTone = 'error';
@@ -962,12 +982,21 @@ export function createBannerIntegration(deps: {
 
 			try {
 				await deps.preferences.saveSiteSnooze(origin, duration);
+
+				if (disposed || uiGeneration !== generation) {
+					return;
+				}
+
 				deactivateIntent();
 				localPhase = 'none';
 				mount?.hide();
 				showPill('Hidden for this site.', 'info');
 				syncView();
 			} catch {
+				if (disposed) {
+					return;
+				}
+
 				overrideMessage = 'Couldn’t save this preference.';
 				overrideTone = 'error';
 				syncView();
