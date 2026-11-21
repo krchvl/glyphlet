@@ -290,3 +290,8 @@
 		transform: translate(-50%, -50%);
 	}
 }
+
+/* The focus-trap wrapper must stay invisible to the picker's grid layout. */
+.gl-language-picker__trap {
+	display: contents;
+}

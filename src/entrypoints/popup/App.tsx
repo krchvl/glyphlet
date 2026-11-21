@@ -45,6 +45,7 @@ function App({ backend }: AppProps) {
 	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
 	const [themeProgress, setThemeProgress] = useState(0);
 	const themeSplashTimersRef = useRef<number[]>([]);
+	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
@@ -86,6 +87,7 @@ function App({ backend }: AppProps) {
 			}
 
 			setMenuOpen(false);
+			menuButtonRef.current?.focus();
 			event.preventDefault();
 		};
 
@@ -185,6 +187,7 @@ function App({ backend }: AppProps) {
 				<PopupHeader
 					menuOpen={menuOpen}
 					sectionOpen={sectionOpen}
+					menuButtonRef={menuButtonRef}
 					onMenuButtonClick={handleMenuButtonClick}
 				/>
 

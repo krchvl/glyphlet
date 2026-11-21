@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import type { Ref } from 'react';
 
 import { BrandMark, cx, IconButton } from '@/shared/ui';
 
@@ -7,12 +8,14 @@ import './popup-header.css';
 export interface PopupHeaderProps {
 	menuOpen?: boolean;
 	sectionOpen?: boolean;
+	menuButtonRef?: Ref<HTMLButtonElement>;
 	onMenuButtonClick?: () => void;
 }
 
 export function PopupHeader({
 	menuOpen = false,
 	sectionOpen = false,
+	menuButtonRef,
 	onMenuButtonClick,
 }: PopupHeaderProps) {
 	return (
@@ -25,6 +28,7 @@ export function PopupHeader({
 
 			<div className="gl-popup-header__actions">
 				<IconButton
+					ref={menuButtonRef}
 					tone="dark"
 					className={cx(
 						'gl-popup-header__menu-toggle',

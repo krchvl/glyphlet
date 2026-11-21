@@ -1,4 +1,11 @@
-import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
+import {
+	Combobox,
+	ComboboxInput,
+	ComboboxOption,
+	ComboboxOptions,
+	FocusTrap,
+	FocusTrapFeatures,
+} from '@headlessui/react';
 import { Download, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
@@ -27,6 +34,8 @@ export interface LanguagePickerProps {
 
 export type PickerSide = 'source' | 'target';
 
+const RESTORE_ATTEMPT_DELAYS_MS = [0, 30, 80];
+
 export function LanguagePicker({
 	open,
 	value,
@@ -43,6 +52,51 @@ export function LanguagePicker({
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
+	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const rootRef = useRef<HTMLDivElement>(null);
+
+	// The picker is a full-surface dialog: returning focus to the element that
+	// opened it keeps keyboard users anchored when it closes. The capture runs
+	// as a layout effect declared before the search-focus one, so it records
+	// the trigger before the picker moves focus into the search field. The
+	// restore is deferred past Headless's own close-time refocus and only wins
+	// when focus is still owned by the picker (or already lost to nothing),
+	// so a caller-side restore, like the banner overlay's, is never undone.
+	useLayoutEffect(() => {
+		if (!open) {
+			return;
+		}
+
+		const active = document.activeElement;
+
+		previousFocusRef.current = active instanceof HTMLElement ? active : null;
+
+		return () => {
+			const previous = previousFocusRef.current;
+
+			previousFocusRef.current = null;
+
+			if (!previous?.isConnected) {
+				return;
+			}
+
+			// Headless's own close-time refocus lands on the input a tick after
+			// the close render (through a requestAnimationFrame), so the restore
+			// is retried across a few macrotasks and stops as soon as focus no
+			// longer belongs to the picker.
+			for (const delay of RESTORE_ATTEMPT_DELAYS_MS) {
+				window.setTimeout(() => {
+					const active = document.activeElement;
+					const focusIsInside = rootRef.current?.contains(active) ?? false;
+					const focusIsLost = active === document.body || active === null;
+
+					if ((focusIsInside || focusIsLost) && previous.isConnected) {
+						previous.focus();
+					}
+				}, delay);
+			}
+		};
+	}, [open]);
 
 	const visibleOptions = options.filter((option) =>
 		option.label.toLowerCase().includes(query.trim().toLowerCase()),
@@ -110,6 +164,7 @@ export function LanguagePicker({
 
 	return (
 		<div
+			ref={rootRef}
 			className={cx('gl-language-picker', open && 'gl-language-picker--open')}
 			role="dialog"
 			aria-label={ariaLabel}
@@ -121,83 +176,89 @@ export function LanguagePicker({
 				}
 			}}
 		>
-			<IconButton
-				tone="light"
-				icon={<X size={18} />}
-				label="Close"
-				onClick={onClose}
-				className="gl-language-picker__close"
-			/>
-
-			<Combobox
-				value={value}
-				onChange={(nextValue) => {
-					if (nextValue !== null) {
-						onPick(nextValue);
-					}
-				}}
-				onClose={handleMachineClose}
-				immediate
+			<FocusTrap
+				as="div"
+				className="gl-language-picker__trap"
+				features={open ? FocusTrapFeatures.TabLock : FocusTrapFeatures.None}
 			>
-				{({ activeOption }) => {
-					const infoCode = typeof activeOption === 'string' ? activeOption : value;
+				<IconButton
+					tone="light"
+					icon={<X size={18} />}
+					label="Close"
+					onClick={onClose}
+					className="gl-language-picker__close"
+				/>
 
-					return (
-						<>
-							<div className="gl-language-picker__list-pane">
-								<div className="gl-language-picker__search">
-									<ComboboxInput
-										ref={searchRef}
-										className="gl-language-picker__search-input"
-										placeholder={searchPlaceholder}
-										aria-label={searchPlaceholder}
-										displayValue={() => ''}
-										onChange={handleQueryChange}
-									/>
+				<Combobox
+					value={value}
+					onChange={(nextValue) => {
+						if (nextValue !== null) {
+							onPick(nextValue);
+						}
+					}}
+					onClose={handleMachineClose}
+					immediate
+				>
+					{({ activeOption }) => {
+						const infoCode = typeof activeOption === 'string' ? activeOption : value;
+
+						return (
+							<>
+								<div className="gl-language-picker__list-pane">
+									<div className="gl-language-picker__search">
+										<ComboboxInput
+											ref={searchRef}
+											className="gl-language-picker__search-input"
+											placeholder={searchPlaceholder}
+											aria-label={searchPlaceholder}
+											displayValue={() => ''}
+											onChange={handleQueryChange}
+										/>
+									</div>
+
+									<ComboboxOptions
+										ref={listRef}
+										static
+										modal={false}
+										className="gl-language-picker__list"
+										aria-label={ariaLabel}
+									>
+										{visibleOptions.map((option) => (
+											<ComboboxOption
+												key={option.value}
+												value={option.value}
+												disabled={option.disabled}
+												className="gl-language-picker__option"
+											>
+												<span className="gl-language-picker__option-label">{option.label}</span>
+
+												{isLanguageInstalled(option.value, pairStatuses) && (
+													<Download
+														className="gl-language-picker__option-download"
+														size={14}
+														aria-hidden="true"
+													/>
+												)}
+											</ComboboxOption>
+										))}
+
+										{visibleOptions.length === 0 && (
+											<div className="gl-language-picker__no-results">{noResultsLabel}</div>
+										)}
+									</ComboboxOptions>
 								</div>
 
-								<ComboboxOptions
-									ref={listRef}
-									static
-									modal={false}
-									className="gl-language-picker__list"
-									aria-label={ariaLabel}
-								>
-									{visibleOptions.map((option) => (
-										<ComboboxOption
-											key={option.value}
-											value={option.value}
-											disabled={option.disabled}
-											className="gl-language-picker__option"
-										>
-											<span className="gl-language-picker__option-label">{option.label}</span>
-
-											{isLanguageInstalled(option.value, pairStatuses) && (
-												<Download
-													className="gl-language-picker__option-download"
-													size={14}
-													aria-hidden="true"
-												/>
-											)}
-										</ComboboxOption>
-									))}
-
-									{visibleOptions.length === 0 && (
-										<div className="gl-language-picker__no-results">{noResultsLabel}</div>
-									)}
-								</ComboboxOptions>
-							</div>
-
-							<div className="gl-language-picker__info-pane" aria-live="polite">
-								<LanguageInfoCard
-									info={getLanguageInfo(infoCode)}
-									pairStatus={readPairStatus(pairStatuses, side, oppositeValue, infoCode)}
-								/>
-							</div>
-						</>
-					);
-				}}
-			</Combobox>
+								<div className="gl-language-picker__info-pane" aria-live="polite">
+									<LanguageInfoCard
+										info={getLanguageInfo(infoCode)}
+										pairStatus={readPairStatus(pairStatuses, side, oppositeValue, infoCode)}
+									/>
+								</div>
+							</>
+						);
+					}}
+				</Combobox>
+			</FocusTrap>
 		</div>
 	);
 }

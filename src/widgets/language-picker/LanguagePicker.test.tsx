@@ -268,3 +268,92 @@ describe('LanguagePicker', () => {
 		expect(screen.getByRole('option', { name: 'German' })).toHaveAttribute('data-focus');
 	});
 });
+
+describe('LanguagePicker focus lifecycle', () => {
+	it('restores focus to the previously focused element when the picker closes', async () => {
+		const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+		const { rerender } = render(
+			<>
+				<button type="button">Trigger</button>
+				<LanguagePicker
+					open={false}
+					value="en"
+					options={options}
+					onPick={vi.fn()}
+					onClose={vi.fn()}
+					ariaLabel="Choose language"
+				/>
+			</>,
+		);
+
+		const trigger = screen.getByRole('button', { name: 'Trigger' });
+		await user.click(trigger);
+
+		rerender(
+			<>
+				<button type="button">Trigger</button>
+				<LanguagePicker
+					open
+					value="en"
+					options={options}
+					onPick={vi.fn()}
+					onClose={vi.fn()}
+					ariaLabel="Choose language"
+				/>
+			</>,
+		);
+
+		await user.type(screen.getByRole('combobox', { name: 'Search languages' }), 'a');
+
+		rerender(
+			<>
+				<button type="button">Trigger</button>
+				<LanguagePicker
+					open={false}
+					value="en"
+					options={options}
+					onPick={vi.fn()}
+					onClose={vi.fn()}
+					ariaLabel="Choose language"
+				/>
+			</>,
+		);
+
+		// The restore retries past Headless's close-time refocus.
+		await new Promise((resolve) => setTimeout(resolve, 120));
+
+		expect(trigger).toHaveFocus();
+	});
+
+	it('locks Tab inside the picker while it is open', async () => {
+		const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+		render(
+			<>
+				<button type="button">Outside</button>
+				<LanguagePicker
+					open
+					value="en"
+					options={options}
+					onPick={vi.fn()}
+					onClose={vi.fn()}
+					ariaLabel="Choose language"
+				/>
+			</>,
+		);
+
+		const close = screen.getByRole('button', { name: 'Close' });
+
+		await user.click(close);
+
+		await user.tab();
+
+		expect(screen.getByRole('combobox', { name: 'Search languages' })).toHaveFocus();
+
+		await user.tab();
+
+		expect(close).toHaveFocus();
+		expect(screen.getByRole('button', { name: 'Outside' })).not.toHaveFocus();
+	});
+});
