@@ -31,6 +31,23 @@ function defaultStorageArea(): StorageArea {
 export function createBannerPreferencesStore(
 	area: StorageArea = defaultStorageArea(),
 ): BannerPreferencesStore {
+	let writeChain: Promise<unknown> = Promise.resolve();
+
+	// The saves are read-modify-write cycles over shared keys: serializing them
+	// inside one context keeps two concurrent saves (or a save racing a clear
+	// in the same context) from writing against the same stale snapshot.
+	// Writers in different contexts remain last-writer-wins per key, which
+	// browser.storage.local cannot do better without a transactional API.
+	const serializeWrite = <T>(operation: () => Promise<T>): Promise<T> => {
+		const run = writeChain.then(operation, operation);
+		writeChain = run.then(
+			() => undefined,
+			() => undefined,
+		);
+
+		return run;
+	};
+
 	const load = async (): Promise<BannerPreferences> => {
 		const stored = await area.get([
 			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
@@ -56,26 +73,25 @@ export function createBannerPreferencesStore(
 		return parseDefaultTargetLanguage(stored[DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
 	};
 
-	const saveNeverTranslateLanguage = async (language: string): Promise<void> => {
-		const current = await load();
-		const next = addNeverTranslateLanguage(current, language);
+	const saveNeverTranslateLanguage = (language: string): Promise<void> =>
+		serializeWrite(async () => {
+			const current = await load();
+			const next = addNeverTranslateLanguage(current, language);
 
-		await area.set({
-			[BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages]: next.neverTranslateLanguages,
+			await area.set({
+				[BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages]: next.neverTranslateLanguages,
+			});
 		});
-	};
 
-	const saveSiteSnooze = async (
-		origin: string,
-		duration: SiteBannerSnoozeDuration,
-	): Promise<void> => {
-		const current = pruneSiteSnoozes(await load(), Date.now());
-		const next = setSiteSnooze(current, origin, snoozeExpiry(duration, Date.now()));
+	const saveSiteSnooze = (origin: string, duration: SiteBannerSnoozeDuration): Promise<void> =>
+		serializeWrite(async () => {
+			const current = pruneSiteSnoozes(await load(), Date.now());
+			const next = setSiteSnooze(current, origin, snoozeExpiry(duration, Date.now()));
 
-		await area.set({
-			[BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes]: next.siteSnoozes,
+			await area.set({
+				[BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes]: next.siteSnoozes,
+			});
 		});
-	};
 
 	return {
 		load,
