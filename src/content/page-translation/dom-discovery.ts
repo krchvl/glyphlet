@@ -211,11 +211,21 @@ function resolveInitialLanguageState(root: Element): LanguageState {
 	return UNKNOWN_LANGUAGE;
 }
 
+// Documents with an active design mode are editing hosts for their whole
+// content (page-translation.md §11.2): discovery must not segment them.
+export function isDocumentDesignModeActive(root: Element): boolean {
+	return (root.ownerDocument?.designMode ?? '').toLowerCase() === 'on';
+}
+
 // TODO: Chunk large-document traversal across tasks once the scheduler integration
 // defines backpressure requirements (page-translation.md §6.4); the synchronous pass
 // cannot be interrupted mid-flight, so the signal is honored before the traversal only.
 export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}): TextRun[] {
 	options.signal?.throwIfAborted();
+
+	if (isDocumentDesignModeActive(root)) {
+		return [];
+	}
 
 	const styles = createStyleCache(root);
 	if (!isEligibleRoot(root, styles)) {

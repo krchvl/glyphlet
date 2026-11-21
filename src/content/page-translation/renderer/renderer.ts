@@ -1,6 +1,6 @@
 import type { WindowLike } from 'dompurify';
 
-import { isMeaningfulText } from '../dom-discovery';
+import { isDocumentDesignModeActive, isMeaningfulText } from '../dom-discovery';
 import type { TranslationSegment } from '../segmenter';
 import { createTranslationSanitizer } from './sanitizer';
 import { validateSanitizedFragment } from './structured-validation';
@@ -60,6 +60,14 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 				status: 'rejected',
 				reason: 'already-applied',
 				detail: 'Segment has already been applied.',
+			};
+		}
+
+		if (isDocumentDesignModeActive(segment.snapshot.container)) {
+			return {
+				status: 'rejected',
+				reason: 'stale-source',
+				detail: 'The document switched to design mode after segmentation.',
 			};
 		}
 

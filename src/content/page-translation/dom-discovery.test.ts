@@ -25,6 +25,17 @@ function describeTokens(run: TextRun): string[] {
 }
 
 describe('discoverTextRuns', () => {
+	it('returns no runs while the document design mode is active', () => {
+		const doc = createTestDocument('<div id="root"><p>Editable page.</p></div>');
+		const root = doc.getElementById('root') as Element;
+
+		doc.designMode = 'on';
+		expect(discoverTextRuns(root)).toEqual([]);
+
+		doc.designMode = 'off';
+		expect(discoverTextRuns(root).map(runText)).toEqual(['Editable page.']);
+	});
+
 	describe('logical text blocks', () => {
 		it('produces one segment per block of the page-translation.md §2.2 example', () => {
 			const doc = createTestDocument(

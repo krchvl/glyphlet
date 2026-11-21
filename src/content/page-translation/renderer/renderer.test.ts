@@ -52,6 +52,22 @@ describe('createSegmentRenderer', () => {
 		expect(fixture.block.textContent).toBe('Перевод');
 	});
 
+	it('rejects a segment whose document switched to design mode after segmentation', () => {
+		const fixture = createRendererFixture('Just a sentence.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		fixture.doc.designMode = 'on';
+
+		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toEqual({
+			status: 'rejected',
+			reason: 'stale-source',
+			detail: 'The document switched to design mode after segmentation.',
+		});
+		expect(fixture.block.textContent).toBe('Just a sentence.');
+
+		fixture.doc.designMode = 'off';
+	});
+
 	it('applies a block segment inside a block-level link without replacing the anchor', () => {
 		const doc = createTestDocument(
 			'<div id="root"><a id="link" href="/story"><div><p id="headline">Headline</p></div></a></div>',
