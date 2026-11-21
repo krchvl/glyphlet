@@ -897,6 +897,12 @@ reason `WORKERS`; `engine.status` and `engine.dispose` never create it.
 - After a confirmed dispose response, Background closes the document with
   `offscreen.closeDocument()`. The document outlives background service worker restarts, so the
   adapter re-discovers it instead of caching its existence.
+- A document closed by the browser without a release must not keep the retained fast path
+  alive: the session verifies the document's existence on every retain and invalidates its
+  creation flag when discovery finds nothing, and the adapter drops its retained flag on a
+  retryable delivery failure, on a dispose that finds no document (releasing its own lease), and
+  on a status check that finds no document. The next operation therefore re-runs discovery and
+  recreates the document.
 
 The offscreen bridge accepts runtime messages only from extension-internal senders: the
 browser-provided `sender.id` must match the extension, and a present `sender.origin` must equal

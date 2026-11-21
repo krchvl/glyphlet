@@ -103,7 +103,11 @@ export function createOffscreenDocumentSession(
 				if (documentCreated) {
 					throwIfAborted(signal);
 
-					return;
+					if (await locateExistingContext()) {
+						return;
+					}
+
+					documentCreated = false;
 				}
 
 				creation = ensureCreated(signal);

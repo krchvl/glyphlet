@@ -453,6 +453,25 @@ describe('createOffscreenEngineHostAdapter', () => {
 			});
 			expect(calls).toEqual(['create']);
 		});
+
+		it('recreates the document after a status check found it gone', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			simulation.setDocumentPresent(false);
+
+			await expect(adapter.getStatus()).resolves.toEqual({
+				status: 'uninitialized',
+				loadedModelIds: [],
+			});
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+			expect(simulation.requestLog).toEqual(['initialize', 'initialize']);
+			expect(calls).toEqual(['create', 'create']);
+		});
 	});
 
 	describe('dispose', () => {
@@ -461,6 +480,22 @@ describe('createOffscreenEngineHostAdapter', () => {
 
 			await expect(adapter.dispose({ reason: 'idle' })).resolves.toEqual({ disposed: true });
 			expect(calls).toEqual([]);
+		});
+
+		it('recreates the document when dispose found it externally closed', async () => {
+			const { adapter, simulation, calls } = createAdapterHarness();
+
+			await adapter.initialize();
+			simulation.setDocumentPresent(false);
+
+			await expect(adapter.dispose({ reason: 'idle' })).resolves.toEqual({ disposed: true });
+
+			await expect(adapter.initialize()).resolves.toEqual({
+				initialized: true,
+				loadedModelIds: [],
+			});
+			expect(simulation.requestLog).toEqual(['initialize', 'initialize']);
+			expect(calls).toEqual(['create', 'close', 'create']);
 		});
 
 		it('disposes remotely and closes the document after the response', async () => {
@@ -879,6 +914,24 @@ describe('createOffscreenEngineHostAdapter model operations', () => {
 			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }),
 		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
 		expect(simulation.requestLog).toEqual([]);
+	});
+
+	it('recreates the document after an operation failed with a missing receiver', async () => {
+		const { adapter, simulation, calls } = createAdapterHarness();
+
+		await adapter.initialize();
+		simulation.setDocumentPresent(false);
+
+		await expect(
+			adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] }),
+		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+		expect(simulation.requestLog).toEqual(['initialize']);
+
+		await expect(adapter.translate({ modelIds: ['en-es'], segments: ['Hello'] })).resolves.toEqual({
+			segments: [{ index: 0, text: 'Hello', sentences: [] }],
+		});
+		expect(simulation.requestLog).toEqual(['initialize', 'translate']);
+		expect(calls).toEqual(['create', 'create']);
 	});
 });
 
