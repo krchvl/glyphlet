@@ -37,19 +37,20 @@ export function BannerRuntime({ visibility, view, actions, overlayTarget }: Bann
 	const bannerRef = useRef<HTMLElement | null>(null);
 	const [bannerHeight, setBannerHeight] = useState(0);
 
+	const [bannerNode, setBannerNode] = useState<HTMLElement | null>(null);
+
 	const handleBannerRef = useCallback((node: HTMLElement | null) => {
 		bannerRef.current = node;
+		setBannerNode(node);
 		setBannerHeight(node === null ? 0 : node.offsetHeight);
 	}, []);
 
 	useLayoutEffect(() => {
-		const banner = bannerRef.current;
-
-		if (banner === null) {
+		if (bannerNode === null) {
 			return;
 		}
 
-		const measure = () => setBannerHeight(banner.offsetHeight);
+		const measure = () => setBannerHeight(bannerNode.offsetHeight);
 
 		measure();
 
@@ -58,10 +59,10 @@ export function BannerRuntime({ visibility, view, actions, overlayTarget }: Bann
 		}
 
 		const observer = new ResizeObserver(measure);
-		observer.observe(banner);
+		observer.observe(bannerNode);
 
 		return () => observer.disconnect();
-	});
+	}, [bannerNode]);
 
 	const pillBelowBanner = visibilityState !== 'hidden' && state.pill !== null;
 

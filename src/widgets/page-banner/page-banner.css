@@ -5,10 +5,16 @@
 	box-sizing: border-box;
 }
 
-.gl-page-banner {
-	/* Page CSS can establish arbitrary stacking contexts, so the banner uses a
-	 * near-maximum 32-bit z-index; the full language dialog sits above it. */
+/* The banner and the status pill are siblings inside the shadow wrapper: the
+ * stacking value must live on their common root or the sibling pill resolves
+ * the variable to nothing and sinks under page content. Page CSS can establish
+ * arbitrary stacking contexts, so the value is a near-maximum 32-bit index; the
+ * full language dialog sits above it. */
+.gl-page-banner-shadow-root {
 	--gl-page-banner-z: 2147483000;
+}
+
+.gl-page-banner {
 	--gl-page-banner-enter-duration: 400ms;
 	--gl-page-banner-exit-duration: 400ms;
 
