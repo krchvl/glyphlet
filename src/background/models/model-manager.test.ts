@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createModelManager } from './model-manager';
 import type { EventPublisher } from './model-manager';
@@ -400,6 +400,58 @@ describe('createModelManager', () => {
 		expect(await manager.cancelDownload('missing-operation')).toEqual({ cancelled: false });
 
 		testDb.close();
+	});
+
+	it('bounds concurrent downloads across models', async () => {
+		const startedModels: string[] = [];
+		const releaseGates: Array<() => void> = [];
+
+		const { manager } = createHarness({
+			modelIds: ['en-es', 'en-de', 'en-fr'],
+			downloadFile: (input) => {
+				if (input.file.role !== 'model') {
+					return Promise.resolve({
+						provider: 'mozilla' as const,
+						decodedBytes: input.file.sizeBytes,
+					});
+				}
+
+				startedModels.push(input.file.id);
+
+				return new Promise((resolve) => {
+					releaseGates.push(() => {
+						resolve({ provider: 'mozilla' as const, decodedBytes: input.file.sizeBytes });
+					});
+				});
+			},
+		});
+
+		const downloads = [
+			manager.download('en-es'),
+			manager.download('en-de'),
+			manager.download('en-fr'),
+		];
+
+		for (const download of downloads) {
+			await download;
+		}
+
+		// The first two pipelines occupy the two slots; the third stays queued.
+		await vi.waitFor(() => {
+			expect(startedModels).toHaveLength(2);
+		});
+
+		releaseGates[0]?.();
+
+		await vi.waitFor(() => {
+			expect(startedModels).toHaveLength(3);
+		});
+
+		for (const gate of releaseGates) {
+			gate?.();
+		}
+
+		await Promise.all(downloads.map((download) => download.catch(() => undefined)));
 	});
 
 	it('refuses deletion while a download is active and allows it afterwards', async () => {

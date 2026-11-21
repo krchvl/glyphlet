@@ -137,6 +137,38 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 	let destroyed = false;
 
 	const activeDownloads = new Map<string, ActiveDownload>();
+
+	// File downloads run sequentially inside one model, but different models
+	// started immediately and in parallel: fetches, decode sessions, and
+	// IndexedDB writes scaled with the number of initiated pairs. A global
+	// slot count bounds the aggregate download work; queued operations keep
+	// their accepted status until a slot frees, and a cancellation of a queued
+	// download aborts its controller so the pipeline fails fast once it starts.
+	const MAX_CONCURRENT_DOWNLOADS = 2;
+	const downloadSlotWaiters: Array<() => void> = [];
+	let activeDownloadSlots = 0;
+
+	async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+		if (activeDownloadSlots >= MAX_CONCURRENT_DOWNLOADS) {
+			await new Promise<void>((resolve) => {
+				downloadSlotWaiters.push(resolve);
+			});
+		}
+
+		activeDownloadSlots += 1;
+
+		try {
+			return await task();
+		} finally {
+			const next = downloadSlotWaiters.shift();
+
+			if (next) {
+				next();
+			} else {
+				activeDownloadSlots -= 1;
+			}
+		}
+	}
 	const modelLocks = new Map<string, Promise<void>>();
 
 	function withModelLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
@@ -490,12 +522,8 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
 			const controller = new AbortController();
 			const previousModelStatus = deriveModelStatus(modelId, installation?.status ?? null);
-			const pipeline = runDownloadPipeline(
-				modelId,
-				operationId,
-				entry,
-				previousModelStatus,
-				controller,
+			const pipeline = withDownloadSlot(() =>
+				runDownloadPipeline(modelId, operationId, entry, previousModelStatus, controller),
 			);
 
 			activeDownloads.set(modelId, { operationId, controller, pipeline });
