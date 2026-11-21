@@ -42,7 +42,7 @@ const artifactsAvailable = Object.values(TEST_ARTIFACT_PATHS)
 	.flatMap((paths) => Object.values(paths))
 	.every((path) => existsSync(join(process.cwd(), path)));
 
-describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => {
+describe('bundled model catalog', () => {
 	// The catalog is an auto-discovered snapshot of every compatible upstream direction,
 	// so assertions cover required directions instead of a fixed list.
 	it('validates and exposes the bundled catalog', () => {
@@ -66,28 +66,6 @@ describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => 
 			);
 		}
 	});
-
-	it.each(Object.entries(TEST_ARTIFACT_PATHS))(
-		'references the real %s artifacts on disk',
-		async (modelId, artifactPaths) => {
-			const result = createModelCatalog(catalogJson);
-			if (!result.success) {
-				throw new Error(result.error.message);
-			}
-
-			const model = result.data.findModel(modelId);
-			expect(model).toBeDefined();
-
-			for (const [role, path] of Object.entries(artifactPaths)) {
-				const file = model?.files.find((entry) => entry.role === role);
-				expect(file, `${modelId} must have a '${role}' file entry`).toBeDefined();
-
-				const bytes = await readFile(join(process.cwd(), path));
-				expect(bytes.byteLength).toBe(file?.sizeBytes);
-				expect(createHash('sha256').update(bytes).digest('hex')).toBe(file?.sha256);
-			}
-		},
-	);
 
 	it('resolves direct and pivot routes over the bundled catalog', () => {
 		const result = createModelCatalog(catalogJson);
@@ -115,4 +93,28 @@ describe.skipIf(!artifactsAvailable)('bundled model catalog integration', () => 
 
 		expect(api.resolveRouteCandidates('en', 'zz')).toEqual({ status: 'unsupported' });
 	});
+});
+
+describe.skipIf(!artifactsAvailable)('bundled catalog artifact verification', () => {
+	it.each(Object.entries(TEST_ARTIFACT_PATHS))(
+		'references the real %s artifacts on disk',
+		async (modelId, artifactPaths) => {
+			const result = createModelCatalog(catalogJson);
+			if (!result.success) {
+				throw new Error(result.error.message);
+			}
+
+			const model = result.data.findModel(modelId);
+			expect(model).toBeDefined();
+
+			for (const [role, path] of Object.entries(artifactPaths)) {
+				const file = model?.files.find((entry) => entry.role === role);
+				expect(file, `${modelId} must have a '${role}' file entry`).toBeDefined();
+
+				const bytes = await readFile(join(process.cwd(), path));
+				expect(bytes.byteLength).toBe(file?.sizeBytes);
+				expect(createHash('sha256').update(bytes).digest('hex')).toBe(file?.sha256);
+			}
+		},
+	);
 });
