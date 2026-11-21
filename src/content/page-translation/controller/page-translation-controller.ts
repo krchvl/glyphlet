@@ -118,15 +118,10 @@ export function createPageTranslationController(
 	// or a drawer is usually server-rendered hidden and revealed later through
 	// a class or aria change on an ancestor, so each tracked element is
 	// re-checked on attribute mutations and re-scanned by itself once visible.
-	const hiddenWatch = new Set<Element>();
-	const HIDDEN_WATCH_LIMIT = 256;
-
+	// The mutation handler owns the tracking set and its cap; the controller
+	// only forwards reports so the set survives restore and retranslation
+	// cycles without stale duplicates.
 	function watchHiddenElement(element: Element): void {
-		if (hiddenWatch.has(element) || hiddenWatch.size >= HIDDEN_WATCH_LIMIT) {
-			return;
-		}
-
-		hiddenWatch.add(element);
 		mutationHandler.trackHiddenElements([element]);
 	}
 
@@ -642,22 +637,26 @@ export function createPageTranslationController(
 		// Applied content is kept: the cancel is an operation-level stop, and the
 		// state must reflect that the page still holds translated segments.
 		pendingPool.length = 0;
-		hiddenWatch.clear();
 		scheduler.cancelAll('user');
 		acceptanceEpoch += 1;
-		mutationHandler.stop();
 		pendingCount = 0;
 		lastError = null;
 
 		if (renderer.hasAppliedContent()) {
+			// The translation still owns the applied DOM: navigation and mutation
+			// tracking must keep running until a restore or disposal, so a later
+			// SPA transition restores the original content instead of leaking
+			// translated text into the new page state (page-translation.md §13.1).
 			setState(terminalState());
 		} else {
+			mutationHandler.stop();
 			setState('idle');
 		}
 	}
 
 	function dispose(): void {
 		stop();
+		mutationHandler.stop();
 		outputCache.clear();
 	}
 

@@ -716,6 +716,76 @@ describe('createPageTranslationController', () => {
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
 	});
 
+	it('keeps SPA navigation working after a stop that kept the translation', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+		expect(harness.snapshot().state).toBe('translated');
+
+		harness.root.querySelector('#first')!.textContent = 'Replaced content.';
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-after-stop');
+		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('translates dynamic content that appears after a stop that kept the translation', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+
+		const fresh = harness.doc.createElement('div');
+		fresh.id = 'fresh';
+		fresh.textContent = 'Fresh website content.';
+		harness.root.appendChild(fresh);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(fresh.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('tracks a hidden element again after a restore cycle', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Visible text <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		harness.controller.restore();
+		expect(harness.snapshot().state).toBe('idle');
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
 	it('segments a newly appended text node in a clean region', async () => {
 		const harness = createHarness(`
 <div id="page-root">
