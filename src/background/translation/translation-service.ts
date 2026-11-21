@@ -41,12 +41,15 @@ type ActiveTranslation = {
 
 const RECENT_CANCELLATION_TTL_MS = 60_000;
 const RECENT_CANCELLATION_LIMIT = 200;
+const MAX_LOADED_MODELS = 4;
 
 export function createTranslationService(options: TranslationServiceOptions): TranslationService {
 	const { catalog, modelManager, engineAdapter, usageCoordinator } = options;
 
 	const activeTranslations = new Map<string, ActiveTranslation>();
 	const recentCancellations = new Map<string, number>();
+	const modelUsageOrder = new Map<string, number>();
+	let usageSequence = 0;
 
 	async function start(
 		payload: TranslationStartPayload,
@@ -170,6 +173,40 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			return buildTranslationResult(workerResult, selected, payload);
 		} finally {
 			lease.release();
+			for (const modelId of selected.route.modelIds) {
+				modelUsageOrder.set(modelId, ++usageSequence);
+			}
+
+			void trimLoadedModels();
+		}
+	}
+
+	// Loaded models are kept for reuse across translations, but nothing bounded
+	// their count: translating many pairs grew the worker's memory without
+	// limit. After each translation the least recently used models beyond the
+	// cap are unloaded; leased models are never evicted.
+	async function trimLoadedModels(): Promise<void> {
+		const status = await engineAdapter.getStatus().catch(() => null);
+
+		if (status === null || status.status !== 'ready') {
+			return;
+		}
+
+		const loaded = status.loadedModelIds;
+
+		if (loaded.length <= MAX_LOADED_MODELS) {
+			return;
+		}
+
+		const leased = usageCoordinator.leasedModelIds();
+		const evictionCount = loaded.length - MAX_LOADED_MODELS;
+		const evictable = [...loaded]
+			.filter((modelId) => !leased.has(modelId))
+			.sort((a, b) => (modelUsageOrder.get(a) ?? 0) - (modelUsageOrder.get(b) ?? 0));
+
+		for (const modelId of evictable.slice(0, evictionCount)) {
+			await engineAdapter.unloadModel({ modelId }).catch(() => undefined);
+			modelUsageOrder.delete(modelId);
 		}
 	}
 

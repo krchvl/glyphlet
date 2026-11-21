@@ -365,6 +365,29 @@ describe('createTranslationService', () => {
 		});
 	});
 
+	it('unloads least recently used models beyond the cap and skips leased ones', async () => {
+		const { service, engineAdapter, usageCoordinator } = createHarness();
+
+		engineAdapter.getStatus = vi.fn(async () => ({
+			status: 'ready' as const,
+			loadedModelIds: ['m1', 'm2', 'm3', 'm4', 'en-es'],
+		}));
+
+		const held = await usageCoordinator.acquire(['m1']);
+
+		await service.start(startPayload(), { requestId: 'req-1' });
+
+		await vi.waitFor(() => {
+			expect(engineAdapter.unloadModel).toHaveBeenCalled();
+		});
+
+		expect(engineAdapter.unloadModel).toHaveBeenCalledWith({ modelId: 'm2' });
+		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'm1' });
+		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'en-es' });
+
+		held.release();
+	});
+
 	it('coordinates with model deletion: deletion drains after the translation lease', async () => {
 		const translate = createDeferred<{
 			segments: Array<{ index: number; text: string; sentences: never[] }>;

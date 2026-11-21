@@ -8,6 +8,7 @@ export type ModelUsageCoordinator = {
 	acquire: (modelIds: readonly string[]) => Promise<ModelUsageLease>;
 	beginDeletion: (modelId: string) => Promise<void>;
 	endDeletion: (modelId: string) => void;
+	leasedModelIds: () => ReadonlySet<string>;
 };
 
 type DrainWaiter = {
@@ -95,5 +96,6 @@ export function createModelUsageCoordinator(): ModelUsageCoordinator {
 		acquire,
 		beginDeletion,
 		endDeletion,
+		leasedModelIds: () => new Set(usageCounts.keys()),
 	};
 }
