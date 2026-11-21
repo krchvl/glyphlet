@@ -604,6 +604,21 @@ describe('createPageTranslationController', () => {
 		expect(snapshot.error).toBeNull();
 	});
 
+	it('sends the remote cancel for a timed-out request', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]!.fail(createProtocolError('REQUEST_TIMEOUT', 'The request timed out.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+		expect(harness.cancelTranslation).toHaveBeenCalledWith(
+			harness.sends[0]!.requestId,
+			'superseded',
+		);
+	});
+
 	it('re-offers pooled segments when a retry follows a request-level failure', async () => {
 		const harness = createHarness(
 			`

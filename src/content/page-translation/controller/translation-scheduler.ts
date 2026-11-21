@@ -76,7 +76,7 @@ type QueuedEntry = {
 type InFlightOperation = {
 	readonly requestId: string;
 	readonly key: string;
-	state: 'in-flight' | 'cancelling';
+	state: 'in-flight' | 'cancelling' | 'settled';
 	subscriptions: DispatchContext[];
 };
 
@@ -235,16 +235,25 @@ export function createTranslationScheduler(
 		operation: InFlightOperation,
 		outcome: { result?: TranslationResult; error?: unknown },
 	): void {
-		if (inFlight.get(operation.key) === operation) {
-			inFlight.delete(operation.key);
-		}
+		// The settlement consumes the subscriptions, and the callback may cancel
+		// the whole run in reaction to a request-level error: the operation
+		// stays reachable in inFlight until the callback returns, so the cancel
+		// wave can still reach the remote requestId, while its subscribers are
+		// already accounted for and must not be dropped a second time.
+		const subscribers = [...operation.subscriptions];
+		operation.state = 'settled';
+		operation.subscriptions = [];
 
 		callbacks.onSettled({
 			requestId: operation.requestId,
-			subscribers: [...operation.subscriptions],
+			subscribers,
 			result: outcome.result,
 			error: outcome.error,
 		});
+
+		if (inFlight.get(operation.key) === operation) {
+			inFlight.delete(operation.key);
+		}
 
 		pump();
 	}
