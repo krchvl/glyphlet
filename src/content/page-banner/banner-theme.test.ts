@@ -135,6 +135,38 @@ describe('createBannerThemeController', () => {
 		});
 	});
 
+	it('keeps a live preference change that races the initial read', async () => {
+		const wrapper = createWrapper();
+		const events = createStorageEvents();
+
+		let releaseGet: () => void = () => {};
+		const getGate = new Promise<void>((resolve) => {
+			releaseGet = resolve;
+		});
+
+		createBannerThemeController({
+			wrapper,
+			storage: {
+				get: async () => {
+					await getGate;
+
+					return { [THEME_STORAGE_KEY]: 'light' };
+				},
+			},
+			storageEvents: events,
+			prefersDark: createPrefersDark(false),
+		});
+
+		events.emit({ [THEME_STORAGE_KEY]: { newValue: 'dark' } }, 'local');
+
+		expect(wrapper.dataset.theme).toBe('dark');
+
+		releaseGet();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(wrapper.dataset.theme).toBe('dark');
+	});
+
 	it('prefers the stored light preference over a dark color scheme', async () => {
 		const wrapper = createWrapper();
 

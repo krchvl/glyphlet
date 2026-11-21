@@ -43,6 +43,7 @@ export function createBannerThemeController(deps: BannerThemeDeps): BannerThemeC
 
 	let disposed = false;
 	let preference: ThemePreference = 'system';
+	let preferenceRevision = 0;
 
 	const apply = () => {
 		wrapper.dataset.theme = resolveThemePreference(preference, prefersDark?.matches === true);
@@ -55,7 +56,9 @@ export function createBannerThemeController(deps: BannerThemeDeps): BannerThemeC
 	void storage
 		.get([THEME_STORAGE_KEY])
 		.then((stored) => {
-			if (disposed) {
+			// A live change event that arrived while the initial read was in
+			// flight is newer than the snapshot the read returns.
+			if (disposed || preferenceRevision > 0) {
 				return;
 			}
 
@@ -69,6 +72,7 @@ export function createBannerThemeController(deps: BannerThemeDeps): BannerThemeC
 			return;
 		}
 
+		preferenceRevision += 1;
 		preference = parseThemePreference(changes[THEME_STORAGE_KEY]!.newValue);
 		apply();
 	};
