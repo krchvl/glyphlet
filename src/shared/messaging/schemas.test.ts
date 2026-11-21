@@ -876,6 +876,17 @@ describe('validateResponseData', () => {
 		}
 	});
 
+	it('accepts an empty translatedText so the renderer owns the empty-output verdict', () => {
+		const result = validateResponseData('translation.start', {
+			translatedText: '',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			route: { languages: ['en', 'de'], modelIds: ['deen'] },
+		});
+
+		expect(result.success).toBe(true);
+	});
+
 	it('rejects non-object result data with INVALID_PAYLOAD', () => {
 		const result = validateResponseData('translation.cancel', null);
 

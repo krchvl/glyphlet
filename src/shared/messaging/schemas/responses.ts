@@ -72,8 +72,11 @@ function validateTranslationResult(value: unknown): Result<TranslationResult> {
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!isNonEmptyString(value.translatedText)) {
-		return invalidPayload('translatedText must be a non-empty string.');
+	// An empty translation is a valid wire result: the page renderer rejects
+	// empty outputs fail-closed (page-translation.md §8), so the transport must
+	// not mask that path with an INVALID_PAYLOAD error.
+	if (typeof value.translatedText !== 'string') {
+		return invalidPayload('translatedText must be a string.');
 	}
 
 	if (!isNonEmptyString(value.sourceLanguage)) {
