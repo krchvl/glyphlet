@@ -239,9 +239,14 @@ export function createPageTranslationController(
 	}
 
 	function translate(options: TranslateOptions): void {
-		if (state === 'translating' || state === 'restoring') {
+		if (state === 'restoring') {
 			return;
 		}
+
+		if (state === 'translating' && isSameLanguagePair(options)) {
+			return;
+		}
+
 		if (
 			(state === 'translated' || state === 'partially_translated') &&
 			isSameLanguagePair(options)
@@ -252,6 +257,7 @@ export function createPageTranslationController(
 
 			return;
 		}
+
 		if (renderer.hasAppliedContent()) {
 			restore();
 		}

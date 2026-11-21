@@ -616,6 +616,37 @@ describe('createPageTranslationController', () => {
 		expect(harness.root.querySelector('#third')!.textContent).toBe('Traducido.');
 	});
 
+	it('restarts with a new pair that arrives while the run is still translating', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The first segment settles; the second stays in flight when the new
+		// pair arrives.
+		harness.sends[0]!.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'de' });
+
+		expect(harness.snapshot().state).toBe('translating');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Hello world.');
+
+		// The superseded in-flight request still occupies the sequential queue
+		// slot until it settles; the new pair's requests follow.
+		harness.sends[1]!.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(
+			harness.sendTranslation.mock.calls.filter((call) => call[1].targetLanguage === 'de').length,
+		).toBeGreaterThan(0);
+
+		await harness.settleAll(() => 'Übersetzt.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Übersetzt.');
+		expect(harness.root.querySelector('#second')!.textContent).toBe('Übersetzt.');
+	});
+
 	it('treats a repeat translate call for the translated pair as a no-op', async () => {
 		const harness = createHarness();
 
