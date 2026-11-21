@@ -60,9 +60,11 @@ function ConfirmActionRow({
 	onConfirm: () => Promise<void>;
 }) {
 	const [phase, setPhase] = useState<'idle' | 'confirm' | 'pending'>('idle');
+	const [error, setError] = useState<string | null>(null);
 
 	async function handleClick() {
 		if (phase === 'idle') {
+			setError(null);
 			setPhase('confirm');
 
 			return;
@@ -76,6 +78,9 @@ function ConfirmActionRow({
 
 		try {
 			await onConfirm();
+			setError(null);
+		} catch {
+			setError('Couldn’t clear this data. Try again.');
 		} finally {
 			setPhase('idle');
 		}
@@ -85,7 +90,7 @@ function ConfirmActionRow({
 		<div className="gl-popup-section__row">
 			<span className="gl-popup-section__row-text">
 				<span className="gl-popup-section__row-title">{title}</span>
-				<span className="gl-popup-section__row-meta">{description}</span>
+				<span className="gl-popup-section__row-meta">{error ?? description}</span>
 			</span>
 
 			<Button variant="secondary" onClick={handleClick} disabled={phase === 'pending'}>
