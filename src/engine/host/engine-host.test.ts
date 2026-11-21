@@ -82,6 +82,7 @@ function createHostHarness(
 		initTimeoutMs?: number;
 		disposeTimeoutMs?: number;
 		loadModelTimeoutMs?: number;
+		unloadModelTimeoutMs?: number;
 		workerSetup?: (worker: FakeWorker) => void;
 		readModelFiles?: (ref: {
 			modelId: string;
@@ -111,6 +112,7 @@ function createHostHarness(
 			init: options.initTimeoutMs ?? 45_000,
 			dispose: options.disposeTimeoutMs ?? 8_000,
 			loadModel: options.loadModelTimeoutMs ?? 90_000,
+			unloadModel: options.unloadModelTimeoutMs ?? 15_000,
 		},
 	});
 
@@ -996,6 +998,55 @@ describe('createEngineHost', () => {
 
 				await expect(reload).resolves.toEqual({ modelId: 'en-es', reused: false });
 				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('reconciles the registry when a timed-out unload finishes late', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers } = createHostHarness({ unloadModelTimeoutMs: 1_000 });
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const load = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+				await load;
+
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				const unload = host.unloadModel({ modelId: 'en-es' });
+				await vi.advanceTimersByTimeAsync(0);
+				const rejection = expect(unload).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(1_000);
+				await rejection;
+
+				// The registry still trusts the worker until the late response
+				// arrives; the model stays observable as loaded in the meantime.
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: true });
+				await vi.advanceTimersByTimeAsync(0);
+
+				// The late worker-side success must not leave a stale loaded entry:
+				// a same-revision reload would otherwise be answered with reused
+				// and translate would fail with MODEL_NOT_FOUND.
+				expect(host.getStatus().loadedModelIds).toEqual([]);
+
+				const reload = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+
+				await expect(reload).resolves.toEqual({ modelId: 'en-es', reused: false });
 			} finally {
 				vi.useRealTimers();
 			}

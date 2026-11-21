@@ -94,6 +94,7 @@ type ActiveWorker = {
 	worker: Worker;
 	pending: Map<string, PendingWorkerRequest>;
 	lateResponses: Map<string, TimedOutLoad>;
+	lateUnloads: Map<string, string>;
 };
 
 export function createEngineHost(options: EngineHostOptions): EngineHost {
@@ -271,6 +272,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			payload,
 			timeouts.unloadModel,
 			'ENGINE_NOT_READY',
+			undefined,
+			undefined,
+			(requestId) => {
+				// A timed-out unload keeps running in the worker: the late response
+				// reconciles the registry the same way a timed-out load does.
+				active.lateUnloads.set(requestId, payload.modelId);
+			},
 		);
 
 		// unloaded:false means the worker never knew the model; the host stops tracking it either way.
@@ -394,6 +402,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			worker,
 			pending: new Map(),
 			lateResponses: new Map(),
+			lateUnloads: new Map(),
 		};
 		attachWorkerHandlers(active);
 		activeWorker = active;
@@ -527,6 +536,14 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				if (data.result.success) {
 					loadedModels.set(timedOutLoad.modelId, timedOutLoad.revision);
 				}
+			}
+
+			const timedOutUnload = active.lateUnloads.get(data.requestId);
+
+			if (timedOutUnload && data.requestType === 'unloadModel') {
+				active.lateUnloads.delete(data.requestId);
+
+				loadedModels.delete(timedOutUnload);
 			}
 
 			return;
