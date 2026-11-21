@@ -342,10 +342,13 @@ export function createBannerIntegration(deps: {
 	};
 
 	const ensureMounted = (): PageBannerMount | null => {
-		if (mount !== null) {
+		if (mount !== null && mount.isConnected()) {
 			return mount;
 		}
 
+		// The page may have removed the host element: every remount needs a
+		// fresh view store rendered by the new React root, or updates keep
+		// flowing into the detached one.
 		view = createBannerViewStore(buildViewState());
 		lastViewSignature = '';
 
@@ -490,13 +493,17 @@ export function createBannerIntegration(deps: {
 
 		manualReveal = true;
 
-		if (mount !== null) {
+		if (mount !== null && mount.isConnected()) {
 			clearPill();
 			mount.show();
 			syncView();
 
 			return true;
 		}
+
+		// The page removed the host element: drop the dead mount so the
+		// catalog path below builds a fresh one with a fresh view store.
+		mount = null;
 
 		try {
 			const catalog = await loadCatalog();

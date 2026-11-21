@@ -539,14 +539,14 @@ describe('banner integration', () => {
 			tabId: number;
 		}) => void = () => {};
 
-		harness.send.mockImplementation(async (type: string, payload: unknown) => {
+		harness.send.mockImplementation(async (type: string) => {
 			if (type === 'translation.page.prepare') {
 				return new Promise((resolve) => {
 					releasePrepare = resolve as typeof releasePrepare;
 				});
 			}
 
-			return originalSend(type, payload);
+			return originalSend!(type);
 		});
 
 		await act(async () => {
@@ -563,6 +563,44 @@ describe('banner integration', () => {
 		});
 
 		expect(startRequestCount()).toBe(1);
+	});
+
+	it('reflects translation state in a banner rebuilt after the page removed the host', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		document.querySelector('glyphlet-page-banner')!.remove();
+
+		await act(async () => {
+			await harness.integration.reveal();
+		});
+
+		expect(getBannerView().getByRole('button', { name: 'Translate page' })).toBeEnabled();
+
+		fireEvent.click(getBannerView().getByRole('button', { name: 'Translate page' }));
+		await act(async () => {});
+
+		harness.setSnapshot(
+			idleSnapshot({
+				state: 'translated',
+				sourceLanguage: 'ru',
+				targetLanguage: 'en',
+				counts: { applied: 3, failed: 0, skipped: 0, deferred: 0 },
+				hasAppliedContent: true,
+			}),
+		);
+
+		await act(async () => {
+			vi.advanceTimersByTime(500);
+		});
+		await act(async () => {});
+
+		expect(getBannerView().getByRole('button', { name: 'Restore original' })).toBeEnabled();
 	});
 
 	it('restores the original page from the translated state', async () => {

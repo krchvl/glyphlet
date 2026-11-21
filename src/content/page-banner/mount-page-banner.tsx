@@ -21,9 +21,12 @@ export type PageBannerMount = {
 	show: () => void;
 	hide: () => void;
 	dispose: () => void;
+	// The mount may be replaced internally when the host element was removed
+	// by the page: callers re-resolve the live controller on every access.
+	isConnected: () => boolean;
 	// The closed shadow root is unreachable from page JavaScript; exposing it
 	// here keeps it inside the content-script world for tests and teardown.
-	shadowRoot: ShadowRoot;
+	readonly shadowRoot: ShadowRoot;
 };
 
 type BannerController = {
@@ -140,7 +143,10 @@ function createMountHandle(controller: BannerController): PageBannerMount {
 		show: () => current().show(),
 		hide: () => current().store.hide(),
 		dispose: () => current().dispose(),
-		shadowRoot: current().shadowRoot,
+		isConnected: () => current().host.isConnected,
+		get shadowRoot() {
+			return current().shadowRoot;
+		},
 	};
 }
 
