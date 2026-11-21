@@ -59,6 +59,21 @@ export default defineConfig({
 					},
 				}
 			: {}),
+		...(browser === 'firefox'
+			? {
+					browser_specific_settings: {
+						gecko: {
+							id: 'glyphlet@vladislav.dev',
+							strict_min_version: '142.0',
+							// The extension processes everything locally and sends no
+							// data anywhere; AMO requires the declaration for new listings.
+							data_collection_permissions: {
+								required: ['none'],
+							},
+						},
+					},
+				}
+			: {}),
 	}),
 
 	webExt: {
