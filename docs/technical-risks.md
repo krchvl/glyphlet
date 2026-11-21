@@ -749,6 +749,33 @@ Accepted for the MVP. Sending single-word segments lowercased with the display c
 
 **Related documents:** `page-translation.md`, `bergamot.md`.
 
+### R-27: Out-of-Order Document Hello May Restore a Previous Session
+
+**Description**
+
+The `translation.page.hello` registration replaces the tab's document session unconditionally
+(`document-session-registry.ts`). If a delayed hello from a destroyed document A is processed
+after the hello of its successor B, the registry returns to A until B re-registers. The static
+path is confirmed, but the delivery ordering of messages from a destroyed document was never
+reproduced in a real browser, so the defect itself is not proven.
+
+**Impact**
+
+A restored stale session would make subsequent requests from B fail with `stale` checks or let
+internal flows pin the wrong identity until the next hello. Sessions self-heal on the next
+registration, so the exposure is bounded.
+
+**Mitigation**
+
+Accepted for the MVP as a recorded race. A naive monotonic replacement rule (newest
+`performance.timeOrigin` wins) was evaluated and rejected: a document restored from BFCache
+re-registers with its original, older time origin and would permanently lose registration,
+breaking the implemented BFCache resume. Resolving the race safely requires either a
+background-assigned navigation generation delivered to the content script before any hello, or
+a reproduced browser-level ordering test (delayed A/B/A) in real Chrome and Firefox.
+
+**Related documents:** `page-translation.md`, `content.md`.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.
