@@ -324,6 +324,26 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().counts.deferred).toBe(1);
 	});
 
+	it.each([
+		'ENGINE_NOT_READY',
+		'ENGINE_INITIALIZATION_FAILED',
+		'ENGINE_DISPOSED',
+		'MODEL_LOAD_FAILED',
+		'UNSUPPORTED_RUNTIME',
+		'QUEUE_FULL',
+	] as const)('halts the doomed queue when the engine reports %s', async (code) => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]!.fail(createProtocolError(code, `The engine reported ${code}.`));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+		expect(harness.snapshot().error).toMatchObject({ code });
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+	});
+
 	it('retries failed and deferred segments only', async () => {
 		const harness = createHarness();
 
