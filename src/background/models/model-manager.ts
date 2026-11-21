@@ -526,7 +526,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
 			const totalBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
 
-			await ensureDiskSpace(totalBytes);
+			// The commit holds the staged model and the permanent record in one
+			// transaction while the previous revision's files are still counted,
+			// so a re-download of an existing installation needs headroom for
+			// both copies; sizing the preflight to the new bytes alone let the
+			// whole transfer finish before quota rejected the install.
+			const existingBytes =
+				installation?.status === 'installed'
+					? installation.fileReferences.reduce((sum, file) => sum + file.sizeBytes, 0)
+					: 0;
+
+			await ensureDiskSpace(totalBytes + existingBytes);
 
 			const operationId = generateIdentifier();
 			const now = Date.now();

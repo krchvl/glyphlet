@@ -338,6 +338,46 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('accounts for the existing installation in the quota preflight', async () => {
+		const databaseName = `quota-peak-${(nextHarnessId += 1)}`;
+		let used = 0;
+		const { manager } = createHarness({
+			databaseName,
+			storageEstimate: async () => ({ quota: 2000, usage: used }),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const first = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, first.operationId);
+
+		const installation = await testDb.models.getInstallation('en-es');
+
+		// A lost Blob keeps the metadata record (and its byte accounting) while
+		// allowing the re-download to reach the preflight: the remaining quota
+		// fits the new files alone but not the transient staging-plus-installation peak.
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: installation!.revision,
+			installedAt: installation!.installedAt,
+			fileReferences: [
+				{ fileId: 'a.bin', sha256: 'missing-a', sizeBytes: 40, source: 'mozilla' },
+				{ fileId: 'b.bin', sha256: 'missing-b', sizeBytes: 15, source: 'mozilla' },
+			],
+			status: 'installed',
+		});
+
+		used = 2000 - 55 - 55 + 1;
+
+		await expect(manager.download('en-es')).rejects.toMatchObject({
+			code: 'MODEL_DOWNLOAD_FAILED',
+		});
+
+		expect(await testDb.listOperations()).toHaveLength(1);
+
+		testDb.close();
+	});
+
 	it('re-downloads a model whose metadata record lost its files', async () => {
 		const databaseName = `stale-installation-${(nextHarnessId += 1)}`;
 		const { manager } = createHarness({ databaseName });
