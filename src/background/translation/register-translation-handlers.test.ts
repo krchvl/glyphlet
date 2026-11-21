@@ -96,7 +96,7 @@ describe('createTranslationHandlerRegistration', () => {
 				generation: 0,
 				text: 'Hello',
 			},
-			{ requestId: expect.any(String) },
+			{ requestId: expect.any(String), ownerKey: 'tab:7:frame:0' },
 		);
 
 		await controller.destroy();
@@ -109,7 +109,10 @@ describe('createTranslationHandlerRegistration', () => {
 		await expect(client.send('translation.cancel', { targetRequestId: 'req-1' })).resolves.toEqual({
 			cancelled: true,
 		});
-		expect(service.cancel).toHaveBeenCalledWith({ targetRequestId: 'req-1' });
+		expect(service.cancel).toHaveBeenCalledWith(
+			{ targetRequestId: 'req-1' },
+			{ ownerKey: 'tab:7:frame:0' },
+		);
 
 		await controller.destroy();
 	});
@@ -153,7 +156,7 @@ describe('createTranslationHandlerRegistration', () => {
 		await expect(
 			client.send('translation.text.cancel', { targetRequestId: 'req-1' }),
 		).resolves.toEqual({ cancelled: true });
-		expect(service.cancel).toHaveBeenCalledWith({ targetRequestId: 'req-1' });
+		expect(service.cancel).toHaveBeenCalledWith({ targetRequestId: 'req-1' }, { ownerKey: null });
 
 		await controller.destroy();
 	});
