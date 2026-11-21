@@ -344,6 +344,8 @@ async function runPageStart(
 	// The active tab can change while the model checks run, so active-tab
 	// callers are re-verified right before the translation starts. Content
 	// callers are pinned to their own tab instead.
+	let verifiedSession: { sessionId: string } | undefined;
+
 	if (context.sessionId === undefined) {
 		const recheck = await resolvePageContext(
 			options,
@@ -360,6 +362,8 @@ async function runPageStart(
 		if ((capturedSession?.sessionId ?? null) !== (currentSession?.sessionId ?? null)) {
 			return { started: false, reason: 'tab-changed', tabId: context.tabId };
 		}
+
+		verifiedSession = currentSession;
 	}
 
 	const result = await injectAndSend<{ state: PageStateSnapshot }>(
@@ -370,7 +374,10 @@ async function runPageStart(
 			tabId: context.tabId,
 			sourceLanguage,
 			targetLanguage: payload.targetLanguage,
-			sessionId: context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId,
+			// The verified session identity is the one the preflight checked: a
+			// later registry read could belong to a navigation that raced the
+			// recheck.
+			sessionId: context.sessionId ?? verifiedSession?.sessionId,
 		}),
 	);
 

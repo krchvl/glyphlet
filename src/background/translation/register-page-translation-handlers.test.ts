@@ -242,6 +242,25 @@ describe('createPageTranslationHandlerRegistration', () => {
 		expect(result).toMatchObject({ started: true, tabId: 7 });
 	});
 
+	it('sends the recheck-verified session id instead of a later registry read', async () => {
+		const harness = createHarness();
+
+		vi.mocked(harness.sessions.get)
+			.mockResolvedValueOnce({ sessionId: 'session-1' })
+			.mockResolvedValueOnce({ sessionId: 'session-1' })
+			.mockResolvedValueOnce({ sessionId: 'session-2' });
+
+		await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			expectedTabId: 7,
+		});
+
+		const startPage = harness.sent.find((message) => message.type === 'translation.startPage');
+
+		expect(startPage?.payload.sessionId).toBe('session-1');
+	});
+
 	it('resolves the declared tag script- and region-aware before the preflight', async () => {
 		const cases = [
 			{
