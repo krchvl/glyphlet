@@ -317,12 +317,15 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				sendMessage: deps.pageTranslationSendMessage,
 				sessions,
 			})(router);
+			// Inside the same guarded section as the registrations: a synchronous
+			// failure while wiring the tab listeners must tear down the whole
+			// unpublished service generation, not leak the router's dependencies.
+			pageRuntimeLifecycle.start();
 		} catch (error) {
+			pageRuntimeLifecycle.stop();
 			void rollbackServices(modelManager, engineAdapter);
 			throw error;
 		}
-
-		pageRuntimeLifecycle.start();
 
 		activeServices = { engineAdapter, modelManager, pageRuntimeLifecycle };
 	};
