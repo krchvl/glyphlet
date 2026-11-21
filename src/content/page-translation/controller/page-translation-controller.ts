@@ -687,12 +687,24 @@ export function createPageTranslationController(
 			handleNodeAdded(node);
 		}
 
-		if (batch.visibilityChangedContainers.length > 0) {
-			rescanContainers(new Set(batch.visibilityChangedContainers));
-		}
+		// A container can arrive through both channels in one batch: the reveal
+		// flips the element's own visibility and releases it from the hidden
+		// watch. The revealed rescan supersedes the plain one, because the plain
+		// rescan invalidates the region's segments before the revealed rescan
+		// could restore their applied content.
+		if (batch.visibilityChangedContainers.length > 0 || batch.revealedContainers.length > 0) {
+			const revealed = new Set(batch.revealedContainers);
+			const visibilityChanged = batch.visibilityChangedContainers.filter(
+				(container) => !revealed.has(container),
+			);
 
-		if (batch.revealedContainers.length > 0) {
-			rescanContainers(new Set(batch.revealedContainers), { revealed: true });
+			if (visibilityChanged.length > 0) {
+				rescanContainers(new Set(visibilityChanged));
+			}
+
+			if (revealed.size > 0) {
+				rescanContainers(revealed, { revealed: true });
+			}
 		}
 	}
 
@@ -752,10 +764,19 @@ export function createPageTranslationController(
 				continue;
 			}
 
-			const clean =
-				options.revealed === true ? isRevealedRegionClean(container) : isRegionClean(container);
+			if (options.revealed === true) {
+				// A revealed region may intersect the applied content of the
+				// segments that were just invalidated (a hidden inline revealed
+				// inside an already translated block). Those transactions are the
+				// only renderer records the region can own, so restoring them
+				// returns the region to its original DOM and makes a fresh
+				// segmentation valid again.
+				const restored = restoreRegionSegments(staleIds);
 
-			if (!clean) {
+				if (!restored || !isRevealedRegionClean(container)) {
+					continue;
+				}
+			} else if (!isRegionClean(container)) {
 				continue;
 			}
 
@@ -830,6 +851,25 @@ export function createPageTranslationController(
 		return true;
 	}
 
+	// Restores the invalidated segments inside a revealed region. A conflicting
+	// or discarded restoration leaves renderer records behind, so the region
+	// stays blocked and the caller must not re-segment it.
+	function restoreRegionSegments(staleIds: ReadonlySet<string>): boolean {
+		let clean = true;
+
+		mutationHandler.runOwnedDomOperation(() => {
+			for (const segmentId of staleIds) {
+				const report = renderer.restoreSegment(segmentId);
+
+				if (report.status !== 'restored' && report.status !== 'not-applied') {
+					clean = false;
+				}
+			}
+		});
+
+		return clean;
+	}
+
 	// A revealed tracked element was hidden during every earlier scan, so no
 	// live segment can cover its text: ancestor containers that merely enclose
 	// the region (a translated nav item enclosing its dropdown) do not overlap
@@ -872,8 +912,13 @@ export function createPageTranslationController(
 	function* iterateSubtree(region: Element): Iterable<Node> {
 		yield region;
 
-		for (const child of region.children) {
-			yield* iterateSubtree(child);
+		const walker = region.ownerDocument.createTreeWalker(
+			region,
+			NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+		);
+
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			yield node;
 		}
 	}
 

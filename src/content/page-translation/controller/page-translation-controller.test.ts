@@ -65,6 +65,19 @@ function resultFor(payload: DeferredSend['payload'], translated: string): Transl
 	};
 }
 
+// Echoes an html payload back with every marked inline element's content
+// translated, so validation sees the same markers the segment was built with.
+function translateRun(payloadText: string): string {
+	return payloadText.replace(
+		/(<[a-z]+ data-glyphlet-ref="\d+">)[^<]*(<\/[a-z]+>)/g,
+		(_match, open: string, close: string) => `${open}Traducido.${close}`,
+	);
+}
+
+function translateRunOrText(payload: DeferredSend['payload']): string {
+	return payload.format === 'html' ? translateRun(payload.text) : 'Traducido.';
+}
+
 function createHarness(
 	bodyHtml: string = PAGE_BODY,
 	schedulerOptions: SchedulerOptions = {},
@@ -628,6 +641,55 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().state).toBe('idle');
 		expect(harness.snapshot().hasAppliedContent).toBe(false);
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Hello world.');
+	});
+
+	it('translates a hidden inline tip revealed inside an already translated block', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Visible text <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// The revealed tip turns the block into a structured run: the marker in
+		// the echoed payload must survive into the output.
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(1);
+	});
+
+	it('re-translates a structured block after a hidden inline tip is revealed inside it', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Read <a href="/page">this link</a> <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		expect(harness.snapshot().state).toBe('translated');
+
+		const anchor = harness.root.querySelector('a')!;
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('a')).toBe(anchor);
+		expect(harness.snapshot().state).toBe('translated');
 	});
 
 	it('removes extension output and re-segments after SPA navigation', async () => {
