@@ -4,7 +4,11 @@ import { createPopupBackend, describeTranslationError } from './backend';
 import type { PopupBackend } from './backend';
 import { currentTextPersistenceEpoch, saveLastTextResult } from './preferences';
 
-import { generateIdentifier, isProtocolError } from '@/shared/messaging';
+import {
+	generateIdentifier,
+	isProtocolError,
+	NO_DICTIONARY_RULES_FINGERPRINT,
+} from '@/shared/messaging';
 import type { ModelStatus, PageModelStatus, TranslationTextStartPayload } from '@/shared/messaging';
 
 export const TEXT_TRANSLATION_DEBOUNCE_MS = 400;
@@ -13,6 +17,10 @@ const WAITER_POLL_INTERVAL_MS = 500;
 const WAITER_REQUEST_TIMEOUT_MS = 5_000;
 const WAITER_WATCHDOG_INTERVAL_MS = 30_000;
 const WAITER_STALL_TIMEOUT_MS = 10 * 60_000;
+
+// Bounds the dictionary-version read that guards a reuse: a version that cannot be confirmed in
+// time costs a fresh request, not a stale answer.
+const DICTIONARY_STATE_TIMEOUT_MS = 2_000;
 
 export type TextTranslationStatus = 'idle' | 'translating' | 'downloading' | 'error';
 
@@ -31,6 +39,7 @@ export type UseTextTranslationOptions = {
 		targetLanguage: string;
 		sourceText: string;
 		translatedText: string;
+		dictionaryFingerprint?: string;
 	};
 };
 
@@ -55,6 +64,9 @@ type ActiveRequest = {
 
 type DisplayedResult = TranslationTuple & {
 	translatedText: string;
+	// The dictionary version that produced this text, so a reuse can check the background still runs
+	// those rules instead of showing an answer an edited term produced.
+	dictionaryFingerprint: string;
 };
 
 type WaiterEntry = {
@@ -82,6 +94,8 @@ const DOWNLOAD_STALL_MESSAGE = 'The translation model download is taking too lon
 const UNKNOWN_MODEL_STATUS_MESSAGE = 'The translation model is not available.';
 
 function tuplesEqual(left: TranslationTuple, right: TranslationTuple): boolean {
+	// Request identity only: the dictionary version a displayed answer was produced under is a
+	// property of the result, and is confirmed separately before a reuse.
 	return (
 		left.sourceLanguage === right.sourceLanguage &&
 		left.targetLanguage === right.targetLanguage &&
@@ -188,6 +202,8 @@ export function useTextTranslation(
 					targetLanguage: options.initialDisplayed.targetLanguage,
 					text: options.initialDisplayed.sourceText,
 					translatedText: options.initialDisplayed.translatedText,
+					dictionaryFingerprint:
+						options.initialDisplayed.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT,
 				}
 			: null,
 	);
@@ -196,6 +212,7 @@ export function useTextTranslation(
 	const cycleRef = useRef(0);
 	const deadlineRef = useRef(0);
 	const scheduleDispatchRef = useRef<(delayMs: number) => void>(() => {});
+	const restoredVersionRef = useRef(false);
 
 	const clearDebounceTimer = useCallback(() => {
 		if (debounceTimerRef.current !== null) {
@@ -484,6 +501,124 @@ export function useTextTranslation(
 		[backend, failWaiter, runWaiterIteration, scheduleIterationSoon, stopWaiter],
 	);
 
+	const runRequest = useCallback(
+		(desired: TranslationTuple) => {
+			invalidateActiveRequest();
+
+			const requestId = generateIdentifier();
+			const sequence = sequenceRef.current;
+			const payload: TranslationTextStartPayload = {
+				sourceLanguage: desired.sourceLanguage,
+				targetLanguage: desired.targetLanguage,
+				text: desired.text,
+			};
+
+			activeRef.current = { requestId, sequence };
+			setStatus('translating');
+			setErrorMessage(null);
+			setTranslatedText('');
+			displayedRef.current = null;
+			const persistenceEpoch = currentTextPersistenceEpoch();
+
+			void backend
+				.translateText(payload, requestId)
+				.then(
+					(result) => {
+						if (
+							!mountedRef.current ||
+							activeRef.current?.requestId !== requestId ||
+							sequenceRef.current !== sequence
+						) {
+							return;
+						}
+
+						const dictionaryFingerprint =
+							result.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT;
+
+						activeRef.current = null;
+						displayedRef.current = {
+							...desired,
+							translatedText: result.translatedText,
+							dictionaryFingerprint,
+						};
+						setTranslatedText(result.translatedText);
+						setStatus('idle');
+						setErrorMessage(null);
+						void saveLastTextResult(
+							{
+								sourceLanguage: desired.sourceLanguage,
+								targetLanguage: desired.targetLanguage,
+								sourceText: desired.text,
+								translatedText: result.translatedText,
+								dictionaryFingerprint,
+							},
+							persistenceEpoch,
+						).catch(() => undefined);
+					},
+					(error: unknown) => {
+						if (
+							!mountedRef.current ||
+							activeRef.current?.requestId !== requestId ||
+							sequenceRef.current !== sequence
+						) {
+							return;
+						}
+
+						activeRef.current = null;
+
+						const missingModels = readMissingModels(error);
+
+						if (missingModels !== null) {
+							startWaiter(desired.sourceLanguage, desired.targetLanguage, missingModels);
+
+							return;
+						}
+
+						setStatus('error');
+						setErrorMessage(describeTranslationError(error));
+					},
+				)
+				.finally(() => {
+					onRequestSettledRef.current?.();
+				});
+		},
+		[backend, invalidateActiveRequest, startWaiter],
+	);
+
+	// A displayed answer belongs to the terminology rules that produced it, so keeping it is only
+	// honest while the background still runs those rules. A version that cannot be read leaves the
+	// answer alone: an unavailable dictionary layer must neither take a real result away nor spend a
+	// request on a guess.
+	const confirmDisplayedVersion = useCallback(
+		(displayed: DisplayedResult, onStale: () => void) => {
+			void withTimeout(backend.getDictionaryState(), DICTIONARY_STATE_TIMEOUT_MS).then((state) => {
+				if (mountedRef.current && state && state.fingerprint !== displayed.dictionaryFingerprint) {
+					onStale();
+				}
+			});
+		},
+		[backend],
+	);
+
+	// The memo already holds the answer for exactly the requested tuple, so it goes on screen at once
+	// and the version check only decides whether it survives.
+	const reuseDisplayed = useCallback(
+		(displayed: DisplayedResult) => {
+			setStatus('idle');
+			setTranslatedText(displayed.translatedText);
+			setErrorMessage(null);
+
+			confirmDisplayedVersion(displayed, () =>
+				runRequest({
+					sourceLanguage: displayed.sourceLanguage,
+					targetLanguage: displayed.targetLanguage,
+					text: displayed.text,
+				}),
+			);
+		},
+		[confirmDisplayedVersion, runRequest],
+	);
+
 	const dispatchNow = useCallback(() => {
 		debounceTimerRef.current = null;
 
@@ -513,84 +648,13 @@ export function useTextTranslation(
 		const displayed = displayedRef.current;
 
 		if (displayed && tuplesEqual(displayed, desired)) {
-			setStatus('idle');
-			setTranslatedText(displayed.translatedText);
-			setErrorMessage(null);
+			reuseDisplayed(displayed);
 
 			return;
 		}
 
-		invalidateActiveRequest();
-
-		const requestId = generateIdentifier();
-		const sequence = sequenceRef.current;
-		const payload: TranslationTextStartPayload = {
-			sourceLanguage: desired.sourceLanguage,
-			targetLanguage: desired.targetLanguage,
-			text: desired.text,
-		};
-
-		activeRef.current = { requestId, sequence };
-		setStatus('translating');
-		setErrorMessage(null);
-		setTranslatedText('');
-		displayedRef.current = null;
-		const persistenceEpoch = currentTextPersistenceEpoch();
-
-		void backend
-			.translateText(payload, requestId)
-			.then(
-				(result) => {
-					if (
-						!mountedRef.current ||
-						activeRef.current?.requestId !== requestId ||
-						sequenceRef.current !== sequence
-					) {
-						return;
-					}
-
-					activeRef.current = null;
-					displayedRef.current = { ...desired, translatedText: result.translatedText };
-					setTranslatedText(result.translatedText);
-					setStatus('idle');
-					setErrorMessage(null);
-					void saveLastTextResult(
-						{
-							sourceLanguage: desired.sourceLanguage,
-							targetLanguage: desired.targetLanguage,
-							sourceText: desired.text,
-							translatedText: result.translatedText,
-						},
-						persistenceEpoch,
-					).catch(() => undefined);
-				},
-				(error: unknown) => {
-					if (
-						!mountedRef.current ||
-						activeRef.current?.requestId !== requestId ||
-						sequenceRef.current !== sequence
-					) {
-						return;
-					}
-
-					activeRef.current = null;
-
-					const missingModels = readMissingModels(error);
-
-					if (missingModels !== null) {
-						startWaiter(desired.sourceLanguage, desired.targetLanguage, missingModels);
-
-						return;
-					}
-
-					setStatus('error');
-					setErrorMessage(describeTranslationError(error));
-				},
-			)
-			.finally(() => {
-				onRequestSettledRef.current?.();
-			});
-	}, [backend, invalidateActiveRequest, startWaiter, stopWaiter]);
+		runRequest(desired);
+	}, [invalidateActiveRequest, reuseDisplayed, runRequest, stopWaiter]);
 
 	const scheduleDispatch = useCallback(
 		(delayMs: number) => {
@@ -625,6 +689,32 @@ export function useTextTranslation(
 		setStatus('translating');
 		scheduleDispatch(0);
 	}, [invalidateActiveRequest, scheduleDispatch, stopWaiter]);
+
+	// The reopened popup shows the answer the previous session left behind, which the rules edited
+	// since then may no longer produce, so its version is confirmed before it stays on screen.
+	useEffect(() => {
+		const restored = displayedRef.current;
+
+		if (restored === null || restoredVersionRef.current) {
+			return;
+		}
+
+		restoredVersionRef.current = true;
+
+		confirmDisplayedVersion(restored, () => {
+			// Any change to the text drops the restored answer and queues its own request, so a memo
+			// that is no longer the displayed one must not add a second request for it.
+			if (displayedRef.current !== restored) {
+				return;
+			}
+
+			runRequest({
+				sourceLanguage: restored.sourceLanguage,
+				targetLanguage: restored.targetLanguage,
+				text: restored.text,
+			});
+		});
+	}, [confirmDisplayedVersion, runRequest]);
 
 	useEffect(() => {
 		const inputsTuple: TranslationTuple = {
