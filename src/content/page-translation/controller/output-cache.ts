@@ -22,6 +22,9 @@ export type OutputCacheKey = {
 	readonly sourceLanguage: string;
 	readonly targetLanguage: string;
 	readonly format: TranslationInputFormat;
+	// The active dictionary version: an output produced under one rule set is a different answer
+	// from the same request under another one, so the two must not share a cache slot.
+	readonly dictionaryFingerprint: string;
 	readonly payload: string;
 };
 
@@ -36,7 +39,13 @@ export function createOutputCache(options: OutputCacheOptions = {}): OutputCache
 	let totalChars = 0;
 
 	function keyOf(key: OutputCacheKey): string {
-		return [key.sourceLanguage, key.targetLanguage, key.format, key.payload].join('\u0000');
+		return [
+			key.sourceLanguage,
+			key.targetLanguage,
+			key.format,
+			key.dictionaryFingerprint,
+			key.payload,
+		].join('\u0000');
 	}
 
 	function get(cacheKey: OutputCacheKey): OutputCacheEntry | undefined {

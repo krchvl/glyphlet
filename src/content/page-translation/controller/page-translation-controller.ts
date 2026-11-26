@@ -8,7 +8,7 @@ import type {
 	TranslationResult,
 	TranslationStartPayload,
 } from '@/shared/messaging';
-import { isProtocolError } from '@/shared/messaging';
+import { isProtocolError, NO_DICTIONARY_RULES_FINGERPRINT } from '@/shared/messaging';
 
 import { resolveElementLanguage } from '../dom-discovery';
 import { isLanguageCompatible } from './language-compatibility';
@@ -33,6 +33,9 @@ export type SegmentOutcome = 'applied' | 'failed' | 'skipped' | 'deferred';
 export type TranslateOptions = {
 	sourceLanguage: string;
 	targetLanguage: string;
+	// Which dictionary rules the background is running for this run. Absent means it does not say, and
+	// the page keeps the version its last settled result reported.
+	dictionaryFingerprint?: string;
 };
 
 export type PageTranslationSnapshot = {
@@ -102,6 +105,12 @@ export function createPageTranslationController(
 	let halted = false;
 	let lastError: { code: string; details?: unknown } | null = null;
 	let lastRestorationReport: RestorationReport | null = null;
+
+	// The dictionary version the stored outputs belong to. It starts at the no-rules value so a page
+	// translated without an overlay keys exactly as it did before the overlay existed, and two
+	// channels correct it: the version the start of a run carries and the version each settled result
+	// echoes.
+	let dictionaryFingerprint = NO_DICTIONARY_RULES_FINGERPRINT;
 
 	const outcomeCounts: Record<SegmentOutcome, number> = {
 		applied: 0,
@@ -245,7 +254,24 @@ export function createPageTranslationController(
 		lastError = null;
 	}
 
+	// Outputs stored under another version are unreachable through the current key anyway, so a
+	// change drops them instead of leaving stale text holding the cache budget.
+	function adoptDictionaryFingerprint(fingerprint: string): void {
+		if (fingerprint === dictionaryFingerprint) {
+			return;
+		}
+
+		dictionaryFingerprint = fingerprint;
+		outputCache.clear();
+	}
+
 	function translate(options: TranslateOptions): void {
+		// Taken before any early return: an already translated page still has to learn that the rules
+		// behind its cached outputs changed, so a later run re-requests instead of replaying them.
+		if (options.dictionaryFingerprint !== undefined) {
+			adoptDictionaryFingerprint(options.dictionaryFingerprint);
+		}
+
 		if (state === 'restoring') {
 			return;
 		}
@@ -341,6 +367,7 @@ export function createPageTranslationController(
 			sourceLanguage,
 			targetLanguage,
 			format: segment.input.format,
+			dictionaryFingerprint,
 			payload: segmentPayload(segment),
 		});
 
@@ -364,6 +391,7 @@ export function createPageTranslationController(
 			format: segment.input.format,
 			text: segmentPayload(segment),
 			priority: 'document',
+			dictionaryFingerprint,
 		};
 
 		if (!scheduler.enqueue(context)) {
@@ -468,6 +496,16 @@ export function createPageTranslationController(
 
 		const result = settlement.result;
 
+		// The echoed version is the one the answer was produced under, so it is both the key the
+		// output is valid for and the version the session moves to. Adopting it before the loop keeps
+		// this settlement's own writes out of the clear a version change performs. A straggler from
+		// before a dictionary edit can therefore pull the session back to its older version and drop
+		// a few cached outputs; the queue runs one operation at a time, so that costs at most one
+		// repeated request rather than a wrong answer.
+		const resultFingerprint = result.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT;
+
+		adoptDictionaryFingerprint(resultFingerprint);
+
 		// Deducted before the loop: a subscriber's owned operation may run a
 		// navigation transition that resets the counters and starts a new run,
 		// and the remaining subscribers of the old settlement must not
@@ -521,6 +559,7 @@ export function createPageTranslationController(
 						sourceLanguage: context.sourceLanguage,
 						targetLanguage: context.targetLanguage,
 						format: context.format,
+						dictionaryFingerprint: resultFingerprint,
 						payload: context.text,
 					},
 					{ translatedText: result.translatedText, routeModelIds: result.route.modelIds },

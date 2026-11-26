@@ -88,4 +88,69 @@ describe('createPageTranslationRuntime', () => {
 		expect(startSend).toBeDefined();
 		expect(startSend!.options?.requestId).toMatch(/^[0-9a-f-]{36}$/);
 	});
+
+	it('keys the started run by the dictionary version the background reported', async () => {
+		document.body.innerHTML = `
+<div id="page-root">
+	<p id="wired">Hello world.</p>
+</div>
+`;
+		const { typedRegistration, handlers } = createFakeContent();
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+		const versions: Array<string | undefined> = [];
+
+		// The background answers with the rules it actually translated against, which is the version
+		// the page has to store the output under.
+		let serving: string | undefined = 'aaaaaaaaaaaaaaaa';
+
+		const send = vi.fn(async (type: string) => {
+			if (type !== 'translation.start') {
+				return undefined;
+			}
+
+			versions.push(serving);
+
+			return {
+				translatedText: 'Traducido.',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+				dictionaryFingerprint: serving,
+			};
+		});
+
+		createPageTranslationRuntime(typedRegistration, send as never, SESSION_ID);
+
+		const start = handlers.get('translation.startPage')!;
+		const restore = handlers.get('translation.restore')!;
+		const startUnder = (dictionaryFingerprint: string) =>
+			start({
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sessionId: SESSION_ID,
+				dictionaryFingerprint,
+			});
+
+		startUnder('aaaaaaaaaaaaaaaa');
+		await settle();
+
+		expect(versions).toEqual(['aaaaaaaaaaaaaaaa']);
+
+		// The same rules produce the same answer, so a restart under the version the page already
+		// holds is served from the cache instead of asking the engine again.
+		restore({ sessionId: SESSION_ID });
+		startUnder('aaaaaaaaaaaaaaaa');
+		await settle();
+
+		expect(versions).toEqual(['aaaaaaaaaaaaaaaa']);
+
+		// An edited rule set is a different answer for the same text, so the run started under it
+		// goes back through the queue rather than replaying the output the old rules produced.
+		restore({ sessionId: SESSION_ID });
+		serving = 'bbbbbbbbbbbbbbbb';
+		startUnder('bbbbbbbbbbbbbbbb');
+		await settle();
+
+		expect(versions).toEqual(['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']);
+	});
 });

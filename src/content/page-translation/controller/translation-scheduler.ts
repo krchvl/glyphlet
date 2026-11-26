@@ -24,6 +24,9 @@ export type DispatchContext = {
 	readonly format: TranslationInputFormat;
 	readonly text: string;
 	readonly priority: TranslationPriority;
+	// The dictionary version the page will read the answer under: identical text translated against
+	// another rule set is different work and must not be merged into one operation.
+	readonly dictionaryFingerprint: string;
 };
 
 export type SchedulerCallbacks = {
@@ -85,9 +88,13 @@ const DEFAULT_MAX_QUEUED_CHARS = 200_000;
 const DEFAULT_MAX_SUBSCRIBERS_PER_OPERATION = 200;
 
 function dedupKeyOf(context: DispatchContext): string {
-	return [context.sourceLanguage, context.targetLanguage, context.format, context.text].join(
-		'\u0000',
-	);
+	return [
+		context.sourceLanguage,
+		context.targetLanguage,
+		context.format,
+		context.dictionaryFingerprint,
+		context.text,
+	].join('\u0000');
 }
 
 function priorityRank(priority: TranslationPriority): number {
