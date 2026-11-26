@@ -14,6 +14,8 @@ import {
 import { createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { Result } from '../protocol';
 import {
+	DICTIONARY_RULE_TEXT_MAX_LENGTH,
+	DICTIONARY_SET_ID_MAX_LENGTH,
 	ENGINE_DISPOSE_REASONS,
 	REQUEST_TYPES,
 	TEXT_TRANSLATION_MAX_LENGTH,
@@ -23,6 +25,11 @@ import {
 import type {
 	CatalogLanguagesPayload,
 	CatalogPairStatusesPayload,
+	DictionaryRuleDeletePayload,
+	DictionaryRuleListPayload,
+	DictionaryRuleSavePayload,
+	DictionarySetTogglePayload,
+	DictionaryStatePayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -349,6 +356,16 @@ function validateTranslationStartPagePayload(value: unknown): Result<Translation
 
 	if (session.data.sessionId !== undefined) {
 		payload.sessionId = session.data.sessionId;
+	}
+
+	// Optional because the field arrived with the dictionary layer: a start that carries no version
+	// leaves the page on the version its last settled result reported.
+	if (value.dictionaryFingerprint !== undefined) {
+		if (!isNonEmptyString(value.dictionaryFingerprint)) {
+			return invalidPayload('dictionaryFingerprint must be a non-empty string.');
+		}
+
+		payload.dictionaryFingerprint = value.dictionaryFingerprint;
 	}
 
 	return createSuccessResult(payload);
@@ -754,6 +771,161 @@ function validateCatalogPairStatusesPayload(value: unknown): Result<CatalogPairS
 	}
 
 	return createSuccessResult({});
+}
+
+function validateDictionaryStatePayload(value: unknown): Result<DictionaryStatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+// Both sides of the pair a rule set is read or written under; the runtime resolves them the way the
+// translation path does, so an editing surface cannot store a row no translation consults.
+function validateDictionaryRulePair(
+	value: Record<string, unknown>,
+): Result<{ source: string; target: string }> {
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (value.sourceLanguage === value.targetLanguage) {
+		return invalidPayload('A rule needs two different languages.');
+	}
+
+	return createSuccessResult({
+		source: value.sourceLanguage,
+		target: value.targetLanguage,
+	});
+}
+
+function validateDictionaryRuleListPayload(value: unknown): Result<DictionaryRuleListPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	return createSuccessResult({
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+	});
+}
+
+function validateDictionaryRuleSavePayload(value: unknown): Result<DictionaryRuleSavePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	if (!isNonEmptyString(value.source)) {
+		return invalidPayload('source must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.target)) {
+		return invalidPayload('target must be a non-empty string.');
+	}
+
+	if (value.source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`source must be at most ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (value.target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`target must be at most ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (value.id !== undefined && !isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	if (value.enabled !== undefined && typeof value.enabled !== 'boolean') {
+		return invalidPayload('enabled must be a boolean.');
+	}
+
+	const payload: DictionaryRuleSavePayload = {
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+		source: value.source,
+		target: value.target,
+	};
+
+	if (value.id !== undefined) {
+		payload.id = value.id;
+	}
+
+	if (value.enabled !== undefined) {
+		payload.enabled = value.enabled;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateDictionaryRuleDeletePayload(value: unknown): Result<DictionaryRuleDeletePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	if (!isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+		id: value.id,
+	});
+}
+
+// The set is switched as a whole, so the request names it and states the position the user moved
+// the switch to; there is nothing in this payload a phrase of the set could be changed by.
+function validateDictionarySetTogglePayload(value: unknown): Result<DictionarySetTogglePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.setId)) {
+		return invalidPayload('setId must be a non-empty string.');
+	}
+
+	if (value.setId.length > DICTIONARY_SET_ID_MAX_LENGTH) {
+		return invalidPayload(
+			`setId must be at most ${DICTIONARY_SET_ID_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (!isBoolean(value.enabled)) {
+		return invalidPayload('enabled must be a boolean.');
+	}
+
+	return createSuccessResult({ setId: value.setId, enabled: value.enabled });
 }
 
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
@@ -1306,6 +1478,76 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'catalog.pairStatuses',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.state': {
+			const payload = validateDictionaryStatePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.state',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.list': {
+			const payload = validateDictionaryRuleListPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.list',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.save': {
+			const payload = validateDictionaryRuleSavePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.save',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.delete': {
+			const payload = validateDictionaryRuleDeletePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.delete',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.set.toggle': {
+			const payload = validateDictionarySetTogglePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.set.toggle',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

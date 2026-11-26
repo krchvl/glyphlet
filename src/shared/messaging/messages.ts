@@ -71,11 +71,25 @@ export type TranslationStartPayload = {
 	text: string;
 };
 
+export const OVERLAY_SOURCES = ['rule', 'engine', 'engine+overlay'] as const;
+
+export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
+
+// The version a cache keys on when no overlay rule is active. EMPTY_SNAPSHOT carries the same value,
+// so a result without an echoed fingerprint and the reported state of an empty dictionary agree.
+export const NO_DICTIONARY_RULES_FINGERPRINT = 'none';
+
 export type TranslationResult = {
 	translatedText: string;
 	sourceLanguage: string;
 	targetLanguage: string;
 	route: TranslationRoute;
+	// Echoed only when an overlay was active for the request, so a cached output can be
+	// invalidated when the rules that produced it change. Its absence means
+	// NO_DICTIONARY_RULES_FINGERPRINT.
+	dictionaryFingerprint?: string;
+	overlayAppliedCount?: number;
+	overlaySource?: OverlaySource;
 };
 
 export type TranslationCancelPayload = {
@@ -161,6 +175,102 @@ export type CatalogPairStatus = {
 
 export type CatalogPairStatusesResult = {
 	statuses: CatalogPairStatus[];
+};
+
+export type DictionaryStatePayload = Record<string, never>;
+
+// What the overlay layer can do, stated as facts rather than as limitations the interface has to
+// interpret: canMapPartial false means a term is only replaced when it fills a whole sentence.
+export type DictionaryStateResult = {
+	fingerprint: string;
+	builtinDigest: string;
+	revision: number;
+	ruleCount: number;
+	pairCount: number;
+	mapperId: string;
+	canMapPartial: boolean;
+};
+
+// A shipped dictionary, stated as the unit the user actually controls: it is switched as a whole,
+// and its phrases are never writable, which is why no entry of it travels on this wire.
+export type DictionaryBuiltinSetEntry = {
+	id: string;
+	name: string;
+	version: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	entryCount: number;
+	enabled: boolean;
+};
+
+// A phrase the user saved, as the editing surface sees it. The identity the store keys a row by
+// stays in the runtime, so the interface only ever handles the text the user reads and types.
+export type DictionaryRuleEntry = {
+	id: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	source: string;
+	target: string;
+	enabled: boolean;
+	// Whether it stands in for a shipped phrase of an active set, which is what makes deleting it
+	// restore that phrase rather than remove the term.
+	overridesBuiltin: boolean;
+};
+
+export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
+
+// A set id is a manifest identifier, not user text; the cap only stops an oversized payload from
+// reaching a lookup that can never match one.
+export const DICTIONARY_SET_ID_MAX_LENGTH = 120;
+
+export type DictionaryRuleListPayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+export type DictionaryRuleListResult = {
+	// Only the sets of the requested direction, since a set is pair-scoped.
+	sets: DictionaryBuiltinSetEntry[];
+	rules: DictionaryRuleEntry[];
+	// Why a shipped set or a stored row could not be used, already phrased for the interface.
+	diagnostics: string[];
+	state: DictionaryStateResult;
+};
+
+export type DictionarySetTogglePayload = {
+	setId: string;
+	enabled: boolean;
+};
+
+export type DictionarySetToggleResult = {
+	sets: DictionaryBuiltinSetEntry[];
+	state: DictionaryStateResult;
+};
+
+export type DictionaryRuleSavePayload = {
+	// Absent adds a term; the id of a listed user rule edits that row.
+	id?: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	source: string;
+	target: string;
+	enabled?: boolean;
+};
+
+export type DictionaryRuleSaveResult = {
+	rule: DictionaryRuleEntry;
+	state: DictionaryStateResult;
+};
+
+export type DictionaryRuleDeletePayload = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	id: string;
+};
+
+export type DictionaryRuleDeleteResult = {
+	deleted: boolean;
+	state: DictionaryStateResult;
 };
 
 export type TranslationPageStartPayload = {
@@ -329,6 +439,9 @@ export type TranslationStartPagePayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
 	sessionId?: string;
+	// The dictionary version the started run must key its cached outputs by. It travels with the start
+	// because a page can be re-translated against edited rules long after the first run of its cache.
+	dictionaryFingerprint?: string;
 };
 
 export type TranslationStartPageResult = {
@@ -498,6 +611,11 @@ export const REQUEST_TYPES = [
 	'translation.text.start',
 	'translation.text.cancel',
 	'catalog.pairStatuses',
+	'dictionary.state',
+	'dictionary.rule.list',
+	'dictionary.rule.save',
+	'dictionary.rule.delete',
+	'dictionary.set.toggle',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -660,6 +778,31 @@ export type RequestMap = {
 	'catalog.pairStatuses': {
 		request: CatalogPairStatusesPayload;
 		response: CatalogPairStatusesResult;
+	};
+
+	'dictionary.state': {
+		request: DictionaryStatePayload;
+		response: DictionaryStateResult;
+	};
+
+	'dictionary.rule.list': {
+		request: DictionaryRuleListPayload;
+		response: DictionaryRuleListResult;
+	};
+
+	'dictionary.rule.save': {
+		request: DictionaryRuleSavePayload;
+		response: DictionaryRuleSaveResult;
+	};
+
+	'dictionary.rule.delete': {
+		request: DictionaryRuleDeletePayload;
+		response: DictionaryRuleDeleteResult;
+	};
+
+	'dictionary.set.toggle': {
+		request: DictionarySetTogglePayload;
+		response: DictionarySetToggleResult;
 	};
 
 	'model.check': {
