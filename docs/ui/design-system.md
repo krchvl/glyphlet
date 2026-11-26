@@ -194,6 +194,18 @@ The page banner keeps its full card at all times; notifications are status pills
 
 The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
 
+### 6.9. Switch
+
+`src/shared/ui/switch/Switch.tsx` is the one component for a setting with exactly two persistent positions — on and off — where the control's own state is the whole meaning. A row in the Dictionary section is its only use today (`mockup-spec.md` §5); anything with more than two positions stays a set of buttons (`§6.1`–`§6.2`), and anything that confirms an action stays an `IconButton`.
+
+- Built on `@headlessui/react` `Switch`, so the control is a real `role="switch"` button with `aria-checked`, keyboard-operable through Space and Enter, and no custom focus or click handling.
+- Geometry: a 40×24 track (`--gl-radius-full`, 1px `--gl-content-chip-border` over `--gl-content-chip-bg`) holding an 18px `--gl-white` thumb with a soft shadow, centred 2px inside the track and travelling 16px.
+- On state: the track fills `--gl-accent`; the thumb stays `--gl-white`, which is what keeps the position legible in both themes without a second token. The off state is the quiet surface — a switch never uses a semantic color, because "off" is not an error.
+- Interaction: hover pulls the border to `--gl-accent`; `:focus-visible` takes `--gl-focus-ring`, the same ring every other control uses.
+- Disabled and busy: both dim the control to `opacity: 0.55` and stop it responding — a pending write is `cursor: progress`, a control with nothing to do it is `cursor: default` — and a busy switch additionally carries `aria-busy="true"` and `data-busy`, so a write in flight reads as working rather than broken. The control keeps the position it was given: it never guesses an answer locally, and the caller paints the position the background reported.
+- Motion: track color and thumb travel run for `--gl-duration-fast` on `--gl-ease`; the global `prefers-reduced-motion` clamp in `src/shared/styles/base.css` removes them, so the component adds no motion query of its own.
+- Label: the accessible name comes from the `label` prop (`aria-label`), phrased as the thing being switched rather than as the action, and the visible row title carries the same words. The switch itself renders no text, so a row's meta line stays the place for counts and directions.
+
 Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
 
 ## 7. Motion
