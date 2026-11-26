@@ -60,6 +60,8 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-24 | Un-splittable multi-marker segments stay untranslated when the engine mis-reconstructs markers | Medium | Low | Low | Mitigation implemented (marker budget + fail-closed validation) |
 | R-25 | Engine returns untranslated source fragments inside translations (copy mode) | Medium | Medium | Medium | Accepted MVP limitation; guard deferred |
 | R-26 | Single-word segments translate unstably (transliteration, truncation, wrong meaning) | Medium | Medium | Medium | Accepted MVP limitation; case transformation rejected by probe matrix |
+| R-33 | The pinned bindings expose no word alignment, so a term inside a sentence is not replaced | High | Medium | Medium | Accepted MVP limitation; capability-gated, mechanism tracked in R-34 |
+| R-34 | The mechanism for applying terminology inside a sentence is not chosen | High | Medium | Medium | Open; seam and conformance suite in place, follow-up epic |
 
 ## 4. Risk Details and Mitigation
 
@@ -637,7 +639,7 @@ If a model binary is updated (staged-and-committed) while a page session lives, 
 
 **Mitigation**
 
-Accepted for the MVP: the cache is bounded and session-scoped, and model updates are rare user-initiated operations. A future protocol extension can carry the model revision in `TranslationResult` if the impact proves material (`page-translation.md` §12.5, `content.md` §9).
+Accepted for the MVP: the cache is bounded and session-scoped, and model updates are rare user-initiated operations. A future protocol extension can carry the model revision in `TranslationResult` if the impact proves material (`page-translation.md` §12.5, `content.md` §9). The terminology layer solved the same shape of problem and shows the route: every result echoes a dictionary fingerprint, the page caches key on it, and a version that no longer matches clears the cache once (`dictionaries.md` §11).
 
 ### R-20: In-Flight Join Resolves Before the Background Route
 
@@ -841,6 +843,84 @@ next planned `wxt`/`web-ext` upgrade, verified against the build and packaging w
 
 **Related documents:** `license.md`, `compatibility.md`.
 
+### R-33: The Pinned Bindings Expose No Word Alignment, so a Term Inside a Sentence Is Not Replaced
+
+**Description**
+
+The dictionary layer is meant to pin the wording a translation uses, including a term inside a
+longer sentence. The pinned Bergamot v0.6.0 build cannot support that: its bindings hand back the
+original text, the translated text and the per-sentence source and target ranges, and nothing
+finer. This was established three ways — the response type the integration uses
+(`src/engine/worker/bergamot-module.ts`), the export list of the shipped
+`bergamot-translator.wasm`, which carries no alignment getter, and `bergamot.md` §16, which
+records that the per-sentence byte ranges are the alignment data available in this build.
+`dictionaries.md` §8 accordingly replaced its tag-alignment step with two application points, and
+its clause about disabling replacement on a build that cannot align is the one in force.
+
+**Impact**
+
+A rule takes effect only where the mapping is unambiguous: the whole segment, which is answered
+before the engine runs, or a whole sentence of a response whose ranges map one to one. A rule that
+names a term inside a longer sentence is matched, prioritized and listed in the interface, and is
+not written into the output. The user can therefore define a term and see the page keep the
+model's wording for it — visible, stated in the interface, and never silently wrong in another way:
+the layer never substitutes into translated text by searching for the term, which would break on
+the case- and word-order differences R-31 and R-25 record. Two secondary constraints follow from
+the same gap. The ranges the mapper works from are UTF-8 byte offsets while strings are addressed
+by UTF-16 code units, so a range that is not converted can cut a character in half. And they address
+the marker serialization for `html` segments, so rewriting from them can drop a reference marker and
+make the renderer reject the whole segment — which is why marked segments are left alone until R-34
+resolves.
+
+**Mitigation**
+
+Accepted for the MVP. The limit is expressed as a capability rather than as scattered conditions:
+the active span mapper reports `canMapPartial`, the dictionary state carries it to the popup, and
+the interface phrases its explanation from that value instead of hardcoding the current behavior.
+Application stays fail-closed at every step — an unreadable rule set yields an empty snapshot, an
+unusable range or an exception inside the layer yields the engine output unchanged, and a
+dictionary failure never turns a page translation into an error. The mechanism that would lift the
+limit is R-34.
+
+**Related documents:** `dictionaries.md` §8, §13, `bergamot.md` §16, `page-translation.md`; R-18,
+R-19, R-25, R-31, R-34, Q-10.
+
+### R-34: The Mechanism for Applying Terminology Inside a Sentence Is Not Chosen
+
+**Description**
+
+Replacing a term inside a sentence needs a source-to-target range that the pinned build does not
+provide. Three candidate mechanisms exist and none is selected:
+
+| Candidate | Why it can work | What it costs |
+|---|---|---|
+| A synthetic inline tag carried through the `html` path | `bergamot.md` §16 describes the engine moving tag stacks onto the target sub-words with its own hard alignment and restoring the markup around translated words, which is the tag alignment `dictionaries.md` §8 assumed — as a property of the `html` path rather than as a separate getter | Needs a marker namespace of its own outside `data-glyphlet-ref`, or a raised `MARKER_BUDGET_PER_SEGMENT`; an added tag changes tokenization and can worsen the translation, an effect measured for the adjacent cases in R-31 and R-32; R-18 and Q-11 leave discontinuous and empty elements open |
+| A different engine build that exposes alignment | The clean fix: a real range instead of an inference | Upstream-dependent; needs a build whose JavaScript bindings publish it, a capability profile check against the catalog, and a new integration fixture |
+| A standalone word aligner over the pair | Independent of the Bergamot build | Adds an artifact to ship, a license question (`license.md` §8.1) and a runtime inside the sequential worker queue |
+
+**Impact**
+
+Until one is chosen and measured, dictionary coverage stops at sentence boundaries (R-33), and the
+promise the feature makes to a user — "this term always reads this way" — holds only for whole
+phrases. Choosing wrongly is expensive in both directions: a marker-based mechanism touches
+segmentation, sanitization and the rendering path that R-18, R-23 and R-24 already constrain, and
+an aligner changes the artifact and permission story of the release.
+
+**Mitigation**
+
+Not mitigated — tracked as the follow-up epic. The current layer is organized so that the decision
+is cheap: the matcher, storage, protocol and interface do not know why a range is safe, a new
+mechanism is a new span mapper selected in one place, match coordinates stay UTF-16 indices into the
+source text, and `src/overlay/mapping.contract.test.ts` is a conformance suite any candidate must
+pass before it becomes active — monotonicity, no overlaps, correct handling of surrogate pairs and
+of gapped range lists, and determinism. A candidate must additionally be measured before it is
+promised to users: range accuracy against the target term on a fixed corpus, translation quality and
+the R-31 case-stability probe with the mechanism's markup present, per-segment latency and memory,
+and the artifact size and license position it introduces.
+
+**Related documents:** `dictionaries.md` §8, §12, `bergamot.md` §16, `license.md` §8.1; R-18, R-31,
+R-33, Q-10, Q-13.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.
@@ -856,9 +936,11 @@ The following questions require additional investigation or implementation-level
 | Q-07 | Will Shadow DOM and iframe translation be supported, and under which restrictions? | `compatibility.md`, `page-translation.md` | Medium |
 | Q-08 | What batch size and queue limits provide acceptable performance? | `bergamot.md`, `page-translation.md` | Medium |
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
-| Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
+| Q-10 | What are the final dictionary matching and conflict resolution rules? Deterministic matching and conflict resolution are implemented and tested (`dictionaries.md` §6, §13): position, then longest match, then user over built-in, then entry priority, then entry ID, with losers reported as conflicts. What stays open is application inside a sentence, which the pinned bindings cannot map — R-33, with the mechanism choice in R-34. | `dictionaries.md` §6, §8, §13, R-33 | Medium |
 | Q-11 | ~~Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links?~~ Resolved (2026-11-09) for the verified scenarios: the pinned v0.6.0 build keeps the `data-glyphlet-ref` marker exactly once with the source tag and nesting for a link and for nested formatting in HTML mode; ambiguous outputs are rejected by the renderer, and R-18 remains open for broader alignment cases. | `bergamot.md`, `page-translation.md` | High |
 | Q-12 | ~~When and how does the popup gain System/Light/Dark theme switching?~~ Resolved (2026-11-18): the Settings section stores a `settings:theme` preference (`system`/`light`/`dark`); the resolved theme is applied as a `data-theme` attribute on the popup document and a token-remapping block in `tokens.css` flips the light content-region tokens (cards, chips, popovers, option states, semantic status colors) onto the dark primitives, while the dark header region stays dark in every theme. `system` follows `prefers-color-scheme` through a listener that is active only while the preference is selected. Verified live in Chrome MV3 (navigation, dark/light/system switching incl. an emulated color-scheme change, persisted preference, `mockup-spec.md` §6). | `mockup-spec.md` §6, `design-system.md` §3.3, §8 | Medium |
+
+| Q-13 | Which phrases the shipped built-in `en → ru` set contains, and with which wording. The mechanism is verified; the content is an editorial decision — the pilot is authored in-repo (`src/overlay/builtin/en-ru.ui-phrases.json`, CC0, glyphlet-authored) and starts from the cases measured in `docs/benchmarks/`, but the selection and the translation of each entry need a review the code cannot make. | `dictionaries.md` §4, `license.md` §8.1 | Medium |
 
 An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
 
@@ -877,6 +959,8 @@ The following decisions are already reflected in the technical specifications. T
 | Long-running operations | Persistent operation metadata with `operationId` | Adds state management complexity but supports recovery after context restart | `protocol.md` |
 | Model downloads | Resumability is not guaranteed in the MVP | Simpler implementation but interrupted downloads may need to restart | `models.md` |
 | Translation results | Revalidate source state before applying results | Adds validation work but prevents stale updates | `page-translation.md` |
+| Terminology application | Two application points around the engine: an exact whole segment is answered before it runs, a fully covered sentence is rewritten after it runs | Coverage stops at sentence boundaries until an alignment mechanism is chosen (R-33, R-34); no substitution is ever made by searching the finished translation | `dictionaries.md` §8 |
+| Terminology storage | A dedicated IndexedDB database, separate from the model database | One more database to open and version, but a dictionary migration failure cannot take model loading down with it | `dictionaries.md` §10, `architecture.md` §11 |
 
 ## 7. Validation Strategy
 
