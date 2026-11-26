@@ -3,22 +3,6 @@ import { ExternalLink } from 'lucide-react';
 const PROJECT_PAGE_URL = 'https://github.com/krchvl/glyphlet';
 const ISSUE_TRACKER_URL = 'https://github.com/krchvl/glyphlet/issues';
 
-export function DictionarySection() {
-	return (
-		<section className="gl-popup-section" aria-label="Dictionary">
-			<h2 className="gl-popup-section__title">Dictionary</h2>
-
-			<p className="gl-popup-section__text">
-				Dictionaries will let you pin preferred translations for specific terms, names, and phrases.
-			</p>
-
-			<p className="gl-popup-section__empty">No dictionaries yet.</p>
-
-			{/* TODO: Add dictionary management once the translation pipeline supports user dictionaries (docs/dictionaries.md). */}
-		</section>
-	);
-}
-
 export function AdvancedSection() {
 	return (
 		<section className="gl-popup-section" aria-label="Advanced">

@@ -217,8 +217,17 @@ function App({ backend }: AppProps) {
 						defaultTargetLanguage={settings.defaultTargetLanguage}
 						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
 						pairStatuses={session.pairStatuses}
-						onDeletePair={backend?.deletePair}
-						onCancelPairDownload={backend?.cancelPairDownload}
+						onDeletePair={session.backend.deletePair}
+						onCancelPairDownload={session.backend.cancelPairDownload}
+						dictionaryPair={{
+							sourceLanguage: session.sourceLanguage,
+							targetLanguage: session.targetLanguage,
+						}}
+						availablePairs={session.languagePairs}
+						getDictionaryRules={session.backend.getDictionaryRules}
+						saveDictionaryRule={session.backend.saveDictionaryRule}
+						deleteDictionaryRule={session.backend.deleteDictionaryRule}
+						toggleDictionarySet={session.backend.toggleDictionarySet}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 					/>

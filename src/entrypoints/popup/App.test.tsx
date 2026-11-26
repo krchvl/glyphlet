@@ -6,6 +6,12 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 
 import App from './App';
 import type { PopupBackend } from './lib/backend';
+import {
+	createDictionaryRuleBackendStub,
+	dictionaryBuiltinSetEntry,
+	dictionaryRuleEntry,
+	dictionaryState,
+} from './lib/testing';
 import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
 
 import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
@@ -54,6 +60,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelText: vi.fn(async () => ({ cancelled: true })),
 		checkModel: vi.fn(),
 		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		getDictionaryState: vi.fn(async () => dictionaryState()),
+		...createDictionaryRuleBackendStub(),
 		onModelStatusChanged: (listener) => {
 			statusListeners.add(listener);
 
@@ -371,7 +379,9 @@ describe('App menu sections', () => {
 
 		fireEvent.click(menuButton);
 		fireEvent.click(screen.getByText('Dictionary'));
-		expect(within(sectionBody()).getByText('No dictionaries yet.')).toBeInTheDocument();
+		expect(within(sectionBody()).getByText('Language pair')).toBeInTheDocument();
+		await act(async () => {});
+		expect(within(sectionBody()).getByText('My phrases')).toBeInTheDocument();
 		backToMenu();
 
 		fireEvent.click(screen.getByText('Advanced'));
@@ -387,6 +397,63 @@ describe('App menu sections', () => {
 
 		fireEvent.click(screen.getByText('Help & Support'));
 		expect(within(sectionBody()).getByText('How does translation work?')).toBeInTheDocument();
+	});
+
+	it('edits the phrases of the pair the popup translates with through its own backend', async () => {
+		const esRuSet = dictionaryBuiltinSetEntry({
+			id: 'glyphlet.en-es.ui-phrases',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const { backend } = createBackend({
+			...createDictionaryRuleBackendStub({ sets: [esRuSet] }),
+			getDictionaryRules: vi.fn(async () => ({
+				sets: [esRuSet],
+				rules: [
+					dictionaryRuleEntry({
+						id: 'user-1',
+						sourceLanguage: 'en',
+						targetLanguage: 'es',
+						source: 'Destinations',
+						target: 'Destinos',
+					}),
+				],
+				diagnostics: [],
+				state: dictionaryState(),
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Dictionary'));
+		await act(async () => {});
+
+		expect(backend.getDictionaryRules).toHaveBeenCalledWith('en', 'es');
+		expect(screen.getByText('Destinations')).toBeInTheDocument();
+
+		// The shipped dictionary reaches the popup as one switch, and its write goes to the same
+		// backend the phrase rows use.
+		fireEvent.click(screen.getByRole('switch', { name: 'Glyphlet Surfing built-in dictionary' }));
+		await act(async () => {});
+
+		expect(backend.toggleDictionarySet).toHaveBeenCalledWith(esRuSet.id, false);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Add phrase' }));
+		fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Skip' } });
+		fireEvent.change(screen.getByLabelText('Use this translation'), {
+			target: { value: 'Saltar' },
+		});
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await act(async () => {});
+
+		expect(backend.saveDictionaryRule).toHaveBeenCalledWith({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			source: 'Skip',
+			target: 'Saltar',
+		});
 	});
 
 	it('switches the theme and persists the choice', async () => {
