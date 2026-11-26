@@ -46,6 +46,8 @@ function createHarness(
 		sessionStatus?: 'ok' | 'unknown' | 'stale';
 		senderFrameId?: number;
 		models?: Array<{ id: string; sourceLanguage: string; targetLanguage: string }>;
+		dictionaryFingerprint?: string;
+		dictionaryFingerprintUnavailable?: boolean;
 	} = {},
 ) {
 	const catalog = createModelCatalog(
@@ -136,6 +138,13 @@ function createHarness(
 	createPageTranslationHandlerRegistration({
 		catalog: catalog.data,
 		modelManager,
+		dictionaryFingerprint: async () => {
+			if (overrides.dictionaryFingerprintUnavailable) {
+				throw new Error('The dictionary store is unavailable.');
+			}
+
+			return overrides.dictionaryFingerprint ?? 'none';
+		},
 		pairOperations: {
 			deletePairModels: vi.fn(async () => ({
 				deletedModelIds: [],
@@ -192,6 +201,41 @@ describe('createPageTranslationHandlerRegistration', () => {
 
 		expect(result).toMatchObject({ started: true, tabId: 7 });
 		expect(harness.injected).toEqual([7]);
+		expect(harness.sent).toEqual([
+			{
+				type: 'translation.startPage',
+				payload: {
+					tabId: 7,
+					frameId: 0,
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					dictionaryFingerprint: 'none',
+				},
+			},
+		]);
+	});
+
+	it('starts the page against the dictionary version the service will translate with', async () => {
+		const harness = createHarness({ dictionaryFingerprint: 'a1b2c3d4e5f60718' });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true });
+		expect(harness.sent[0]!.payload.dictionaryFingerprint).toBe('a1b2c3d4e5f60718');
+	});
+
+	it('still starts the page when the dictionary layer cannot report a version', async () => {
+		const harness = createHarness({ dictionaryFingerprintUnavailable: true });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
 		expect(harness.sent).toEqual([
 			{
 				type: 'translation.startPage',
@@ -493,6 +537,7 @@ describe('createPageTranslationHandlerRegistration', () => {
 					sourceLanguage: 'en',
 					targetLanguage: 'es',
 					sessionId: 'session-1',
+					dictionaryFingerprint: 'none',
 				},
 			},
 		]);

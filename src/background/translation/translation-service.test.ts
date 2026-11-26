@@ -2,14 +2,21 @@ import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter'
 import type { ModelManager } from '@/background/models/model-manager';
 import { createModelUsageCoordinator } from '@/background/models/model-usage-coordinator';
 import type { ModelStatus } from '@/shared/messaging';
+import type { WorkerTranslateResult } from '@/shared/engine-contracts';
 import { createModelCatalog } from '@/models/catalog';
 import type { ModelCatalogApi } from '@/models/catalog';
 import { createTestCatalogRaw, createTestModelRaw } from '@/models/testing';
+import { EMPTY_SNAPSHOT, composeSnapshot } from '@/overlay/snapshot';
+import { SENTENCE_SPANS_MAPPER } from '@/overlay/mappers/sentence-spans';
+import { createTestRule, sentenceRanges } from '@/overlay/testing';
+import type { OverlaySnapshot } from '@/overlay/types';
 import type { TranslationStartPayload } from '@/shared/messaging/messages';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { createTranslationService } from './translation-service';
+import { NO_RULES_OVERLAY_PROVIDER } from './overlay-provider';
+import type { OverlayProvider } from './overlay-provider';
 
 function flushAsync(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
@@ -34,9 +41,7 @@ function createDeferred<T>(): {
 function createFakeEngineAdapter(
 	overrides: {
 		onInitialize?: () => Promise<{ initialized: boolean; loadedModelIds: string[] }>;
-		onTranslate?: () => Promise<{
-			segments: Array<{ index: number; text: string; sentences: never[] }>;
-		}>;
+		onTranslate?: () => Promise<WorkerTranslateResult>;
 	} = {},
 ): EngineHostAdapter {
 	return {
@@ -85,11 +90,20 @@ function createFakeModelManager(status: ModelStatus = 'installed'): ModelManager
 	};
 }
 
+function createSnapshotProvider(rules: OverlaySnapshot['rules']): OverlayProvider {
+	return {
+		snapshot: async () =>
+			composeSnapshot({ builtins: rules, userRules: [], revision: rules.length }),
+		mapper: SENTENCE_SPANS_MAPPER,
+	};
+}
+
 function createHarness(
 	options: {
 		catalogModels?: unknown[];
 		checkModelStatus?: ModelStatus;
 		engine?: Parameters<typeof createFakeEngineAdapter>[0];
+		overlay?: OverlayProvider;
 	} = {},
 ) {
 	const catalogResult = createModelCatalog(
@@ -110,6 +124,7 @@ function createHarness(
 		modelManager,
 		engineAdapter,
 		usageCoordinator,
+		overlay: options.overlay ?? NO_RULES_OVERLAY_PROVIDER,
 	});
 
 	return { service, catalog, engineAdapter, modelManager, usageCoordinator };
@@ -455,5 +470,262 @@ describe('createTranslationService', () => {
 		await expect(service.start(startPayload(), { requestId: 'req-2' })).resolves.toEqual(
 			expect.objectContaining({ translatedText: 'Hello, world!' }),
 		);
+	});
+});
+
+describe('translation overlay seam', () => {
+	it('answers a full-segment rule without initializing the engine or leasing a model', async () => {
+		const rule = createTestRule('u-hello', 'Hello, world!', '¡Hola, mundo!', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const snapshot = composeSnapshot({ builtins: [rule], userRules: [], revision: 1 });
+		const { service, engineAdapter, modelManager, usageCoordinator } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result).toEqual({
+			translatedText: '¡Hola, mundo!',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			route: { languages: ['en', 'es'], modelIds: [] },
+			dictionaryFingerprint: snapshot.fingerprint,
+			overlayAppliedCount: 1,
+			overlaySource: 'rule',
+		});
+		expect(engineAdapter.initialize).not.toHaveBeenCalled();
+		expect(engineAdapter.loadModel).not.toHaveBeenCalled();
+		expect(engineAdapter.translate).not.toHaveBeenCalled();
+		expect(modelManager.checkModel).not.toHaveBeenCalled();
+		expect(usageCoordinator.leasedModelIds().size).toBe(0);
+	});
+
+	it('matches a full-segment rule whatever the source case is', async () => {
+		const { service, engineAdapter } = createHarness({
+			overlay: createSnapshotProvider([
+				createTestRule('u-hello', 'hello, WORLD!', '¡hola, MUNDO!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			]),
+		});
+
+		const result = await service.start(startPayload({ text: '  Hello, world!  ' }), {
+			requestId: 'req-1',
+		});
+
+		expect(result.translatedText).toBe('¡hola, MUNDO!');
+		expect(engineAdapter.translate).not.toHaveBeenCalled();
+	});
+
+	it('keeps the source casing of the matched phrase when the rule asks for it', async () => {
+		const { service } = createHarness({
+			overlay: createSnapshotProvider([
+				createTestRule('u-skip', 'skip', 'Пропустить', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					targetCase: 'match_source',
+				}),
+			]),
+		});
+
+		const result = await service.start(startPayload({ text: 'SKIP' }), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('ПРОПУСТИТЬ');
+	});
+
+	it('takes one snapshot per request, before the engine runs', async () => {
+		const order: string[] = [];
+		const { service, engineAdapter } = createHarness({
+			overlay: {
+				snapshot: async () => {
+					order.push('snapshot');
+
+					return EMPTY_SNAPSHOT;
+				},
+				mapper: SENTENCE_SPANS_MAPPER,
+			},
+			engine: {
+				onInitialize: async () => {
+					order.push('initialize');
+
+					return { initialized: true, loadedModelIds: [] };
+				},
+			},
+		});
+
+		await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(order).toEqual(['snapshot', 'initialize']);
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('translates normally when the overlay cannot answer', async () => {
+		const { service, engineAdapter } = createHarness({
+			overlay: {
+				snapshot: async () => {
+					throw new Error('The dictionary store is unavailable.');
+				},
+				mapper: SENTENCE_SPANS_MAPPER,
+			},
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+		expect(Object.keys(result).sort()).toEqual([
+			'route',
+			'sourceLanguage',
+			'targetLanguage',
+			'translatedText',
+		]);
+	});
+
+	it('translates normally when the overlay reports no snapshot', async () => {
+		const snapshot = vi.fn(async () => null);
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(snapshot).toHaveBeenCalledTimes(1);
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+		expect(result.dictionaryFingerprint).toBeUndefined();
+		expect(result.overlaySource).toBeUndefined();
+	});
+
+	it('leaves the engine output alone for a rule that only covers part of the segment', async () => {
+		const snapshot = composeSnapshot({
+			builtins: [
+				createTestRule('u-hello', 'Hello', '¡Hola!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			],
+			userRules: [],
+			revision: 1,
+		});
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({
+			translatedText: 'Hello, world!',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+			dictionaryFingerprint: snapshot.fingerprint,
+			overlayAppliedCount: 0,
+			overlaySource: 'engine',
+		});
+	});
+
+	it('rewrites the engine sentence a rule covers entirely', async () => {
+		const source = 'Skip\nSave.';
+		const translated = 'Omitir\nGuardar.';
+		const snapshot = composeSnapshot({
+			builtins: [
+				createTestRule('u-save', 'Save.', 'Guardar!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			],
+			userRules: [],
+			revision: 1,
+		});
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+			engine: {
+				onTranslate: async () => ({
+					segments: [
+						{
+							index: 0,
+							text: translated,
+							sentences: sentenceRanges(['Skip\n', 'Save.'], ['Omitir\n', 'Guardar.']),
+						},
+					],
+				}),
+			},
+		});
+
+		const result = await service.start(startPayload({ text: source }), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Omitir\nGuardar!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+		expect(result.overlaySource).toBe('engine+overlay');
+		expect(result.overlayAppliedCount).toBe(1);
+		expect(result.dictionaryFingerprint).toBe(snapshot.fingerprint);
+	});
+
+	it('leaves html segments untouched because the engine ranges address the markers', async () => {
+		const { service, engineAdapter } = createHarness({
+			overlay: createSnapshotProvider([
+				createTestRule('u-hello', 'Hello, world!', '¡Hola, mundo!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				}),
+			]),
+		});
+
+		const result = await service.start(startPayload({ format: 'html' }), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('ignores a rule written for the opposite direction', async () => {
+		const { service, engineAdapter } = createHarness({
+			overlay: createSnapshotProvider([
+				createTestRule('u-back', 'Hello, world!', '¡Hola, mundo!', {
+					sourceLanguage: 'es',
+					targetLanguage: 'en',
+				}),
+			]),
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not answer from a disabled rule', async () => {
+		const { service, engineAdapter } = createHarness({
+			overlay: createSnapshotProvider([
+				createTestRule('u-hello', 'Hello, world!', '¡Hola, mundo!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					enabled: false,
+				}),
+			]),
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.translatedText).toBe('Hello, world!');
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves identity and unsupported requests untouched by the overlay', async () => {
+		const snapshot = vi.fn(async () => EMPTY_SNAPSHOT);
+		const { service } = createHarness({ overlay: { snapshot, mapper: SENTENCE_SPANS_MAPPER } });
+
+		await service.start(startPayload({ targetLanguage: 'en' }), { requestId: 'req-1' });
+		await expect(
+			service.start(startPayload({ sourceLanguage: 'xx', targetLanguage: 'yy' }), {
+				requestId: 'req-2',
+			}),
+		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
+
+		expect(snapshot).not.toHaveBeenCalled();
 	});
 });

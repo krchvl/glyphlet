@@ -7,6 +7,13 @@ import type {
 	ModelUsageLease,
 } from '@/background/models/model-usage-coordinator';
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
+import { EMPTY_SNAPSHOT } from '@/overlay/snapshot';
+import { applyOverlayToSegment } from '@/overlay/pipeline';
+import { findExactSegmentRule } from '@/overlay/fast-path';
+import { renderOverlayTarget } from '@/overlay/target-case';
+import type { LanguagePair } from '@/overlay/selector';
+import type { OverlaySnapshot } from '@/overlay/types';
+import type { WorkerTranslateResult } from '@/shared/engine-contracts';
 import type { ProtocolError } from '@/shared/messaging/protocol';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import type {
@@ -17,12 +24,15 @@ import type {
 	TranslationResult,
 	TranslationStartPayload,
 } from '@/shared/messaging/messages';
+import type { OverlayProvider } from './overlay-provider';
+import { createOverlayLanguage } from './overlay-provider';
 
 export type TranslationServiceOptions = {
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
 	engineAdapter: EngineHostAdapter;
 	usageCoordinator: ModelUsageCoordinator;
+	overlay: OverlayProvider;
 };
 
 export type TranslationStartOwnership = {
@@ -59,7 +69,7 @@ const RECENT_CANCELLATION_LIMIT = 200;
 const MAX_LOADED_MODELS = 4;
 
 export function createTranslationService(options: TranslationServiceOptions): TranslationService {
-	const { catalog, modelManager, engineAdapter, usageCoordinator } = options;
+	const { catalog, modelManager, engineAdapter, usageCoordinator, overlay } = options;
 
 	const activeTranslations = new Map<string, ActiveTranslation>();
 	const recentCancellations = new Map<string, number>();
@@ -138,6 +148,16 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			);
 		}
 
+		// One snapshot per request: rules edited while the engine is busy must not change the text a
+		// request is answered with, and the fingerprint the response echoes has to be the one applied.
+		const snapshot = await overlaySnapshot();
+		const pair = overlayPair(payload);
+		const fastPath = fastPathResult(payload, pair, snapshot);
+
+		if (fastPath !== null) {
+			return fastPath;
+		}
+
 		const { candidate: selected, lease } = await selectAvailableCandidate(
 			directCandidates,
 			operation,
@@ -189,7 +209,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 				throw requestCancelled(requestId);
 			}
 
-			return buildTranslationResult(workerResult, selected, payload);
+			return buildTranslationResult(workerResult, selected, payload, pair, snapshot);
 		} finally {
 			lease.release();
 			for (const modelId of selected.route.modelIds) {
@@ -309,9 +329,11 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 	}
 
 	function buildTranslationResult(
-		workerResult: { segments: Array<{ index: number; text: string }> },
+		workerResult: WorkerTranslateResult,
 		candidate: RouteCandidate,
 		payload: TranslationStartPayload,
+		pair: LanguagePair,
+		snapshot: OverlaySnapshot,
 	): TranslationResult {
 		if (workerResult.segments.length !== 1) {
 			throw createProtocolError(
@@ -329,8 +351,20 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			);
 		}
 
-		return {
+		// With no rules in the snapshot this returns the segment text unchanged, which is the whole
+		// current behaviour of the engine path.
+		const applied = applyOverlayToSegment({
+			snapshot,
+			pair,
+			mapper: overlay.mapper,
+			format: payload.format,
+			sourceText: payload.text,
 			translatedText: segment.text,
+			sentences: segment.sentences,
+		});
+
+		const result: TranslationResult = {
+			translatedText: applied.text,
 			sourceLanguage: payload.sourceLanguage,
 			targetLanguage: payload.targetLanguage,
 			route: {
@@ -338,7 +372,70 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 				modelIds: [...candidate.route.modelIds],
 			},
 		};
+
+		// The fingerprint is echoed only while rules were in play, so a request that ran without an
+		// overlay keeps the exact wire shape the caches and the older builds already understand.
+		if (snapshot.rules.length === 0) {
+			return result;
+		}
+
+		return {
+			...result,
+			dictionaryFingerprint: snapshot.fingerprint,
+			overlayAppliedCount: applied.appliedCount,
+			overlaySource: applied.appliedCount > 0 ? 'engine+overlay' : 'engine',
+		};
 	}
+
+	// A rule that covers the whole segment leaves nothing to translate, so the request is answered
+	// without a usage lease, without initializing the engine and without loading a model.
+	function fastPathResult(
+		payload: TranslationStartPayload,
+		pair: LanguagePair,
+		snapshot: OverlaySnapshot,
+	): TranslationResult | null {
+		// TODO: Cover html segments once a mapper can locate a term inside the marker serialization
+		// without dropping a reference marker (dictionaries.md §8, R-34).
+		if (payload.format !== 'text') {
+			return null;
+		}
+
+		const rule = findExactSegmentRule({ text: payload.text, snapshot, pair });
+
+		if (rule === null) {
+			return null;
+		}
+
+		return {
+			translatedText: renderOverlayTarget(rule, payload.text),
+			sourceLanguage: payload.sourceLanguage,
+			targetLanguage: payload.targetLanguage,
+			route: { languages: [pair.sourceLanguage, pair.targetLanguage], modelIds: [] },
+			dictionaryFingerprint: snapshot.fingerprint,
+			overlayAppliedCount: 1,
+			overlaySource: 'rule',
+		};
+	}
+
+	// The overlay is the one layer a translation request can afford to lose, so neither an unreadable
+	// store nor a rejecting provider may turn into a failed translation (dictionaries.md §10).
+	async function overlaySnapshot(): Promise<OverlaySnapshot> {
+		try {
+			return (await overlay.snapshot()) ?? EMPTY_SNAPSHOT;
+		} catch {
+			return EMPTY_SNAPSHOT;
+		}
+	}
+
+	function overlayPair(payload: TranslationStartPayload): LanguagePair {
+		return {
+			sourceLanguage: overlayLanguage(payload.sourceLanguage),
+			targetLanguage: overlayLanguage(payload.targetLanguage),
+		};
+	}
+
+	// The same rule the editing surface resolves stored rows with, from the one place it is written.
+	const overlayLanguage = createOverlayLanguage(catalog);
 
 	async function cancel(
 		payload: TranslationCancelPayload,

@@ -23,6 +23,9 @@ export type PageTranslationHandlerOptions = {
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
 	pairOperations: PairModelOperations;
+	// Which terminology rules the translation service will run, so the page can key the outputs it
+	// already cached by them instead of replaying answers older rules produced.
+	dictionaryFingerprint: () => Promise<string>;
 	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
 	injectContentScripts: ContentScriptInjector;
 	sendMessage?: TabsMessageSender;
@@ -383,6 +386,9 @@ async function runPageStart(
 			// later registry read could belong to a navigation that raced the
 			// recheck.
 			sessionId: context.sessionId ?? verifiedSession?.sessionId,
+			// Read last so the version describes the rules the first segment will be translated
+			// against rather than those that were active when the start arrived.
+			dictionaryFingerprint: await activeDictionaryFingerprint(options),
 		}),
 	);
 
@@ -394,6 +400,7 @@ function buildStartPagePayload(input: {
 	sourceLanguage: string;
 	targetLanguage: string;
 	sessionId?: string;
+	dictionaryFingerprint?: string;
 }): TranslationStartPagePayload {
 	const payload: TranslationStartPagePayload = {
 		tabId: input.tabId,
@@ -406,7 +413,23 @@ function buildStartPagePayload(input: {
 		payload.sessionId = input.sessionId;
 	}
 
+	if (input.dictionaryFingerprint !== undefined) {
+		payload.dictionaryFingerprint = input.dictionaryFingerprint;
+	}
+
 	return payload;
+}
+
+// The started page only needs the version for cache bookkeeping, so a dictionary layer that cannot
+// answer sends no version instead of failing the translation the user asked for.
+async function activeDictionaryFingerprint(
+	options: PageTranslationHandlerOptions,
+): Promise<string | undefined> {
+	try {
+		return await options.dictionaryFingerprint();
+	} catch {
+		return undefined;
+	}
 }
 
 async function runPagePrepare(
