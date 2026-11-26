@@ -1,0 +1,34 @@
+{
+	"schemaVersion": 1,
+	"id": "glyphlet.en-ru.ui-phrases",
+	"version": "1",
+	"name": "Glyphlet Surfing",
+	"sourceLanguage": "en",
+	"targetLanguage": "ru",
+	"provenance": "glyphlet-authored",
+	"license": "CC0-1.0",
+	"comment": "Interface labels and status lines reviewed by the project. Entries marked in docs/benchmarks/opus-mt-proxy.md as measured Bergamot failures come first; the rest are standard labels where a fixed term is preferable to a per-run guess.",
+	"entries": [
+		{ "source": "Skip", "target": "Пропустить" },
+		{ "source": "Skip this step", "target": "Пропустить этот шаг" },
+		{ "source": "Saved successfully.", "target": "Успешно сохранено." },
+		{
+			"source": "The requested page could not be found.",
+			"target": "Запрошенная страница не найдена."
+		},
+		{ "source": "Destinations", "target": "Пункты назначения" },
+		{ "source": "Checkout", "target": "Оформить заказ" },
+		{ "source": "The link has expired.", "target": "Срок действия ссылки истёк." },
+		{ "source": "Track your package", "target": "Отследить посылку" },
+		{ "source": "Loading more items", "target": "Загрузка дополнительных элементов" },
+		{ "source": "Continue shopping", "target": "Продолжить покупки" },
+		{ "source": "Add to cart", "target": "Добавить в корзину" },
+		{ "source": "Sign in", "target": "Войти" },
+		{ "source": "Sign out", "target": "Выйти" },
+		{ "source": "Retry", "target": "Повторить" },
+		{ "source": "Learn more", "target": "Подробнее" },
+		{ "source": "No results found", "target": "Ничего не найдено" },
+		{ "source": "Close", "target": "Закрыть" },
+		{ "source": "Remove", "target": "Удалить" }
+	]
+}
