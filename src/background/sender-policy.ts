@@ -35,6 +35,13 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 
 		'catalog.languages': isPageTranslationSender,
 		'catalog.pairStatuses': isPageTranslationSender,
+		'dictionary.state': isPageTranslationSender,
+		// Editing is the extension's own surface only: a script running inside a translated page
+		// must not be able to write the rules that later decide what its own text becomes.
+		'dictionary.rule.list': isInternalExtensionSender,
+		'dictionary.rule.save': isInternalExtensionSender,
+		'dictionary.rule.delete': isInternalExtensionSender,
+		'dictionary.set.toggle': isInternalExtensionSender,
 		'translation.page.start': isPageTranslationSender,
 		'translation.page.prepare': isPageTranslationSender,
 		'translation.page.state': isPageTranslationSender,

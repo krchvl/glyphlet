@@ -26,6 +26,10 @@ import { hasFullPageAccess } from './ui/page-access';
 import type { ActiveTabsQuery } from './tabs/active-tab';
 import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
+import { createOverlayLanguage } from './translation/overlay-provider';
+import { createDictionaryHandlerRegistration } from './dictionaries/register-dictionary-handlers';
+import { createDictionaryService } from './dictionaries/dictionary-service';
+import type { DictionaryService } from './dictionaries/dictionary-service';
 import type {
 	CatalogLanguagesResult,
 	CatalogPairStatus,
@@ -40,11 +44,13 @@ type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;
 	modelManager: ModelManager;
 	pageRuntimeLifecycle: PageRuntimeLifecycle;
+	dictionaryService: DictionaryService;
 };
 
 export type BackgroundServicesDependencies = {
 	catalogData: unknown;
 	openDatabase: () => Promise<IDBDatabase>;
+	openDictionaryDatabase?: () => Promise<IDBDatabase>;
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	createEngineAdapter: () => EngineHostAdapter;
 	createModelManager: (options: ModelManagerOptions) => ModelManager;
@@ -73,7 +79,10 @@ function describeError(error: unknown): string {
 async function rollbackServices(
 	modelManager: ModelManager | null,
 	engineAdapter: EngineHostAdapter,
+	dictionaryService: DictionaryService | null,
 ): Promise<void> {
+	dictionaryService?.close();
+
 	if (modelManager) {
 		await modelManager.destroy().catch(() => {});
 	}
@@ -161,9 +170,20 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 		const engineAdapter = deps.createEngineAdapter();
 
+		// One language rule shared by the request path and the editing surface: a phrase stored under
+		// an alias the catalog folds to another tag is the phrase a request resolves to.
+		const overlayLanguage = createOverlayLanguage(catalog.data);
+
 		let modelManager: ModelManager | null = null;
+		let dictionaryService: DictionaryService | null = null;
 
 		try {
+			// The dictionary store keeps its own connection, so a database that cannot be opened
+			// leaves the model services running and the overlay answering with no rules.
+			dictionaryService = createDictionaryService({
+				openDatabase: deps.openDictionaryDatabase,
+			});
+
 			modelManager = deps.createModelManager({
 				catalog: catalog.data,
 				openDatabase: deps.openDatabase,
@@ -179,6 +199,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// Handlers run while the services are alive; the narrowed alias lets
 			// the async callbacks below use the manager without null re-checks.
 			const activeModelManager = modelManager as ModelManager;
+			const activeDictionaryService = dictionaryService as DictionaryService;
 			const pairOperations = createPairModelOperations({
 				catalog: catalog.data,
 				manager: activeModelManager,
@@ -193,7 +214,10 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				modelManager,
 				engineAdapter,
 				usageCoordinator,
+				overlay: dictionaryService.overlay,
 			});
+
+			createDictionaryHandlerRegistration(dictionaryService, overlayLanguage)(router);
 
 			createTranslationHandlerRegistration(translationService)(router);
 			createTranslationRestoreForwarder({
@@ -312,6 +336,10 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				catalog: catalog.data,
 				modelManager,
 				pairOperations,
+				// The dictionary service turns every storage fault into an empty snapshot, and the
+				// page-start handler treats a rejection as no version reported.
+				dictionaryFingerprint: () =>
+					activeDictionaryService.state().then((state) => state.fingerprint),
 				resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
 				injectContentScripts: contentScriptInjector,
 				sendMessage: deps.pageTranslationSendMessage,
@@ -323,11 +351,11 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			pageRuntimeLifecycle.start();
 		} catch (error) {
 			pageRuntimeLifecycle.stop();
-			void rollbackServices(modelManager, engineAdapter);
+			void rollbackServices(modelManager, engineAdapter, dictionaryService);
 			throw error;
 		}
 
-		activeServices = { engineAdapter, modelManager, pageRuntimeLifecycle };
+		activeServices = { engineAdapter, modelManager, pageRuntimeLifecycle, dictionaryService };
 	};
 
 	const onDestroy = async (): Promise<void> => {
@@ -341,6 +369,12 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		current.pageRuntimeLifecycle.stop();
 
 		const failures: unknown[] = [];
+
+		try {
+			current.dictionaryService.close();
+		} catch (error) {
+			failures.push(error);
+		}
 
 		try {
 			await current.modelManager.destroy();

@@ -10,6 +10,8 @@ import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createModelManager } from './models/model-manager';
 import type { ModelManager } from './models/model-manager';
 import { createModelRepository } from './models/persistence/model-repository';
+import { createTestDictionaryDatabase } from './dictionaries/testing';
+import { createMessageRouter } from './message-router';
 import type { MessageRouter } from './message-router';
 import { createDefaultZstdDecoder } from './models/download/zstd/zstd-decoder-factory';
 import { createOperationRepository } from '@/background/operations/operation.repository';
@@ -144,13 +146,11 @@ type WiringHarness = {
 	databaseName: string;
 };
 
-function createWiringHarness(
+function createWiringDeps(
+	databaseName: string,
 	overrides: Partial<BackgroundServicesDependencies> = {},
-): WiringHarness {
-	const databaseName = `wiring-${(nextHarnessId += 1)}`;
-	const bus = createMemoryBus();
-
-	const deps: BackgroundServicesDependencies = {
+): BackgroundServicesDependencies {
+	return {
 		catalogData,
 		openDatabase: () => openDatabase(databaseName, MODEL_DB_VERSION, upgradeModelDatabase),
 		createZstdDecoder: (maxOutputBytes) => createDefaultZstdDecoder(maxOutputBytes),
@@ -158,8 +158,15 @@ function createWiringHarness(
 		createModelManager,
 		...overrides,
 	};
+}
 
-	const services = createBackgroundServices(deps);
+function createWiringHarness(
+	overrides: Partial<BackgroundServicesDependencies> = {},
+): WiringHarness {
+	const databaseName = `wiring-${(nextHarnessId += 1)}`;
+	const bus = createMemoryBus();
+	const services = createBackgroundServices(createWiringDeps(databaseName, overrides));
+
 	const controller = createBackgroundController({
 		channel: bus.connect(),
 		registerHandlers: services.registerHandlers,
@@ -507,5 +514,80 @@ describe('createBackgroundServices', () => {
 		client.destroy();
 		await controller.destroy();
 		seedDb.close();
+	});
+
+	// The policy map is Partial and a type without an entry is denied at the transport, so a handler
+	// registered without one would simply be unreachable rather than fail to compile.
+	it('gives every request type it registers a background sender policy', async () => {
+		const databaseName = `wiring-${(nextHarnessId += 1)}`;
+		const router = createMessageRouter({
+			channel: createMemoryBus().connect(),
+			senderPolicy: createBackgroundSenderPolicy(),
+		});
+		const services = createBackgroundServices(createWiringDeps(databaseName));
+		const policy = createBackgroundSenderPolicy();
+
+		services.registerHandlers(router);
+
+		expect(router.registeredTypes().filter((type) => policy[type] === undefined)).toEqual([]);
+
+		router.destroy();
+		await services.onDestroy();
+	});
+
+	it('answers dictionary.state from the composed dictionary service', async () => {
+		const db = await createTestDictionaryDatabase();
+		const { controller, client } = createWiringHarness({
+			openDictionaryDatabase: async () => db,
+		});
+
+		controller.start();
+
+		const state = await client.send('dictionary.state', {});
+
+		expect(state).toMatchObject({
+			builtinDigest: expect.stringMatching(/^[0-9a-f]{16}$/),
+			fingerprint: expect.stringMatching(/^[0-9a-f]{16}$/),
+			revision: 0,
+			mapperId: 'sentence-spans',
+			canMapPartial: false,
+		});
+		expect(state.ruleCount).toBeGreaterThan(0);
+		expect(state.pairCount).toBe(1);
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('still translates when the dictionary store cannot be opened', async () => {
+		const adapter = createAdapterStub();
+		vi.mocked(adapter.translate).mockResolvedValue({
+			segments: [{ index: 0, text: 'Hola, mundo', sentences: [] }],
+		});
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => createManagerStub(),
+			openDictionaryDatabase: async () => {
+				throw new Error('The dictionary store is blocked.');
+			},
+		});
+
+		controller.start();
+
+		await expect(client.send('dictionary.state', {})).resolves.toMatchObject({
+			fingerprint: 'none',
+			ruleCount: 0,
+			pairCount: 0,
+		});
+		await expect(
+			client.send('translation.text.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				text: 'Hello, world',
+			}),
+		).resolves.toMatchObject({ translatedText: 'Hola, mundo' });
+
+		client.destroy();
+		await controller.destroy();
 	});
 });
