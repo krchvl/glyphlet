@@ -81,6 +81,8 @@ Dictionaries are intended for terminology control and consistent translation of 
 
 The exact matching algorithm and integration point within the translation pipeline will be defined during architecture design.
 
+Implemented in `docs/dictionaries.md`; one documented MVP limitation: a saved term is applied when the matched wording covers a whole sentence, and a term that only covers part of a sentence is listed in the interface without being substituted (`docs/technical-risks.md` R-33, R-34).
+
 ### 3.6. Settings
 
 The MVP must provide basic settings for:

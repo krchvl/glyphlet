@@ -690,6 +690,10 @@ The dictionary subsystem should support:
 
 Dictionary processing should be integrated into the translation pipeline through an explicit interface.
 
+Implemented (2026-11-26) as a two-stage correction layer: the pipeline consults the active snapshot before the engine runs, so a segment matching one rule completely never reaches it, and otherwise rewrites ranges the engine result maps unambiguously after translation. The range question is answered through a mapper interface rather than inline in the translation service, which is what lets a future alignment mechanism replace it without touching matching, storage, contracts, or UI. Import and export remain unimplemented.
+
+Dictionary state lives in its own IndexedDB database, separate from the model database: a dictionary migration failure must not be able to prevent models from opening. The translation pipeline treats a dictionary-layer fault as "no active rules" rather than as a translation error.
+
 The architecture should not assume that Bergamot provides native glossary functionality. If dictionary entries are applied before or after translation, that behavior must be defined separately and tested for correctness.
 
 The exact dictionary schema, matching algorithm, and precedence rules belong in a dedicated dictionary architecture document.
