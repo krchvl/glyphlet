@@ -1,5 +1,6 @@
-import { ChevronDown, Pencil, Power, Trash2, X } from 'lucide-react';
+import { Pencil, Power, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import {
@@ -9,8 +10,11 @@ import {
 	pairKey,
 } from '@/shared/languages';
 import { DICTIONARY_RULE_TEXT_MAX_LENGTH, isProtocolError } from '@/shared/messaging';
-import type { LanguagePair } from '@/shared/languages';
+import { LanguageChip } from '@/widgets/language-bar';
+import { LanguagePicker } from '@/widgets/language-picker';
+import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type {
+	CatalogPairStatus,
 	DictionaryBuiltinSetEntry,
 	DictionaryRuleDeleteResult,
 	DictionaryRuleEntry,
@@ -26,6 +30,7 @@ export interface DictionarySectionProps {
 	// not change what the translation screen does.
 	currentPair: LanguagePair;
 	availablePairs: LanguagePair[];
+	pairStatuses?: Record<string, CatalogPairStatus>;
 	loadRules?: (sourceLanguage: string, targetLanguage: string) => Promise<DictionaryRuleListResult>;
 	saveRule?: (payload: DictionaryRuleSavePayload) => Promise<DictionaryRuleSaveResult>;
 	deleteRule?: (
@@ -37,6 +42,8 @@ export interface DictionarySectionProps {
 	// the only change it accepts. A phrase the user saves outranks it without any further setting.
 	toggleSet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
 }
+
+type PickerSide = 'source' | 'target';
 
 type ListPhase = 'loading' | 'ready' | 'failed';
 
@@ -80,6 +87,7 @@ const STATED_ERROR_CODES = ['INVALID_PAYLOAD', 'RESOURCE_UNAVAILABLE'];
 export function DictionarySection({
 	currentPair,
 	availablePairs,
+	pairStatuses,
 	loadRules,
 	saveRule,
 	deleteRule,
@@ -100,12 +108,38 @@ export function DictionarySection({
 	const [rowError, setRowError] = useState<{ scope: string; id: string; text: string } | null>(
 		null,
 	);
+	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
+	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
+	const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 	const tokenRef = useRef(0);
+	const pickerSideRef = useRef<PickerSide | null>(null);
+	const sourceChipRef = useRef<HTMLButtonElement>(null);
+	const targetChipRef = useRef<HTMLButtonElement>(null);
+	const sectionRef = useRef<HTMLElement>(null);
+
+	useEffect(() => {
+		pickerSideRef.current = pickerSide;
+	}, [pickerSide]);
+
+	// The open pair picker must cover the whole popup, but its DOM home sits inside the section
+	// view: that container keeps a translateX transform, which pins fixed descendants to itself,
+	// and the section body scrolls and clips. The portal to the popup root places the picker
+	// outside both, exactly where the translation screen's picker sits.
+	useEffect(() => {
+		setPortalTarget(sectionRef.current?.closest('.popup') ?? null);
+	}, []);
 
 	const sourceOptions = buildSourceLanguageOptions(availablePairs);
 	const targetOptions = buildTargetLanguageOptions(availablePairs, pair.sourceLanguage);
 	const canEdit = saveRule !== undefined && deleteRule !== undefined;
 	const scope = pairKey(pair.sourceLanguage, pair.targetLanguage);
+	const side = pickerSide ?? lastPickerSide;
+
+	// Unlike the translation bar, neither list disables the opposite side's language: the source
+	// may take it and changeTarget is derived from the source's own pairs, so the pair can never
+	// end up with the same language twice, and disabling would hide the direct route to a
+	// reversed pair.
+	const pickerOptions = side === 'source' ? sourceOptions : targetOptions;
 
 	// Both belong to the pair they were made for: leaving it drops them without an effect that would
 	// have to reset state it does not own.
@@ -189,6 +223,33 @@ export function DictionarySection({
 	function changeTarget(next: string) {
 		showLoading();
 		setPair((previous) => ({ ...previous, targetLanguage: next }));
+	}
+
+	function togglePicker(chosen: PickerSide) {
+		// The picker can also be closed by Headless UI's own outside-click handling before this
+		// handler runs, so the latest side is read from a ref instead of the possibly stale state.
+		if (pickerSideRef.current === chosen) {
+			pickerSideRef.current = null;
+			setPickerSide(null);
+		} else {
+			pickerSideRef.current = chosen;
+			setLastPickerSide(chosen);
+			setPickerSide(chosen);
+		}
+	}
+
+	function closePicker() {
+		const activeElement = document.activeElement;
+		const focusWasInside =
+			activeElement instanceof Element && activeElement.closest('.gl-language-picker') != null;
+
+		setPickerSide(null);
+		pickerSideRef.current = null;
+
+		if (focusWasInside) {
+			const chip = pickerSide === 'source' ? sourceChipRef.current : targetChipRef.current;
+			chip?.focus();
+		}
 	}
 
 	// A failed read leaves the pair on screen, so the retry is a read of the pair as it stands.
@@ -313,7 +374,7 @@ export function DictionarySection({
 	const canChoosePair = sourceOptions.length > 0 && targetOptions.length > 0;
 
 	return (
-		<section className="gl-popup-section" aria-label="Dictionary">
+		<section ref={sectionRef} className="gl-popup-section" aria-label="Dictionary">
 			<h2 className="gl-popup-section__title">Dictionary</h2>
 
 			<p className="gl-popup-section__text">
@@ -323,45 +384,57 @@ export function DictionarySection({
 			<p className="gl-popup-section__label">Language pair</p>
 
 			{canChoosePair ? (
-				<div className="gl-popup-section__pair-row">
-					<span className="gl-popup-section__pair-field">
-						<select
-							className="gl-popup-section__pair-select"
-							aria-label="Phrase languages: source"
-							value={pair.sourceLanguage}
-							onChange={(event) => changeSource(event.target.value)}
-						>
-							{sourceOptions.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
+				<>
+					<div className="gl-popup-section__pair-row">
+						<LanguageChip
+							ref={sourceChipRef}
+							label="Phrase languages: source"
+							value={sideLabel(sourceOptions, pair.sourceLanguage)}
+							expanded={pickerSide === 'source'}
+							onClick={() => togglePicker('source')}
+						/>
 
-						<ChevronDown className="gl-popup-section__pair-chevron" size={14} aria-hidden="true" />
-					</span>
+						<span className="gl-popup-section__pair-arrow" aria-hidden="true">
+							→
+						</span>
 
-					<span className="gl-popup-section__pair-arrow" aria-hidden="true">
-						→
-					</span>
+						<LanguageChip
+							ref={targetChipRef}
+							label="Phrase languages: target"
+							value={sideLabel(targetOptions, pair.targetLanguage)}
+							expanded={pickerSide === 'target'}
+							onClick={() => togglePicker('target')}
+						/>
+					</div>
 
-					<span className="gl-popup-section__pair-field">
-						<select
-							className="gl-popup-section__pair-select"
-							aria-label="Phrase languages: target"
-							value={pair.targetLanguage}
-							onChange={(event) => changeTarget(event.target.value)}
-						>
-							{targetOptions.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
+					{portalTarget !== null &&
+						createPortal(
+							<LanguagePicker
+								open={pickerSide !== null}
+								value={side === 'source' ? pair.sourceLanguage : pair.targetLanguage}
+								options={pickerOptions}
+								onPick={(picked) => {
+									if (side === 'source') {
+										changeSource(picked);
+									} else {
+										changeTarget(picked);
+									}
 
-						<ChevronDown className="gl-popup-section__pair-chevron" size={14} aria-hidden="true" />
-					</span>
-				</div>
+									closePicker();
+								}}
+								onClose={closePicker}
+								ariaLabel={
+									side === 'source'
+										? 'Choose phrase source language'
+										: 'Choose phrase target language'
+								}
+								side={side}
+								oppositeValue={side === 'source' ? pair.targetLanguage : pair.sourceLanguage}
+								pairStatuses={pairStatuses}
+							/>,
+							portalTarget,
+						)}
+				</>
 			) : (
 				<p className="gl-popup-section__empty">{pairLabel(pair)}</p>
 			)}
@@ -499,6 +572,12 @@ export function DictionarySection({
 
 function pairLabel(pair: LanguagePair): string {
 	return `${getLanguageInfo(pair.sourceLanguage).name} → ${getLanguageInfo(pair.targetLanguage).name}`;
+}
+
+// The pair the translation screen uses can carry a side the catalog pairs do not list, such as the
+// auto-detected source; the chip then shows what that side is instead of an empty value.
+function sideLabel(options: LanguageOption[], value: string): string {
+	return options.find((option) => option.value === value)?.label ?? getLanguageInfo(value).name;
 }
 
 function errorText(error: unknown, fallback: string): string {

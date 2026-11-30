@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DictionarySection } from './DictionarySection';
 import type { DictionarySectionProps } from './DictionarySection';
@@ -15,6 +15,30 @@ import type {
 	DictionaryStateResult,
 } from '@/shared/messaging';
 import type { LanguagePair } from '@/shared/languages';
+
+// The section hosts the pair picker, whose layout effect scrolls and whose Combobox reads
+// innerText; jsdom has neither the scroll methods nor ResizeObserver.
+beforeAll(() => {
+	Element.prototype.scrollIntoView = vi.fn();
+	Element.prototype.scrollTo = vi.fn();
+
+	class ResizeObserverStub {
+		observe() {}
+
+		unobserve() {}
+
+		disconnect() {}
+	}
+
+	window.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+	Object.defineProperty(HTMLElement.prototype, 'innerText', {
+		get() {
+			return this.textContent;
+		},
+		configurable: true,
+	});
+});
 
 const PAIR: LanguagePair = { sourceLanguage: 'en', targetLanguage: 'ru' };
 
@@ -211,15 +235,19 @@ function renderSection(
 	overrides: Partial<DictionarySectionProps> = {},
 ) {
 	render(
-		<DictionarySection
-			currentPair={PAIR}
-			availablePairs={PAIRS}
-			loadRules={store.loadRules}
-			saveRule={store.saveRule}
-			deleteRule={store.deleteRule}
-			toggleSet={store.toggleSet}
-			{...overrides}
-		/>,
+		// The section hosts the pair picker through a portal aimed at the popup root, so the test
+		// tree stands in for the `.popup` element the App provides.
+		<div className="popup">
+			<DictionarySection
+				currentPair={PAIR}
+				availablePairs={PAIRS}
+				loadRules={store.loadRules}
+				saveRule={store.saveRule}
+				deleteRule={store.deleteRule}
+				toggleSet={store.toggleSet}
+				{...overrides}
+			/>
+		</div>,
 	);
 }
 
@@ -600,7 +628,12 @@ describe('DictionarySection', () => {
 		renderSection(store);
 
 		await screen.findByText(SET_NAME);
-		await user.selectOptions(screen.getByLabelText('Phrase languages: target'), 'es');
+		await user.click(screen.getByLabelText('Phrase languages: target'));
+
+		const dialog = screen.getByRole('dialog', { name: 'Choose phrase target language' });
+
+		expect(dialog).toHaveClass('gl-language-picker--open');
+		await user.click(screen.getByRole('option', { name: 'Spanish' }));
 
 		await waitFor(() => expect(store.loadRules).toHaveBeenLastCalledWith('en', 'es'));
 		expect(await emptyMessage('English → Spanish')).toBeInTheDocument();
@@ -615,7 +648,8 @@ describe('DictionarySection', () => {
 		renderSection(store);
 
 		await screen.findByText(SET_NAME);
-		await user.selectOptions(screen.getByLabelText('Phrase languages: source'), 'ru');
+		await user.click(screen.getByLabelText('Phrase languages: source'));
+		await user.click(screen.getByRole('option', { name: 'Russian' }));
 
 		await waitFor(() => expect(store.loadRules).toHaveBeenLastCalledWith('ru', 'en'));
 	});
@@ -649,7 +683,8 @@ describe('DictionarySection', () => {
 		renderSection(store, { loadRules: gated });
 
 		await screen.findByText(SET_NAME);
-		await user.selectOptions(screen.getByLabelText('Phrase languages: target'), 'es');
+		await user.click(screen.getByLabelText('Phrase languages: target'));
+		await user.click(screen.getByRole('option', { name: 'Spanish' }));
 
 		expect(screen.getByText('Loading phrases…')).toBeInTheDocument();
 		expect(screen.queryByText(SET_NAME)).toBeNull();

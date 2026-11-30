@@ -806,8 +806,9 @@ src/
   content/
     content-controller.ts     Content script transport runtime (content.md)
     page-translation/         element-policy.ts (element classification tables:
-                              inline allowlist, exclusions, block boundaries,
-                              marker attributes), dom-discovery.ts (TreeWalker
+                              inline allowlist, exclusions, transparent metadata,
+                              block boundaries, marker attributes),
+                              dom-discovery.ts (TreeWalker
                               traversal into flat token runs: language states,
                               structural conflicts, visibility),
                               segment-serializer.ts (whitespace normalization,

@@ -75,6 +75,7 @@ export function PopupSections(props: PopupSectionsProps) {
 					<DictionarySection
 						currentPair={props.dictionaryPair}
 						availablePairs={props.availablePairs}
+						pairStatuses={props.pairStatuses}
 						loadRules={props.getDictionaryRules}
 						saveRule={props.saveDictionaryRule}
 						deleteRule={props.deleteDictionaryRule}

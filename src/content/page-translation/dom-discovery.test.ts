@@ -126,6 +126,28 @@ describe('discoverTextRuns', () => {
 			expect(describeTokens(runs[0] as TextRun)).toEqual(['text("A ")', 'text("B")', 'text(" C")']);
 		});
 
+		it('keeps a sentence whole across metadata elements', () => {
+			const doc = createTestDocument(
+				'<p id="root">A <meta name="verify" content="1"> B <link rel="canonical" href="/y"> C</p>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(1);
+			expect(describeTokens(runs[0] as TextRun)).toEqual([
+				'text("A ")',
+				'text(" B ")',
+				'text(" C")',
+			]);
+		});
+
+		it('does not start a run from a metadata element alone', () => {
+			const doc = createTestDocument('<div id="root"><p>text</p><base href="/"></div>');
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs).toHaveLength(1);
+			expect(runText(runs[0] as TextRun)).toBe('text');
+		});
+
 		it('drops whitespace-only runs', () => {
 			const doc = createTestDocument('<div id="root"><p>text</p>   </div>');
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
@@ -268,17 +290,48 @@ describe('discoverTextRuns', () => {
 
 		it('marks a run conflicted when it crosses a non-serializable inline element', () => {
 			const doc = createTestDocument(
-				'<p>Plain <cite><a href="/x">citation text</a></cite> after</p>',
+				'<p>Plain <var><a href="/x">definition text</a></var> after</p>',
 			);
 			const runs = discoverTextRuns(doc.body);
 
 			expect(runs).toHaveLength(1);
 			expect(runs[0]?.conflicts).toEqual(['structure']);
+			expect(runText(runs[0] as TextRun)).toBe('Plain definition text after');
+		});
+
+		it('serializes a cite element instead of conflicting the run', () => {
+			const doc = createTestDocument(
+				'<p>Plain <cite><a href="/x">citation text</a></cite> after</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
 			expect(runText(runs[0] as TextRun)).toBe('Plain citation text after');
+			expect(describeTokens(runs[0] as TextRun)).toEqual([
+				'text("Plain ")',
+				'open(cite)',
+				'open(a)',
+				'text("citation text")',
+				'close(a)',
+				'close(cite)',
+				'text(" after")',
+			]);
+		});
+
+		it('excludes a link annotation without conflicting the surrounding run', () => {
+			const doc = createTestDocument(
+				'<p>Plain text <link rel="mw:PageLink" href="./x" /> after</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs).toHaveLength(1);
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(describeTokens(runs[0] as TextRun)).toEqual(['text("Plain text ")', 'text(" after")']);
 		});
 
 		it('marks conflicts for several unsupported inline element kinds', () => {
-			for (const tag of ['cite', 'var', 'dfn', 'custom-inline']) {
+			for (const tag of ['var', 'dfn', 'custom-inline']) {
 				const doc = createTestDocument(`<p>Before <${tag}>inner</${tag}> after</p>`);
 				const runs = discoverTextRuns(doc.body);
 
@@ -289,7 +342,7 @@ describe('discoverTextRuns', () => {
 
 		it('does not leak the conflict into an independent following run', () => {
 			const doc = createTestDocument(
-				'<div id="root"><p>With <cite>citation</cite> inside</p><p>Clean paragraph.</p></div>',
+				'<div id="root"><p>With <var>definition</var> inside</p><p>Clean paragraph.</p></div>',
 			);
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
 
@@ -301,7 +354,7 @@ describe('discoverTextRuns', () => {
 
 		it('marks a conflict for inline markup nested inside the unsupported element', () => {
 			const doc = createTestDocument(
-				'<p><span class="reference-text"><cite class="citation"><a class="external" href="/x">Augendre 1992</a>. <i>Cycling News</i></cite></span></p>',
+				'<p><span class="reference-text"><var class="citation"><a class="external" href="/x">Augendre 1992</a>. <i>Cycling News</i></var></span></p>',
 			);
 			const runs = discoverTextRuns(doc.body);
 

@@ -159,7 +159,7 @@ function optionLabel(options: LanguageOption[], value: string): string {
 	return options.find((option) => option.value === value)?.label ?? '';
 }
 
-interface LanguageChipProps {
+export interface LanguageChipProps {
 	label: string;
 	value: string;
 	expanded: boolean;
@@ -167,7 +167,7 @@ interface LanguageChipProps {
 	ref?: Ref<HTMLButtonElement>;
 }
 
-function LanguageChip({ label, value, expanded, onClick, ref }: LanguageChipProps) {
+export function LanguageChip({ label, value, expanded, onClick, ref }: LanguageChipProps) {
 	return (
 		<button
 			ref={ref}

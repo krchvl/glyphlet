@@ -9,7 +9,7 @@ This document describes the implementation of the content script runtime: the Co
 | Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
 | ContentController | `src/content/content-controller.ts` | Owns the content script transport instance, exposes typed requests to Background, incoming handler registration, and event subscription. |
 | Content entrypoint | `src/entrypoints/content-runtime.ts` | Starts the controller and the page banner when the background injects the content runtime into a page. |
-| Element policy | `src/content/page-translation/element-policy.ts` | Classification tables: inline allowlist (security.md §4.2), excluded elements, block boundaries, marker attribute names. |
+| Element policy | `src/content/page-translation/element-policy.ts` | Classification tables: inline allowlist (security.md §4.2), excluded elements, transparent metadata elements, block boundaries, marker attribute names. |
 | DOM Discovery | `src/content/page-translation/dom-discovery.ts` | TreeWalker traversal producing flat token runs (page-translation.md §2): eligibility, visibility, language states, structural boundaries. |
 | Segment serializer | `src/content/page-translation/segment-serializer.ts` | Whitespace normalization, `text`/`html` payload building with reference markers, empty-pair cleanup (page-translation.md §2.3, §5.3). |
 | Segmenter | `src/content/page-translation/segmenter.ts` | Composes discovery and serialization into translation-ready `TranslationSegment`s with oversized splitting (page-translation.md §5). |

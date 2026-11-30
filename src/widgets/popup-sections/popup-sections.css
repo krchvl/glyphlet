@@ -292,7 +292,7 @@
 }
 
 /* The pair a phrase list belongs to is chosen here rather than on the translation screen, so the
- * controls stay in the row rhythm of the section while following its text colors. */
+ * chips stay in the row rhythm of the section; their look is the language bar's chip. */
 .gl-popup-section__pair-row {
 	display: flex;
 	align-items: center;
@@ -300,47 +300,9 @@
 	padding: 0 var(--gl-space-5);
 }
 
-.gl-popup-section__pair-field {
-	position: relative;
-	display: flex;
+.gl-popup-section__pair-row > .gl-language-chip {
 	flex: 1;
 	min-width: 0;
-	align-items: center;
-}
-
-.gl-popup-section__pair-select {
-	width: 100%;
-	height: 36px;
-	padding: 0 var(--gl-space-6) 0 var(--gl-space-3);
-	font: inherit;
-	font-size: var(--gl-text-sm);
-	color: var(--gl-content-text);
-	background: var(--gl-card-bg);
-	border: 1px solid var(--gl-content-chip-border);
-	border-radius: var(--gl-radius-control);
-	cursor: pointer;
-	appearance: none;
-	/* Only the closed control is themed above: this value is what paints the platform option list,
-	 * and it has to follow the section rather than the operating system. */
-	color-scheme: light;
-	transition:
-		border-color var(--gl-duration-base) var(--gl-ease),
-		background-color var(--gl-duration-base) var(--gl-ease);
-}
-
-.gl-popup-section__pair-select:hover {
-	border-color: color-mix(in srgb, var(--gl-accent) 45%, var(--gl-content-chip-border));
-}
-
-:root[data-theme='dark'] .gl-popup-section__pair-select {
-	color-scheme: dark;
-}
-
-.gl-popup-section__pair-chevron {
-	position: absolute;
-	right: var(--gl-space-2);
-	pointer-events: none;
-	color: var(--gl-content-text-secondary);
 }
 
 .gl-popup-section__pair-arrow {

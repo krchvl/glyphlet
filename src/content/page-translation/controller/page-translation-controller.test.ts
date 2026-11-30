@@ -1285,7 +1285,7 @@ describe('controller pending pool (lossless backpressure)', () => {
 
 	it('counts conflict-excluded runs as skipped and reports partial status', () => {
 		const harness = createHarness(
-			`<div id="page-root"><p>With <cite>citation</cite> inside</p></div>`,
+			`<div id="page-root"><p>With <var>definition</var> inside</p></div>`,
 		);
 
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
@@ -1295,6 +1295,21 @@ describe('controller pending pool (lossless backpressure)', () => {
 		expect(snapshot.counts.skipped).toBe(1);
 		expect(snapshot.counts.applied).toBe(0);
 		expect(harness.sendTranslation).not.toHaveBeenCalled();
+	});
+
+	it('translates a run that crosses a cite element', async () => {
+		const harness = createHarness(
+			`<div id="page-root"><p>Quoted <cite>Augendre 1992</cite> here</p></div>`,
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.counts.skipped).toBe(0);
+		expect(snapshot.counts.failed).toBe(0);
+		expect(snapshot.counts.applied).toBe(1);
+		expect(harness.root.textContent).toContain('Translated: Quoted Augendre 1992 here');
 	});
 
 	it('applies every unique segment when the queue overflows, with no deferred outcomes', async () => {
