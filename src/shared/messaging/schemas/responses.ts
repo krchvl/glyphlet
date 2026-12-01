@@ -45,6 +45,7 @@ import type {
 	EngineUnloadModelResult,
 	ModelCancelDownloadResult,
 	ModelCancelPairDownloadResult,
+	ModelAffectedPair,
 	ModelCheckResult,
 	ModelDeletePairResult,
 	ModelDeleteResult,
@@ -313,6 +314,14 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 			ready: item.ready,
 			status: item.status,
 		};
+
+		if (item.viaLanguage !== undefined) {
+			if (!isNonEmptyString(item.viaLanguage)) {
+				return invalidPayload('viaLanguage must be a non-empty string.');
+			}
+
+			status.viaLanguage = item.viaLanguage;
+		}
 
 		for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
 			const value = item[field];
@@ -1125,6 +1134,30 @@ function validateModelDeleteResult(value: unknown): Result<ModelDeleteResult> {
 	});
 }
 
+function validateModelAffectedPair(value: unknown): Result<ModelAffectedPair> {
+	if (!isRecord(value)) {
+		return invalidPayload('Affected pair must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('Affected pair sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('Affected pair targetLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyStringArray(value.modelIds)) {
+		return invalidPayload('Affected pair modelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		modelIds: value.modelIds,
+	});
+}
+
 function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
@@ -1142,10 +1175,25 @@ function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairRe
 		return invalidPayload('Model id lists must be arrays of non-empty strings.');
 	}
 
+	if (!Array.isArray(value.affectedPairs)) {
+		return invalidPayload('affectedPairs must be an array.');
+	}
+
+	const affectedPairs: ModelAffectedPair[] = [];
+	for (const candidate of value.affectedPairs) {
+		const pair = validateModelAffectedPair(candidate);
+		if (!pair.success) {
+			return pair;
+		}
+
+		affectedPairs.push(pair.data);
+	}
+
 	return createSuccessResult({
 		deletedModelIds,
 		keptModelIds,
 		failedModelIds,
+		affectedPairs,
 	});
 }
 

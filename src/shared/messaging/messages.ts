@@ -168,6 +168,7 @@ export type CatalogPairStatus = {
 	targetLanguage: string;
 	ready: boolean;
 	status: CatalogPairStatusState;
+	viaLanguage?: string;
 	installedAt?: number;
 	installedBytes?: number;
 	downloadBytes?: number;
@@ -484,6 +485,7 @@ export type ModelCheckResult = {
 
 export type ModelDownloadPayload = {
 	modelId: string;
+	consumerId?: string;
 };
 
 export type ModelDownloadResult = {
@@ -515,17 +517,26 @@ export type ModelOperationStatusPayload = {
 export type ModelDeletePairPayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
+	force?: boolean;
+};
+
+export type ModelAffectedPair = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	modelIds: string[];
 };
 
 export type ModelDeletePairResult = {
 	deletedModelIds: string[];
 	keptModelIds: string[];
 	failedModelIds: string[];
+	affectedPairs: ModelAffectedPair[];
 };
 
 export type ModelCancelPairDownloadPayload = {
 	sourceLanguage: string;
 	targetLanguage: string;
+	consumerId?: string;
 };
 
 export type ModelCancelPairDownloadResult = {

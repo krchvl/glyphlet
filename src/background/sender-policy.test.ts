@@ -294,7 +294,12 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: true },
 	'model.delete': { modelId: 'en-es', deleted: true },
-	'model.deletePair': { deletedModelIds: ['en-es'], keptModelIds: [], failedModelIds: [] },
+	'model.deletePair': {
+		deletedModelIds: ['en-es'],
+		keptModelIds: [],
+		failedModelIds: [],
+		affectedPairs: [],
+	},
 	'model.cancelPairDownload': { cancelledModelIds: ['en-es'] },
 	'model.operation.status': {
 		operationId: 'op-1',
