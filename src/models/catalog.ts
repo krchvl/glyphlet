@@ -68,69 +68,36 @@ export function createModelCatalog(
 	const findModel = (modelId: string): ModelCatalogEntry | undefined =>
 		catalog.models.find((model) => model.id === modelId);
 
+	const listSupportedPairs = (): readonly LanguagePair[] => {
+		const pairs: LanguagePair[] = [];
+
+		for (const sourceLanguage of catalogLanguages) {
+			for (const targetLanguage of catalogLanguages) {
+				if (sourceLanguage === targetLanguage) {
+					continue;
+				}
+
+				const resolution = resolveRouteCandidates(catalog.models, sourceLanguage, targetLanguage, {
+					supportedModelFormatVersions,
+				});
+
+				if (resolution.status === 'supported') {
+					pairs.push({ sourceLanguage, targetLanguage });
+				}
+			}
+		}
+
+		return deepFreeze(pairs);
+	};
+
 	return createSuccessResult({
 		catalogVersion: catalog.catalogVersion,
 		catalogPolicyVersion: catalog.catalogPolicyVersion,
 		listModels: () => catalog.models,
 		findModel,
 		listCatalogPairs: () => catalogPairs,
-		listSupportedPairs: () => {
-			const pairs: LanguagePair[] = [];
-
-			// Every ordered pair of catalog languages is resolved, not just the direct
-			// entries, so pivot-supported pairs are listed consistently with the
-			// resolver's 'supported' status.
-			for (const sourceLanguage of catalogLanguages) {
-				for (const targetLanguage of catalogLanguages) {
-					if (sourceLanguage === targetLanguage) {
-						continue;
-					}
-
-					const resolution = resolveRouteCandidates(
-						catalog.models,
-						sourceLanguage,
-						targetLanguage,
-						{ supportedModelFormatVersions },
-					);
-
-					if (resolution.status === 'supported') {
-						pairs.push({ sourceLanguage, targetLanguage });
-					}
-				}
-			}
-
-			return deepFreeze(pairs);
-		},
-		listExecutablePairs: () => {
-			const pairs: LanguagePair[] = [];
-
-			// Mirrors the TranslationService's direct-route execution: pivot-only
-			// pairs are catalog-supported but not executable until the worker
-			// accepts multi-model routes (issue #60).
-			for (const sourceLanguage of catalogLanguages) {
-				for (const targetLanguage of catalogLanguages) {
-					if (sourceLanguage === targetLanguage) {
-						continue;
-					}
-
-					const resolution = resolveRouteCandidates(
-						catalog.models,
-						sourceLanguage,
-						targetLanguage,
-						{ supportedModelFormatVersions },
-					);
-
-					if (
-						resolution.status === 'supported' &&
-						resolution.candidates.some((candidate) => candidate.kind === 'direct')
-					) {
-						pairs.push({ sourceLanguage, targetLanguage });
-					}
-				}
-			}
-
-			return deepFreeze(pairs);
-		},
+		listSupportedPairs,
+		listExecutablePairs: listSupportedPairs,
 		resolveRouteCandidates: (sourceTag, targetTag) =>
 			resolveRouteCandidates(catalog.models, sourceTag, targetTag, {
 				supportedModelFormatVersions,

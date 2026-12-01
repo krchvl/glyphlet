@@ -54,19 +54,21 @@ describe('createModelCatalog', () => {
 		expect(api.listSupportedPairs()).toContainEqual({ sourceLanguage: 'en', targetLanguage: 'es' });
 	});
 
-	it('limits listExecutablePairs to direct-routed pairs', () => {
+	it('lists pivot-supported pairs as executable', () => {
 		const api = createApi([
 			createTestModelRaw({ id: 'en-es' }),
 			createTestModelRaw({ id: 'de-en' }),
 			createTestModelRaw({ id: 'en-de' }),
 		]);
 
-		const pairs = api.listExecutablePairs();
-
-		expect(pairs).toContainEqual({ sourceLanguage: 'en', targetLanguage: 'es' });
-		expect(pairs).toContainEqual({ sourceLanguage: 'en', targetLanguage: 'de' });
-		expect(pairs).toContainEqual({ sourceLanguage: 'de', targetLanguage: 'en' });
-		expect(pairs).not.toContainEqual({ sourceLanguage: 'de', targetLanguage: 'es' });
+		expect(api.listExecutablePairs()).toContainEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		expect(api.listExecutablePairs()).toContainEqual({
+			sourceLanguage: 'de',
+			targetLanguage: 'es',
+		});
 	});
 
 	it('uses the default supported format versions', () => {

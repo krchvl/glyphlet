@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import catalogJson from './catalog.json';
 import { createModelCatalog } from './catalog';
+import { candidateModelIds } from './route-candidate';
 
 // Every file role of the pinned test models must match its catalog entry — the test
 // proves the bundled catalog describes the real artifacts, not just the weights.
@@ -79,7 +80,7 @@ describe('bundled model catalog', () => {
 		expect(direct.status).toBe('supported');
 		if (direct.status === 'supported') {
 			expect(direct.candidates[0]?.kind).toBe('direct');
-			expect(direct.candidates[0]?.route.modelIds).toEqual(['en-es']);
+			expect(candidateModelIds(direct.candidates[0]!)).toEqual(['en-es']);
 		}
 
 		const pivot = api.resolveRouteCandidates('de', 'es');
