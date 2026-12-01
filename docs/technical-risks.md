@@ -44,7 +44,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-08 | Incorrect restoration of original page content | Medium | High | High | Mitigation implemented |
 | R-09 | Unsafe translated HTML and XSS vulnerabilities | Medium | Critical | High | Mitigation implemented |
 | R-10 | Translation queue performance bottlenecks | High | Medium | Medium | Accepted for MVP |
-| R-11 | Unsupported or unavailable translation routes | Medium | High | High | Open |
+| R-11 | Unsupported or unavailable translation routes | Medium | High | High | Mitigation implemented; spike measured |
 | R-12 | Incorrect text segmentation and language detection | Medium | Medium | Medium | Open |
 | R-13 | Lost asynchronous operation events | Medium | High | High | Mitigation designed |
 | R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
@@ -404,15 +404,16 @@ Pivot translation may provide an alternative route, but it requires multiple mod
 - Limit pivot routing to at most one intermediate language in the MVP.
 - Verify that every selected route is supported by the actual Bergamot runtime.
 - Inform the user when no supported route exists.
-- Implemented (issue #47): the TranslationService resolves routes on the background, rejects a pivot-only pair with `UNSUPPORTED_ROUTE` because the worker accepts a single model (pivot execution deferred to issue #60), and reports missing models with `MODEL_NOT_FOUND` instead of downloading implicitly (`protocol.md` §6.1).
+- Implemented (issues #47, #60): the TranslationService resolves ordered candidates on the background, executes a pivot as two sequential single-model worker calls, holds one usage lease across both models, releases it on every exit, and reports missing models with `MODEL_NOT_FOUND` instead of downloading implicitly (`protocol.md` §6.1). A ready pivot is selected when the direct route is missing or its models fail to load; a translation failure after route selection does not retry another candidate.
+- Spike (issue #60, 2026-11-30, pinned `uk-en` + `en-es`; harness `src/engine/worker/pivot-spike.integration.test.ts`, raw output `docs/benchmarks/pivot-spike.json`): sequential legs and `translateViaPivoting` both produced correct final text and preserved HTML markers. Cold latency was 196.8 ms sequential vs 45.1 ms native; warm medians were 42.2 ms vs 40.7 ms. Both models stayed loaded; Node RSS moved 55.3 MB baseline → 304.2 MB after both loads → 522.6 MB after translation, and WASM linear memory grew 46.9 MB. The native API returns no intermediate text and no per-leg attribution, so sequential calls are the production strategy; native remains an unused optimization.
 
 **Open question**
 
-The actual availability and compatibility of pivot translation must be verified against the selected Bergamot bindings and model artifacts.
+Browser peak memory and cold-start behavior for two simultaneously loaded models remain release checks; the spike ran in Node, not in a browser process.
 
 **Validation**
 - Test direct translation routes.
-- Test supported pivot routes.
+- Test supported pivot routes, including both missing models, a ready pivot behind a missing direct model, a partial load, cancellation during preload, between legs and during the second leg, and dictionary application per leg.
 - Verify behavior when required models are missing.
 - Compare pivot translation quality and latency with direct translation.
 

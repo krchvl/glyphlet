@@ -311,7 +311,7 @@ The number of `VectorResponseOptions` entries must match the number of input tex
 
 ### 6.3. Translation Execution
 
-The MVP uses `BlockingService.translate`, the JavaScript binding of the C++ `translateMultiple` entry point in the pinned build. Pivot translation uses `BlockingService.translateViaPivoting` and is not part of this issue's scope.
+The worker uses `BlockingService.translate`, the JavaScript binding of the C++ `translateMultiple` entry point in the pinned build, with exactly one model id per request. A pivot route is not passed to the worker as one call: the TranslationService runs two sequential `translate` requests, each with one model, because only that shape returns the intermediate text (needed by the first leg's dictionary), attributes errors to a leg, and gives cancellation a boundary between legs. The pinned build also exposes `BlockingService.translateViaPivoting`; the issue #60 spike measured it as correct and slightly faster warm, but it returns no intermediate text and no per-leg attribution, so it remains an unused optimization (`technical-risks.md` R-11).
 
 Results are extracted from the objects returned by Bergamot and converted into ordinary JavaScript data structures.
 
@@ -631,7 +631,7 @@ The following points require validation during implementation and must not be tr
 2. Actual SIMD availability in both target browsers and the selected execution contexts.
 3. Exact creation and disposal APIs for `TranslationModel`, `AlignedMemory`, and related objects.
 4. Alignment requirements for each file in the selected model packages.
-5. Availability of `pivotMultiple` in the selected WASM build and its JavaScript bindings.
+5. ~~Availability of `pivotMultiple` in the selected WASM build and its JavaScript bindings.~~ Resolved: `translateViaPivoting` exists and works in the pinned build, but returns no intermediate text; sequential single-model calls are the production strategy (§6.3, issue #60 spike).
 6. Maximum practical WASM memory consumption and the acceptable number of simultaneously loaded models.
 7. Optimal batch size and maximum request queue capacity.
 8. Actual `BlockingService` behavior during long-running translations and cancellation between batches.
@@ -937,6 +937,12 @@ Model loading and unloading are dedicated EngineHost operations (`loadModel`, `u
 `translate`, `cancelTranslation`); `engine.initialize` only establishes the runtime. EngineHost
 remains the only component that talks to the Worker, and ModelManager must not receive a direct
 Worker reference (`protocol.md` §6.3). The idle unload timer (§10.2) is not implemented yet.
+
+A pivot route loads both models before the first leg and holds them under one usage lease until the
+operation settles; the Worker receives two `translate` requests with one model each. A failure
+while loading the second model releases the lease but leaves the first model loaded — the
+TranslationService never deletes artifacts and never unloads a model another lease may need. The
+LRU trim may reclaim unleased models later (`models.md` §7.4).
 
 Model loading rules (issue #47):
 

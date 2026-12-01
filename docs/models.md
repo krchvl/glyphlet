@@ -172,7 +172,7 @@ Policies applied before grouping:
 - Roles — `qualityModel` records are known but not supported by the worker contract and are skipped with a warning; an unknown role is a generation error. Nothing enters the catalog silently.
 - Architectures — there is no architecture whitelist. Every architecture that passes the structural and profile gates is compatible; the architecture preference only orders compatible variants of one direction (`base-memory` > `base` > `tiny`, a quality choice), and the newest verified publication version wins within one architecture. Skipped variants are logged. Exactly one entry per directional pair is kept (§3.1). `--list` remains the pre-generation audit of the live collection.
 
-Catalog contents policy: the source of models is Mozilla Remote Settings; the catalog is an automatically generated snapshot of all compatible models; selection is by technical compatibility with the pinned Bergamot build, not by a predefined language set; weights load directly from the Mozilla sources; the set of available languages is bounded by the catalog, not by code. Compatibility profiles — publication version × weight format × file structure × architecture — are verified by real integration fixtures rather than by one fixture per language pair; `engine-artifacts.lock.json` pins the runtime artifacts and these fixtures, and never defines which models may be used. Two consequences are accepted for the MVP: pivot routes are planned but not executable until the worker accepts multiple models (§4.4), and a newly published upstream model reaches users only after a catalog regeneration shipped with an extension update — remote catalog refresh is future work (§2.1).
+Catalog contents policy: the source of models is Mozilla Remote Settings; the catalog is an automatically generated snapshot of all compatible models; selection is by technical compatibility with the pinned Bergamot build, not by a predefined language set; weights load directly from the Mozilla sources; the set of available languages is bounded by the catalog, not by code. Compatibility profiles — publication version × weight format × file structure × architecture — are verified by real integration fixtures rather than by one fixture per language pair; `engine-artifacts.lock.json` pins the runtime artifacts and these fixtures, and never defines which models may be used. Two consequences are accepted for the MVP: a newly published upstream model reaches users only after a catalog regeneration shipped with an extension update — remote catalog refresh is future work (§2.1) — and pivot routes are executed by the TranslationService as two sequential single-model worker calls (§4.4), so a route's two models must both remain available for the duration of the operation.
 
 Determinism: output is canonically serialized (sorted keys, fixed ordering), so regenerating from the same snapshot and policy is byte-identical; `catalogDigest` covers both the models and the policy version. The Node builder and the TypeScript runtime digest implementations are cross-checked by tests.
 
@@ -228,7 +228,7 @@ This requires two models: `de-en` and `en-fr`.
 
 The MVP supports at most one intermediate language, meaning no more than two sequential models. A pivot route is eligible only when both models exist in the catalog and are compatible with the runtime.
 
-Bergamot must not be assumed to perform pivot translation automatically. Glyphlet may implement it by running two sequential translations. The capabilities and limitations of the selected WASM build must be verified before implementation.
+Bergamot must not be assumed to perform pivot translation automatically. The pinned build does expose `translateViaPivoting`, but the spike (issue #60, `technical-risks.md` R-11) showed that it returns neither the intermediate text nor per-leg error attribution, which the dictionary layer and cancellation require. Glyphlet therefore runs two sequential `translate` calls with one model each; the worker contract still accepts exactly one model id per request.
 
 ### 4.4. Route Selection and Model Availability
 
@@ -237,7 +237,9 @@ Route resolution is layered so that catalog support, storage availability, and r
 - The catalog-level resolver (`resolveRouteCandidates`) considers whether a route exists in the catalog and passes the runtime compatibility filter. It does not consult installation state and does not download models; it returns ordered candidates (direct first, pivots in a deterministic order) with the models in execution order.
 - The availability layer (`selectInstalledRoute`) picks the first candidate whose models are all installed at exactly the catalog revision, with all files verified. Returning no installed route is not the same as an unsupported pair: the direction is supported but requires a download. ModelManager checks the returned models' availability and initiates downloads when necessary.
 
-A `pivot` candidate means the route is planned in the catalog; it does not mean the engine can execute it today. Pivot execution arrives with the model management layer (issues #44–46); the worker currently accepts exactly one `modelIds` entry. Consumers must not hand a two-model candidate to the worker before that layer exists.
+A `pivot` candidate is executable: the TranslationService loads both models, holds their usage leases for the whole operation, translates the source with the first model, applies that leg's dictionary to the intermediate text, translates the intermediate with the second model, and only then publishes the final text. Each worker request carries exactly one `modelIds` entry. A partial load releases the lease and leaves already loaded models in place; it never deletes artifacts.
+
+The catalog exposes two pair lists with distinct meanings. `listSupportedPairs` answers whether a structurally valid route exists. `listExecutablePairs` answers whether the current runtime can execute at least one such route; with pivot execution implemented the two sets are currently equal, but callers and tests must not assume that equality when a runtime capability narrows execution. Pair statuses are computed per candidate: a direct route is preferred, a pivot is selected only when both of its models are ready, and the size fields sum the selected route rather than mixing candidates.
 
 If neither a direct nor a pivot route is available for a pair, the resolver reports the pair as unsupported, and Glyphlet reports that the requested language pair is not currently supported.
 
@@ -661,10 +663,12 @@ Actual usage depends on the model, binding, and number of simultaneously loaded 
 For the MVP:
 
 - one active model for a direct route;
-- up to two models for a pivot route;
-- unloading of unused models;
+- up to two models for a pivot route, both held under the operation's usage lease and kept loaded until the translation settles;
+- unloading of unused models (the LRU cap never evicts a leased model);
 - limited concurrent translation requests;
 - no unnecessary full-file copies in the JavaScript heap.
+
+The pivot spike measured Node RSS at 55.3 MB baseline, 304.2 MB after loading both models and 522.6 MB after translations, with WASM linear memory growing by 46.9 MB (`docs/benchmarks/pivot-spike.md`; `technical-risks.md` R-11). Browser peak memory remains a release check.
 
 Memory usage must be profiled on target devices.
 

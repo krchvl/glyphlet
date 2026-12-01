@@ -70,7 +70,7 @@ Implemented in the page banner (2026-11-16). The action belongs to the page-tran
 
 The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
 
-While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo, and a successful restore reports `Original page restored.` on the banner's status line.
+While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo. A successful restore shows the same success pill with `Original page restored.` below the banner while the banner stays visible.
 
 ### 2.5. Local-processing reassurance
 
@@ -82,9 +82,11 @@ A quiet line in the page banner or the popup may state that translation happens 
 |---|---|
 | Empty source | "Translation will appear here"; copy disabled |
 | Typing or request running | Previous result cleared; "Translating…" |
-| Missing models | "Downloading the translation model…"; no percentages or model names |
+| Missing models | "Downloading the translation model…"; a status pill over the translation view names the pair and shows the download progress |
 | Result | Translated text; copy enabled |
 | Error | Human-readable message in the error tone and a compact **Try again** action |
+
+While the popup waits for models, the pill from `design-system.md` §6.10 floats at the bottom of the translation view: `Downloading English → Russian…` with a percentage and a thin progress bar when the total size is known, an indeterminate bar otherwise. It names languages, never model identifiers, and disappears when the download settles or the request is abandoned. The card keeps its own short status line; the pill is the only place the popup shows download progress.
 
 Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
@@ -153,7 +155,7 @@ The menu panel is a light surface over the content area. Its content is a list o
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
 
-The Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+The Models section lists installed pairs with their route's installed size and download date, names the pivot intermediate when the selected route uses one, and offers a two-step Delete action; downloading pairs offer Cancel. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, then a separate forced confirmation names the affected pairs. The section itself does not show model names, WASM details, or download progress; the text-translation view's download pill (§2.6) is the one place the popup shows progress.
 
 Decision (2026-11-26): the Dictionary section is implemented (`src/widgets/popup-sections/DictionarySection.tsx`) over the `dictionary.*` messages in `docs/protocol.md` §6.9. The same day it was revised to the model below: a built-in dictionary is one row with one switch, and a section of the user's own phrases; the earlier design listed a shipped phrase per row and offered a copy-to-override action, which is dropped.
 
@@ -181,7 +183,7 @@ See `design-system.md` for exact color and component tokens.
 
 - Page translation is the primary popup action.
 - Page content and selected text must remain on-device; do not introduce cloud translation.
-- Do not expose model names, WASM, engine internals, or technical download progress.
+- Do not expose model names, WASM, engine internals, or technical download progress. The one deliberate exception is the popup model-download pill (§2.6), which shows the pair's progress without model identifiers.
 - Do not trigger model downloads when the user changes a language.
 - Avoid history, analytics, telemetry, and unnecessary navigation elements.
 - Preserve the user's original page and expose Restore original after a successful translation.

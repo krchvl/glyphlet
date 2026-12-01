@@ -190,7 +190,7 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 The page banner keeps its full card at all times; notifications are status pills on the same top-center anchor (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`):
 
 - Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
-- Confirmation: after the banner hides, the same look reports completed actions on the banner's anchor — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.`, the `--gl-success` icon for `Original page restored.` (shown as the banner's status line when the banner is visible). Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
+- Confirmation: the same look reports completed actions — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.` after the banner hides, and the `--gl-success` icon for `Original page restored.` below the banner while it stays visible. Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
 
 The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
 
@@ -206,7 +206,17 @@ The translated and translation-partial banner states render actions only — no 
 - Motion: track color and thumb travel run for `--gl-duration-fast` on `--gl-ease`; the global `prefers-reduced-motion` clamp in `src/shared/styles/base.css` removes them, so the component adds no motion query of its own.
 - Label: the accessible name comes from the `label` prop (`aria-label`), phrased as the thing being switched rather than as the action, and the visible row title carries the same words. The switch itself renders no text, so a row's meta line stays the place for counts and directions.
 
-Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+Page banner pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+
+### 6.10. Popup model-download pill
+
+While the popup waits for a translation model, a pill reports the download on the bottom-center anchor of the translation view, floating over the cards without changing the popup's fixed height:
+
+- It names the language pair in the user's language names — `Downloading English → Russian…` — and never the model identifier.
+- A 3px `ProgressBar` under the line shows determinate progress when the operation reports a total size; the percentage sits at the end of the line in tabular figures. Without a total the bar stays indeterminate and no percentage is shown.
+- The accent spinner, pill surface (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`) and enter animation reuse the banner pill's visual language; the dark theme gets the dark accent track for the bar.
+- The pill has no close control and no controls at all: it disappears when the download settles or the request is abandoned. It uses `role="status"` with a polite live region; the percentage is decorative for assistive technology and the bar carries the progressbar value.
+- This is the deliberate exception to the "no numeric download progress" rule (§6.7, `mockup-spec.md` §7): a model download is otherwise invisible in the popup, and the user asked for progress here. It remains the only surface that shows it.
 
 ## 7. Motion
 
