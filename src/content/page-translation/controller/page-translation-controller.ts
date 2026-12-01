@@ -43,6 +43,11 @@ export type PageTranslationSnapshot = {
 	readonly sourceLanguage: string | null;
 	readonly targetLanguage: string | null;
 	readonly counts: Readonly<Record<SegmentOutcome, number>>;
+	readonly progress: {
+		readonly completed: number;
+		readonly total: number;
+		readonly percentage: number;
+	} | null;
 	readonly hasAppliedContent: boolean;
 	readonly hasRestorationConflicts: boolean;
 	readonly error: { code: string; details?: unknown } | null;
@@ -164,12 +169,30 @@ export function createPageTranslationController(
 		},
 	});
 
+	function progressSnapshot(): PageTranslationSnapshot['progress'] {
+		const completed =
+			outcomeCounts.applied + outcomeCounts.failed + outcomeCounts.skipped + outcomeCounts.deferred;
+		const outstanding = Math.max(0, pendingCount) + pendingPool.length;
+		const total = completed + outstanding;
+
+		if (total === 0) {
+			return null;
+		}
+
+		return {
+			completed,
+			total,
+			percentage: Math.min(100, Math.round((completed / total) * 100)),
+		};
+	}
+
 	function snapshot(): PageTranslationSnapshot {
 		return {
 			state,
 			sourceLanguage,
 			targetLanguage,
 			counts: { ...outcomeCounts },
+			progress: progressSnapshot(),
 			hasAppliedContent: renderer.hasAppliedContent(),
 			hasRestorationConflicts: renderer.hasRestorationConflicts(),
 			error: lastError,

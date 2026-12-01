@@ -135,11 +135,18 @@ export type PageTranslationError = {
 	details?: unknown;
 };
 
+export type PageStateProgress = {
+	completed: number;
+	total: number;
+	percentage: number;
+};
+
 export type PageStateSnapshot = {
 	state: PageTranslationState;
 	sourceLanguage: string | null;
 	targetLanguage: string | null;
 	counts: PageStateCounts;
+	progress?: PageStateProgress;
 	hasAppliedContent: boolean;
 	hasRestorationConflicts: boolean;
 	error: PageTranslationError | null;

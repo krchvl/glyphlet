@@ -168,6 +168,7 @@ function serializeSnapshot(snapshot: PageTranslationSnapshot): PageStateSnapshot
 		sourceLanguage: snapshot.sourceLanguage,
 		targetLanguage: snapshot.targetLanguage,
 		counts: { ...snapshot.counts },
+		...(snapshot.progress === null ? {} : { progress: snapshot.progress }),
 		hasAppliedContent: snapshot.hasAppliedContent,
 		hasRestorationConflicts: snapshot.hasRestorationConflicts,
 		error: snapshot.error,

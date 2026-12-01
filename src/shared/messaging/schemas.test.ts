@@ -789,6 +789,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
 			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			progress: { completed: 0, total: 2, percentage: 0 },
 			hasAppliedContent: false,
 			hasRestorationConflicts: false,
 			error: null,

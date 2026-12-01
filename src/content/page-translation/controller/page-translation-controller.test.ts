@@ -195,11 +195,13 @@ describe('createPageTranslationController', () => {
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
 
 		expect(harness.snapshot().state).toBe('translating');
+		expect(harness.snapshot().progress).toEqual({ completed: 0, total: 2, percentage: 0 });
 
 		await harness.settleAll(() => 'Traducido.');
 
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(harness.snapshot().progress).toEqual({ completed: 2, total: 2, percentage: 100 });
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
 		expect(harness.root.querySelector('#second')!.textContent).toBe('Traducido.');
 	});

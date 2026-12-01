@@ -241,6 +241,29 @@ function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 		return invalidPayload('counts must contain non-negative integers.');
 	}
 
+	const progress = value.progress;
+	let checkedProgress: PageStateSnapshot['progress'];
+
+	if (progress !== undefined) {
+		if (
+			!isRecord(progress) ||
+			!isNonNegativeInteger(progress.completed) ||
+			!isNonNegativeInteger(progress.total) ||
+			!isNonNegativeInteger(progress.percentage) ||
+			progress.percentage > 100
+		) {
+			return invalidPayload(
+				'progress must contain completed, total and a percentage between 0 and 100.',
+			);
+		}
+
+		checkedProgress = {
+			completed: progress.completed,
+			total: progress.total,
+			percentage: progress.percentage,
+		};
+	}
+
 	if (!isBoolean(value.hasAppliedContent)) {
 		return invalidPayload('hasAppliedContent must be a boolean.');
 	}
@@ -259,6 +282,7 @@ function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 			skipped: counts.skipped,
 			deferred: counts.deferred,
 		},
+		...(checkedProgress === undefined ? {} : { progress: checkedProgress }),
 		hasAppliedContent: value.hasAppliedContent,
 		hasRestorationConflicts: value.hasRestorationConflicts,
 		error: null,
