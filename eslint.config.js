@@ -14,6 +14,7 @@ export default defineConfig([
 			'.output/**',
 			'.wxt/**',
 			'coverage/**',
+			'.cache/**',
 			// Fetched third-party engine artifacts, verified by scripts/fetch-engine-artifacts.mjs.
 			'public/engine/**',
 		],
