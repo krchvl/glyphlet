@@ -24,6 +24,14 @@ const DICTIONARY_STATE_TIMEOUT_MS = 2_000;
 
 export type TextTranslationStatus = 'idle' | 'translating' | 'downloading' | 'error';
 
+export type ModelDownloadProgress = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	downloadedBytes: number;
+	totalBytes?: number;
+	percentage?: number;
+};
+
 export type UseTextTranslationOptions = {
 	sourceLanguage: string;
 	targetLanguage: string;
@@ -48,6 +56,7 @@ export type UseTextTranslationResult = {
 	translatedText: string;
 	statusMessage: string | null;
 	statusTone: 'neutral' | 'error';
+	downloadProgress: ModelDownloadProgress | null;
 	retry: () => void;
 };
 
@@ -76,6 +85,7 @@ type WaiterEntry = {
 	startedByWaiter: boolean;
 	lastOperationStatus?: string;
 	lastDownloadedBytes?: number;
+	lastTotalBytes?: number;
 };
 
 type DownloadWaiter = {
@@ -92,6 +102,62 @@ type DownloadWaiter = {
 const DOWNLOAD_ERROR_MESSAGE = 'The translation model download failed.';
 const DOWNLOAD_STALL_MESSAGE = 'The translation model download is taking too long.';
 const UNKNOWN_MODEL_STATUS_MESSAGE = 'The translation model is not available.';
+
+function downloadProgressEquals(
+	left: ModelDownloadProgress | null,
+	right: ModelDownloadProgress | null,
+): boolean {
+	if (left === right) {
+		return true;
+	}
+
+	if (left === null || right === null) {
+		return false;
+	}
+
+	return (
+		left.sourceLanguage === right.sourceLanguage &&
+		left.targetLanguage === right.targetLanguage &&
+		left.downloadedBytes === right.downloadedBytes &&
+		left.totalBytes === right.totalBytes &&
+		left.percentage === right.percentage
+	);
+}
+
+function summarizeDownloadProgress(waiter: DownloadWaiter): ModelDownloadProgress {
+	let downloadedBytes = 0;
+	let totalBytes = 0;
+	let totalKnown = true;
+	let hasPendingEntry = false;
+
+	for (const entry of waiter.entries.values()) {
+		if (entry.status === 'installed') {
+			continue;
+		}
+
+		hasPendingEntry = true;
+		downloadedBytes += entry.lastDownloadedBytes ?? 0;
+
+		if (entry.lastTotalBytes === undefined) {
+			totalKnown = false;
+		} else {
+			totalBytes += entry.lastTotalBytes;
+		}
+	}
+
+	const percentage =
+		hasPendingEntry && totalKnown && totalBytes > 0
+			? Math.min(100, Math.floor((downloadedBytes / totalBytes) * 100))
+			: undefined;
+
+	return {
+		sourceLanguage: waiter.sourceLanguage,
+		targetLanguage: waiter.targetLanguage,
+		downloadedBytes,
+		...(totalKnown && totalBytes > 0 ? { totalBytes } : {}),
+		...(percentage === undefined ? {} : { percentage }),
+	};
+}
 
 function tuplesEqual(left: TranslationTuple, right: TranslationTuple): boolean {
 	// Request identity only: the dictionary version a displayed answer was produced under is a
@@ -184,8 +250,10 @@ export function useTextTranslation(
 		() => options.initialDisplayed?.translatedText ?? '',
 	);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
 
 	const mountedRef = useRef(true);
+	const downloadProgressRef = useRef<ModelDownloadProgress | null>(null);
 	const desiredRef = useRef<TranslationTuple>({
 		sourceLanguage: options.sourceLanguage,
 		targetLanguage: options.targetLanguage,
@@ -221,10 +289,20 @@ export function useTextTranslation(
 		}
 	}, []);
 
+	const publishDownloadProgress = useCallback((next: ModelDownloadProgress | null) => {
+		if (downloadProgressEquals(downloadProgressRef.current, next)) {
+			return;
+		}
+
+		downloadProgressRef.current = next;
+		setDownloadProgress(next);
+	}, []);
+
 	const stopWaiter = useCallback(() => {
 		const waiter = waiterRef.current;
 
 		cycleRef.current += 1;
+		publishDownloadProgress(null);
 
 		if (!waiter) {
 			return;
@@ -239,7 +317,7 @@ export function useTextTranslation(
 		}
 
 		waiterRef.current = null;
-	}, []);
+	}, [publishDownloadProgress]);
 
 	const failWaiter = useCallback(
 		(message: string) => {
@@ -351,6 +429,10 @@ export function useTextTranslation(
 					current.lastProgressAt = Date.now();
 				}
 
+				if (operation.totalBytes !== undefined) {
+					entry.lastTotalBytes = operation.totalBytes;
+				}
+
 				if (
 					operation.status === 'failed' ||
 					operation.status === 'cancelled' ||
@@ -393,8 +475,9 @@ export function useTextTranslation(
 			return;
 		}
 
+		publishDownloadProgress(summarizeDownloadProgress(waiter));
 		waiter.pollTimer = window.setTimeout(() => void runWaiterIteration(), WAITER_POLL_INTERVAL_MS);
-	}, [backend, failWaiter, stopWaiter]);
+	}, [backend, failWaiter, publishDownloadProgress, stopWaiter]);
 
 	const scheduleIterationSoon = useCallback(() => {
 		const waiter = waiterRef.current;
@@ -450,6 +533,11 @@ export function useTextTranslation(
 			waiterRef.current = waiter;
 			setStatus('downloading');
 			setErrorMessage(null);
+			publishDownloadProgress({
+				sourceLanguage,
+				targetLanguage,
+				downloadedBytes: 0,
+			});
 
 			waiter.watchdogTimer = window.setInterval(() => {
 				const current = waiterRef.current;
@@ -498,7 +586,14 @@ export function useTextTranslation(
 
 			waiter.pollTimer = window.setTimeout(() => void runWaiterIteration(), 0);
 		},
-		[backend, failWaiter, runWaiterIteration, scheduleIterationSoon, stopWaiter],
+		[
+			backend,
+			failWaiter,
+			publishDownloadProgress,
+			runWaiterIteration,
+			scheduleIterationSoon,
+			stopWaiter,
+		],
 	);
 
 	const runRequest = useCallback(
@@ -836,6 +931,7 @@ export function useTextTranslation(
 		translatedText,
 		statusMessage,
 		statusTone,
+		downloadProgress,
 		retry,
 	};
 }

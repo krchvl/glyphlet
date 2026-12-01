@@ -99,7 +99,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel,
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: (listener) => {
 			completedListeners.add(listener);
@@ -489,6 +494,63 @@ describe('useTextTranslation', () => {
 		expect(downloadModel).not.toHaveBeenCalled();
 		expect(checkModel).toHaveBeenCalledWith('en-es');
 		expect(calls).toHaveLength(2);
+	});
+
+	it('summarizes download progress for the language pair', async () => {
+		let checkCount = 0;
+
+		const { backend, calls } = createBackend({
+			checkModel: vi.fn(async (modelId: string): Promise<ModelCheck> => {
+				checkCount += 1;
+
+				return checkCount === 1
+					? { modelId, available: false, status: 'downloading', operationId: 'op-running' }
+					: { modelId, available: true, status: 'installed' };
+			}),
+			getOperationStatus: vi.fn(async (operationId: string) => ({
+				operationId,
+				modelId: 'en-es',
+				status: 'downloading' as const,
+				downloadedBytes: 40,
+				totalBytes: 100,
+			})),
+		});
+		const { result, update } = renderTranslation(backend);
+
+		update({ text: 'Hello' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			calls[0]!.deferred.reject(
+				modelNotFound([{ modelId: 'en-es', status: 'downloading', operationId: 'op-running' }]),
+			);
+		});
+
+		expect(result.current.downloadProgress).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			downloadedBytes: 0,
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(result.current.downloadProgress).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			downloadedBytes: 40,
+			totalBytes: 100,
+			percentage: 40,
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(result.current.downloadProgress).toBeNull();
 	});
 
 	it('starts a download for missing models and retries the translation', async () => {

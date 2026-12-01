@@ -77,7 +77,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},
@@ -198,6 +203,69 @@ describe('App text translation', () => {
 
 		expect(screen.getByText('Hola')).toBeInTheDocument();
 		expect(screen.queryByText('Translating…')).not.toBeInTheDocument();
+	});
+
+	it('shows a progress pill while a model downloads', async () => {
+		let checkCount = 0;
+		const { backend, pending } = createBackend({
+			checkModel: vi.fn(async (modelId: string) => {
+				checkCount += 1;
+
+				return checkCount === 1
+					? { modelId, available: false, status: 'downloading' as const, operationId: 'op-en-es' }
+					: { modelId, available: true, status: 'installed' as const };
+			}),
+			getOperationStatus: vi.fn(async (operationId: string) => ({
+				operationId,
+				modelId: 'en-es',
+				status: 'downloading' as const,
+				downloadedBytes: 40,
+				totalBytes: 100,
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'Download me' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			pending[0]!.reject(
+				Object.assign(new Error('MODEL_NOT_FOUND'), {
+					code: 'MODEL_NOT_FOUND',
+					message: 'Missing models.',
+					retryable: false,
+					details: {
+						models: [{ modelId: 'en-es', status: 'downloading', operationId: 'op-en-es' }],
+					},
+				}),
+			);
+		});
+
+		expect(screen.getByText('Downloading English → Spanish…')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(screen.getByText('40%')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(screen.queryByText('Downloading English → Spanish…')).not.toBeInTheDocument();
+		expect(pending).toHaveLength(2);
+
+		await act(async () => {
+			pending[1]!.resolve(result('Hola'));
+		});
 	});
 
 	it('shows a human-readable error without leaking the source text and retries', async () => {
@@ -592,7 +660,7 @@ describe('App menu sections', () => {
 
 		await act(async () => {});
 
-		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es');
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
 
 		vi.mocked(backend.getPairStatuses).mockResolvedValue({ statuses: [] });
 		act(() => {
@@ -647,6 +715,7 @@ describe('App menu sections', () => {
 				deletedModelIds: [],
 				keptModelIds: [],
 				failedModelIds: ['m-en-es'],
+				affectedPairs: [],
 			})),
 		});
 
@@ -667,6 +736,86 @@ describe('App menu sections', () => {
 
 		expect(models.getByText("Couldn't remove all files.")).toBeInTheDocument();
 		expect(models.getByText('Retry')).toBeInTheDocument();
+	});
+
+	it('shows the pivot intermediate of a pair status', async () => {
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({
+				statuses: [
+					{
+						sourceLanguage: 'uk',
+						targetLanguage: 'es',
+						ready: true,
+						status: 'installed' as const,
+						viaLanguage: 'en',
+					},
+				],
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		expect(within(sectionBody()).getByText('via English')).toBeInTheDocument();
+	});
+
+	it('offers a second confirmation before deleting shared files', async () => {
+		const installedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed' as const,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
+			deletePair: vi
+				.fn()
+				.mockResolvedValueOnce({
+					deletedModelIds: ['m-en-es'],
+					keptModelIds: ['m-shared'],
+					failedModelIds: [],
+					affectedPairs: [{ sourceLanguage: 'de', targetLanguage: 'ru', modelIds: ['m-shared'] }],
+				})
+				.mockResolvedValueOnce({
+					deletedModelIds: ['m-shared'],
+					keptModelIds: [],
+					failedModelIds: [],
+					affectedPairs: [],
+				}),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		fireEvent.click(models.getByText('Delete'));
+		fireEvent.click(models.getByText('Confirm delete'));
+
+		await act(async () => {});
+
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
+		expect(
+			models.getByText(/Delete the shared files anyway\? These pairs will need them again:/),
+		).toBeInTheDocument();
+		expect(models.getByText(/German → Russian/)).toBeInTheDocument();
+
+		fireEvent.click(models.getByText('Delete shared files'));
+
+		await act(async () => {});
+
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', true);
 	});
 
 	it('closes exactly one layer per Escape press', async () => {

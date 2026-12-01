@@ -39,6 +39,7 @@ import type {
 import type { TabsMessageSender } from '@/shared/transport';
 import { createTabTransport } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
+import { candidateModelIds } from '@/models/route-candidate';
 
 type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;
@@ -282,17 +283,20 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 						continue;
 					}
 
-					const directRoutes = resolution.candidates.filter(
-						(candidate) => candidate.kind === 'direct',
-					);
 					const routes = await Promise.all(
-						directRoutes.map((candidate) => Promise.all(candidate.route.modelIds.map(modelCheck))),
+						resolution.candidates.map((candidate) =>
+							Promise.all(candidateModelIds(candidate).map(modelCheck)),
+						),
 					);
 
 					// The route the pair will actually run through: the first fully
 					// installed one, or the first candidate while nothing is installed.
-					const models =
-						routes.find((route) => route.every((model) => model.available)) ?? routes[0]!;
+					const installedIndex = routes.findIndex((route) =>
+						route.every((model) => model.available),
+					);
+					const routeIndex = installedIndex >= 0 ? installedIndex : 0;
+					const models = routes[routeIndex]!;
+					const candidate = resolution.candidates[routeIndex]!;
 
 					const downloading = models.some((model) => model.status === 'downloading');
 					const allAvailable = models.every((model) => model.available);
@@ -316,6 +320,9 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 						targetLanguage: pair.targetLanguage,
 						ready: routes.some((candidates) => candidates.every((model) => model.available)),
 						status: pairStatus,
+						...(candidate.kind === 'pivot'
+							? { viaLanguage: candidate.legs[0]!.targetLanguage }
+							: {}),
 						installedAt: models.reduce<number | undefined>(
 							(latest, model) =>
 								model.installedAt !== undefined &&

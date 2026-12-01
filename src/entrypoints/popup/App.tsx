@@ -21,6 +21,7 @@ import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
+import { ModelDownloadPill } from './ModelDownloadPill';
 
 import './app.css';
 
@@ -342,6 +343,10 @@ function PopupBody({
 						: translation.retry
 				}
 			/>
+
+			{translation.downloadProgress !== null && (
+				<ModelDownloadPill progress={translation.downloadProgress} />
+			)}
 		</>
 	);
 }

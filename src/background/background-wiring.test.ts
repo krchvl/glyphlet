@@ -272,6 +272,41 @@ describe('createBackgroundServices', () => {
 		await controller.destroy();
 	});
 
+	it('reports the pivot intermediate of the route the pair will run through', async () => {
+		const manager = createManagerStub();
+		vi.mocked(manager.checkModel).mockImplementation(async (modelId: string) => {
+			const installed = modelId === 'uk-en' || modelId === 'en-es';
+
+			return {
+				modelId,
+				available: installed,
+				status: installed ? ('installed' as const) : ('not_installed' as const),
+				installedBytes: installed ? 10 : undefined,
+				downloadBytes: 10,
+			};
+		});
+		const { controller, client } = createWiringHarness({ createModelManager: () => manager });
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'uk' && status.targetLanguage === 'es',
+			),
+		).toMatchObject({
+			ready: true,
+			status: 'installed',
+			viaLanguage: 'en',
+			installedBytes: 20,
+		});
+
+		client.destroy();
+		await controller.destroy();
+	});
+
 	it('reports the loaded state when every route model is in engine memory', async () => {
 		const adapter = createAdapterStub();
 		vi.mocked(adapter.getStatus).mockResolvedValue({
