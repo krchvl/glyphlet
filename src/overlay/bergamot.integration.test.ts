@@ -239,8 +239,8 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 			pair: PAIR,
 			mapper: SENTENCE_SPANS_MAPPER,
 			format: 'text',
-			sourceText: segment,
-			translatedText: answer.text,
+			matchText: segment,
+			targetText: answer.text,
 			sentences: answer.sentences,
 		});
 
@@ -257,8 +257,8 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 			pair: PAIR,
 			mapper: SENTENCE_SPANS_MAPPER,
 			format: 'text',
-			sourceText: segment,
-			translatedText: answer.text,
+			matchText: segment,
+			targetText: answer.text,
 			sentences: answer.sentences,
 		});
 
@@ -272,8 +272,8 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 			pair: { sourceLanguage: 'ru', targetLanguage: 'en' },
 			mapper: SENTENCE_SPANS_MAPPER,
 			format: 'text',
-			sourceText: segment,
-			translatedText: answer.text,
+			matchText: segment,
+			targetText: answer.text,
 			sentences: answer.sentences,
 		});
 
@@ -296,8 +296,8 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 			pair: PAIR,
 			mapper: SENTENCE_SPANS_MAPPER,
 			format: 'text',
-			sourceText: segment,
-			translatedText: answer.text,
+			matchText: segment,
+			targetText: answer.text,
 			sentences: answer.sentences,
 		});
 
@@ -317,8 +317,8 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 			pair: PAIR,
 			mapper: SENTENCE_SPANS_MAPPER,
 			format: 'html',
-			sourceText: segment,
-			translatedText: answer.text,
+			matchText: segment,
+			targetText: answer.text,
 			sentences: answer.sentences,
 		});
 

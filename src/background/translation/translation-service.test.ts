@@ -41,7 +41,7 @@ function createDeferred<T>(): {
 function createFakeEngineAdapter(
 	overrides: {
 		onInitialize?: () => Promise<{ initialized: boolean; loadedModelIds: string[] }>;
-		onTranslate?: () => Promise<WorkerTranslateResult>;
+		onTranslate?: (payload: { segments: string[] }) => Promise<WorkerTranslateResult>;
 	} = {},
 ): EngineHostAdapter {
 	return {
@@ -70,15 +70,20 @@ function createFakeEngineAdapter(
 	};
 }
 
-function createFakeModelManager(status: ModelStatus = 'installed'): ModelManager {
+function createFakeModelManager(
+	status: ModelStatus | Record<string, ModelStatus> = 'installed',
+): ModelManager {
+	const statusFor = (modelId: string): ModelStatus =>
+		typeof status === 'string' ? status : (status[modelId] ?? 'installed');
+
 	return {
 		download: vi.fn(async () => ({ operationId: 'op-1', status: 'accepted' as const })),
 		cancelDownload: vi.fn(async () => ({ cancelled: false })),
 		deleteModel: vi.fn(async () => ({ modelId: 'en-es', deleted: true })),
 		checkModel: vi.fn(async (modelId: string) => ({
 			modelId,
-			available: status === 'installed',
-			status,
+			available: statusFor(modelId) === 'installed',
+			status: statusFor(modelId),
 		})),
 		getOperationStatus: vi.fn(async () => ({
 			operationId: 'op-1',
@@ -101,7 +106,7 @@ function createSnapshotProvider(rules: OverlaySnapshot['rules']): OverlayProvide
 function createHarness(
 	options: {
 		catalogModels?: unknown[];
-		checkModelStatus?: ModelStatus;
+		checkModelStatus?: ModelStatus | Record<string, ModelStatus>;
 		engine?: Parameters<typeof createFakeEngineAdapter>[0];
 		overlay?: OverlayProvider;
 	} = {},
@@ -204,13 +209,13 @@ describe('createTranslationService', () => {
 		);
 	});
 
-	it('correlates the result segment by explicit index, not array order', async () => {
+	it('rejects a result carrying more segments than the request sent', async () => {
 		const { service } = createHarness({
 			engine: {
 				onTranslate: async () => ({
 					segments: [
-						{ index: 0, text: 'Hola', sentences: [] },
 						{ index: 1, text: 'mundo', sentences: [] },
+						{ index: 0, text: 'Hola', sentences: [] },
 					],
 				}),
 			},
@@ -265,20 +270,309 @@ describe('createTranslationService', () => {
 		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
 	});
 
-	it('rejects UNSUPPORTED_ROUTE when the pair is pivot-only', async () => {
+	it('translates a pivot-only pair in leg order through one lease', async () => {
+		const calls: string[] = [];
+		const { service, engineAdapter, catalog } = createHarness({
+			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
+			engine: {
+				onTranslate: async (payload) => {
+					calls.push(payload.segments[0]!);
+					return {
+						segments: [
+							{
+								index: 0,
+								text: payload.segments[0] === 'Hello, world!' ? 'Bonjour, monde!' : 'Hola, mundo!',
+								sentences: [],
+							},
+						],
+					};
+				},
+			},
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(calls).toEqual(['Hello, world!', 'Bonjour, monde!']);
+		expect(engineAdapter.loadModel).toHaveBeenNthCalledWith(1, {
+			modelId: 'en-fr',
+			revision: catalog.findModel('en-fr')!.revision,
+			sourceLanguage: 'en',
+			targetLanguage: 'fr',
+		});
+		expect(engineAdapter.loadModel).toHaveBeenNthCalledWith(2, {
+			modelId: 'fr-es',
+			revision: catalog.findModel('fr-es')!.revision,
+			sourceLanguage: 'fr',
+			targetLanguage: 'es',
+		});
+		expect(result).toEqual({
+			translatedText: 'Hola, mundo!',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			route: { languages: ['en', 'fr', 'es'], modelIds: ['en-fr', 'fr-es'] },
+		});
+	});
+
+	it('falls through a missing direct route to a ready pivot route', async () => {
+		const { service, engineAdapter } = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-fr' }),
+				createTestModelRaw({ id: 'fr-es' }),
+			],
+			checkModelStatus: { 'en-es': 'not_installed' },
+			engine: {
+				onTranslate: async (payload) => ({
+					segments: [{ index: 0, text: `t(${payload.segments[0]})`, sentences: [] }],
+				}),
+			},
+		});
+
+		const result = await service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.route.modelIds).toEqual(['en-fr', 'fr-es']);
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(2);
+	});
+
+	it('aggregates missing models of every candidate', async () => {
 		const { service } = createHarness({
 			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
-			checkModelStatus: 'installed',
+			checkModelStatus: 'not_installed',
+		});
+
+		await expect(service.start(startPayload(), { requestId: 'req-1' })).rejects.toMatchObject({
+			code: 'MODEL_NOT_FOUND',
+			details: {
+				models: [
+					{ modelId: 'en-fr', status: 'not_installed' },
+					{ modelId: 'fr-es', status: 'not_installed' },
+				],
+			},
+		});
+	});
+
+	it('retries a corrupt direct model through the pivot candidate', async () => {
+		const harness = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-fr' }),
+				createTestModelRaw({ id: 'fr-es' }),
+			],
+			checkModelStatus: { 'en-es': 'corrupted' },
+		});
+		vi.mocked(harness.engineAdapter.loadModel).mockImplementation(async (payload) => {
+			if (payload.modelId === 'en-es') {
+				throw new Error('corrupted model bytes');
+			}
+
+			return { modelId: payload.modelId, reused: false };
+		});
+
+		const result = await harness.service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.route.modelIds).toEqual(['en-fr', 'fr-es']);
+	});
+
+	it('falls through a load failure to the next candidate', async () => {
+		const harness = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-fr' }),
+				createTestModelRaw({ id: 'fr-es' }),
+			],
+		});
+		vi.mocked(harness.engineAdapter.loadModel).mockImplementation(async (payload) => {
+			if (payload.modelId === 'en-es') {
+				throw new Error('corrupt shard');
+			}
+
+			return { modelId: payload.modelId, reused: false };
+		});
+
+		const result = await harness.service.start(startPayload(), { requestId: 'req-1' });
+
+		expect(result.route.modelIds).toEqual(['en-fr', 'fr-es']);
+		expect(harness.engineAdapter.translate).toHaveBeenCalledTimes(2);
+	});
+
+	it('aggregates candidate load failures into one MODEL_LOAD_FAILED', async () => {
+		const harness = createHarness({
+			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
+		});
+		vi.mocked(harness.engineAdapter.loadModel).mockRejectedValue(new Error('bad weights'));
+
+		await expect(
+			harness.service.start(startPayload(), { requestId: 'req-1' }),
+		).rejects.toMatchObject({
+			code: 'MODEL_LOAD_FAILED',
+			details: { reason: 'candidate-load-failure' },
+		});
+	});
+
+	it('does not try the next candidate after a translation failure', async () => {
+		const harness = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-fr' }),
+				createTestModelRaw({ id: 'fr-es' }),
+			],
+			checkModelStatus: { 'en-es': 'installed' },
+		});
+		vi.mocked(harness.engineAdapter.translate).mockRejectedValue(new Error('worker crashed'));
+
+		await expect(
+			harness.service.start(startPayload(), { requestId: 'req-1' }),
+		).rejects.toMatchObject({
+			code: 'TRANSLATION_FAILED',
+			details: { reason: 'engine-failure' },
+		});
+		expect(harness.engineAdapter.loadModel).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops after a memory load failure instead of retrying candidates', async () => {
+		const harness = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'en-es' }),
+				createTestModelRaw({ id: 'en-fr' }),
+				createTestModelRaw({ id: 'fr-es' }),
+			],
+		});
+		vi.mocked(harness.engineAdapter.loadModel).mockRejectedValue(
+			new Error('Cannot enlarge memory arrays'),
+		);
+
+		await expect(
+			harness.service.start(startPayload(), { requestId: 'req-1' }),
+		).rejects.toMatchObject({
+			code: 'MODEL_LOAD_FAILED',
+			details: { reason: 'insufficient-memory' },
+		});
+		expect(harness.engineAdapter.loadModel).toHaveBeenCalledTimes(1);
+	});
+
+	it('releases the lease when the second pivot model fails to load', async () => {
+		const harness = createHarness({
+			catalogModels: [
+				createTestModelRaw({ id: 'uk-en', sourceLanguage: 'uk', targetLanguage: 'en' }),
+				createTestModelRaw({ id: 'en-es' }),
+			],
+		});
+		vi.mocked(harness.engineAdapter.loadModel).mockImplementation(async (payload) => {
+			if (payload.modelId === 'en-es') {
+				throw new Error('corrupt shard');
+			}
+
+			return { modelId: payload.modelId, reused: false };
 		});
 
 		await expect(
-			service.start(startPayload({ sourceLanguage: 'en', targetLanguage: 'es' }), {
-				requestId: 'req-1',
-			}),
-		).rejects.toMatchObject({
-			code: 'UNSUPPORTED_ROUTE',
-			details: { reason: 'pivot' },
+			harness.service.start(startPayload({ sourceLanguage: 'uk' }), { requestId: 'req-1' }),
+		).rejects.toMatchObject({ code: 'MODEL_LOAD_FAILED' });
+
+		expect(harness.usageCoordinator.leasedModelIds().size).toBe(0);
+		expect(harness.engineAdapter.unloadModel).not.toHaveBeenCalled();
+	});
+
+	it('answers REQUEST_CANCELLED when cancellation races a failing load', async () => {
+		const load = createDeferred<{ modelId: string; reused: boolean }>();
+		const harness = createHarness();
+		vi.mocked(harness.engineAdapter.loadModel).mockReturnValue(load.promise);
+
+		const start = harness.service.start(startPayload(), { requestId: 'req-1' });
+		await flushAsync();
+
+		await harness.service.cancel({ targetRequestId: 'req-1', reason: 'user' });
+		load.reject(new Error('corrupt shard'));
+
+		await expect(start).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		expect(harness.usageCoordinator.leasedModelIds().size).toBe(0);
+	});
+
+	it('does not send a stale leg cancellation after the first leg settles', async () => {
+		const snapshot = composeSnapshot({
+			builtins: [
+				createTestRule('leg-1', 'Hello, world!', 'Bonjour!', {
+					sourceLanguage: 'en',
+					targetLanguage: 'fr',
+				}),
+			],
+			userRules: [],
+			revision: 1,
 		});
+		let serviceRef: ReturnType<typeof createTranslationService> | null = null;
+		const mapper = {
+			...SENTENCE_SPANS_MAPPER,
+			map: (input: Parameters<typeof SENTENCE_SPANS_MAPPER.map>[0]) => {
+				void serviceRef?.cancel({ targetRequestId: 'req-1', reason: 'user' });
+
+				return SENTENCE_SPANS_MAPPER.map(input);
+			},
+		};
+		const harness = createHarness({
+			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
+			overlay: { snapshot: async () => snapshot, mapper },
+		});
+		serviceRef = harness.service;
+
+		await expect(
+			harness.service.start(startPayload(), { requestId: 'req-1' }),
+		).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+
+		expect(harness.engineAdapter.cancelTranslation).not.toHaveBeenCalled();
+		expect(harness.engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('cancels only the active leg while the pivot second leg is translating', async () => {
+		const second = createDeferred<{
+			segments: Array<{ index: number; text: string; sentences: never[] }>;
+		}>();
+		let leg = 0;
+		const harness = createHarness({
+			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
+			engine: {
+				onTranslate: async () => {
+					leg += 1;
+					if (leg === 1) {
+						return { segments: [{ index: 0, text: 'Bonjour', sentences: [] }] };
+					}
+
+					return second.promise;
+				},
+			},
+		});
+
+		const start = harness.service.start(startPayload(), { requestId: 'req-1' });
+		await flushAsync();
+		await flushAsync();
+
+		await harness.service.cancel({ targetRequestId: 'req-1', reason: 'user' });
+
+		expect(harness.engineAdapter.cancelTranslation).toHaveBeenCalledWith({
+			targetRequestId: 'req-1:leg-2',
+			reason: 'user',
+		});
+		expect(harness.engineAdapter.cancelTranslation).not.toHaveBeenCalledWith(
+			expect.objectContaining({ targetRequestId: 'req-1' }),
+		);
+
+		second.resolve({ segments: [{ index: 0, text: 'Hola', sentences: [] }] });
+
+		await expect(start).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+	});
+
+	it('does not start the first leg when cancelled during preload', async () => {
+		const load = createDeferred<{ modelId: string; reused: boolean }>();
+		const harness = createHarness();
+		vi.mocked(harness.engineAdapter.loadModel).mockReturnValue(load.promise);
+
+		const start = harness.service.start(startPayload(), { requestId: 'req-1' });
+		await flushAsync();
+
+		await harness.service.cancel({ targetRequestId: 'req-1', reason: 'user' });
+		load.resolve({ modelId: 'en-es', reused: false });
+
+		await expect(start).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		expect(harness.engineAdapter.translate).not.toHaveBeenCalled();
 	});
 
 	it('rejects REQUEST_CANCELLED when cancelled during engine initialization', async () => {
@@ -680,6 +974,81 @@ describe('translation overlay seam', () => {
 
 		expect(result.translatedText).toBe('Hello, world!');
 		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
+	});
+
+	it('accepts an html result that keeps the marker structure', async () => {
+		const source = 'Read <a data-glyphlet-ref="1">this</a> page.';
+		const { service } = createHarness({
+			engine: {
+				onTranslate: async () => ({
+					segments: [
+						{ index: 0, text: 'Lea <a data-glyphlet-ref="1">esta</a> página.', sentences: [] },
+					],
+				}),
+			},
+		});
+
+		const result = await service.start(startPayload({ format: 'html', text: source }), {
+			requestId: 'req-1',
+		});
+
+		expect(result.translatedText).toBe('Lea <a data-glyphlet-ref="1">esta</a> página.');
+	});
+
+	it('fails closed when the engine drops an html marker', async () => {
+		const source = 'Read <a data-glyphlet-ref="1">this</a> page.';
+		const { service } = createHarness({
+			engine: {
+				onTranslate: async () => ({
+					segments: [{ index: 0, text: 'Lea esta página.', sentences: [] }],
+				}),
+			},
+		});
+
+		await expect(
+			service.start(startPayload({ format: 'html', text: source }), { requestId: 'req-1' }),
+		).rejects.toMatchObject({
+			code: 'TRANSLATION_FAILED',
+			details: { reason: 'html-structure' },
+		});
+	});
+
+	it('checks the second pivot leg against the first leg output', async () => {
+		const calls: string[] = [];
+		const source = 'Read <a data-glyphlet-ref="1">this</a> page.';
+		const { service, engineAdapter } = createHarness({
+			catalogModels: [createTestModelRaw({ id: 'en-fr' }), createTestModelRaw({ id: 'fr-es' })],
+			engine: {
+				onTranslate: async (payload) => {
+					calls.push(payload.segments[0]!);
+
+					return {
+						segments: [
+							{
+								index: 0,
+								text:
+									payload.segments[0] === source
+										? 'Lire <a data-glyphlet-ref="1">ceci</a> page.'
+										: 'Leer esta página.',
+								sentences: [],
+							},
+						],
+					};
+				},
+			},
+		});
+
+		await expect(
+			service.start(startPayload({ format: 'html', text: source }), { requestId: 'req-1' }),
+		).rejects.toMatchObject({
+			code: 'TRANSLATION_FAILED',
+			details: { reason: 'html-structure' },
+		});
+		expect(calls).toEqual([
+			'Read <a data-glyphlet-ref="1">this</a> page.',
+			'Lire <a data-glyphlet-ref="1">ceci</a> page.',
+		]);
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(2);
 	});
 
 	it('ignores a rule written for the opposite direction', async () => {

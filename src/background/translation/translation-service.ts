@@ -1,4 +1,5 @@
 import type { RouteCandidate } from '@/models/route-planner';
+import { candidateLanguages, candidateModelIds, candidateRoute } from '@/models/route-candidate';
 import type { ModelCatalogApi } from '@/models/catalog';
 import { normalizeLanguageTag } from '@/models/language';
 import type { ModelManager } from '@/background/models/model-manager';
@@ -9,13 +10,16 @@ import type {
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
 import { EMPTY_SNAPSHOT } from '@/overlay/snapshot';
 import { applyOverlayToSegment } from '@/overlay/pipeline';
+import { composePivotSentenceRanges } from '@/overlay/pivot-ranges';
+import { verifyHtmlStructure } from './html-structure';
 import { findExactSegmentRule } from '@/overlay/fast-path';
 import { renderOverlayTarget } from '@/overlay/target-case';
 import type { LanguagePair } from '@/overlay/selector';
+import type { EngineSentenceRange } from '@/overlay/mapping';
 import type { OverlaySnapshot } from '@/overlay/types';
 import type { WorkerTranslateResult } from '@/shared/engine-contracts';
 import type { ProtocolError } from '@/shared/messaging/protocol';
-import { createProtocolError } from '@/shared/messaging/protocol';
+import { createProtocolError, isProtocolError } from '@/shared/messaging/protocol';
 import type {
 	ModelStatus,
 	TranslationCancelPayload,
@@ -58,10 +62,29 @@ export type TranslationService = {
 };
 
 type ActiveTranslation = {
-	stage: 'preparing' | 'translating';
+	stage: 'preloading' | 'leg1' | 'betweenLegs' | 'leg2';
 	cancelled: boolean;
 	cancelReason?: TranslationCancelReason;
 	ownerKey: string | null;
+	activeLegRequestId?: string;
+};
+
+type MissingModel = {
+	modelId: string;
+	status: ModelStatus;
+	operationId?: string;
+};
+
+type CandidateAttempt =
+	| { status: 'selected'; candidate: RouteCandidate; lease: ModelUsageLease }
+	| { status: 'unavailable'; candidate: RouteCandidate; missing: MissingModel[] }
+	| { status: 'load-failed'; candidate: RouteCandidate; error: ProtocolError };
+
+type LoadFailureReason = 'missing-files' | 'corrupt' | 'initialization' | 'insufficient-memory';
+
+type TranslatedRoute = {
+	text: string;
+	appliedCount: number;
 };
 
 const RECENT_CANCELLATION_TTL_MS = 60_000;
@@ -91,7 +114,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		}
 
 		const operation: ActiveTranslation = {
-			stage: 'preparing',
+			stage: 'preloading',
 			cancelled: false,
 			ownerKey: context.ownerKey ?? null,
 		};
@@ -129,17 +152,13 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			throw unsupportedLanguagePair(payload.sourceLanguage, payload.targetLanguage);
 		}
 
-		const directCandidates = resolution.candidates.filter(
-			(candidate) => candidate.kind === 'direct',
-		);
-
-		if (directCandidates.length === 0) {
+		if (resolution.candidates.length === 0) {
 			throw createProtocolError(
 				'UNSUPPORTED_ROUTE',
-				`The pair ${payload.sourceLanguage} → ${payload.targetLanguage} is only routable via pivoting, which is not supported yet.`,
+				`The pair ${payload.sourceLanguage} → ${payload.targetLanguage} has no executable route.`,
 				{
 					details: {
-						reason: 'pivot',
+						reason: 'route',
 						sourceLanguage: payload.sourceLanguage,
 						targetLanguage: payload.targetLanguage,
 					},
@@ -159,7 +178,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		}
 
 		const { candidate: selected, lease } = await selectAvailableCandidate(
-			directCandidates,
+			resolution.candidates,
 			operation,
 			requestId,
 		);
@@ -167,56 +186,239 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		try {
 			assertNotCancelled(operation, requestId);
 
-			await engineAdapter.initialize();
+			const translated = await translateCandidate(
+				selected,
+				payload,
+				operation,
+				requestId,
+				snapshot,
+			);
+
+			if (operation.cancelled) {
+				throw requestCancelled(requestId);
+			}
+
+			return buildTranslationResult(
+				translated.text,
+				translated.appliedCount,
+				selected,
+				payload,
+				snapshot,
+			);
+		} catch (error) {
+			throw classifyTranslationFailure(error, requestId);
+		} finally {
+			operation.activeLegRequestId = undefined;
+			lease.release();
+			for (const modelId of candidateModelIds(selected)) {
+				modelUsageOrder.set(modelId, ++usageSequence);
+			}
+
+			void trimLoadedModels();
+		}
+	}
+
+	async function loadCandidateModels(
+		candidate: RouteCandidate,
+		operation: ActiveTranslation,
+		requestId: string,
+	): Promise<void> {
+		for (const modelId of candidateModelIds(candidate)) {
+			const entry = catalog.findModel(modelId);
+
+			if (!entry) {
+				throw createProtocolError(
+					'INTERNAL_ERROR',
+					`Route model "${modelId}" is not in the catalog.`,
+					{ retryable: false },
+				);
+			}
+
 			assertNotCancelled(operation, requestId);
 
-			for (const modelId of selected.route.modelIds) {
-				const entry = catalog.findModel(modelId);
-
-				if (!entry) {
-					throw createProtocolError(
-						'INTERNAL_ERROR',
-						`Route model "${modelId}" is not in the catalog.`,
-						{ retryable: false },
-					);
-				}
-
+			try {
 				await engineAdapter.loadModel({
 					modelId: entry.id,
 					revision: entry.revision,
 					sourceLanguage: entry.sourceLanguage,
 					targetLanguage: entry.targetLanguage,
 				});
+			} catch (error) {
 				assertNotCancelled(operation, requestId);
+				throw loadFailure(error, entry.id);
 			}
 
-			operation.stage = 'translating';
+			assertNotCancelled(operation, requestId);
+		}
+	}
 
-			const translatePromise = engineAdapter.translate(
-				{
-					modelIds: [...selected.route.modelIds],
-					segments: [payload.text],
-					options: { html: payload.format === 'html' },
-				},
-				{ requestId },
+	async function translateCandidate(
+		candidate: RouteCandidate,
+		payload: TranslationStartPayload,
+		operation: ActiveTranslation,
+		requestId: string,
+		snapshot: OverlaySnapshot,
+	): Promise<TranslatedRoute> {
+		const [firstLeg, secondLeg] = candidate.legs;
+		const formatOptions = { html: payload.format === 'html' };
+		const appliedTotal = { count: 0 };
+
+		operation.stage = 'leg1';
+		operation.activeLegRequestId = requestId;
+
+		const firstPromise = engineAdapter.translate(
+			{
+				modelIds: [firstLeg!.model.id],
+				segments: [payload.text],
+				options: formatOptions,
+			},
+			{ requestId },
+		);
+		scheduleCancelReissue(requestId, operation, requestId);
+
+		const firstResult = await firstPromise;
+		operation.activeLegRequestId = undefined;
+
+		const firstSegment = requireTranslatedSegment(firstResult, requestId);
+		assertHtmlStructure(payload.format, payload.text, firstSegment.text);
+
+		const firstOutcome = applyLegOverlay(
+			snapshot,
+			firstLeg!,
+			payload.format,
+			payload.text,
+			firstSegment.text,
+			firstSegment.sentences,
+		);
+		appliedTotal.count += firstOutcome.appliedCount;
+
+		if (secondLeg === undefined) {
+			return { text: firstOutcome.text, appliedCount: appliedTotal.count };
+		}
+
+		operation.stage = 'betweenLegs';
+
+		if (operation.cancelled) {
+			throw requestCancelled(requestId);
+		}
+
+		const secondLegRequestId = `${requestId}:leg-2`;
+		operation.stage = 'leg2';
+		operation.activeLegRequestId = secondLegRequestId;
+
+		const secondPromise = engineAdapter.translate(
+			{
+				modelIds: [secondLeg.model.id],
+				segments: [firstOutcome.text],
+				options: formatOptions,
+			},
+			{ requestId: secondLegRequestId },
+		);
+		scheduleCancelReissue(requestId, operation, secondLegRequestId);
+
+		const secondResult = await secondPromise;
+		operation.activeLegRequestId = undefined;
+
+		if (operation.cancelled) {
+			throw requestCancelled(requestId);
+		}
+
+		const secondSegment = requireTranslatedSegment(secondResult, secondLegRequestId);
+		assertHtmlStructure(payload.format, firstOutcome.text, secondSegment.text);
+
+		const secondOutcome = applyLegOverlay(
+			snapshot,
+			secondLeg,
+			payload.format,
+			firstOutcome.text,
+			secondSegment.text,
+			secondSegment.sentences,
+		);
+		appliedTotal.count += secondOutcome.appliedCount;
+
+		const overallRanges = composePivotSentenceRanges(
+			payload.text,
+			firstSegment.text,
+			secondOutcome.text,
+			firstSegment.sentences,
+			secondSegment.sentences,
+			firstOutcome.appliedCount > 0 || secondOutcome.appliedCount > 0,
+		);
+
+		const overallPair: LanguagePair = {
+			sourceLanguage: overlayLanguage(firstLeg!.sourceLanguage),
+			targetLanguage: overlayLanguage(secondLeg.targetLanguage),
+		};
+
+		const overallOutcome = applyOverlayToSegment({
+			snapshot,
+			pair: overallPair,
+			mapper: overlay.mapper,
+			format: payload.format,
+			matchText: payload.text,
+			targetText: secondOutcome.text,
+			sentences: overallRanges,
+		});
+		appliedTotal.count += overallOutcome.appliedCount;
+
+		return { text: overallOutcome.text, appliedCount: appliedTotal.count };
+	}
+
+	function applyLegOverlay(
+		snapshot: OverlaySnapshot,
+		leg: RouteCandidate['legs'][number],
+		format: TranslationStartPayload['format'],
+		matchText: string,
+		targetText: string,
+		sentences: readonly EngineSentenceRange[],
+	) {
+		return applyOverlayToSegment({
+			snapshot,
+			pair: {
+				sourceLanguage: overlayLanguage(leg.sourceLanguage),
+				targetLanguage: overlayLanguage(leg.targetLanguage),
+			},
+			mapper: overlay.mapper,
+			format,
+			matchText,
+			targetText,
+			sentences,
+		});
+	}
+
+	function requireTranslatedSegment(
+		result: WorkerTranslateResult,
+		requestId: string,
+	): WorkerTranslateResult['segments'][number] {
+		const [segment] = result.segments;
+
+		if (result.segments.length !== 1 || segment?.index !== 0) {
+			throw createProtocolError(
+				'TRANSLATION_FAILED',
+				`Translation "${requestId}" did not return exactly one segment at index 0.`,
+				{ details: { requestId }, retryable: false },
 			);
+		}
 
-			scheduleCancelReissue(requestId, operation);
+		return segment;
+	}
 
-			const workerResult = await translatePromise;
+	function assertHtmlStructure(
+		format: TranslationStartPayload['format'],
+		expected: string,
+		actual: string,
+	): void {
+		if (format !== 'html') {
+			return;
+		}
 
-			if (operation.cancelled) {
-				throw requestCancelled(requestId);
-			}
+		const result = verifyHtmlStructure(expected, actual);
 
-			return buildTranslationResult(workerResult, selected, payload, pair, snapshot);
-		} finally {
-			lease.release();
-			for (const modelId of selected.route.modelIds) {
-				modelUsageOrder.set(modelId, ++usageSequence);
-			}
-
-			void trimLoadedModels();
+		if (!result.valid) {
+			throw createProtocolError('TRANSLATION_FAILED', result.detail, {
+				details: { reason: 'html-structure' },
+				retryable: true,
+			});
 		}
 	}
 
@@ -252,15 +454,23 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 	// One event-loop turn after the adapter received the request: FIFO runtime messaging
 	// puts this cancel on the wire after the translate request, so a cancellation that
 	// raced ahead of the delivery is still applied by the worker.
-	function scheduleCancelReissue(requestId: string, operation: ActiveTranslation): void {
+	function scheduleCancelReissue(
+		requestId: string,
+		operation: ActiveTranslation,
+		legRequestId: string,
+	): void {
 		setTimeout(() => {
-			if (activeTranslations.get(requestId) !== operation || !operation.cancelled) {
+			if (
+				activeTranslations.get(requestId) !== operation ||
+				!operation.cancelled ||
+				operation.activeLegRequestId !== legRequestId
+			) {
 				return;
 			}
 
 			void engineAdapter
 				.cancelTranslation({
-					targetRequestId: requestId,
+					targetRequestId: legRequestId,
 					reason: operation.cancelReason ?? 'user',
 				})
 				.catch(() => undefined);
@@ -272,105 +482,265 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 	}
 
 	async function selectAvailableCandidate(
-		candidates: RouteCandidate[],
+		candidates: readonly RouteCandidate[],
 		operation: ActiveTranslation,
 		requestId: string,
 	): Promise<{ candidate: RouteCandidate; lease: ModelUsageLease }> {
-		let lastMissing: Array<{ modelId: string; status: ModelStatus; operationId?: string }> = [];
+		const attempts: CandidateAttempt[] = [];
+		let lastMissing: MissingModel[] = [];
+		let loadFailureAttempts: Array<Extract<CandidateAttempt, { status: 'load-failed' }>> = [];
+		let initialized = false;
 
 		for (const candidate of candidates) {
+			assertNotCancelled(operation, requestId);
+
 			// The lease is taken before the installation check: a deletion that starts
 			// between the check and the load would otherwise go unnoticed, and a model
 			// deleted between acquire and check is detected by the check itself.
-			const lease = await usageCoordinator.acquire(candidate.route.modelIds);
+			const lease = await usageCoordinator.acquire(candidateModelIds(candidate));
 			let selected = false;
+			let retryNext = true;
 
 			try {
 				assertNotCancelled(operation, requestId);
 
 				const checks = await Promise.all(
-					candidate.route.modelIds.map((modelId) => modelManager.checkModel(modelId)),
+					candidateModelIds(candidate).map((modelId) => modelManager.checkModel(modelId)),
 				);
-				const missing = checks.filter((check) => !check.available);
+				const unavailable = checks.filter(
+					(check) => !check.available && check.status !== 'corrupted',
+				);
 
-				if (missing.length === 0) {
-					selected = true;
+				if (unavailable.length > 0) {
+					lastMissing = checks
+						.filter((check) => !check.available)
+						.map((check) => {
+							const missing: MissingModel = {
+								modelId: check.modelId,
+								status: check.status,
+							};
 
-					return { candidate, lease };
+							if (check.operationId !== undefined) {
+								missing.operationId = check.operationId;
+							}
+
+							return missing;
+						});
+					attempts.push({ status: 'unavailable', candidate, missing: lastMissing });
+					continue;
 				}
 
-				lastMissing = checks.map((check) => {
-					const missing: { modelId: string; status: ModelStatus; operationId?: string } = {
-						modelId: check.modelId,
-						status: check.status,
-					};
+				if (!initialized) {
+					await engineAdapter.initialize();
+					initialized = true;
+					assertNotCancelled(operation, requestId);
+				}
 
-					if (check.operationId !== undefined) {
-						missing.operationId = check.operationId;
-					}
+				await loadCandidateModels(candidate, operation, requestId);
+				selected = true;
 
-					return missing;
-				});
+				return { candidate, lease };
+			} catch (error) {
+				if (operation.cancelled) {
+					throw requestCancelled(requestId);
+				}
+
+				const failure = loadFailure(error, candidateModelIds(candidate)[0] ?? '');
+				attempts.push({ status: 'load-failed', candidate, error: failure });
+
+				if (isMemoryLoadFailure(failure)) {
+					retryNext = false;
+					loadFailureAttempts = attempts.filter(isLoadFailureAttempt);
+					break;
+				}
+
+				loadFailureAttempts = attempts.filter(isLoadFailureAttempt);
+				retryNext = true;
 			} finally {
 				if (!selected) {
 					lease.release();
 				}
+
+				if (!retryNext && !selected) {
+					assertNotCancelled(operation, requestId);
+				}
 			}
+		}
+
+		assertNotCancelled(operation, requestId);
+
+		if (loadFailureAttempts.length > 0) {
+			throw aggregateLoadFailure(loadFailureAttempts);
 		}
 
 		throw createProtocolError(
 			'MODEL_NOT_FOUND',
 			'None of the candidate routes has all required models installed.',
 			{
-				details: { models: lastMissing },
+				details: {
+					models: dedupeMissing(
+						attempts.flatMap((attempt) =>
+							attempt.status === 'unavailable' ? attempt.missing : [],
+						),
+					),
+					attempts: attempts.map((attempt) => ({
+						kind: attempt.candidate.kind,
+						languages: candidateLanguages(attempt.candidate),
+						modelIds: candidateModelIds(attempt.candidate),
+					})),
+				},
 				retryable: false,
 			},
 		);
 	}
 
+	function aggregateLoadFailure(
+		attempts: Array<Extract<CandidateAttempt, { status: 'load-failed' }>>,
+	): ProtocolError {
+		const memoryFailure = attempts.find((attempt) => isMemoryLoadFailure(attempt.error));
+		const failedModels = attempts.map((attempt) => ({
+			modelId: failedLoadModelId(attempt),
+			reason: loadFailureReason(attempt.error),
+		}));
+
+		if (memoryFailure) {
+			return createProtocolError('MODEL_LOAD_FAILED', memoryFailure.error.message, {
+				details: {
+					reason: 'insufficient-memory',
+					models: failedModels,
+				},
+				retryable: false,
+			});
+		}
+
+		return createProtocolError(
+			'MODEL_LOAD_FAILED',
+			'None of the candidate routes could load its models.',
+			{
+				details: {
+					reason: 'candidate-load-failure',
+					models: failedModels,
+				},
+				retryable: false,
+			},
+		);
+	}
+
+	function loadFailure(error: unknown, modelId: string): ProtocolError {
+		if (isProtocolError(error)) {
+			if (error.code === 'MODEL_LOAD_FAILED') {
+				return error;
+			}
+
+			if (error.code === 'REQUEST_CANCELLED') {
+				return error;
+			}
+		}
+
+		const message = error instanceof Error ? error.message : String(error);
+		const reason: LoadFailureReason = isMemoryMessage(message)
+			? 'insufficient-memory'
+			: /ENOENT|not found|missing/i.test(message)
+				? 'missing-files'
+				: 'initialization';
+
+		return createProtocolError(
+			'MODEL_LOAD_FAILED',
+			`Failed to load model "${modelId}": ${message}`,
+			{
+				details: { modelId, reason },
+				retryable: false,
+			},
+		);
+	}
+
+	function failedLoadModelId(
+		attempt: Extract<CandidateAttempt, { status: 'load-failed' }>,
+	): string {
+		const details = attempt.error.details as { modelId?: string } | undefined;
+
+		return details?.modelId ?? candidateModelIds(attempt.candidate)[0] ?? '';
+	}
+
+	function loadFailureReason(error: ProtocolError): LoadFailureReason {
+		const reason = (error.details as { reason?: LoadFailureReason } | undefined)?.reason;
+
+		if (reason !== undefined) {
+			return reason;
+		}
+
+		return isMemoryMessage(error.message) ? 'insufficient-memory' : 'initialization';
+	}
+
+	function isMemoryLoadFailure(error: ProtocolError): boolean {
+		return loadFailureReason(error) === 'insufficient-memory';
+	}
+
+	function isMemoryMessage(message: string): boolean {
+		return /out of memory|insufficient memory|cannot enlarge memory|abort\(oom\)/i.test(message);
+	}
+
+	function isLoadFailureAttempt(
+		attempt: CandidateAttempt,
+	): attempt is Extract<CandidateAttempt, { status: 'load-failed' }> {
+		return attempt.status === 'load-failed';
+	}
+
+	function dedupeMissing(models: MissingModel[]): MissingModel[] {
+		const seen = new Set<string>();
+
+		return models.filter((model) => {
+			if (seen.has(model.modelId)) {
+				return false;
+			}
+
+			seen.add(model.modelId);
+			return true;
+		});
+	}
+
+	function classifyTranslationFailure(error: unknown, requestId: string): ProtocolError {
+		if (isProtocolError(error) && error.code === 'REQUEST_CANCELLED') {
+			return error;
+		}
+
+		if (isProtocolError(error) && error.code === 'MODEL_LOAD_FAILED') {
+			return error;
+		}
+
+		if (isProtocolError(error) && error.code === 'TRANSLATION_FAILED') {
+			return error;
+		}
+
+		const message = error instanceof Error ? error.message : String(error);
+
+		if (isMemoryMessage(message)) {
+			return createProtocolError(
+				'TRANSLATION_FAILED',
+				`Translation "${requestId}" ran out of memory: ${message}`,
+				{ details: { reason: 'insufficient-memory' }, retryable: false },
+			);
+		}
+
+		return createProtocolError(
+			'TRANSLATION_FAILED',
+			`Translation "${requestId}" failed: ${message}`,
+			{ details: { reason: 'engine-failure' }, retryable: true },
+		);
+	}
+
 	function buildTranslationResult(
-		workerResult: WorkerTranslateResult,
+		translatedText: string,
+		appliedCount: number,
 		candidate: RouteCandidate,
 		payload: TranslationStartPayload,
-		pair: LanguagePair,
 		snapshot: OverlaySnapshot,
 	): TranslationResult {
-		if (workerResult.segments.length !== 1) {
-			throw createProtocolError(
-				'TRANSLATION_FAILED',
-				`The engine returned ${workerResult.segments.length} segments for a single-segment request.`,
-			);
-		}
-
-		const segment = workerResult.segments.find((entry) => entry.index === 0);
-
-		if (!segment) {
-			throw createProtocolError(
-				'TRANSLATION_FAILED',
-				'The engine result does not contain a segment with index 0.',
-			);
-		}
-
-		// With no rules in the snapshot this returns the segment text unchanged, which is the whole
-		// current behaviour of the engine path.
-		const applied = applyOverlayToSegment({
-			snapshot,
-			pair,
-			mapper: overlay.mapper,
-			format: payload.format,
-			sourceText: payload.text,
-			translatedText: segment.text,
-			sentences: segment.sentences,
-		});
-
 		const result: TranslationResult = {
-			translatedText: applied.text,
+			translatedText,
 			sourceLanguage: payload.sourceLanguage,
 			targetLanguage: payload.targetLanguage,
-			route: {
-				languages: [...candidate.route.languages],
-				modelIds: [...candidate.route.modelIds],
-			},
+			route: candidateRoute(candidate),
 		};
 
 		// The fingerprint is echoed only while rules were in play, so a request that ran without an
@@ -382,8 +752,8 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		return {
 			...result,
 			dictionaryFingerprint: snapshot.fingerprint,
-			overlayAppliedCount: applied.appliedCount,
-			overlaySource: applied.appliedCount > 0 ? 'engine+overlay' : 'engine',
+			overlayAppliedCount: appliedCount,
+			overlaySource: appliedCount > 0 ? 'engine+overlay' : 'engine',
 		};
 	}
 
@@ -460,10 +830,13 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		operation.cancelled = true;
 		operation.cancelReason = payload.reason ?? 'user';
 
-		if (operation.stage === 'translating') {
+		if (
+			(operation.stage === 'leg1' || operation.stage === 'leg2') &&
+			operation.activeLegRequestId !== undefined
+		) {
 			await engineAdapter
 				.cancelTranslation({
-					targetRequestId: payload.targetRequestId,
+					targetRequestId: operation.activeLegRequestId,
 					reason: operation.cancelReason,
 				})
 				.catch(() => undefined);

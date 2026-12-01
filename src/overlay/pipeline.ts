@@ -11,8 +11,8 @@ export type OverlaySegmentInput = {
 	readonly pair: LanguagePair;
 	readonly mapper: SpanMapper;
 	readonly format: TranslationInputFormat;
-	readonly sourceText: string;
-	readonly translatedText: string;
+	readonly matchText: string;
+	readonly targetText: string;
 	readonly sentences: readonly EngineSentenceRange[];
 };
 
@@ -29,14 +29,14 @@ export function applyOverlayToSegment(input: OverlaySegmentInput): OverlaySegmen
 	const eligible = selectEligibleRules(input.snapshot, input.pair);
 
 	if (eligible.length === 0 || !input.mapper.canApplyPost) {
-		return unchanged(input.translatedText);
+		return unchanged(input.targetText);
 	}
 
 	try {
 		return applyMatches(input, eligible);
 	} catch {
 		// Nothing inside the layer is allowed to cost the user the translation it already has.
-		return unchanged(input.translatedText);
+		return unchanged(input.targetText);
 	}
 }
 
@@ -44,19 +44,19 @@ function applyMatches(
 	input: OverlaySegmentInput,
 	eligible: ReturnType<typeof selectEligibleRules>,
 ): OverlaySegmentOutcome {
-	const { matches } = findMatches(input.sourceText, eligible);
+	const { matches } = findMatches(input.matchText, eligible);
 
 	if (matches.length === 0) {
-		return unchanged(input.translatedText);
+		return unchanged(input.targetText);
 	}
 
 	const application = applyOverlaySafely({
-		sourceText: input.sourceText,
-		translatedText: input.translatedText,
+		sourceText: input.matchText,
+		translatedText: input.targetText,
 		matches,
 		candidates: input.mapper.map({
-			sourceText: input.sourceText,
-			translatedText: input.translatedText,
+			sourceText: input.matchText,
+			translatedText: input.targetText,
 			matches,
 			sentences: Array.isArray(input.sentences) ? input.sentences : [],
 			format: input.format,

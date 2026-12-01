@@ -32,8 +32,8 @@ function inputOf(overrides: Partial<OverlaySegmentInput> = {}): OverlaySegmentIn
 		pair: PAIR,
 		mapper: SENTENCE_SPANS_MAPPER,
 		format: 'text',
-		sourceText: 'Skip',
-		translatedText: 'Пропустить',
+		matchText: 'Skip',
+		targetText: 'Пропустить',
 		sentences: sentenceRanges(['Skip'], ['Пропустить']),
 		...overrides,
 	};
@@ -41,7 +41,7 @@ function inputOf(overrides: Partial<OverlaySegmentInput> = {}): OverlaySegmentIn
 
 describe('applyOverlayToSegment', () => {
 	it('leaves the engine text alone when the snapshot carries no rules', () => {
-		const outcome = applyOverlayToSegment(inputOf({ translatedText: 'Обход' }));
+		const outcome = applyOverlayToSegment(inputOf({ targetText: 'Обход' }));
 
 		expect(outcome).toEqual({
 			text: 'Обход',
@@ -51,12 +51,37 @@ describe('applyOverlayToSegment', () => {
 		});
 	});
 
+	it('searches matches in matchText and writes only into targetText', () => {
+		const outcome = applyOverlayToSegment(
+			inputOf({
+				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить']),
+				matchText: 'Skip',
+				targetText: 'Skip this',
+				sentences: sentenceRanges(['Skip'], ['Skip this']),
+			}),
+		);
+
+		expect(outcome.text).toBe('Пропустить');
+
+		const swapped = applyOverlayToSegment(
+			inputOf({
+				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить']),
+				matchText: 'Пропустить',
+				targetText: 'Skip',
+				sentences: sentenceRanges(['Пропустить'], ['Skip']),
+			}),
+		);
+
+		expect(swapped.text).toBe('Skip');
+		expect(swapped.appliedCount).toBe(0);
+	});
+
 	it('leaves the engine text alone when no rule matches', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-save', 'Save', 'Сохранить']),
-				sourceText: 'Skip',
-				translatedText: 'Пропустить',
+				matchText: 'Skip',
+				targetText: 'Пропустить',
 			}),
 		);
 
@@ -79,7 +104,7 @@ describe('applyOverlayToSegment', () => {
 					],
 					revision: 1,
 				}),
-				translatedText: 'Obход',
+				targetText: 'Obход',
 			}),
 		);
 
@@ -91,7 +116,7 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить шаги']),
-				translatedText: 'Skip this',
+				targetText: 'Skip this',
 			}),
 		);
 
@@ -107,8 +132,8 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Шаг пропустить']),
-				sourceText: source,
-				translatedText: translated,
+				matchText: source,
+				targetText: translated,
 				sentences: sentenceRanges(
 					['Skip\n', 'Saved successfully.'],
 					['Пропустить\n', 'Спасён удачно.'],
@@ -124,8 +149,8 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Шаг пропустить']),
-				sourceText: 'Skip. Saved successfully.',
-				translatedText: 'Пропустить. Спасён удачно.',
+				matchText: 'Skip. Saved successfully.',
+				targetText: 'Пропустить. Спасён удачно.',
 				sentences: sentenceRanges(
 					['Skip. ', 'Saved successfully.'],
 					['Пропустить. ', 'Спасён удачно.'],
@@ -141,8 +166,8 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить']),
-				sourceText: 'Do not skip this step',
-				translatedText: 'Не обход этот шаг',
+				matchText: 'Do not skip this step',
+				targetText: 'Не обход этот шаг',
 				sentences: sentenceRanges(['Do not skip this step'], ['Не обход этот шаг']),
 			}),
 		);
@@ -158,7 +183,7 @@ describe('applyOverlayToSegment', () => {
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить']),
 				mapper: NO_SPAN_MAPPER,
-				translatedText: 'Skip this',
+				targetText: 'Skip this',
 			}),
 		);
 
@@ -171,7 +196,7 @@ describe('applyOverlayToSegment', () => {
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить шаги']),
 				format: 'html',
-				translatedText: 'Skip this',
+				targetText: 'Skip this',
 			}),
 		);
 
@@ -183,7 +208,7 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить шаги']),
-				translatedText: 'Skip this',
+				targetText: 'Skip this',
 				mapper: {
 					...SENTENCE_SPANS_MAPPER,
 					map: (mapInput) =>
@@ -205,7 +230,7 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-skip', 'Skip', 'Пропустить шаги']),
-				translatedText: 'Skip this',
+				targetText: 'Skip this',
 				mapper: {
 					...SENTENCE_SPANS_MAPPER,
 					map: () => {
@@ -223,8 +248,8 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-save', 'Save', 'Сохранить']),
-				sourceText: 'Skip. Save.',
-				translatedText: 'Пропустить. Сохранить.',
+				matchText: 'Skip. Save.',
+				targetText: 'Пропустить. Сохранить.',
 				sentences: [],
 			}),
 		);
@@ -238,8 +263,8 @@ describe('applyOverlayToSegment', () => {
 		const outcome = applyOverlayToSegment(
 			inputOf({
 				snapshot: snapshotOf(['b-save', 'Save', 'Сохранить']),
-				sourceText: 'Skip. Save.',
-				translatedText: 'Пропустить. Сохранить.',
+				matchText: 'Skip. Save.',
+				targetText: 'Пропустить. Сохранить.',
 				sentences: undefined as unknown as OverlaySegmentInput['sentences'],
 			}),
 		);
