@@ -73,18 +73,6 @@
 	animation: gl-page-banner-pill-enter var(--gl-duration-base) var(--gl-ease) both;
 }
 
-@property --gl-pill-progress-x {
-	syntax: '<percentage>';
-	inherits: false;
-	initial-value: 0%;
-}
-
-@property --gl-pill-progress-y {
-	syntax: '<percentage>';
-	inherits: false;
-	initial-value: 0%;
-}
-
 .gl-page-banner-pill__border-progress {
 	position: absolute;
 	inset: 0;
@@ -105,9 +93,6 @@
 		linear-gradient(#000 0 0);
 	mask-composite: exclude;
 	pointer-events: none;
-	transition:
-		--gl-pill-progress-x 500ms linear,
-		--gl-pill-progress-y 500ms linear;
 }
 
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
