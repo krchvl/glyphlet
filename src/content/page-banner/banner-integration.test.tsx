@@ -830,7 +830,7 @@ describe('banner integration', () => {
 		expect(getBannerView().queryByRole('status')).toBeNull();
 	});
 
-	it('reports the restored page as a temporary status', async () => {
+	it('reports the restored page as a temporary pill', async () => {
 		vi.useFakeTimers();
 
 		const harness = createHarness({
@@ -854,10 +854,10 @@ describe('banner integration', () => {
 
 		expect(view.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 		expect(view.getByRole('status')).toHaveTextContent('Original page restored.');
-		expect(queryPill()).toBeNull();
+		expect(queryPill()).toHaveClass('gl-page-banner-pill--success');
 
 		await act(async () => {
-			vi.advanceTimersByTime(5000);
+			vi.advanceTimersByTime(5421);
 		});
 		await act(async () => {});
 

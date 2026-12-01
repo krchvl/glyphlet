@@ -54,7 +54,6 @@ const PREPARE_RETRY_MS = 250;
 const PREPARE_RETRIES = 3;
 const PILL_LIFETIME_MS = 5200;
 const PILL_EXIT_MS = 220;
-const RESTORED_STATUS_MS = 5000;
 const RESTORED_STATUS_MESSAGE = 'Original page restored.';
 const EMPTY_PREFERENCES = { neverTranslateLanguages: [], siteSnoozes: {} };
 
@@ -139,7 +138,6 @@ export function createBannerIntegration(deps: {
 	let pill: BannerPillState | null = null;
 	let pillTimer: number | null = null;
 	let pillCloseTimer: number | null = null;
-	let restoredStatusTimer: number | null = null;
 	let lastSnapshotSignature = '';
 	let lastViewSignature = '';
 	// Bumped every time the banner is (re)shown for a fresh interaction, so an
@@ -856,25 +854,12 @@ export function createBannerIntegration(deps: {
 			const result = deps.runtime.restore();
 
 			forcedPhase = null;
-			overrideMessage = result.restored
-				? RESTORED_STATUS_MESSAGE
-				: 'Some parts of the page could not be restored.';
+			overrideMessage = result.restored ? null : 'Some parts of the page could not be restored.';
 			overrideTone = result.restored ? 'normal' : 'warning';
 			syncView();
 
 			if (result.restored) {
-				if (restoredStatusTimer !== null) {
-					window.clearTimeout(restoredStatusTimer);
-				}
-
-				restoredStatusTimer = window.setTimeout(() => {
-					restoredStatusTimer = null;
-
-					if (overrideMessage === RESTORED_STATUS_MESSAGE) {
-						overrideMessage = null;
-						syncView();
-					}
-				}, RESTORED_STATUS_MS);
+				showPill(RESTORED_STATUS_MESSAGE, 'success');
 			}
 
 			if (revoked && result.restored) {
@@ -1045,11 +1030,6 @@ export function createBannerIntegration(deps: {
 		clearStateTimer();
 		clearPillTimers();
 
-		if (restoredStatusTimer !== null) {
-			window.clearTimeout(restoredStatusTimer);
-			restoredStatusTimer = null;
-		}
-
 		pill = null;
 		mount?.dispose();
 		mount = null;
@@ -1074,11 +1054,6 @@ export function createBannerIntegration(deps: {
 		clearStateTimer();
 		clearPillTimers();
 		pill = null;
-
-		if (restoredStatusTimer !== null) {
-			window.clearTimeout(restoredStatusTimer);
-			restoredStatusTimer = null;
-		}
 
 		forcedPhase = null;
 
