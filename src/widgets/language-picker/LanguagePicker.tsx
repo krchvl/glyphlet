@@ -54,6 +54,19 @@ export function LanguagePicker({
 	const listRef = useRef<HTMLDivElement>(null);
 	const previousFocusRef = useRef<HTMLElement | null>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
+	const restoreTimersRef = useRef<Set<number>>(new Set());
+
+	useEffect(() => {
+		const timers = restoreTimersRef.current;
+
+		return () => {
+			for (const timer of timers) {
+				window.clearTimeout(timer);
+			}
+
+			timers.clear();
+		};
+	}, []);
 
 	// The picker is a full-surface dialog: returning focus to the element that
 	// opened it keeps keyboard users anchored when it closes. The capture runs
@@ -66,6 +79,14 @@ export function LanguagePicker({
 		if (!open) {
 			return;
 		}
+
+		const restoreTimers = restoreTimersRef.current;
+
+		for (const timer of restoreTimers) {
+			window.clearTimeout(timer);
+		}
+
+		restoreTimers.clear();
 
 		const active = document.activeElement;
 
@@ -85,7 +106,9 @@ export function LanguagePicker({
 			// is retried across a few macrotasks and stops as soon as focus no
 			// longer belongs to the picker.
 			for (const delay of RESTORE_ATTEMPT_DELAYS_MS) {
-				window.setTimeout(() => {
+				const timer = window.setTimeout(() => {
+					restoreTimers.delete(timer);
+
 					const active = document.activeElement;
 					const focusIsInside = rootRef.current?.contains(active) ?? false;
 					const focusIsLost = active === document.body || active === null;
@@ -94,6 +117,8 @@ export function LanguagePicker({
 						previous.focus();
 					}
 				}, delay);
+
+				restoreTimers.add(timer);
 			}
 		};
 	}, [open]);
