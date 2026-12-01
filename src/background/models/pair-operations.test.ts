@@ -3,16 +3,44 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ModelManager } from './model-manager';
 import { createPairModelOperations } from './pair-operations';
 import type { ModelCatalogApi } from '@/models/catalog';
+import { createRouteCandidate } from '@/models/route-candidate';
 import type { RouteCandidate } from '@/models/route-planner';
 
 type ModelStatusStub = 'installed' | 'downloading' | 'not_installed';
 
-function directCandidate(modelIds: string[]): RouteCandidate {
+function modelEntry(id: string, sourceLanguage: string, targetLanguage: string) {
 	return {
-		kind: 'direct',
-		route: { languages: modelIds, modelIds },
-		models: [],
-	} as unknown as RouteCandidate;
+		id,
+		sourceLanguage,
+		targetLanguage,
+	} as unknown as RouteCandidate['legs'][number]['model'];
+}
+
+function directCandidate(modelId: string): RouteCandidate {
+	return createRouteCandidate('direct', [
+		{
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			model: modelEntry(modelId, 'en', 'ru'),
+		},
+	]);
+}
+
+function pivotCandidate(modelIds: string[]): RouteCandidate {
+	const [firstId = 'de-en', secondId = 'en-es'] = modelIds;
+
+	return createRouteCandidate('pivot', [
+		{
+			sourceLanguage: 'de',
+			targetLanguage: 'en',
+			model: modelEntry(firstId, 'de', 'en'),
+		},
+		{
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			model: modelEntry(secondId, 'en', 'es'),
+		},
+	]);
 }
 
 function createCatalogFixture(
@@ -28,7 +56,9 @@ function createCatalogFixture(
 				return { status: 'unsupported' };
 			}
 
-			return { status: 'supported', candidates: [directCandidate(route)] };
+			const candidate = route.length > 1 ? pivotCandidate(route) : directCandidate(route[0]!);
+
+			return { status: 'supported', candidates: [candidate] };
 		},
 	} as unknown as ModelCatalogApi;
 }
@@ -76,6 +106,7 @@ describe('pair model operations', () => {
 			deletedModelIds: ['m-en-ru-a', 'm-en-ru-b'],
 			keptModelIds: [],
 			failedModelIds: [],
+			affectedPairs: [],
 		});
 
 		expect(manager.deleteModel).toHaveBeenCalledTimes(2);
@@ -102,6 +133,7 @@ describe('pair model operations', () => {
 			deletedModelIds: ['m-en-ru'],
 			keptModelIds: ['m-shared'],
 			failedModelIds: [],
+			affectedPairs: [{ sourceLanguage: 'en', targetLanguage: 'es', modelIds: ['m-shared'] }],
 		});
 
 		expect(manager.deleteModel).not.toHaveBeenCalledWith('m-shared');
@@ -125,6 +157,7 @@ describe('pair model operations', () => {
 			deletedModelIds: [],
 			keptModelIds: ['m-shared'],
 			failedModelIds: [],
+			affectedPairs: [{ sourceLanguage: 'en', targetLanguage: 'es', modelIds: ['m-shared'] }],
 		});
 	});
 
@@ -142,6 +175,7 @@ describe('pair model operations', () => {
 			deletedModelIds: ['m-b'],
 			keptModelIds: [],
 			failedModelIds: ['m-a'],
+			affectedPairs: [],
 		});
 	});
 
@@ -156,13 +190,66 @@ describe('pair model operations', () => {
 			deletedModelIds: [],
 			keptModelIds: [],
 			failedModelIds: [],
+			affectedPairs: [],
 		});
 		await expect(operations.deletePairModels('de', 'fr')).resolves.toEqual({
 			deletedModelIds: [],
 			keptModelIds: [],
 			failedModelIds: [],
+			affectedPairs: [],
 		});
 		expect(manager.deleteModel).not.toHaveBeenCalled();
+	});
+
+	it('force deletes shared models and names every affected pair', async () => {
+		const catalog = createCatalogFixture(
+			[
+				{ sourceLanguage: 'en', targetLanguage: 'ru' },
+				{ sourceLanguage: 'en', targetLanguage: 'es' },
+				{ sourceLanguage: 'de', targetLanguage: 'es' },
+			],
+			{
+				'en>ru': ['en-shared'],
+				'en>es': ['en-shared'],
+				'de>es': ['de-en', 'en-shared'],
+			},
+		);
+		const manager = createManagerFixture({ 'en-shared': 'installed' });
+		const operations = createPairModelOperations({ catalog, manager });
+
+		await expect(operations.deletePairModels('en', 'ru', true)).resolves.toEqual({
+			deletedModelIds: ['en-shared'],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [
+				{ sourceLanguage: 'en', targetLanguage: 'es', modelIds: ['en-shared'] },
+				{ sourceLanguage: 'de', targetLanguage: 'es', modelIds: ['en-shared'] },
+			],
+		});
+
+		expect(manager.deleteModel).toHaveBeenCalledWith('en-shared');
+	});
+
+	it('protects a model reached only through another pair pivot route', async () => {
+		const catalog = createCatalogFixture(
+			[
+				{ sourceLanguage: 'en', targetLanguage: 'ru' },
+				{ sourceLanguage: 'de', targetLanguage: 'es' },
+			],
+			{
+				'en>ru': ['en-ru'],
+				'de>es': ['de-en', 'en-ru'],
+			},
+		);
+		const manager = createManagerFixture({ 'en-ru': 'installed' });
+		const operations = createPairModelOperations({ catalog, manager });
+
+		await expect(operations.deletePairModels('en', 'ru')).resolves.toEqual({
+			deletedModelIds: [],
+			keptModelIds: ['en-ru'],
+			failedModelIds: [],
+			affectedPairs: [{ sourceLanguage: 'de', targetLanguage: 'es', modelIds: ['en-ru'] }],
+		});
 	});
 
 	it('cancels downloads of the pair through their operations', async () => {
@@ -175,11 +262,24 @@ describe('pair model operations', () => {
 		});
 		const operations = createPairModelOperations({ catalog, manager });
 
-		await expect(operations.cancelPairDownload('en', 'ru')).resolves.toEqual({
+		await expect(operations.cancelPairDownload('en', 'ru', 'page:1')).resolves.toEqual({
 			cancelledModelIds: ['m-downloading'],
 		});
 
 		expect(manager.cancelDownload).toHaveBeenCalledTimes(1);
-		expect(manager.cancelDownload).toHaveBeenCalledWith('op-m-downloading');
+		expect(manager.cancelDownload).toHaveBeenCalledWith('op-m-downloading', 'page:1');
+	});
+
+	it('reports only downloads actually cancelled by the consumer', async () => {
+		const catalog = createCatalogFixture([{ sourceLanguage: 'en', targetLanguage: 'ru' }], {
+			'en>ru': ['m-downloading'],
+		});
+		const manager = createManagerFixture({ 'm-downloading': 'downloading' });
+		vi.mocked(manager.cancelDownload).mockResolvedValueOnce({ cancelled: false });
+		const operations = createPairModelOperations({ catalog, manager });
+
+		await expect(operations.cancelPairDownload('en', 'ru', 'page:1')).resolves.toEqual({
+			cancelledModelIds: [],
+		});
 	});
 });

@@ -83,10 +83,22 @@ describe('createModelHandlerRegistration', () => {
 		});
 
 		expect(manager.checkModel).toHaveBeenCalledWith('en-es');
-		expect(manager.download).toHaveBeenCalledWith('en-es');
+		expect(manager.download).toHaveBeenCalledWith('en-es', undefined);
 		expect(manager.cancelDownload).toHaveBeenCalledWith('op-1');
 		expect(manager.deleteModel).toHaveBeenCalledWith('en-es');
 		expect(manager.getOperationStatus).toHaveBeenCalledWith('op-1');
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('forwards the download consumer to the manager', async () => {
+		const manager = createFakeManager();
+		const { client, controller } = createConnectedClient(manager);
+
+		await client.send('model.download', { modelId: 'en-es', consumerId: 'page:7' });
+
+		expect(manager.download).toHaveBeenCalledWith('en-es', 'page:7');
 
 		client.destroy();
 		await controller.destroy();

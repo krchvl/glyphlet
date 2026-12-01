@@ -44,8 +44,11 @@ export type ModelManagerOptions = {
 };
 
 export type ModelManager = {
-	download: (modelId: string) => Promise<{ operationId: string; status: 'accepted' }>;
-	cancelDownload: (operationId: string) => Promise<{ cancelled: boolean }>;
+	download: (
+		modelId: string,
+		consumerId?: string,
+	) => Promise<{ operationId: string; status: 'accepted' }>;
+	cancelDownload: (operationId: string, consumerId?: string) => Promise<{ cancelled: boolean }>;
 	deleteModel: (modelId: string) => Promise<{ modelId: string; deleted: boolean }>;
 	checkModel: (modelId: string) => Promise<{
 		modelId: string;
@@ -71,6 +74,8 @@ type ActiveDownload = {
 	operationId: string;
 	controller: AbortController;
 	pipeline: Promise<void>;
+	consumers: Set<string>;
+	unmanaged: boolean;
 };
 
 function modelNotFound(modelId: string): ProtocolError {
@@ -507,7 +512,10 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		}
 	}
 
-	async function download(modelId: string): Promise<{ operationId: string; status: 'accepted' }> {
+	async function download(
+		modelId: string,
+		consumerId?: string,
+	): Promise<{ operationId: string; status: 'accepted' }> {
 		return withModelLock(modelId, async () => {
 			await ensureReady();
 			requireRepositories();
@@ -515,6 +523,12 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			const active = activeDownloads.get(modelId);
 
 			if (active) {
+				if (consumerId === undefined) {
+					active.unmanaged = true;
+				} else {
+					active.consumers.add(consumerId);
+				}
+
 				return { operationId: active.operationId, status: 'accepted' as const };
 			}
 
@@ -590,13 +604,22 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 				runDownloadPipeline(modelId, operationId, entry, previousModelStatus, controller),
 			);
 
-			activeDownloads.set(modelId, { operationId, controller, pipeline });
+			activeDownloads.set(modelId, {
+				operationId,
+				controller,
+				pipeline,
+				consumers: new Set(consumerId === undefined ? [] : [consumerId]),
+				unmanaged: consumerId === undefined,
+			});
 
 			return { operationId, status: 'accepted' as const };
 		});
 	}
 
-	async function cancelDownload(operationId: string): Promise<{ cancelled: boolean }> {
+	async function cancelDownload(
+		operationId: string,
+		consumerId?: string,
+	): Promise<{ cancelled: boolean }> {
 		await ensureReady();
 		requireRepositories();
 
@@ -609,6 +632,14 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		const active = activeDownloads.get(operation.modelId);
 
 		if (active?.operationId === operationId) {
+			if (consumerId !== undefined) {
+				active.consumers.delete(consumerId);
+
+				if (active.consumers.size > 0 || active.unmanaged) {
+					return { cancelled: false };
+				}
+			}
+
 			active.controller.abort();
 			await active.pipeline;
 

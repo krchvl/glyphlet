@@ -57,7 +57,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},

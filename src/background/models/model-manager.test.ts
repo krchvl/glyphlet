@@ -469,6 +469,47 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('keeps a shared download active until every consumer cancels', async () => {
+		const databaseName = `cancel-shared-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			downloadFile: downloadThatHangsAfterFirstFile(),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es', 'page:1');
+		await manager.download('en-es', 'page:2');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:1')).toEqual({
+			cancelled: false,
+		});
+		expect((await manager.checkModel('en-es')).status).toBe('downloading');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:2')).toEqual({
+			cancelled: true,
+		});
+
+		testDb.close();
+	});
+
+	it('does not cancel a download also requested without a consumer', async () => {
+		const databaseName = `cancel-unmanaged-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			downloadFile: downloadThatHangsAfterFirstFile(),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es', 'page:1');
+		await manager.download('en-es');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:1')).toEqual({
+			cancelled: false,
+		});
+
+		testDb.close();
+	});
+
 	it('reports cancelled: false for a completed operation and for an unknown one', async () => {
 		const databaseName = `cancel-late-${(nextHarnessId += 1)}`;
 		const { manager } = createHarness({ databaseName });

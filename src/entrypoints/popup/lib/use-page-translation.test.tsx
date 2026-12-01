@@ -74,7 +74,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			operationId: `op-${modelId}`,
 			status: 'accepted' as const,
 		})),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: (listener) => {
 			completedListeners.add(listener);

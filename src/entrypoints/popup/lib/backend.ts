@@ -25,6 +25,8 @@ import type {
 	TranslationTextStartPayload,
 } from '@/shared/messaging';
 
+const POPUP_CONSUMER_ID = 'popup';
+
 export type PopupBackend = {
 	getLanguages: () => Promise<{
 		languages: string[];
@@ -63,7 +65,11 @@ export type PopupBackend = {
 	cancelPage: (expectedTabId?: number) => Promise<TranslationPageCancelResult>;
 	restorePage: (expectedTabId?: number) => Promise<TranslationPageRestoreResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
-	deletePair: (sourceLanguage: string, targetLanguage: string) => Promise<ModelDeletePairResult>;
+	deletePair: (
+		sourceLanguage: string,
+		targetLanguage: string,
+		force?: boolean,
+	) => Promise<ModelDeletePairResult>;
 	cancelPairDownload: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -103,11 +109,16 @@ export function createPopupBackend(): PopupBackend {
 		getPageState: () => transport.send('translation.page.state', {}),
 		cancelPage: (expectedTabId) => transport.send('translation.page.cancel', { expectedTabId }),
 		restorePage: (expectedTabId) => transport.send('translation.page.restore', { expectedTabId }),
-		downloadModel: (modelId) => transport.send('model.download', { modelId }),
-		deletePair: (sourceLanguage, targetLanguage) =>
-			transport.send('model.deletePair', { sourceLanguage, targetLanguage }),
+		downloadModel: (modelId) =>
+			transport.send('model.download', { modelId, consumerId: POPUP_CONSUMER_ID }),
+		deletePair: (sourceLanguage, targetLanguage, force) =>
+			transport.send('model.deletePair', { sourceLanguage, targetLanguage, force }),
 		cancelPairDownload: (sourceLanguage, targetLanguage) =>
-			transport.send('model.cancelPairDownload', { sourceLanguage, targetLanguage }),
+			transport.send('model.cancelPairDownload', {
+				sourceLanguage,
+				targetLanguage,
+				consumerId: POPUP_CONSUMER_ID,
+			}),
 		onModelDownloadCompleted: (listener) => transport.onEvent('model.download.completed', listener),
 		onModelDownloadFailed: (listener) => transport.onEvent('model.download.failed', listener),
 		destroy: () => transport.destroy(),
