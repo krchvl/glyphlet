@@ -63,14 +63,14 @@ Requirements:
 
 Implemented in the page banner (2026-11-16). The action belongs to the page-translation mode: the banner appears automatically when the declared page language differs from the browser language and page access is granted. The banner keeps the documented states:
 - Original page — **Translate page**.
-- Translation in progress — no phase button: the status pill below the banner carries `Translating…` (design-system.md §6.8); **Cancel** available while starting/translating.
+- Translation in progress — no phase button: the status pill below the banner carries `Translating…` and its border fills from the bottom centre toward the edges and up with the page progress (design-system.md §6.8); **Cancel** available while starting/translating.
 - Missing models — no phase button: the pill carries `Downloading the translation model…`; the requested translation starts once the downloads finish, without another user action.
 - Translated page — **Restore original**; no status line for translated or partially translated results (restore conflicts and errors keep theirs).
 - Recoverable failure — **Try again**.
 
 The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
 
-While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo. A successful restore shows the same success pill with `Original page restored.` below the banner while the banner stays visible.
+While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); during translation the pill's border also fills from the bottom centre toward the edges and up, following the page progress. The banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo. A successful restore shows the same success pill with `Original page restored.` below the banner while the banner stays visible.
 
 ### 2.5. Local-processing reassurance
 

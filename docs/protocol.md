@@ -776,11 +776,14 @@ type PageStateSnapshot = {
   sourceLanguage: string | null;
   targetLanguage: string | null;
   counts: { applied: number; failed: number; skipped: number; deferred: number };
+  progress?: { completed: number; total: number; percentage: number };  // settled vs outstanding work
   hasAppliedContent: boolean;
   hasRestorationConflicts: boolean;
   error: { code: string; details?: unknown } | null;  // last request-level settlement error
 };
 ```
+
+`progress` is omitted while no work is known. It counts settled segments (applied, failed, skipped or deferred) against settled plus queued and pooled work, so the page banner can fill its translating pill without a separate progress event.
 
 #### `translation.page.cancel` / `translation.page.restore`
 
