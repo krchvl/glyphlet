@@ -73,6 +73,49 @@
 	animation: gl-page-banner-pill-enter var(--gl-duration-base) var(--gl-ease) both;
 }
 
+@property --gl-pill-progress-x {
+	syntax: '<percentage>';
+	inherits: false;
+	initial-value: 0%;
+}
+
+@property --gl-pill-progress-y {
+	syntax: '<percentage>';
+	inherits: false;
+	initial-value: 0%;
+}
+
+.gl-page-banner-pill__border-progress {
+	position: absolute;
+	inset: 0;
+	display: none;
+	padding: 1px;
+	background: radial-gradient(
+		ellipse var(--gl-pill-progress-x) var(--gl-pill-progress-y) at 50% 100%,
+		var(--gl-accent) 0 calc(100% - 4px),
+		transparent 100%
+	);
+	border-radius: inherit;
+	-webkit-mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	mask-composite: exclude;
+	pointer-events: none;
+	transition:
+		--gl-pill-progress-x 500ms linear,
+		--gl-pill-progress-y 500ms linear;
+}
+
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+	.gl-page-banner-pill__border-progress {
+		display: block;
+	}
+}
+
 .gl-page-banner-pill--closing {
 	pointer-events: none;
 	animation: gl-page-banner-pill-exit var(--gl-duration-fast) var(--gl-ease) both;

@@ -296,10 +296,25 @@ export interface BannerPillProps {
 	message: string;
 	kind: 'info' | 'success' | 'progress';
 	closing?: boolean;
+	progress?: number;
 	style?: CSSProperties;
 }
 
-export function BannerPill({ message, kind, closing = false, style }: BannerPillProps) {
+type BorderProgressStyle = CSSProperties & {
+	'--gl-pill-progress-x': string;
+	'--gl-pill-progress-y': string;
+};
+
+function borderProgressStyle(progress: number): BorderProgressStyle {
+	const clamped = Math.max(0, Math.min(100, progress));
+
+	return {
+		'--gl-pill-progress-x': `${clamped * 0.71}%`,
+		'--gl-pill-progress-y': `${clamped * 1.42}%`,
+	};
+}
+
+export function BannerPill({ message, kind, closing = false, progress, style }: BannerPillProps) {
 	return (
 		<section
 			className={cx(
@@ -311,6 +326,14 @@ export function BannerPill({ message, kind, closing = false, style }: BannerPill
 			role="status"
 			aria-live="polite"
 		>
+			{kind === 'progress' && progress !== undefined && progress > 0 && (
+				<span
+					className="gl-page-banner-pill__border-progress"
+					style={borderProgressStyle(progress)}
+					aria-hidden="true"
+				/>
+			)}
+
 			<span className="gl-page-banner-pill__icon">
 				{kind === 'success' && <Check size={16} aria-hidden="true" />}
 				{kind === 'info' && <Info size={16} aria-hidden="true" />}

@@ -193,10 +193,14 @@ export function createBannerIntegration(deps: {
 		let pillState: BannerPillState | null = pill;
 
 		if (busy) {
+			const translatingProgress =
+				phase === 'translating' ? snapshot.progress?.percentage : undefined;
+
 			pillState = {
 				message: phase === 'downloading' ? 'Downloading the translation model…' : 'Translating…',
 				kind: 'progress',
 				closing: false,
+				...(translatingProgress === undefined ? {} : { progress: translatingProgress }),
 			};
 		}
 
@@ -230,7 +234,7 @@ export function createBannerIntegration(deps: {
 			next.statusTone,
 			next.pill === null
 				? ''
-				: `${next.pill.kind}|${next.pill.message}|${String(next.pill.closing)}`,
+				: `${next.pill.kind}|${next.pill.message}|${String(next.pill.closing)}|${next.pill.progress ?? ''}`,
 			next.sourceLanguage,
 			next.targetLanguage,
 			next.pairSupported,
@@ -330,6 +334,7 @@ export function createBannerIntegration(deps: {
 				snapshot.counts.failed,
 				snapshot.counts.skipped,
 				snapshot.counts.deferred,
+				snapshot.progress?.percentage ?? -1,
 				snapshot.error?.code ?? '',
 				String(snapshot.hasAppliedContent),
 			].join('|');

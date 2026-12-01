@@ -380,4 +380,15 @@ describe('BannerPill', () => {
 		expect(screen.getByRole('status')).toHaveClass('gl-page-banner-pill--progress');
 		expect(screen.queryByRole('button')).toBeNull();
 	});
+
+	it('renders a bottom-centred border fill for translation progress', () => {
+		const { container } = render(
+			<BannerPill message="Translating…" kind="progress" progress={50} />,
+		);
+		const border = container.querySelector('.gl-page-banner-pill__border-progress');
+
+		expect(border).not.toBeNull();
+		expect((border as HTMLElement).style.getPropertyValue('--gl-pill-progress-x')).toBe('35.5%');
+		expect((border as HTMLElement).style.getPropertyValue('--gl-pill-progress-y')).toBe('71%');
+	});
 });

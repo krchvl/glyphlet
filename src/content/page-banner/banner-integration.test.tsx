@@ -310,6 +310,45 @@ describe('banner integration', () => {
 		expect(getBannerView().getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 	});
 
+	it('fills the translating pill border from the bottom centre', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({
+			initialSnapshot: idleSnapshot({
+				state: 'translating',
+				progress: { completed: 1, total: 2, percentage: 50 },
+			}),
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		const border = queryPill()?.querySelector(
+			'.gl-page-banner-pill__border-progress',
+		) as HTMLElement | null;
+
+		expect(border).not.toBeNull();
+		expect(border?.style.getPropertyValue('--gl-pill-progress-x')).toBe('35.5%');
+		expect(border?.style.getPropertyValue('--gl-pill-progress-y')).toBe('71%');
+
+		harness.setSnapshot(
+			idleSnapshot({
+				state: 'translating',
+				progress: { completed: 1, total: 4, percentage: 25 },
+			}),
+		);
+
+		await act(async () => {
+			vi.advanceTimersByTime(1000);
+		});
+		await act(async () => {});
+
+		expect(
+			queryPill()?.querySelector('.gl-page-banner-pill__border-progress')?.getAttribute('style'),
+		).toContain('--gl-pill-progress-y: 35.5%');
+	});
+
 	it('downloads missing models and starts the translation without another click', async () => {
 		vi.useFakeTimers();
 

@@ -6,6 +6,7 @@ export type BannerPillState = {
 	message: string;
 	kind: 'info' | 'success' | 'progress';
 	closing: boolean;
+	progress?: number;
 };
 
 export type BannerViewState = {
