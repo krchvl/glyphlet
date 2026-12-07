@@ -266,6 +266,33 @@ describe.skipIf(!artifactsAvailable)('pivot execution spike', () => {
 			reversedOptions.delete();
 		}
 
+		// One WASM call for many segments amortizes the per-call overhead, so the cost of a
+		// segment falls as the segments share a call. The page path still sends one segment per
+		// call, which is what this curve quantifies.
+		const batchingParagraphs = Array.from(
+			{ length: 16 },
+			(_, index) => `Привіт, світ! Це тест перекладу номер ${index + 1}.`,
+		);
+		const batching: Record<string, { ms: number; perSegment: number }> = {};
+
+		for (const size of [1, 2, 4, 8, 16]) {
+			const runs: number[] = [];
+
+			for (let run = 0; run < 3; run += 1) {
+				const startedAt = performance.now();
+
+				for (let offset = 0; offset < batchingParagraphs.length; offset += size) {
+					translate('uk-en', batchingParagraphs.slice(offset, offset + size), false, true);
+				}
+
+				runs.push(performance.now() - startedAt);
+			}
+
+			const ms = median(runs);
+
+			batching[String(size)] = { ms, perSegment: ms / batchingParagraphs.length };
+		}
+
 		const result = {
 			sequential: {
 				intermediate: sequentialIntermediate,
@@ -314,6 +341,7 @@ describe.skipIf(!artifactsAvailable)('pivot execution spike', () => {
 			},
 			reversedError,
 			reversedText,
+			batching,
 			memory: {
 				baseline,
 				loaded,
