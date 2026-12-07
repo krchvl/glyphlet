@@ -100,6 +100,20 @@ describe('createModelCatalog', () => {
 		expect(api.resolveFileSources('missing', 'anything')).toBeUndefined();
 	});
 
+	it('answers a repeated pair from the same resolution', () => {
+		const api = createApi([
+			createTestModelRaw({ id: 'en-es' }),
+			createTestModelRaw({ id: 'de-en' }),
+			createTestModelRaw({ id: 'en-de' }),
+		]);
+
+		const first = api.resolveRouteCandidates('de', 'es');
+		const second = api.resolveRouteCandidates('de', 'es');
+
+		expect(second).toBe(first);
+		expect(api.resolveRouteCandidates('es', 'de')).not.toBe(first);
+	});
+
 	it('freezes returned structures', () => {
 		const api = createApi([createTestModelRaw({ id: 'en-es' })]);
 
