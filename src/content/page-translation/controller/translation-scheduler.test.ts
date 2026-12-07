@@ -390,6 +390,23 @@ describe('createTranslationScheduler', () => {
 		expect(harness.settlements[0]!.requestId).toBe(harness.sendTranslation.mock.calls[0]![0]);
 	});
 
+	it('dispatches up to the configured number of concurrent operations', async () => {
+		const harness = createHarness({}, { maxConcurrentOperations: 2 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'first', text: 'First' }));
+		harness.scheduler.enqueue(context({ segmentId: 'second', text: 'Second' }));
+		harness.scheduler.enqueue(context({ segmentId: 'third', text: 'Third' }));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+
+		harness.deferreds[1]?.();
+		harness.deferreds[2]?.();
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(3));
+	});
+
 	it('propagates failures to the subscribers through onSettled', async () => {
 		const harness = createHarness({
 			sendTranslation: async () => {

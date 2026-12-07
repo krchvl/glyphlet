@@ -385,6 +385,8 @@ The MVP uses a sequential translation queue on the Bergamot Worker side, as spec
 
 The Scheduler may prepare the next batch in advance but must not create an unbounded number of concurrently executing tasks.
 
+The page runtime dispatches up to two scheduler operations at once. The worker queue stays sequential, so the second operation does not translate in parallel; it overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one, which keeps the worker queue from waiting on the content side between segments. Settlements may therefore arrive out of order; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
+
 Concurrency can be increased after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure

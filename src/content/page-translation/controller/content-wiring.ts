@@ -55,6 +55,7 @@ export function createPageTranslationRuntime(
 		cancelTranslation: async (targetRequestId, reason) => {
 			await send('translation.cancel', { targetRequestId, reason }).catch(() => undefined);
 		},
+		schedulerOptions: { maxConcurrentOperations: 2 },
 	});
 
 	const runtime: PageTranslationRuntime = {
