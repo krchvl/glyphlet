@@ -59,6 +59,9 @@ export type ModelManager = {
 		installedBytes?: number;
 		downloadBytes?: number;
 	}>;
+	// Drops a cached availability answer: a load that failed on verification has
+	// to be visible to the next check even though no download or deletion ran.
+	invalidateCheck: (modelId: string) => void;
 	getOperationStatus: (operationId: string) => Promise<{
 		operationId: string;
 		modelId: string;
@@ -151,6 +154,8 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 	let destroyed = false;
 
 	const activeDownloads = new Map<string, ActiveDownload>();
+	const checkCache = new Map<string, ModelCheckInfo>();
+	let checkGeneration = 0;
 
 	// File downloads run sequentially inside one model, but different models
 	// started immediately and in parallel: fetches, decode sessions, and
@@ -264,11 +269,18 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		return installationStatus ?? 'not_installed';
 	}
 
+	function invalidateCheck(modelId: string): void {
+		checkGeneration += 1;
+		checkCache.delete(modelId);
+	}
+
 	async function publishModelStatus(
 		modelId: string,
 		previousStatus: ModelStatus,
 		status: ModelStatus,
 	): Promise<void> {
+		invalidateCheck(modelId);
+
 		if (previousStatus === status) {
 			return;
 		}
@@ -752,12 +764,20 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			};
 		}
 
+		const cached = checkCache.get(modelId);
+
+		if (cached) {
+			return { ...cached };
+		}
+
+		const generation = checkGeneration;
 		const installation = await modelRepository.getInstallation(modelId);
 
 		if (!installation || installation.status === 'corrupted') {
 			const status: ModelStatus = installation ? 'corrupted' : 'not_installed';
+			const answer: ModelCheckInfo = { modelId, available: false, status, downloadBytes };
 
-			return { modelId, available: false, status, downloadBytes };
+			return rememberCheck(generation, answer);
 		}
 
 		const usable =
@@ -766,17 +786,32 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			(await modelRepository.isInstalled({ modelId, revision: entry.revision }));
 
 		if (!usable) {
-			return { modelId, available: false, status: 'not_installed', downloadBytes };
+			return rememberCheck(generation, {
+				modelId,
+				available: false,
+				status: 'not_installed',
+				downloadBytes,
+			});
 		}
 
-		return {
+		return rememberCheck(generation, {
 			modelId,
 			available: true,
 			status: 'installed',
 			installedAt: installation.installedAt,
 			installedBytes: installation.fileReferences.reduce((sum, file) => sum + file.sizeBytes, 0),
 			downloadBytes,
-		};
+		});
+	}
+
+	function rememberCheck(generation: number, answer: ModelCheckInfo): ModelCheckInfo {
+		// A status change that lands while the read is in flight invalidates the
+		// answer: caching it would pin the pre-change state for the next caller.
+		if (generation === checkGeneration && !activeDownloads.has(answer.modelId)) {
+			checkCache.set(answer.modelId, answer);
+		}
+
+		return { ...answer };
 	}
 
 	async function getOperationStatus(operationId: string): Promise<{
@@ -846,6 +881,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		cancelDownload,
 		deleteModel,
 		checkModel,
+		invalidateCheck,
 		getOperationStatus,
 		destroy,
 	};

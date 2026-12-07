@@ -776,6 +776,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			revision: installation!.revision,
 		});
+		manager.invalidateCheck('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
@@ -791,12 +792,44 @@ describe('createModelManager', () => {
 			fileReferences: [],
 			status: 'installed',
 		});
+		manager.invalidateCheck('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
 			downloadBytes: 55,
+		});
+
+		testDb.close();
+	});
+
+	it('serves a repeated availability check from the cache until it is invalidated', async () => {
+		const databaseName = `check-cache-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({ databaseName });
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: true,
+			status: 'installed',
+		});
+
+		await testDb.models.deleteInstallation('en-es');
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: true,
+			status: 'installed',
+		});
+
+		manager.invalidateCheck('en-es');
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: false,
+			status: 'not_installed',
 		});
 
 		testDb.close();

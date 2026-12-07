@@ -121,6 +121,7 @@ function createModelManagerStub(): ModelManager {
 			available: true,
 			status: 'installed' as const,
 		})),
+		invalidateCheck: vi.fn(),
 		getOperationStatus: vi.fn(async () => ({
 			operationId: 'op-1',
 			modelId: 'en-es',
