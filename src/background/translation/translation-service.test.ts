@@ -11,6 +11,7 @@ import { SENTENCE_SPANS_MAPPER } from '@/overlay/mappers/sentence-spans';
 import { createTestRule, sentenceRanges } from '@/overlay/testing';
 import type { OverlaySnapshot } from '@/overlay/types';
 import type { TranslationStartPayload } from '@/shared/messaging/messages';
+import { createProtocolError } from '@/shared/messaging/protocol';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -85,6 +86,7 @@ function createFakeModelManager(
 			available: statusFor(modelId) === 'installed',
 			status: statusFor(modelId),
 		})),
+		invalidateCheck: vi.fn(),
 		getOperationStatus: vi.fn(async () => ({
 			operationId: 'op-1',
 			modelId: 'en-es',
@@ -192,6 +194,91 @@ describe('createTranslationService', () => {
 			targetLanguage: 'es',
 			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 		});
+	});
+
+	it('reuses the initialized engine and the loaded models across requests', async () => {
+		const { service, engineAdapter } = createHarness();
+
+		await service.start(startPayload({ text: 'First segment.' }), { requestId: 'req-1' });
+		await service.start(startPayload({ text: 'Second segment.' }), { requestId: 'req-2' });
+
+		expect(engineAdapter.initialize).toHaveBeenCalledTimes(1);
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(1);
+		expect(engineAdapter.getStatus).not.toHaveBeenCalled();
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(2);
+	});
+
+	it('reinitializes and reloads when the engine is no longer ready', async () => {
+		const { service, engineAdapter } = createHarness();
+
+		await service.start(startPayload({ text: 'First segment.' }), { requestId: 'req-1' });
+
+		vi.mocked(engineAdapter.translate).mockRejectedValueOnce(
+			createProtocolError('ENGINE_NOT_READY', 'The engine is not ready.'),
+		);
+
+		const result = await service.start(startPayload({ text: 'After a crash.' }), {
+			requestId: 'req-2',
+		});
+
+		expect(result.translatedText).toBe('After a crash.');
+		expect(engineAdapter.initialize).toHaveBeenCalledTimes(2);
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(2);
+		expect(engineAdapter.translate).toHaveBeenCalledTimes(3);
+	});
+
+	it('reloads a model the worker no longer has', async () => {
+		const { service, engineAdapter } = createHarness();
+
+		await service.start(startPayload({ text: 'First segment.' }), { requestId: 'req-1' });
+
+		vi.mocked(engineAdapter.translate).mockRejectedValueOnce(
+			createProtocolError('MODEL_NOT_FOUND', 'The model is not loaded.', { retryable: false }),
+		);
+
+		const result = await service.start(startPayload({ text: 'Second segment.' }), {
+			requestId: 'req-2',
+		});
+
+		expect(result.translatedText).toBe('Second segment.');
+		expect(engineAdapter.initialize).toHaveBeenCalledTimes(1);
+		expect(engineAdapter.unloadModel).toHaveBeenCalledWith({ modelId: 'en-es' });
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(2);
+	});
+
+	it('loads a model again after an availability check reports it missing', async () => {
+		const { service, engineAdapter, modelManager } = createHarness();
+
+		await service.start(startPayload({ text: 'First segment.' }), { requestId: 'req-1' });
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(1);
+
+		vi.mocked(modelManager.checkModel).mockResolvedValueOnce({
+			modelId: 'en-es',
+			available: false,
+			status: 'not_installed',
+		});
+
+		await expect(
+			service.start(startPayload({ text: 'Second segment.' }), { requestId: 'req-2' }),
+		).rejects.toMatchObject({ code: 'MODEL_NOT_FOUND' });
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(1);
+
+		await service.start(startPayload({ text: 'Third segment.' }), { requestId: 'req-3' });
+
+		expect(engineAdapter.loadModel).toHaveBeenCalledTimes(2);
+		expect(engineAdapter.initialize).toHaveBeenCalledTimes(1);
+	});
+
+	it('invalidates the availability answer when a load fails', async () => {
+		const { service, engineAdapter, modelManager } = createHarness();
+
+		vi.mocked(engineAdapter.loadModel).mockRejectedValueOnce(new Error('bad weights'));
+
+		await expect(service.start(startPayload(), { requestId: 'req-1' })).rejects.toMatchObject({
+			code: 'MODEL_LOAD_FAILED',
+		});
+
+		expect(modelManager.invalidateCheck).toHaveBeenCalledWith('en-es');
 	});
 
 	it('enables Bergamot HTML processing only for html segments', async () => {
@@ -701,24 +788,35 @@ describe('createTranslationService', () => {
 	});
 
 	it('unloads least recently used models beyond the cap and skips leased ones', async () => {
-		const { service, engineAdapter, usageCoordinator } = createHarness();
+		const order = ['en-es', 'en-fr', 'en-de', 'en-it', 'en-pt'];
+		const { service, engineAdapter, usageCoordinator } = createHarness({
+			catalogModels: order.map((id) => createTestModelRaw({ id })),
+		});
 
 		engineAdapter.getStatus = vi.fn(async () => ({
 			status: 'ready' as const,
-			loadedModelIds: ['m1', 'm2', 'm3', 'm4', 'en-es'],
+			loadedModelIds: [...order],
 		}));
 
-		const held = await usageCoordinator.acquire(['m1']);
+		const held = await usageCoordinator.acquire(['en-es']);
 
-		await service.start(startPayload(), { requestId: 'req-1' });
+		for (const [index, modelId] of order.entries()) {
+			await service.start(
+				startPayload({
+					targetLanguage: modelId.slice(3),
+					text: `Segment ${index}`,
+				}),
+				{ requestId: `req-${index}` },
+			);
+		}
 
 		await vi.waitFor(() => {
 			expect(engineAdapter.unloadModel).toHaveBeenCalled();
 		});
 
-		expect(engineAdapter.unloadModel).toHaveBeenCalledWith({ modelId: 'm2' });
-		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'm1' });
+		expect(engineAdapter.unloadModel).toHaveBeenCalledWith({ modelId: 'en-fr' });
 		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'en-es' });
+		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'en-pt' });
 
 		held.release();
 	});

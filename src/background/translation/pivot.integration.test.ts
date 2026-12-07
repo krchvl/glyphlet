@@ -11,6 +11,7 @@ import { createEngineHost } from '@/engine/host/engine-host';
 import { BergamotWorkerController } from '@/engine/worker/engine-worker';
 import type { EngineRuntimeDeps } from '@/engine/worker/engine-runtime';
 import { createModelCatalog } from '@/models/catalog';
+import type { ModelCatalogApi } from '@/models/catalog';
 import { createTestCatalogRaw, createTestModelRaw } from '@/models/testing';
 import { composeSnapshot } from '@/overlay/snapshot';
 import { SENTENCE_SPANS_MAPPER } from '@/overlay/mappers/sentence-spans';
@@ -70,6 +71,7 @@ function createFakeModelManager(): ModelManager {
 			available: true,
 			status: 'installed' as ModelStatus,
 		}),
+		invalidateCheck: () => {},
 		getOperationStatus: async () => ({
 			operationId: 'op-1',
 			modelId: 'uk-en',
@@ -153,6 +155,7 @@ function startPayload(overrides: Partial<TranslationStartPayload> = {}): Transla
 describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engine', () => {
 	let service: ReturnType<typeof createTranslationService>;
 	let adapter: EngineHostAdapter;
+	let catalog: ModelCatalogApi;
 	let memoryBaseline = 0;
 	let memoryLoaded = 0;
 	let memoryFinished = 0;
@@ -187,6 +190,8 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 		if (!catalogResult.success) {
 			throw new Error('The integration catalog failed validation.');
 		}
+
+		catalog = catalogResult.data;
 
 		adapter = createInProcessEngineHostAdapter({
 			createEngineHost: () =>
@@ -334,11 +339,21 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 		const adapterLoadModel = adapter.loadModel;
 		const adapterTranslate = adapter.translate;
 
+		// A service without warmed model tracking still performs the preload the
+		// cancellation has to interrupt.
+		const coldService = createTranslationService({
+			catalog,
+			modelManager: createFakeModelManager(),
+			engineAdapter: adapter,
+			usageCoordinator: createModelUsageCoordinator(),
+			overlay,
+		});
+
 		adapter.loadModel = async (payload) => {
 			if (!cancelled) {
 				cancelled = true;
 
-				await service.cancel({ targetRequestId: 'req-cancel-load' });
+				await coldService.cancel({ targetRequestId: 'req-cancel-load' });
 			}
 
 			return adapterLoadModel(payload);
@@ -349,7 +364,7 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 			return adapterTranslate(payload, options);
 		};
 
-		const error = await service
+		const error = await coldService
 			.start(startPayload(), { requestId: 'req-cancel-load' })
 			.catch((caught: unknown) => caught);
 

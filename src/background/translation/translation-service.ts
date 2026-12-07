@@ -1,6 +1,7 @@
 import type { RouteCandidate } from '@/models/route-planner';
 import { candidateLanguages, candidateModelIds, candidateRoute } from '@/models/route-candidate';
 import type { ModelCatalogApi } from '@/models/catalog';
+import type { ModelCatalogEntry } from '@/models/types';
 import { normalizeLanguageTag } from '@/models/language';
 import type { ModelManager } from '@/background/models/model-manager';
 import type {
@@ -21,6 +22,7 @@ import type { WorkerTranslateResult } from '@/shared/engine-contracts';
 import type { ProtocolError } from '@/shared/messaging/protocol';
 import { createProtocolError, isProtocolError } from '@/shared/messaging/protocol';
 import type {
+	EngineLoadModelResult,
 	ModelStatus,
 	TranslationCancelPayload,
 	TranslationCancelReason,
@@ -98,6 +100,9 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 	const recentCancellations = new Map<string, number>();
 	const modelUsageOrder = new Map<string, number>();
 	let usageSequence = 0;
+	let engineReady = false;
+	let trimming = false;
+	const loadedModels = new Map<string, string>();
 
 	async function start(
 		payload: TranslationStartPayload,
@@ -235,21 +240,76 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			}
 
 			assertNotCancelled(operation, requestId);
+			await ensureModelLoaded(entry, operation, requestId);
+			assertNotCancelled(operation, requestId);
+		}
+	}
 
-			try {
-				await engineAdapter.loadModel({
-					modelId: entry.id,
-					revision: entry.revision,
-					sourceLanguage: entry.sourceLanguage,
-					targetLanguage: entry.targetLanguage,
-				});
-			} catch (error) {
-				assertNotCancelled(operation, requestId);
+	async function ensureModelLoaded(
+		entry: ModelCatalogEntry,
+		operation: ActiveTranslation,
+		requestId: string,
+	): Promise<void> {
+		if (loadedModels.get(entry.id) === entry.revision) {
+			return;
+		}
+
+		try {
+			await requestModelLoad(entry);
+		} catch (error) {
+			loadedModels.delete(entry.id);
+			modelManager.invalidateCheck(entry.id);
+			assertNotCancelled(operation, requestId);
+
+			if (!isEngineNotReady(error)) {
 				throw loadFailure(error, entry.id);
 			}
 
-			assertNotCancelled(operation, requestId);
+			await recoverEngine(operation, requestId);
+
+			try {
+				await requestModelLoad(entry);
+			} catch (retryError) {
+				loadedModels.delete(entry.id);
+				modelManager.invalidateCheck(entry.id);
+				assertNotCancelled(operation, requestId);
+				throw loadFailure(retryError, entry.id);
+			}
 		}
+
+		loadedModels.set(entry.id, entry.revision);
+	}
+
+	function requestModelLoad(entry: ModelCatalogEntry): Promise<EngineLoadModelResult> {
+		return engineAdapter.loadModel({
+			modelId: entry.id,
+			revision: entry.revision,
+			sourceLanguage: entry.sourceLanguage,
+			targetLanguage: entry.targetLanguage,
+		});
+	}
+
+	async function recoverEngine(operation: ActiveTranslation, requestId: string): Promise<void> {
+		assertNotCancelled(operation, requestId);
+
+		engineReady = false;
+		loadedModels.clear();
+
+		await ensureEngineReady();
+		assertNotCancelled(operation, requestId);
+	}
+
+	async function ensureEngineReady(): Promise<void> {
+		if (engineReady) {
+			return;
+		}
+
+		await engineAdapter.initialize();
+		engineReady = true;
+	}
+
+	function isEngineNotReady(error: unknown): boolean {
+		return isProtocolError(error) && error.code === 'ENGINE_NOT_READY';
 	}
 
 	async function translateCandidate(
@@ -266,13 +326,12 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		operation.stage = 'leg1';
 		operation.activeLegRequestId = requestId;
 
-		const firstPromise = engineAdapter.translate(
-			{
-				modelIds: [firstLeg!.model.id],
-				segments: [payload.text],
-				options: formatOptions,
-			},
-			{ requestId },
+		const firstPromise = translateLegWithRecovery(
+			firstLeg!,
+			payload.text,
+			formatOptions,
+			operation,
+			requestId,
 		);
 		scheduleCancelReissue(requestId, operation, requestId);
 
@@ -306,13 +365,12 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		operation.stage = 'leg2';
 		operation.activeLegRequestId = secondLegRequestId;
 
-		const secondPromise = engineAdapter.translate(
-			{
-				modelIds: [secondLeg.model.id],
-				segments: [firstOutcome.text],
-				options: formatOptions,
-			},
-			{ requestId: secondLegRequestId },
+		const secondPromise = translateLegWithRecovery(
+			secondLeg,
+			firstOutcome.text,
+			formatOptions,
+			operation,
+			secondLegRequestId,
 		);
 		scheduleCancelReissue(requestId, operation, secondLegRequestId);
 
@@ -362,6 +420,44 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		appliedTotal.count += overallOutcome.appliedCount;
 
 		return { text: overallOutcome.text, appliedCount: appliedTotal.count };
+	}
+
+	function translateLegWithRecovery(
+		leg: RouteCandidate['legs'][number],
+		text: string,
+		formatOptions: { html: boolean },
+		operation: ActiveTranslation,
+		requestId: string,
+	): Promise<WorkerTranslateResult> {
+		const payload = {
+			modelIds: [leg.model.id],
+			segments: [text],
+			options: formatOptions,
+		};
+
+		return engineAdapter.translate(payload, { requestId }).catch(async (error: unknown) => {
+			assertNotCancelled(operation, requestId);
+
+			if (isEngineNotReady(error)) {
+				await recoverEngine(operation, requestId);
+				await ensureModelLoaded(leg.model, operation, requestId);
+
+				return engineAdapter.translate(payload, { requestId });
+			}
+
+			if (isProtocolError(error) && error.code === 'MODEL_NOT_FOUND') {
+				// The host still tracks the model but the worker does not have it,
+				// which its own load would answer with "reused"; the unload clears
+				// both registries before the reload.
+				loadedModels.delete(leg.model.id);
+				await engineAdapter.unloadModel({ modelId: leg.model.id }).catch(() => undefined);
+				await ensureModelLoaded(leg.model, operation, requestId);
+
+				return engineAdapter.translate(payload, { requestId });
+			}
+
+			throw error;
+		});
 	}
 
 	function applyLegOverlay(
@@ -427,27 +523,49 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 	// limit. After each translation the least recently used models beyond the
 	// cap are unloaded; leased models are never evicted.
 	async function trimLoadedModels(): Promise<void> {
-		const status = await engineAdapter.getStatus().catch(() => null);
-
-		if (status === null || status.status !== 'ready') {
+		if (trimming || loadedModels.size <= MAX_LOADED_MODELS) {
 			return;
 		}
 
-		const loaded = status.loadedModelIds;
+		trimming = true;
 
-		if (loaded.length <= MAX_LOADED_MODELS) {
-			return;
-		}
+		try {
+			const status = await engineAdapter.getStatus().catch(() => null);
 
-		const leased = usageCoordinator.leasedModelIds();
-		const evictionCount = loaded.length - MAX_LOADED_MODELS;
-		const evictable = [...loaded]
-			.filter((modelId) => !leased.has(modelId))
-			.sort((a, b) => (modelUsageOrder.get(a) ?? 0) - (modelUsageOrder.get(b) ?? 0));
+			if (status === null || status.status !== 'ready') {
+				return;
+			}
 
-		for (const modelId of evictable.slice(0, evictionCount)) {
-			await engineAdapter.unloadModel({ modelId }).catch(() => undefined);
-			modelUsageOrder.delete(modelId);
+			const loaded = new Set(status.loadedModelIds);
+
+			for (const modelId of [...loadedModels.keys()]) {
+				if (!loaded.has(modelId)) {
+					loadedModels.delete(modelId);
+				}
+			}
+
+			if (loaded.size <= MAX_LOADED_MODELS) {
+				return;
+			}
+
+			const leased = usageCoordinator.leasedModelIds();
+			const evictionCount = loaded.size - MAX_LOADED_MODELS;
+			const evictable = [...loaded]
+				.filter((modelId) => !leased.has(modelId))
+				.sort((a, b) => (modelUsageOrder.get(a) ?? 0) - (modelUsageOrder.get(b) ?? 0));
+
+			for (const modelId of evictable.slice(0, evictionCount)) {
+				try {
+					await engineAdapter.unloadModel({ modelId });
+				} catch {
+					continue;
+				}
+
+				modelUsageOrder.delete(modelId);
+				loadedModels.delete(modelId);
+			}
+		} finally {
+			trimming = false;
 		}
 	}
 
@@ -489,7 +607,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 		const attempts: CandidateAttempt[] = [];
 		let lastMissing: MissingModel[] = [];
 		let loadFailureAttempts: Array<Extract<CandidateAttempt, { status: 'load-failed' }>> = [];
-		let initialized = false;
 
 		for (const candidate of candidates) {
 			assertNotCancelled(operation, requestId);
@@ -507,6 +624,13 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 				const checks = await Promise.all(
 					candidateModelIds(candidate).map((modelId) => modelManager.checkModel(modelId)),
 				);
+
+				for (const check of checks) {
+					if (!check.available) {
+						loadedModels.delete(check.modelId);
+					}
+				}
+
 				const unavailable = checks.filter(
 					(check) => !check.available && check.status !== 'corrupted',
 				);
@@ -530,11 +654,8 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 					continue;
 				}
 
-				if (!initialized) {
-					await engineAdapter.initialize();
-					initialized = true;
-					assertNotCancelled(operation, requestId);
-				}
+				await ensureEngineReady();
+				assertNotCancelled(operation, requestId);
 
 				await loadCandidateModels(candidate, operation, requestId);
 				selected = true;
