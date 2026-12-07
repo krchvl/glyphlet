@@ -49,8 +49,72 @@ const artifactsAvailable =
 
 const REPORT_PATH = 'docs/benchmarks/pivot-segments.json';
 
+type EngineCallCounts = {
+	initialize: number;
+	loadModel: number;
+	unloadModel: number;
+	translate: number;
+	getStatus: number;
+};
+
 let currentRules: OverlayRule[] = [];
 let snapshotCalls = 0;
+
+const engineCalls: EngineCallCounts = {
+	initialize: 0,
+	loadModel: 0,
+	unloadModel: 0,
+	translate: 0,
+	getStatus: 0,
+};
+
+let warmSegmentExchanges: EngineCallCounts = {
+	initialize: 0,
+	loadModel: 0,
+	unloadModel: 0,
+	translate: 0,
+	getStatus: 0,
+};
+
+// Counts the exchanges the service makes with the engine, so a regression that puts an
+// initialize or a model load back into the per-segment path shows up in the report.
+function countEngineCalls(adapter: EngineHostAdapter): void {
+	const initialize = adapter.initialize.bind(adapter);
+	const loadModel = adapter.loadModel.bind(adapter);
+	const unloadModel = adapter.unloadModel.bind(adapter);
+	const translate = adapter.translate.bind(adapter);
+	const getStatus = adapter.getStatus.bind(adapter);
+
+	adapter.initialize = async () => {
+		engineCalls.initialize += 1;
+
+		return initialize();
+	};
+
+	adapter.loadModel = async (payload) => {
+		engineCalls.loadModel += 1;
+
+		return loadModel(payload);
+	};
+
+	adapter.unloadModel = async (payload) => {
+		engineCalls.unloadModel += 1;
+
+		return unloadModel(payload);
+	};
+
+	adapter.translate = async (payload, options) => {
+		engineCalls.translate += 1;
+
+		return translate(payload, options);
+	};
+
+	adapter.getStatus = async () => {
+		engineCalls.getStatus += 1;
+
+		return getStatus();
+	};
+}
 
 const overlay: OverlayProvider = {
 	snapshot: async () => {
@@ -201,6 +265,8 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 				}),
 		});
 
+		countEngineCalls(adapter);
+
 		service = createTranslationService({
 			catalog: catalogResult.data,
 			modelManager: createFakeModelManager(),
@@ -220,6 +286,7 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 			afterTranslations: memoryFinished,
 		};
 		measurements['snapshotCalls'] = snapshotCalls;
+		measurements['warmSegmentExchanges'] = warmSegmentExchanges;
 
 		await adapter?.destroy();
 		await writeFile(
@@ -374,4 +441,30 @@ describe.skipIf(!artifactsAvailable)('pivot translation against the pinned engin
 		expect(translated).toBe(0);
 		expect((error as { code?: string }).code).toBe('REQUEST_CANCELLED');
 	}, 180_000);
+
+	it('answers a warm pivot segment with two engine exchanges', async () => {
+		currentRules = [];
+
+		const before = { ...engineCalls };
+
+		await service.start(startPayload({ text: 'Привіт, світ! Це тест.' }), {
+			requestId: 'req-warm-segment',
+		});
+
+		const exchanges = {
+			initialize: engineCalls.initialize - before.initialize,
+			loadModel: engineCalls.loadModel - before.loadModel,
+			unloadModel: engineCalls.unloadModel - before.unloadModel,
+			translate: engineCalls.translate - before.translate,
+			getStatus: engineCalls.getStatus - before.getStatus,
+		};
+
+		warmSegmentExchanges = exchanges;
+
+		expect(exchanges.translate).toBe(2);
+		expect(exchanges.initialize).toBe(0);
+		expect(exchanges.loadModel).toBe(0);
+		expect(exchanges.unloadModel).toBe(0);
+		expect(exchanges.getStatus).toBe(0);
+	}, 120_000);
 });
