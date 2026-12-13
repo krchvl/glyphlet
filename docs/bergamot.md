@@ -13,6 +13,7 @@ This document defines the runtime integration design. It complements, but does n
 | Component | Responsibility |
 |---|---|
 | Background | Coordinates operations, routes requests, and communicates with other extension components |
+| EngineHostPool | Optional composition over several `EngineHost` instances that hands whole translation requests to the least busy instance; identical interface, present only in the Chrome offscreen host (§15.8) |
 | EngineHost | Creates and terminates the Worker, monitors engine state, handles failures, and manages recovery |
 | Bergamot Worker | Initializes WASM, executes translations, manages Bergamot objects, and controls WASM memory |
 | ModelManager | Checks model availability, downloads model files, verifies integrity, and manages local storage |
@@ -28,31 +29,37 @@ ModelManager is responsible for the availability of model files, but it does not
                     Background
                          |
                          v
-                     EngineHost
-                         |
-                  Worker lifecycle
+                  EngineHostAdapter
                          |
                          v
-                  Bergamot Worker
-                         |
-              +----------+----------+
-              |                     |
-              v                     v
-         Emscripten JS          WASM Runtime
-            Glue                    |
-                                    v
-                              BlockingService
-                                    |
-                                    v
-                             TranslationModel
-                                    |
-                                    v
-                               Translation
+          EngineHost  (or EngineHostPool)
+             |                |
+      Worker lifecycle   Worker lifecycle  (pool: 1..2 instances, §15.8)
+             |                |
+             v                v
+        Bergamot Worker    Bergamot Worker
+             |              (identical subtree)
+             |
+    +--------+--------+
+    |                 |
+    v                 v
+Emscripten JS     WASM Runtime
+  Glue                |
+                      v
+                BlockingService
+                      |
+                      v
+               TranslationModel
+                      |
+                      v
+                 Translation
 ```
 
 In Chrome, the Bergamot Worker runs inside the existing Offscreen Document. In Firefox, it is created from the Background context, as defined by the Glyphlet architecture.
 
 Regardless of the browser, Bergamot executes in a dedicated Web Worker. This prevents synchronous WASM operations from blocking the main extension context.
+
+Where a pool is used, every instance is a separate Worker with its own Emscripten Module and `BlockingService`; two engine instances cannot share one Worker realm. The pool changes only which instance receives a request — the per-instance model, queue, and cancellation behaviour below is unchanged, and nothing wired above the `EngineHost` interface (protocol, adapter, bridge) knows about it.
 
 ## 2. WASM Runtime Initialization
 
@@ -130,7 +137,7 @@ Bergamot and Embind objects must never be transferred between execution contexts
 
 ### 3.2. Execution Model
 
-The MVP uses a single dedicated Worker and a single `BlockingService` instance.
+Each engine instance is a single dedicated Worker with a single `BlockingService` instance.
 
 `BlockingService` is selected because it does not require a separate thread pool and provides a straightforward execution model that can be controlled through a request queue.
 
@@ -138,14 +145,15 @@ Parallel translation execution within one engine instance is not part of the MVP
 
 Reasons include:
 
-- No confirmed requirement for parallel execution at the current stage.
 - Additional requirements associated with WASM threads and `SharedArrayBuffer`.
 - Increased complexity of memory and resource management.
 - The need to verify thread safety for the exact Bergamot build and model objects being used.
 
+Parallelism is obtained across instances instead of inside one: the Chrome offscreen host composes up to two unchanged `EngineHost` instances behind the same interface and dispatches whole translation requests to the least busy one (§15.8). The rule "one active translation per engine instance" still holds; only the number of instances changed. The measurement that justified the revision is `docs/benchmarks/engine-pool-spike.md` (issue #60 follow-up, 2026-12-08).
+
 ### 3.3. Request Queue
 
-The Worker processes translation requests sequentially.
+Each Worker processes its own translation requests sequentially.
 
 The proposed model consists of:
 
@@ -153,6 +161,8 @@ The proposed model consists of:
 - A bounded queue of pending requests.
 - Sequential execution of translation batches.
 - Rejection of new requests when the queue reaches its configured capacity.
+
+Where a pool is used, the queue constraint is per instance: a pool of `n` instances has at most `n` translations executing, and a request that finds every instance busy is queued behind that instance's own work rather than a global queue (§15.8).
 
 Entire pages should not be submitted as unbounded translation requests. Instead, text should be processed in batches of limited size.
 
@@ -319,6 +329,8 @@ The Worker must preserve the correspondence and original ordering of input and o
 
 Results are returned to Background through the established messaging protocol.
 
+The legs of one pivot operation stay sequential — the second is issued only after the first returns — but each `translate` is dispatched independently, so they may run on different engine instances when a pool is used (§15.8). That is why every instance of a pool carries every loaded model.
+
 DOM processing and application of translated text remain the responsibility of the Content Script.
 
 ### 6.4. Batch Processing
@@ -425,6 +437,8 @@ When the active route changes, models that are no longer required may be unloade
 Additional result caching inside Bergamot is initially disabled (`cacheSize: 0`), provided the selected API supports this configuration. This allows memory usage to be measured without introducing an additional unverified source of consumption.
 
 Model count and memory limits must be refined through profiling on target devices.
+
+With a pool (§15.8), every live instance holds a full copy of every loaded model, and each instance reserves its own WASM heap up front: the pinned `BERGAMOT_INITIAL_MEMORY` is 234.3 MB, and the browser measurement found the marginal cost of a second worker at +234 MB of the process tree and +237 MB of the renderer, which is that reservation appearing almost one-to-one (`docs/benchmarks/engine-pool-spike.md`). Model limits are therefore per instance, and the second instance exists only while it is used: it is disposed after `ENGINE_HOST_POOL_IDLE_RELEASE_MS` so the reservation is returned.
 
 ## 8. Failure Detection and Recovery
 
@@ -797,7 +811,9 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
 ## 15. EngineHost Lifecycle
 
 EngineHost is implemented in `src/engine/host/engine-host.ts` and runs inside its hosting
-context: the Chrome Offscreen Document or the Firefox background context. The browser adapters in
+context: the Chrome Offscreen Document or the Firefox background context. In Chrome it may be
+composed behind `createEngineHostPool` (`src/engine/host/engine-host-pool.ts`, §15.8), which keeps
+the same interface over several EngineHost instances. The browser adapters in
 `src/background/engine/` own the hosting-context lifecycle on the Background side, and the
 offscreen bridge in `src/entrypoints/offscreen/bridge.ts`, loaded by `src/entrypoints/offscreen.ts`
 from `public/offscreen.html`, exposes EngineHost over the transport. The
@@ -986,3 +1002,72 @@ Model loading rules (issue #47):
 A worker failure during any pending operation transitions the host to `error` unconditionally
 (§15.4), so recovery always starts a fresh worker instead of short-circuiting on a stale
 `ready` state.
+
+### 15.8. Engine Host Pool
+
+`createEngineHostPool` (`src/engine/host/engine-host-pool.ts`) returns an `EngineHost`: the same
+interface, the same payload and result shapes, the same status vocabulary. Nothing above it changes
+— `EngineHostAdapter`, the wired `engine.*` protocol, the offscreen bridge, `TranslationService`,
+and the per-instance Worker contract of §14 all behave as they do with a single host. Only the
+Chrome offscreen entrypoint composes a pool (`src/entrypoints/offscreen.ts`); the Firefox in-process
+adapter still owns one host, because the pool was measured in Chromium only.
+
+It exists because one `BlockingService` call occupies the whole worker thread: the page scheduler can
+keep two operations in flight, but with a single instance the second one only moves the wait from the
+content side to the worker queue. Two instances give 1.88–1.90x warm engine throughput on both the
+direct and the pivot route, with no per-request latency regression (direct p50 +4.2%, pivot operation
+p50 −47%), and per-leg binding instead of whole-request binding only gives 1.47x
+(`docs/benchmarks/engine-pool-spike.md`).
+
+Dispatch:
+
+- A `translate` is handed to an idle instance that already has every model in the payload; with none
+  idle, to the least busy capable instance. The claim (in-flight counter) happens inside the
+  selection, so a request waiting on a growing promise cannot take an instance another request took.
+- An instance that cannot serve the payload is never chosen while another can; when none can, the
+  request is dispatched anyway so the engine reports the error a single host would report for a
+  model it never loaded.
+- The pool grows only when every live instance is busy, never past `ENGINE_HOST_POOL_MAX_SIZE` (2),
+  and only one bring-up runs at a time. A single in-flight request therefore never pays for the
+  second heap, and a bring-up failure drops the extra instance and still serves the request.
+- Bring-up replays every entry of the pool's model registry onto the new instance, so growth cannot
+  leave an instance that a later request would find unable to serve (`loadModel` payloads are
+  retained for exactly this reason).
+- `ENGINE_HOST_POOL_IDLE_RELEASE_MS` (60 s) disposes an extra instance that stopped being used; the
+  primary instance is never released. Measured bring-up under load: 152.2 ms (17.6 ms init, 134.6 ms
+  to load both models) and ~5% throughput contention while it runs, which is what makes lazy creation
+  the right default.
+
+Aggregation:
+
+- `loadModel` and `unloadModel` are broadcast to every live instance and recorded in the pool
+  registry; `loadModel` reports `reused: true` only when every instance reused, `unloadModel`
+  reports success when any instance unloaded. A failure of any instance is propagated.
+- `cancelTranslation` is broadcast with tolerance, because the target request lives on one instance
+  and the others answer "not mine"; a cancel that reached no instance reports `cancelled: false`.
+- `getStatus` reports `error` if any instance failed, `ready` only when all are ready, `disposing`
+  when any is disposing, `initializing` otherwise. `loadedModelIds` come from the primary instance,
+  which holds the complete registry, so the set stays stable while a grown instance is still catching
+  up — `TranslationService.trimLoadedModels()` and the catalog pair status both read this field and
+  must not see a model disappear and reappear.
+- Status events are emitted on an aggregated transition only, matching the single host, which emits
+  on state change.
+- `dispose` and `destroy` tear down every instance; a refused dispose drops the instance from the
+  pool regardless, since nothing can be dispatched to it again. `initialize` after a dispose starts a
+  single primary instance again, and `initialize` while ready is a no-op returning the current
+  aggregate status.
+- Before `initialize`, and after `dispose` or `destroy`, `loadModel`, `unloadModel` and `translate`
+  reject with `ENGINE_NOT_READY` / `ENGINE_DISPOSED` as a single host does. `cancelTranslation` with no
+  live instance resolves `{ cancelled: false }` instead — the broadcast had nothing to reach — which is
+  the same answer the caller already treats as "the engine did not have this request"
+  (`TranslationService` ignores the flag and settles the leg through its own cancellation path).
+
+Consequences that are intentional:
+
+- Loaded models are duplicated per instance, so `MAX_LOADED_MODELS` (`models.md` §7.4) applies per
+  instance and peak WASM memory of the engine roughly doubles at pool size 2 (§7.4).
+- The sequential-queue rule of §3.3 and §14.4 is unchanged per instance; the pool only raises the
+  number of instances from 1 to at most 2.
+- Two instances mean two independent fatal-failure paths. One failed instance puts the aggregate
+  status in `error`, which is the same signal the callers already handle; the healthy instance keeps
+  serving in-flight requests until the caller recovers the engine.

@@ -36,15 +36,15 @@ Risk assessments are qualitative and should be updated as implementation and tes
 |---|---|---|---|---|---|
 | R-01 | Browser runtime lifecycle differences | High | High | High | Open |
 | R-02 | Bergamot WASM integration incompatibilities | Medium | High | High | Open |
-| R-03 | High memory consumption during model loading and translation | High | High | High | Open |
+| R-03 | High memory consumption during model loading and translation | High | High | High | Open; engine pool memory measured in Chromium |
 | R-04 | Browser storage quota limitations | Medium | High | High | Open |
 | R-05 | Interrupted model downloads | High | Medium | Medium | Accepted for MVP |
 | R-06 | Model artifact integrity and provenance | Medium | High | High | Open |
 | R-07 | Stale translation results caused by DOM mutations | High | Medium | High | Mitigation designed |
 | R-08 | Incorrect restoration of original page content | Medium | High | High | Mitigation implemented |
 | R-09 | Unsafe translated HTML and XSS vulnerabilities | Medium | Critical | High | Mitigation implemented |
-| R-10 | Translation queue performance bottlenecks | High | Medium | Medium | Accepted for MVP |
-| R-11 | Unsupported or unavailable translation routes | Medium | High | High | Mitigation implemented; spike measured |
+| R-10 | Translation queue performance bottlenecks | Medium | Medium | Medium | Mitigated in Chromium: engine worker pool implemented and measured |
+| R-11 | Unsupported or unavailable translation routes | Medium | High | High | Mitigation implemented; pivot and worker pool measured |
 | R-12 | Incorrect text segmentation and language detection | Medium | Medium | Medium | Open |
 | R-13 | Lost asynchronous operation events | Medium | High | High | Mitigation designed |
 | R-14 | Excessive extension permissions and privacy exposure | Medium | High | High | Open |
@@ -157,6 +157,7 @@ Pivot translation may require two models to be loaded simultaneously, further in
 - Monitor memory usage during model loading and translation.
 - Keep pivot translation limited to supported scenarios.
 - Account for temporary storage and old model revisions during updates.
+- Keep the engine worker pool small and lazy: at most two instances, a second instance created only when every live one is busy, and released after 60 s idle, because each instance reserves its own 234 MB WASM heap and duplicates every loaded model (`bergamot.md` §15.8, `docs/benchmarks/engine-pool-spike.md`).
 
 **Validation**
 - Measure peak memory consumption during model installation.
@@ -372,15 +373,22 @@ The MVP uses a sequential translation queue inside the Bergamot Worker. This sim
 
 **MVP decision**
 
-Keep a single sequential queue until the actual Bergamot binding and runtime behavior are validated.
+Keep one sequential queue per Worker until the actual Bergamot binding and runtime behavior are validated.
 
-Parallel execution should not be introduced without evidence that the selected runtime supports it safely.
+Parallel execution inside one engine instance remains excluded: it would require WASM threads and `SharedArrayBuffer` and unverified thread safety for the pinned build.
+
+**Implementation status (2026-12-08)**
+
+Throughput is now obtained across Workers instead of waiting for one queue to drain. The Chrome offscreen host composes up to two unchanged EngineHost instances behind `createEngineHostPool`, dispatching whole `engine.translate` requests to the least busy worker, growing lazily, and releasing an idle extra worker after 60 s (`bergamot.md` §15.8, `src/engine/host/engine-host-pool.ts`). The wired protocol, `EngineHostAdapter`, the bridge, and the per-worker queue are unchanged; Firefox still runs a single instance because the pool was measured in Chromium only.
+
+Measured warm in headless Chromium (`scripts/engine-pool-spike/`, raw output `docs/benchmarks/engine-pool-spike.md`): 1.88x direct and 1.87x pivot throughput at pool size 2, 1.90x for both through the shipped pool, no per-request latency regression (direct p50 +4.2%, pivot operation p50 −47%), and 1.47x for the rejected per-leg binding. The residual risk is the price rather than the behaviour: each extra instance reserves its own 234 MB WASM heap and duplicates every loaded model, so model caps are per instance and the mitigation is the idle release, not a shared heap.
 
 **Validation**
 - Measure translation throughput on representative pages.
 - Test multiple simultaneous translation requests.
 - Measure queue growth and cancellation latency.
 - Evaluate whether prioritization provides sufficient responsiveness.
+- Done for the engine part: pool throughput, latency, memory and bring-up cost measured in Chromium (see above). Still open: end-to-end page translation in the packed MV3 extension and in Firefox, where the pool is not enabled.
 
 **Related documents:** `bergamot.md`, `page-translation.md`, `protocol.md`.
 
@@ -410,11 +418,12 @@ Pivot translation may provide an alternative route, but it requires multiple mod
 - Exchange accounting (2026-12-07, pinned engine; harness `src/background/translation/pivot.integration.test.ts`, raw output `docs/benchmarks/pivot-segments.json`): the per-segment overhead the hypothesis described is gone — a warm pivot segment costs exactly two engine exchanges (`translate` for each leg) and no `initialize`, `loadModel`, `unloadModel` or `getStatus`, and the model-availability check answers from the cache instead of reading IndexedDB. The counted exchanges are recorded in the benchmark artifact and asserted by the harness, so a regression that puts an initialize or a model load back into the per-segment path fails the test. The cold request still pays one `initialize` and one `loadModel` per model (378 ms for the first pivot segment: 20 ms initialize, 147 ms for two model loads, 208 ms for the two legs).
 - Cold-path overlap (2026-12-07, measured, rejected): loading the second pivot model while the first leg translates does not shorten the cold request — a serialized cold pivot measured 194.6 ms against 192.9 ms for the overlapped one, and the model files are read in 4-9 ms of the 72 ms a load takes. The worker's event loop is blocked by the translation, so the WASM registration of the second model cannot start earlier. No overlap was implemented.
 - Route resolution (2026-12-07): the catalog resolver walked all 114 catalog models on every request, and the page path asks for the same pair once per segment: 1400 resolutions cost 116 ms (0.083 ms each), about 9% of a 1400-segment page. The resolver is now answered from a per-pair cache in the catalog, which is frozen while it is loaded: the same 1400 resolutions cost 0.21 ms.
-- Next lever, measured but not implemented (2026-12-07; harness `src/engine/worker/pivot-spike.integration.test.ts`, raw output `docs/benchmarks/pivot-spike.json`): one WASM call that carries many segments amortizes the per-call overhead. Translating 16 short segments cost 151.1 ms one segment per call, 135.1 ms two per call, 124.2 ms four per call, 123.3 ms eight per call and 121.9 ms sixteen per call — 9.44 ms per segment down to 7.62 ms (−19.3%). The page path still sends one segment per call, and the page scheduler keeps two operations in flight, so the reachable batch is two segments (−10.6% of the engine time). Turning that into a win means grouping segments outside the current one-segment-per-request contract, which changes the cancellation model of the page path; the work is not scheduled, and a pool of engine workers remains the larger lever. The artifact is a snapshot of one run: the harness writes it on every run, and a run that shares the machine with other tests reports higher and noisier numbers.
+- Next lever, measured but not implemented (2026-12-07; harness `src/engine/worker/pivot-spike.integration.test.ts`, raw output `docs/benchmarks/pivot-spike.json`): one WASM call that carries many segments amortizes the per-call overhead. Translating 16 short segments cost 151.1 ms one segment per call, 135.1 ms two per call, 124.2 ms four per call, 123.3 ms eight per call and 121.9 ms sixteen per call — 9.44 ms per segment down to 7.62 ms (−19.3%). The page path still sends one segment per call, and the page scheduler keeps two operations in flight, so the reachable batch is two segments (−10.6% of the engine time). Turning that into a win means grouping segments outside the current one-segment-per-request contract, which changes the cancellation model of the page path; the work is not scheduled. The other lever — a pool of engine workers — has since been measured and implemented (next bullet). The artifact is a snapshot of one run: the harness writes it on every run, and a run that shares the machine with other tests reports higher and noisier numbers.
+- Engine worker pool (2026-12-08, implemented for Chromium; harness `scripts/engine-pool-spike/`, raw output `docs/benchmarks/engine-pool-spike.json`, write-up `docs/benchmarks/engine-pool-spike.md`): the pivot cost is now attacked with parallelism across engine workers instead of more content-side concurrency. A pool of at most two unchanged EngineHost instances behind `createEngineHostPool` dispatches whole translate requests (`bergamot.md` §15.8). Warm, headless Chromium, pinned build, `uk-en` + `en-es`, one segment per request: direct 30.03 → 15.97 ms per segment (1.88x), pivot 45.44 → 24.36 ms per operation (1.87x), and through the shipped pool 29.93 ms per segment single-stream with one host created, 15.83 ms per segment and 23.96 ms per pivot operation with two (1.90x). Handing each leg to its own instance gives only 1.47x, which is why the pool binds requests. Peak RSS of the browser process tree: 358 MB engineless baseline, 712 MB with one worker, 946 MB with two, 570 MB after teardown — the marginal second worker is +234 MB tree / +237 MB renderer, i.e. the 234.3 MB `BERGAMOT_INITIAL_MEMORY` reservation, and it is recovered when the worker is terminated. Bring-up of the second worker under load costs 152.2 ms (17.6 ms init, 134.6 ms for both model loads) and ~5% throughput during that window, so the instance is created lazily and released when idle.
 
 **Open question**
 
-Browser peak memory and cold-start behavior for two simultaneously loaded models remain release checks; the spike ran in Node, not in a browser process.
+Browser peak memory for two simultaneously loaded models was measured in headless Chromium on 2026-12-08 (`docs/benchmarks/engine-pool-spike.md`): one worker 712 MB tree / 534 MB renderer, two workers 946 MB / 771 MB, teardown returning the reservation. What remains a release check is the same measurement inside the packed MV3 offscreen document (the spike ran in a plain page, and its model bytes were already in the page rather than read from IndexedDB) and on Firefox, where the pool is not enabled.
 
 **Validation**
 - Test direct translation routes.
@@ -967,7 +976,7 @@ The following decisions are already reflected in the technical specifications. T
 | Page translation | One Translated user-facing mode; constrained inline markup is handled through Bergamot HTML processing and strict DOM validation | Ineligible or ambiguous segments remain unchanged; no second copy is displayed | `page-translation.md` |
 | Translated rendering | Supports plain text and approved inline elements when source-node mapping is unambiguous | Broader coverage depends on imperfect engine alignment and conflict-aware restoration | `page-translation.md` |
 | Translation execution | Bergamot runs in a Worker | Adds messaging and lifecycle complexity but isolates WASM from DOM operations | `bergamot.md` |
-| Translation concurrency | One sequential queue in the MVP | Limits throughput but simplifies runtime safety | `bergamot.md` |
+| Translation concurrency | One sequential queue per Worker; up to two Workers in a lazily grown pool behind `EngineHost` in Chromium | Parallelism costs a second 234 MB heap reservation and duplicates loaded models instead of requiring unverified WASM threads | `bergamot.md` §3.3, §15.8 |
 | Model storage | IndexedDB for binary files | Requires quota and transaction handling but supports persistent storage | `models.md` |
 | Model updates | Staging-and-commit | Requires temporary storage but protects existing model revisions | `models.md` |
 | Long-running operations | Persistent operation metadata with `operationId` | Adds state management complexity but supports recovery after context restart | `protocol.md` |

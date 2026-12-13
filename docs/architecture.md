@@ -572,6 +572,8 @@ Its responsibilities include:
 
 EngineHost should hide runtime-specific implementation details from TranslationService.
 
+In Chrome, the host the offscreen document exposes may be an EngineHostPool over up to two EngineHost instances, which keeps the same interface and dispatches whole translation requests to the least busy worker (`bergamot.md` §15.8). TranslationService, the message protocol, and the browser adapters are unaware of it; Firefox runs a single instance.
+
 ### 9.2. ModelManager
 
 ModelManager manages model availability and lifecycle.
@@ -841,6 +843,7 @@ src/
     protocol.ts               Worker request types, config limits, worker error vocabulary
     schemas.ts                Worker request validation
     host/engine-host.ts       EngineHost lifecycle state machine
+    host/engine-host-pool.ts  Optional pool of EngineHost instances (Chromium offscreen only)
     worker/                   engine-worker.ts, engine-runtime.ts, model-registry.ts,
                               translation-queue.ts, bergamot-module.ts,
                               bergamot-worker.ts (?worker entrypoint)

@@ -381,13 +381,13 @@ Grouping must not merge different DOM segments into a single string: results mus
 
 ### 6.3. Concurrency
 
-The MVP uses a sequential translation queue on the Bergamot Worker side, as specified in `bergamot.md` and `models.md`.
+The MVP uses a sequential translation queue per Bergamot Worker, as specified in `bergamot.md` and `models.md`.
 
 The Scheduler may prepare the next batch in advance but must not create an unbounded number of concurrently executing tasks.
 
-The page runtime dispatches up to two scheduler operations at once. The worker queue stays sequential, so the second operation does not translate in parallel; it overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one, which keeps the worker queue from waiting on the content side between segments. Settlements may therefore arrive out of order; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
+The page runtime dispatches up to two scheduler operations at once. In Chromium the offscreen host composes those operations over a pool of at most two engine workers, so two translations can execute in parallel; the per-worker queue stays sequential, and a single in-flight request still runs on one worker with no second worker created (`bergamot.md` §15.8). In Firefox the host keeps one worker, so the second operation only overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one. Settlements may arrive out of order either way; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
 
-Concurrency can be increased after profiling and confirmation of thread safety in the selected WASM build.
+Concurrency can be increased further only after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure
 
@@ -833,7 +833,7 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Language grouping | Separate source/target language groups |
 | Segmentation | Sentence-aware splitting for oversized blocks |
 | Batching | Same language pair and compatible route |
-| Worker concurrency | Sequential translation queue |
+| Worker concurrency | Sequential translation queue per worker; up to two engine workers in the Chromium offscreen pool |
 | Visibility | IntersectionObserver-based prioritization |
 | User-facing page mode | One Translated mode |
 | Plain-text rendering | Replace text through Text nodes with conditional restoration |

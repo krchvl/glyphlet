@@ -662,7 +662,7 @@ Additional memory may be required for:
 
 Actual usage depends on the model, binding, and number of simultaneously loaded models.
 
-For the MVP:
+For the MVP (model counts apply per engine instance: a Chromium worker pool replicates every loaded model on each live instance, so a pivot route is held twice at pool size 2 — `bergamot.md` §15.8):
 
 - one active model for a direct route;
 - up to two models for a pivot route, both held under the operation's usage lease and kept loaded until the translation settles;
@@ -670,7 +670,9 @@ For the MVP:
 - limited concurrent translation requests;
 - no unnecessary full-file copies in the JavaScript heap.
 
-The pivot spike measured Node RSS at 55.3 MB baseline, 304.2 MB after loading both models and 522.6 MB after translations, with WASM linear memory growing by 46.9 MB (`docs/benchmarks/pivot-spike.md`; `technical-risks.md` R-11). Browser peak memory remains a release check.
+The pivot spike measured Node RSS at 55.3 MB baseline, 304.2 MB after loading both models and 522.6 MB after translations, with WASM linear memory growing by 46.9 MB (`docs/benchmarks/pivot-spike.md`; `technical-risks.md` R-11).
+
+Browser peak memory for the engine part was measured in headless Chromium on 2026-12-08: 358 MB process tree with the page and no engine, 712 MB with one warm worker, 946 MB with two, 570 MB after the workers were terminated (`docs/benchmarks/engine-pool-spike.md`). The marginal worker costs the `BERGAMOT_INITIAL_MEMORY` reservation (~234 MB) almost exactly, and the cost is recovered on teardown. Browser measurement inside the packed MV3 offscreen document is still a release check.
 
 Memory usage must be profiled on target devices.
 

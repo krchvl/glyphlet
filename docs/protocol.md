@@ -1271,7 +1271,12 @@ Reasons:
 - Sequential execution simplifies cancellation and lifecycle management.
 - It reduces the risk of conflicts involving shared engine resources.
 
-Concurrent execution may be considered separately after profiling and verifying the capabilities of the specific Bergamot version.
+Concurrency inside one Worker remains excluded. Concurrency across Workers is now used in the Chrome offscreen host: an optional EngineHost pool of at most two unchanged EngineHost instances dispatches whole `engine.translate` requests to the least busy instance, so up to two translations execute at once (`bergamot.md` §15.8). This is invisible to the protocol — the message set, payloads, statuses, and per-request semantics below are unchanged — with two consequences callers should know:
+
+- `engine.cancelTranslation` reaches every live instance and reports `cancelled: true` when at least one of them had the request.
+- `engine.status` is an aggregate: `ready` only when every live instance is ready, `error` when any failed, and `loadedModelIds` from the instance that holds the full registry.
+
+Concurrent execution inside one Worker may still be considered separately after profiling and verifying the capabilities of the specific Bergamot version.
 
 Operation completion order must not be used to correlate requests and responses.
 
@@ -1652,7 +1657,7 @@ These concerns are documented separately.
 | How does model downloading work? | The request confirms acceptance; progress and completion are communicated through events. |
 | How is download state retrieved after a restart? | Through `model.operation.status`. |
 | Are progress events guaranteed to be delivered? | No. Current state must be requested separately. |
-| Are concurrent translations allowed in one Worker? | No. A sequential queue is used initially. |
+| Are concurrent translations allowed in one Worker? | No. A sequential queue is used per Worker; in Chromium up to two Workers may each run one active translation (`bergamot.md` §15.8). |
 | What does a timeout mean? | The sender stops waiting; the operation is not automatically cancelled. |
 | What happens after a Background restart? | ModelManager restores state from OperationRepository and reconciles it with the actual download state. |
 | What happens to an unfinished download that cannot be restored? | It transitions to `interrupted`. |
