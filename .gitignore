@@ -20,6 +20,9 @@ public/engine/
 # Locally fetched test fixtures (integration tests only, not bundled)
 .cache/
 
+# Python bytecode cache of scripts/model-compare
+__pycache__/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

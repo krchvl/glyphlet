@@ -63,14 +63,14 @@ Requirements:
 
 Implemented in the page banner (2026-11-16). The action belongs to the page-translation mode: the banner appears automatically when the declared page language differs from the browser language and page access is granted. The banner keeps the documented states:
 - Original page — **Translate page**.
-- Translation in progress — no phase button: the status pill below the banner carries `Translating…` (design-system.md §6.8); **Cancel** available while starting/translating.
+- Translation in progress — no phase button: the status pill below the banner carries `Translating…` and its border fills from the bottom centre toward the edges and up with the page progress (design-system.md §6.8); **Cancel** available while starting/translating.
 - Missing models — no phase button: the pill carries `Downloading the translation model…`; the requested translation starts once the downloads finish, without another user action.
 - Translated page — **Restore original**; no status line for translated or partially translated results (restore conflicts and errors keep theirs).
 - Recoverable failure — **Try again**.
 
 The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
 
-While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo, and a successful restore reports `Original page restored.` on the banner's status line.
+While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); during translation the pill's border also fills from the bottom centre toward the edges and up, following the page progress. The banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo. A successful restore shows the same success pill with `Original page restored.` below the banner while the banner stays visible.
 
 ### 2.5. Local-processing reassurance
 
@@ -82,9 +82,11 @@ A quiet line in the page banner or the popup may state that translation happens 
 |---|---|
 | Empty source | "Translation will appear here"; copy disabled |
 | Typing or request running | Previous result cleared; "Translating…" |
-| Missing models | "Downloading the translation model…"; no percentages or model names |
+| Missing models | "Downloading the translation model…"; a status pill over the translation view names the pair and shows the download progress |
 | Result | Translated text; copy enabled |
 | Error | Human-readable message in the error tone and a compact **Try again** action |
+
+While the popup waits for models, the pill from `design-system.md` §6.10 floats at the bottom of the translation view: `Downloading English → Russian…` with a percentage and a thin progress bar when the total size is known, an indeterminate bar otherwise. It names languages, never model identifiers, and disappears when the download settles or the request is abandoned. The card keeps its own short status line; the pill is the only place the popup shows download progress.
 
 Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
@@ -145,15 +147,26 @@ The transition is a push: the menu panel slides in from the right edge beneath t
 
 The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing chevron in the text color (black in the light theme, white in the dark theme) that turns accent-colored on hover; rows have hover and keyboard-focus states.
 - Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
-- Dictionary — translation overrides (empty-state view; the dictionary backend is specified in `docs/dictionaries.md` but not implemented).
+- Dictionary — "Translation overrides" row leading to the saved-phrase section (see below).
 - Models — management & storage (see below).
 - Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
-- Advanced — placeholder for future options.
 - About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
 
-The Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+The Models section lists installed pairs with their route's installed size and download date, names the pivot intermediate when the selected route uses one, and offers a two-step Delete action; downloading pairs offer Cancel. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, then a separate forced confirmation names the affected pairs. The section itself does not show model names, WASM details, or download progress; the text-translation view's download pill (§2.6) is the one place the popup shows progress.
+
+Decision (2026-11-26): the Dictionary section is implemented (`src/widgets/popup-sections/DictionarySection.tsx`) over the `dictionary.*` messages in `docs/protocol.md` §6.9. The same day it was revised to the model below: a built-in dictionary is one row with one switch, and a section of the user's own phrases; the earlier design listed a shipped phrase per row and offered a copy-to-override action, which is dropped.
+
+It opens on the pair the translation screen uses, and browsing another pair here does not change the translation direction. The pair is chosen with the translation screen's own controls: two language chips in the row rhythm of the section, each opening the same full-surface language picker with search and the info pane (§6.7 of `design-system.md`). The lists name only the pairs the catalog can translate, and neither list disables the opposite side's language — the source may take the language the target currently holds, and the pair follows to a direction the catalog offers; the list is re-read when either side changes, and a read that is superseded never paints over the pair the user reached. Escape closes the picker first, then the section, then the menu.
+
+The section is grouped by what the user owns a decision about. Under "Built-in dictionaries" each shipped dictionary is a single row: its name as the title, the direction and how many phrases it holds as the muted meta line (`EN → RU · 41 phrases`), and a switch on the right. No word inside such a dictionary is listed, edited or removed here — a phrase of a built-in dictionary has no row and no control, because the dictionary as a whole is the thing the user decides about. Under "My phrases" the saved rows carry the source phrase as the title and the saved wording below it, plus a state badge — "Replaces a built-in phrase", "Turned off" — in the same muted meta line as the Models section's size and date. A saved row offers three icon actions: `Power` to turn it off and on, `Pencil` to edit, and a trash action whose label is "Restore built-in phrase" when a switched-on dictionary ships the same phrase and "Remove phrase" otherwise; removal uses the same two-step inline confirmation as Privacy and Models. Making a phrase override a shipped one is an ordinary add: save the same wording, and it outranks the dictionary.
+
+The switch is the shared `Switch` primitive (`design-system.md` §6.9), not a checkbox or a second button style. It is the only write a built-in dictionary has, and it shows the position the background answered with rather than one guessed locally, so a slow or failed write leaves the switch where it was and puts the reason in that row's own error line. Only one write is in flight in the section at a time: while a dictionary is switching, the phrase-row actions are disabled, and vice versa, because both move the same rule-set version.
+
+Adding and editing share one inline form (Term / Use this translation) rendered in place of the "Add phrase" button; the form's pair scope is recorded so a half-written entry never appears against another pair. Empty fields are refused locally, and only a background failure that names the row (`INVALID_PAYLOAD`, `RESOURCE_UNAVAILABLE`) is shown in the form's or row's own words — anything else keeps a generic line. A failed refresh leaves the visible rows on screen with a retry, so an error never empties the list the user was working with. A dictionary that could not be read is reported as one line — "A built-in dictionary could not be read, so its phrases are not applied." — without repeating the internal reason.
+
+The one limitation the section states is phrased from the capability the background reports (`state.canMapPartial`), not from a hardcoded branch: today it reads "A saved phrase replaces a sentence that matches it completely. Inside a longer sentence the wording stays as the translation gives it." No text in the section mentions models, WASM, alignment, offsets, or a dictionary's internal identifier.
 
 A divider separates the footer: a static "Version <manifest version>" row with no icon, no chevron, and no action yet; the version is read from the runtime manifest.
 
@@ -169,7 +182,7 @@ See `design-system.md` for exact color and component tokens.
 
 - Page translation is the primary popup action.
 - Page content and selected text must remain on-device; do not introduce cloud translation.
-- Do not expose model names, WASM, engine internals, or technical download progress.
+- Do not expose model names, WASM, engine internals, or technical download progress. The one deliberate exception is the popup model-download pill (§2.6), which shows the pair's progress without model identifiers.
 - Do not trigger model downloads when the user changes a language.
 - Avoid history, analytics, telemetry, and unnecessary navigation elements.
 - Preserve the user's original page and expose Restore original after a successful translation.

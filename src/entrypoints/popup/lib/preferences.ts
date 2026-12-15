@@ -1,4 +1,4 @@
-import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
+import { NO_DICTIONARY_RULES_FINGERPRINT, TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 
 export const SOURCE_LANGUAGE_STORAGE_KEY = 'translation:sourceLanguage';
 
@@ -17,6 +17,9 @@ export type StoredTextResult = {
 	targetLanguage: string;
 	sourceText: string;
 	translatedText: string;
+	// Which terminology rules produced the stored answer; a record written before the overlay existed
+	// carries no version and reads as the no-rules one.
+	dictionaryFingerprint: string;
 };
 
 export async function readStoredSourceLanguage(): Promise<string> {
@@ -73,6 +76,11 @@ export async function readStoredLastTextResult(): Promise<StoredTextResult | nul
 		targetLanguage: candidate.targetLanguage,
 		sourceText: candidate.sourceText,
 		translatedText: candidate.translatedText,
+		dictionaryFingerprint:
+			typeof candidate.dictionaryFingerprint === 'string' &&
+			candidate.dictionaryFingerprint.length > 0
+				? candidate.dictionaryFingerprint
+				: NO_DICTIONARY_RULES_FINGERPRINT,
 	};
 }
 

@@ -101,6 +101,7 @@ export function BannerRuntime({ visibility, view, actions, overlayTarget }: Bann
 					message={state.pill.message}
 					kind={state.pill.kind}
 					closing={state.pill.closing}
+					progress={state.pill.progress}
 					style={
 						pillBelowBanner
 							? {

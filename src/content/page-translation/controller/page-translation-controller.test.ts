@@ -11,7 +11,7 @@ import { createSegmenter } from '../segmenter';
 import { createSegmentRegistry } from '../segment-registry';
 import { createSegmentRenderer } from '../renderer/renderer';
 import { createRendererTestView } from '../renderer/testing';
-import { createTestDocument } from '../testing';
+import { createDocumentEvent, createTestDocument } from '../testing';
 import { createOutputCache } from './output-cache';
 import { createPageTranslationController } from './page-translation-controller';
 import type {
@@ -53,16 +53,27 @@ type Harness = {
 	>;
 	settleAll: (translate: (payload: DeferredSend['payload']) => string) => Promise<void>;
 	releaseCurrent: (translate: (payload: DeferredSend['payload']) => string) => Promise<void>;
+	setEchoedFingerprint: (fingerprint: string | undefined) => void;
 	snapshot: () => PageTranslationSnapshot;
 };
 
-function resultFor(payload: DeferredSend['payload'], translated: string): TranslationResult {
-	return {
+function resultFor(
+	payload: DeferredSend['payload'],
+	translated: string,
+	dictionaryFingerprint?: string,
+): TranslationResult {
+	const result: TranslationResult = {
 		translatedText: translated,
 		sourceLanguage: 'en',
 		targetLanguage: 'es',
 		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 	};
+
+	if (dictionaryFingerprint !== undefined) {
+		result.dictionaryFingerprint = dictionaryFingerprint;
+	}
+
+	return result;
 }
 
 // Echoes an html payload back with every marked inline element's content
@@ -94,6 +105,10 @@ function createHarness(
 		reject: (error: unknown) => void;
 	}> = [];
 
+	// What the background reports as the dictionary version behind an answer; undefined stands for a
+	// service that says nothing, which the controller reads as the no-rules version.
+	let echoedFingerprint: string | undefined;
+
 	const sendTranslation = vi.fn(
 		(requestId: string, payload: DeferredSend['payload']) =>
 			new Promise<TranslationResult>((resolve, reject) => {
@@ -101,7 +116,7 @@ function createHarness(
 				sends.push({
 					requestId,
 					payload,
-					release: (text) => resolve(resultFor(payload, text)),
+					release: (text) => resolve(resultFor(payload, text, echoedFingerprint)),
 					fail: (error) => reject(error),
 				});
 			}),
@@ -134,7 +149,7 @@ function createHarness(
 	async function settleAll(translate: (payload: DeferredSend['payload']) => string): Promise<void> {
 		while (waiters.length > 0) {
 			const waiter = waiters.shift()!;
-			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload)));
+			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload), echoedFingerprint));
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
 	}
@@ -146,7 +161,7 @@ function createHarness(
 		translate: (payload: DeferredSend['payload']) => string,
 	): Promise<void> {
 		for (const waiter of waiters.splice(0)) {
-			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload)));
+			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload), echoedFingerprint));
 		}
 
 		await new Promise((resolve) => setTimeout(resolve, 0));
@@ -162,6 +177,9 @@ function createHarness(
 		cancelTranslation,
 		settleAll,
 		releaseCurrent,
+		setEchoedFingerprint: (fingerprint) => {
+			echoedFingerprint = fingerprint;
+		},
 		snapshot: () => controller.snapshot(),
 	};
 }
@@ -177,11 +195,13 @@ describe('createPageTranslationController', () => {
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
 
 		expect(harness.snapshot().state).toBe('translating');
+		expect(harness.snapshot().progress).toEqual({ completed: 0, total: 2, percentage: 0 });
 
 		await harness.settleAll(() => 'Traducido.');
 
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(harness.snapshot().progress).toEqual({ completed: 2, total: 2, percentage: 100 });
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
 		expect(harness.root.querySelector('#second')!.textContent).toBe('Traducido.');
 	});
@@ -271,6 +291,90 @@ describe('createPageTranslationController', () => {
 		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('replays cached output for a run started against the same dictionary version', async () => {
+		const harness = createHarness();
+
+		harness.setEchoedFingerprint('a1b2c3d4e5f60718');
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'a1b2c3d4e5f60718',
+		});
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.restore();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'a1b2c3d4e5f60718',
+		});
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('re-requests every segment when a run starts against another dictionary version', async () => {
+		const harness = createHarness();
+
+		harness.setEchoedFingerprint('a1b2c3d4e5f60718');
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'a1b2c3d4e5f60718',
+		});
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.restore();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'ffffffffffffffff',
+		});
+
+		// An answer produced under one rule set is not the answer for another, so the new version
+		// finds nothing usable and the whole page goes back through the queue.
+		expect(harness.snapshot().state).toBe('translating');
+
+		harness.setEchoedFingerprint('ffffffffffffffff');
+		await harness.settleAll(() => 'Revisado.');
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(4);
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Revisado.');
+	});
+
+	it('keys cached output by the version the result echoes rather than the one the run started with', async () => {
+		const harness = createHarness();
+
+		// A start that reports no version leaves the session where it was, while the answers still
+		// carry the rules the background actually translated against.
+		harness.setEchoedFingerprint('cccccccccccccccc');
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.restore();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'dddddddddddddddd',
+		});
+		expect(harness.snapshot().state).toBe('translating');
+		await harness.settleAll(() => 'Revisado.');
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(4);
+
+		// The second run answered under the version the results reported, so a third run that starts
+		// with it can reuse the cached outputs instead of asking again.
+		harness.controller.restore();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'cccccccccccccccc',
+		});
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(4);
+		expect(harness.snapshot().state).toBe('translated');
 	});
 
 	it('restores the original DOM and reports the restoration', async () => {
@@ -569,7 +673,7 @@ describe('createPageTranslationController', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		harness.doc.defaultView!.history.pushState({}, '', '/spa-late-error');
-		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		harness.doc.dispatchEvent(createDocumentEvent(harness.doc, 'glyphlet:url-change'));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(harness.snapshot().state).toBe('translating');
@@ -843,7 +947,7 @@ describe('createPageTranslationController', () => {
 
 		// The MAIN-world hook dispatches after the history API was used.
 		harness.doc.defaultView!.history.pushState({}, '', '/spa-page');
-		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		harness.doc.dispatchEvent(createDocumentEvent(harness.doc, 'glyphlet:url-change'));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		// The run restarts with a new document generation: the unchanged
@@ -868,7 +972,7 @@ describe('createPageTranslationController', () => {
 
 		harness.root.querySelector('#first')!.textContent = 'Replaced content.';
 		harness.doc.defaultView!.history.pushState({}, '', '/spa-after-stop');
-		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		harness.doc.dispatchEvent(createDocumentEvent(harness.doc, 'glyphlet:url-change'));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(harness.snapshot().state).toBe('translating');
@@ -1183,7 +1287,7 @@ describe('controller pending pool (lossless backpressure)', () => {
 
 	it('counts conflict-excluded runs as skipped and reports partial status', () => {
 		const harness = createHarness(
-			`<div id="page-root"><p>With <cite>citation</cite> inside</p></div>`,
+			`<div id="page-root"><p>With <var>definition</var> inside</p></div>`,
 		);
 
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
@@ -1193,6 +1297,21 @@ describe('controller pending pool (lossless backpressure)', () => {
 		expect(snapshot.counts.skipped).toBe(1);
 		expect(snapshot.counts.applied).toBe(0);
 		expect(harness.sendTranslation).not.toHaveBeenCalled();
+	});
+
+	it('translates a run that crosses a cite element', async () => {
+		const harness = createHarness(
+			`<div id="page-root"><p>Quoted <cite>Augendre 1992</cite> here</p></div>`,
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.counts.skipped).toBe(0);
+		expect(snapshot.counts.failed).toBe(0);
+		expect(snapshot.counts.applied).toBe(1);
+		expect(harness.root.textContent).toContain('Translated: Quoted Augendre 1992 here');
 	});
 
 	it('applies every unique segment when the queue overflows, with no deferred outcomes', async () => {
@@ -1305,7 +1424,7 @@ describe('controller pending pool (lossless backpressure)', () => {
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
 
 		harness.doc.defaultView!.history.pushState({}, '', '/next-page');
-		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		harness.doc.dispatchEvent(createDocumentEvent(harness.doc, 'glyphlet:url-change'));
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		// The request in flight at the navigation still resolves; its result is

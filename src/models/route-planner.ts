@@ -1,19 +1,12 @@
-import type { TranslationRoute } from '@/shared/messaging/messages';
-
 import { normalizeLanguageTag, resolveCatalogLanguage } from './language';
+import { createRouteCandidate } from './route-candidate';
+import type { RouteCandidate } from './route-candidate';
 import type { ModelCatalogEntry } from './types';
 
-export type RouteCandidate = {
-	kind: 'direct' | 'pivot';
-	route: TranslationRoute;
-	models: readonly ModelCatalogEntry[];
-};
+export type { RouteCandidate } from './route-candidate';
 
 export type RouteResolution =
 	| {
-			// Catalog-level existence + compatibility; a pivot candidate is not executable
-			// by the worker yet.
-			// TODO: Hand pivot routes to the worker once it accepts multiple modelIds (issues #45–46).
 			status: 'supported';
 			candidates: readonly RouteCandidate[];
 	  }
@@ -72,11 +65,11 @@ export function resolveRouteCandidates(
 		(model) => model.sourceLanguage === source && model.targetLanguage === target,
 	);
 	if (direct !== undefined) {
-		candidates.push({
-			kind: 'direct',
-			route: { languages: [source, target], modelIds: [direct.id] },
-			models: [direct],
-		});
+		candidates.push(
+			createRouteCandidate('direct', [
+				{ sourceLanguage: source, targetLanguage: target, model: direct },
+			]),
+		);
 	}
 
 	for (const intermediate of collectPivotLanguages(routeable, source, target)) {
@@ -91,11 +84,12 @@ export function resolveRouteCandidates(
 			continue;
 		}
 
-		candidates.push({
-			kind: 'pivot',
-			route: { languages: [source, intermediate, target], modelIds: [firstLeg.id, secondLeg.id] },
-			models: [firstLeg, secondLeg],
-		});
+		candidates.push(
+			createRouteCandidate('pivot', [
+				{ sourceLanguage: source, targetLanguage: intermediate, model: firstLeg },
+				{ sourceLanguage: intermediate, targetLanguage: target, model: secondLeg },
+			]),
+		);
 	}
 
 	if (candidates.length === 0) {
@@ -153,8 +147,8 @@ export function selectInstalledRoute(
 	isModelInstalled: IsModelInstalled,
 ): RouteCandidate | undefined {
 	return candidates.find((candidate) =>
-		candidate.models.every((model) =>
-			isModelInstalled({ modelId: model.id, revision: model.revision }),
+		candidate.legs.every((leg) =>
+			isModelInstalled({ modelId: leg.model.id, revision: leg.model.revision }),
 		),
 	);
 }

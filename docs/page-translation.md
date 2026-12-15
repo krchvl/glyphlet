@@ -131,7 +131,9 @@ Text collection preserves source order and meaningful whitespace. The serializer
 
 Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. A block-level descendant of an inline element (for example a whole-card link such as `<a><div><p>…</p></div></a>`) is such a boundary: the block becomes the segment container, the inline wrapper is not serialized, and the wrapper node itself stays untouched in the DOM. This applies to block-styled elements on the serializer allowlist as well (for example a `display: block` label `<span>` inside a tab or navigation link): the span acts as the run container and its text is translated as the span's own segment, so such labels translate even though the wrapper anchor cannot be serialized. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
 
-Inline-display elements that are not on the serializer allowlist (for example `<cite>`, `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
+Inline-display elements that are not on the serializer allowlist (for example `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
+
+Metadata elements — `TRANSPARENT_ELEMENTS` in `element-policy.ts`, currently `<base>`, `<link>`, and `<meta>` — are a separate category. They carry information only in attributes and render no text, so they must neither join the token stream nor interrupt the sentence they sit in. Discovery skips them before classification. They are not put on the exclusion list because excluded elements are run boundaries, which would split every paragraph that contains one of the Parsoid annotations measured on `en.wikipedia.org/wiki/Cat` (`<link rel="mw-deduplicated-inline-style">` inside paragraphs, 263 of them, and `<link rel="mw:PageProp/Category">`) into several shorter segments.
 
 ### 2.4. Text Node References
 
@@ -379,11 +381,13 @@ Grouping must not merge different DOM segments into a single string: results mus
 
 ### 6.3. Concurrency
 
-The MVP uses a sequential translation queue on the Bergamot Worker side, as specified in `bergamot.md` and `models.md`.
+The MVP uses a sequential translation queue per Bergamot Worker, as specified in `bergamot.md` and `models.md`.
 
 The Scheduler may prepare the next batch in advance but must not create an unbounded number of concurrently executing tasks.
 
-Concurrency can be increased after profiling and confirmation of thread safety in the selected WASM build.
+The page runtime dispatches up to two scheduler operations at once. In Chromium the offscreen host composes those operations over a pool of at most two engine workers, so two translations can execute in parallel; the per-worker queue stays sequential, and a single in-flight request still runs on one worker with no second worker created (`bergamot.md` §15.8). In Firefox the host keeps one worker, so the second operation only overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one. Settlements may arrive out of order either way; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
+
+Concurrency can be increased further only after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure
 
@@ -829,7 +833,7 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Language grouping | Separate source/target language groups |
 | Segmentation | Sentence-aware splitting for oversized blocks |
 | Batching | Same language pair and compatible route |
-| Worker concurrency | Sequential translation queue |
+| Worker concurrency | Sequential translation queue per worker; up to two engine workers in the Chromium offscreen pool |
 | Visibility | IntersectionObserver-based prioritization |
 | User-facing page mode | One Translated mode |
 | Plain-text rendering | Replace text through Text nodes with conditional restoration |

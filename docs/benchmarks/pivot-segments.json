@@ -1,0 +1,15 @@
+{
+	"rss": {
+		"baseline": 48551888,
+		"afterLoads": 504306600,
+		"afterTranslations": 504978344
+	},
+	"snapshotCalls": 6,
+	"warmSegmentExchanges": {
+		"initialize": 0,
+		"loadModel": 0,
+		"unloadModel": 0,
+		"translate": 2,
+		"getStatus": 0
+	}
+}

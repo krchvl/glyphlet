@@ -282,6 +282,9 @@ type TranslationResult = {
   sourceLanguage: string;
   targetLanguage: string;
   route: TranslationRoute;
+  dictionaryFingerprint?: string;
+  overlayAppliedCount?: number;
+  overlaySource?: "rule" | "engine" | "engine+overlay";
 };
 ```
 
@@ -292,9 +295,11 @@ type TranslationRoute = {
 };
 ```
 
-Background resolves an appropriate translation route for the normalized language pair. The resolved route and model availability are background responsibilities; the payload carries no route field.
+The three trailing fields are optional and carry the terminology layer's account of the answer (§6.9): the dictionary version the text was produced under, how many ranges it rewrote, and whether the wording came from a rule, from the engine, or from the engine with rules applied. A build that does not run the layer, and a request the layer did not touch, simply omit them; an absent fingerprint means the empty rule set (`"none"`), so a cache keyed on it agrees with the unpatched shape. `route.modelIds` is empty exactly when `overlaySource` is `"rule"`: the segment was answered from a phrase rule and no model participated, which is also why no model lease was taken.
 
-If the language pair is only routable via pivoting while the Worker accepts a single model (issues #44–46, pivot execution deferred to issue #60), the request fails with `UNSUPPORTED_ROUTE`. When a direct route exists but its models are not installed, the request fails with `MODEL_NOT_FOUND` listing the models and their statuses; Background does not start downloads implicitly (models.md §6.2).
+Background resolves ordered route candidates for the normalized language pair: a direct route first, then routes with one intermediate language. The resolved route and model availability are background responsibilities; the payload carries no route field.
+
+A pair with no structurally valid candidate fails with `UNSUPPORTED_ROUTE`. When no candidate has all of its models installed, the request fails with `MODEL_NOT_FOUND` listing the unavailable model ids and their statuses; Background does not start downloads implicitly (models.md §6.2). A pivot route is executed as two sequential worker translations with one model id each; the worker never receives a multi-model route. The result then carries three languages (`source`, `intermediate`, `target`) and both model ids in execution order.
 
 Implementation status (issue #52): the TranslationService handlers are registered behind the background router. `translation.start`/`translation.cancel` are restricted to content script senders and `translation.restore` to extension-internal senders by the background sender policy (background.md §3).
 
@@ -395,6 +400,7 @@ Request payload:
 ```ts
 type ModelDownloadPayload = {
   modelId: string;
+  consumerId?: string;  // a download subscriber; absent means the request is not manageable by pair cancels
 };
 ```
 
@@ -407,7 +413,7 @@ type ModelDownloadResult = {
 };
 ```
 
-ModelManager creates the `operationId`, persists the initial operation state, and returns the identifier to the sender.
+ModelManager creates the `operationId`, persists the initial operation state, and returns the identifier to the sender. Repeating a download for a model that is already downloading joins the active operation; each `consumerId` is recorded as a subscriber, and a request without one makes the operation unmanaged so a pair-level cancel cannot abort work another caller started.
 
 The response confirms that the operation has been accepted and registered. It does not indicate that the model has been downloaded or installed.
 
@@ -462,7 +468,7 @@ A model must not be deleted while it is being used by an active translation oper
 
 #### `model.deletePair`
 
-Deletes the models behind a language pair on behalf of the popup's "Models" view. The background resolves the pair's direct-route models from the catalog and keeps every model that another executable pair still references (direct or pivot routes reuse models that already exist as direct pairs, so scanning direct routes covers all references). Deletion runs sequentially through `model.delete` semantics; a failure of one model does not abort the others.
+Deletes the models behind a language pair on behalf of the popup's "Models" view. The background resolves every route candidate of the pair and scans every executable pair for the models those routes reach, so a model used only through another pair's pivot route is protected too. Deletion runs sequentially through `model.delete` semantics; a failure of one model does not abort the others.
 
 Request payload:
 
@@ -470,24 +476,31 @@ Request payload:
 type ModelDeletePairPayload = {
   sourceLanguage: string;
   targetLanguage: string;
+  force?: boolean;  // delete models other pairs still reference
 };
 ```
 
 Successful response data:
 
 ```ts
+type ModelAffectedPair = {
+  sourceLanguage: string;
+  targetLanguage: string;
+  modelIds: string[];
+};
 type ModelDeletePairResult = {
   deletedModelIds: string[];
   keptModelIds: string[];
   failedModelIds: string[];
+  affectedPairs: ModelAffectedPair[];
 };
 ```
 
-`keptModelIds` lists models that were left in place because other pairs still need them; when every model of the pair is kept, the pair remains installed and the caller should explain the sharing instead of reporting an error. Extension-internal senders only.
+Without `force`, `keptModelIds` lists the models left in place because other pairs still need them, and `affectedPairs` names those pairs and the models they would lose. The pair remains installed while models are kept. With `force: true`, the same shared models are deleted and `affectedPairs` reports every pair that becomes unavailable; those pairs can be downloaded again. The two modes are separate user actions: a forced deletion requires explicit confirmation of the affected pairs. Extension-internal senders only.
 
 #### `model.cancelPairDownload`
 
-Cancels the in-flight downloads of a pair's route models. Cancelling a shared download is allowed: it is non-destructive, and any other pair waiting on the same model sees the download stop.
+Cancels the in-flight downloads of a pair's route models for one download consumer. The consumer is removed from each download's subscriber set; the download is aborted only when no consumer remains and the operation was not joined without a consumer. A download another tab or the popup still needs keeps running and is not listed in `cancelledModelIds`.
 
 Request payload:
 
@@ -495,6 +508,7 @@ Request payload:
 type ModelCancelPairDownloadPayload = {
   sourceLanguage: string;
   targetLanguage: string;
+  consumerId?: string;  // absent keeps the previous unconditional behavior
 };
 ```
 
@@ -636,7 +650,7 @@ type EngineUnloadModelPayload = { modelId: string };
 type EngineUnloadModelResult = { unloaded: boolean };
 
 type EngineTranslatePayload = {
-  modelIds: string[];   // one or two; the worker rejects pivot execution today
+  modelIds: string[];   // exactly one; a pivot route is two TranslationService calls
   segments: string[];
   options?: { html?: boolean; alignment?: boolean };
 };
@@ -709,11 +723,11 @@ type CatalogPairStatus = {
 type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
 ```
 
-`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `installedBytes` is only present when every model on that route is installed. `"loaded"` requires every model of that route to be resident in engine memory at answer time; the value is a snapshot and is refreshed whenever the caller re-requests the statuses.
+`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `viaLanguage` is present when that route is a pivot and names its intermediate language, so a surface can show both steps; the size fields sum both legs of that route. `installedBytes` is only present when every model on that route is installed. `"loaded"` requires every model of that route to be resident in engine memory at answer time; the value is a snapshot and is refreshed whenever the caller re-requests the statuses.
 
 #### `translation.page.prepare`
 
-Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the route's models without starting anything, initializing the engine, downloading models, or writing operations. The banner calls it once after a model download settles, with a bounded retry while an installation completes.
+Side-effect-free preflight: resolves the source language (`"auto"` through the page's declared language) and checks the models of the route the service will try first — a fully ready candidate, otherwise the first candidate whose missing models can still be downloaded. A ready pivot is therefore not blocked by a missing direct model, and a pivot route reports both of its models as missing. The preflight starts nothing, initializes no engine, downloads no models and writes no operations. The banner calls it once after a model download settles, with a bounded retry while an installation completes.
 
 ```ts
 type TranslationPagePreparePayload = {
@@ -762,11 +776,14 @@ type PageStateSnapshot = {
   sourceLanguage: string | null;
   targetLanguage: string | null;
   counts: { applied: number; failed: number; skipped: number; deferred: number };
+  progress?: { completed: number; total: number; percentage: number };  // settled vs outstanding work
   hasAppliedContent: boolean;
   hasRestorationConflicts: boolean;
   error: { code: string; details?: unknown } | null;  // last request-level settlement error
 };
 ```
+
+`progress` is omitted while no work is known. It counts settled segments (applied, failed, skipped or deferred) against settled plus queued and pooled work, so the page banner can fill its translating pill without a separate progress event.
 
 #### `translation.page.cancel` / `translation.page.restore`
 
@@ -781,7 +798,7 @@ type TranslationPageRestoreResult = { restored: boolean; reason?: "tab-changed";
 
 #### `translation.page.download`
 
-Starts the missing direct-route models for the requested pair. Downloads remain background-owned operations; the response exposes only the accepted operation ids so the caller can observe terminal state through `translation.page.downloadStatus`. Models already downloading reuse their active operation, and the ModelManager per-model lock prevents a duplicate download.
+Starts the missing models of the route the service will try first for the requested pair — both legs of a pivot when that route needs a download. Downloads remain background-owned operations; the response exposes only the accepted operation ids so the caller can observe terminal state through `translation.page.downloadStatus`. Models already downloading reuse their active operation, the page registers its tab as the download consumer, and the ModelManager per-model lock prevents a duplicate download.
 
 ```ts
 type TranslationPageDownloadPayload = {
@@ -797,7 +814,7 @@ type TranslationPageDownloadResult = {
 
 #### `translation.page.downloadStatus`
 
-Returns the persisted operation state for the requested pair's direct-route models. An operation id that does not belong to that route is rejected with `INVALID_PAYLOAD`; the general `model.operation.status` request is not used by the banner. After a background restart an interrupted operation is still readable as `interrupted` because operations are persisted in IndexedDB.
+Returns the persisted operation state for a model of any route candidate of the requested pair. An operation id that does not belong to one of those routes is rejected with `INVALID_PAYLOAD`; the general `model.operation.status` request is not used by the banner. After a background restart an interrupted operation is still readable as `interrupted` because operations are persisted in IndexedDB.
 
 ```ts
 type TranslationPageDownloadStatusPayload = {
@@ -820,7 +837,7 @@ type TranslationPageDownloadStatusResult = {
 
 #### `translation.page.cancelDownload`
 
-Cancels the active download operations of the requested pair's direct-route models. The banner sends it when the banner is closed or the user cancels during the downloading phase (`content.md` §6.1). The request runs the same pair-level cancel as `model.cancelPairDownload` but is accepted from page senders, so the banner can only cancel downloads of the pair it is translating; the response reports whether anything was cancelled.
+Cancels the active download operations of the requested pair's route models on behalf of the sending tab. The banner sends it when the banner is closed or the user cancels during the downloading phase (`content.md` §6.1). The request runs the same pair-level consumer cancel as `model.cancelPairDownload` but is accepted from page senders and uses the sender tab as the consumer, so the banner can only remove its own subscription and a download another consumer still needs keeps running; the response reports whether anything was cancelled.
 
 ```ts
 type TranslationPageCancelDownloadPayload = {
@@ -924,6 +941,90 @@ type UiBannerTeardownResult = {
 ```
 
 Teardown runs after page access is revoked: the runtime invalidates the pending intent, stops translation, restores the original DOM and disposes itself. A partial restoration keeps the renderer state and the banner available for another Restore instead of discarding it.
+
+### 6.9. Dictionary Messages
+
+The terminology layer (`dictionaries.md`) is addressed through five request types. They carry phrase rules, the built-in dictionaries they can override, and the version of the active rule set; nothing about the engine, its ranges or its build is expressible in this contract, which is why the same messages serve whichever mapping mechanism is active.
+
+```ts
+type DictionaryStatePayload = Record<string, never>;   // payload must be empty
+
+type DictionaryStateResult = {
+  fingerprint: string;          // version of the applied rule set, "none" when empty
+  builtinDigest: string;        // version of the built-in entries alone
+  revision: number;             // bumped by every user write, including a dictionary switch
+  ruleCount: number;
+  pairCount: number;
+  mapperId: string;             // which mechanism maps a match to a target range
+  canMapPartial: boolean;       // whether it can rewrite inside a sentence
+};
+
+type DictionaryRuleListPayload = { sourceLanguage: string; targetLanguage: string };
+
+// A shipped dictionary as the interface controls it: switched as a whole, with its words inside it.
+type DictionaryBuiltinSetEntry = {
+  id: string;
+  name: string;
+  version: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  entryCount: number;           // how many phrases it holds, stated rather than listed
+  enabled: boolean;
+};
+
+type DictionaryRuleEntry = {
+  id: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  source: string;
+  target: string;
+  enabled: boolean;
+  overridesBuiltin: boolean;    // deleting this row restores a built-in phrase
+};
+
+type DictionaryRuleListResult = {
+  sets: DictionaryBuiltinSetEntry[];  // only the sets of the requested direction
+  rules: DictionaryRuleEntry[];       // the user's own phrases only
+  diagnostics: string[];        // phrased for the interface, never a stack or a page text
+  state: DictionaryStateResult;
+};
+
+type DictionaryRuleSavePayload = {
+  id?: string;                  // absent adds a row, present edits that user row
+  sourceLanguage: string;
+  targetLanguage: string;
+  source: string;               // 1–500 UTF-16 code units
+  target: string;               // 1–500 UTF-16 code units
+  enabled?: boolean;            // defaults to true
+};
+
+type DictionaryRuleSaveResult = { rule: DictionaryRuleEntry; state: DictionaryStateResult };
+type DictionaryRuleDeletePayload = { sourceLanguage: string; targetLanguage: string; id: string };
+type DictionaryRuleDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+
+type DictionarySetTogglePayload = {
+  setId: string;                // at most 120 UTF-16 code units: a manifest id, never user text
+  enabled: boolean;
+};
+
+type DictionarySetToggleResult = {
+  sets: DictionaryBuiltinSetEntry[];  // the switched dictionary's own direction
+  state: DictionaryStateResult;
+};
+```
+
+Rules and semantics:
+
+- Language tags are resolved by the handler with the same catalog rule the translation path uses (exact tag, then primary subtag), and a payload whose two languages resolve to one language is rejected with `INVALID_PAYLOAD`. A row stored under a tag no request resolves to is a row nothing reads, so the editing surface cannot create one.
+- `dictionary.state` is the version a cache keys on (§6.1). It answers for the empty rule set as well, with `fingerprint: "none"`, and it is read before a stored answer is reused rather than pushed: there is no dictionary event type.
+- `dictionary.rule.list` answers with the dictionaries of the pair and the user's phrases, and never with the phrases inside a dictionary: a shipped word has no row, no id and no writable state on this wire, which is what keeps the contract unable to express an edit the layer would have to refuse. `overridesBuiltin` on a user row is computed against the dictionaries that are switched on, so the same row is an override or a phrase of its own depending on that switch.
+- A row addressed to a built-in phrase is refused: an edit or delete naming a built-in rule id fails with `INVALID_PAYLOAD` and a message that says so, because saving the same wording as a user row is the supported way to change it — which is also what makes deleting that row restore the built-in wording.
+- `dictionary.set.toggle` is the only write a built-in dictionary accepts. It names the set and the position the user moved the switch to, answers with the resulting set list and the version the change produced, and is refused with `INVALID_PAYLOAD` for a set id the build does not ship. A request that repeats the stored position bumps no revision.
+- Deleting a row that is already gone answers `deleted: false` instead of failing: two open windows can offer the same delete, and the second one has the outcome it asked for.
+- A storage problem is reported as a protocol error on the editing requests only: `RESOURCE_UNAVAILABLE` for a quota or unavailable store, `INVALID_PAYLOAD` for a rejected row or an unknown dictionary, and the translation path never sees any of them — an unreadable rule set is an empty one there (`dictionaries.md` §10).
+- `mapperId` and `canMapPartial` describe what the active mapping mechanism can do, so the interface states its limitation from the reported capability instead of from a constant (`dictionaries.md` §8, `technical-risks.md` R-33).
+- Starting a page run carries the version to the content runtime through the inner `translation.startPage` request (background→content, §6.6), which is what lets the page key its output cache by the rules in force at the time (§6.1). A dictionary layer that cannot be read leaves the field out and the page runs on `"none"`.
+- Sender policy (`background.md` §3): `dictionary.state` is allowed for extension-internal contexts and content-script senders, because a translated page must know the version its outputs are keyed by; `dictionary.rule.list`, `dictionary.rule.save`, `dictionary.rule.delete` and `dictionary.set.toggle` are extension-internal only — a script running in a page must not be able to write the rules, or the dictionaries, that decide its own text. A test asserts every `REQUEST_TYPES` entry has an explicit policy row.
 
 ## 7. Events
 
@@ -1083,10 +1184,15 @@ type ErrorCode =
 pinned engine build. `QUEUE_FULL` reports a translation request rejected because the worker's
 pending request queue has reached its configured capacity. `RESOURCE_UNAVAILABLE` additionally
 reports a rejected model unload while the model is still referenced by active or queued work.
-`UNSUPPORTED_ROUTE` reports a language pair that the catalog knows only through pivot routes
-while the runtime cannot execute pivoting (issues #44–46, pivot execution deferred to issue
-#60); it is distinct from `UNSUPPORTED_LANGUAGE_PAIR`, which reports a pair with no catalog
-route at all. `SOURCE_LANGUAGE_UNDETECTED` reports a `translation.page.*` request with
+`UNSUPPORTED_ROUTE` reports a language pair whose catalog resolution produced no structurally
+valid route candidate; it is distinct from `UNSUPPORTED_LANGUAGE_PAIR`, which reports a pair with
+no catalog route at all. `MODEL_NOT_FOUND` reports that candidates exist but none has all of its
+models installed, and lists the unavailable model ids. `MODEL_LOAD_FAILED` reports that every
+candidate failed to load its models (or that a memory failure stopped the search), independent of
+candidate order. `TRANSLATION_FAILED` reports a failure after a route was selected and its models
+loaded, including a worker crash and an HTML structure that lost or duplicated a reference marker;
+the `details.reason` field distinguishes `engine-failure`, `insufficient-memory` and
+`html-structure`. `SOURCE_LANGUAGE_UNDETECTED` reports a `translation.page.*` request with
 `sourceLanguage: "auto"` against a page that declares no language metadata; the popup asks the
 user to pick the source explicitly rather than guessing a default.
 `STALE_DOCUMENT_SESSION` reports a page request whose document session is no longer current for the
@@ -1165,7 +1271,12 @@ Reasons:
 - Sequential execution simplifies cancellation and lifecycle management.
 - It reduces the risk of conflicts involving shared engine resources.
 
-Concurrent execution may be considered separately after profiling and verifying the capabilities of the specific Bergamot version.
+Concurrency inside one Worker remains excluded. Concurrency across Workers is now used in the Chrome offscreen host: an optional EngineHost pool of at most two unchanged EngineHost instances dispatches whole `engine.translate` requests to the least busy instance, so up to two translations execute at once (`bergamot.md` §15.8). This is invisible to the protocol — the message set, payloads, statuses, and per-request semantics below are unchanged — with two consequences callers should know:
+
+- `engine.cancelTranslation` reaches every live instance and reports `cancelled: true` when at least one of them had the request.
+- `engine.status` is an aggregate: `ready` only when every live instance is ready, `error` when any failed, and `loadedModelIds` from the instance that holds the full registry.
+
+Concurrent execution inside one Worker may still be considered separately after profiling and verifying the capabilities of the specific Bergamot version.
 
 Operation completion order must not be used to correlate requests and responses.
 
@@ -1546,7 +1657,7 @@ These concerns are documented separately.
 | How does model downloading work? | The request confirms acceptance; progress and completion are communicated through events. |
 | How is download state retrieved after a restart? | Through `model.operation.status`. |
 | Are progress events guaranteed to be delivered? | No. Current state must be requested separately. |
-| Are concurrent translations allowed in one Worker? | No. A sequential queue is used initially. |
+| Are concurrent translations allowed in one Worker? | No. A sequential queue is used per Worker; in Chromium up to two Workers may each run one active translation (`bergamot.md` §15.8). |
 | What does a timeout mean? | The sender stops waiting; the operation is not automatically cancelled. |
 | What happens after a Background restart? | ModelManager restores state from OperationRepository and reconciles it with the actual download state. |
 | What happens to an unfinished download that cannot be restored? | It transitions to `interrupted`. |

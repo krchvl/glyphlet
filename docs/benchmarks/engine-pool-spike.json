@@ -1,0 +1,1038 @@
+{
+ "criteria": {
+  "latency": "no per-request latency regression above 10% at pool size 2",
+  "memory": "the marginal cost of the second worker must be bounded by one WASM heap reservation and recoverable by teardown",
+  "throughput": ">= 1.6x engine throughput at pool size 2 for direct and pivot shapes"
+ },
+ "date": "2026-12-08",
+ "environment": {
+  "browser": "Chromium (Playwright, headless)",
+  "cpuCount": 8,
+  "engine": "Bergamot 0.6.0 (pinned by engine-artifacts.lock.json)",
+  "machine": "Apple M2",
+  "totalMemoryBytes": 8589934592,
+  "wasmInitialMemoryBytes": 234291200
+ },
+ "harness": {
+  "handRoll": "boot/runDirect/runPivot phases drive raw workers through the wired worker protocol",
+  "models": {
+   "direct": "en-es",
+   "pivot": "uk-en + en-es",
+   "segments": "24 English / 24 Ukrainian sentences, one segment per request"
+  },
+  "page": "/scripts/engine-pool-spike/page.html",
+  "productionPath": "pool/* phases drive createEngineHostPool over createEngineHost with the same workload",
+  "runner": "scripts/engine-pool-spike/run.py",
+  "unit": "one segment per engine.translate request, html:false, alignment:false"
+ },
+ "issue": "R-11 / parallel engine execution",
+ "log": [],
+ "memoryByPhase": {
+  "blank-page": {
+   "byTypePeak": {
+    "browser": 88997888,
+    "gpu-process": 70467584,
+    "renderer": 174456832,
+    "utility": 42876928
+   },
+   "lastRssBytes": 291094528,
+   "peakRssBytes": 375914496
+  },
+  "boot-1": {
+   "byTypePeak": {
+    "browser": 89473024,
+    "gpu-process": 66977792,
+    "renderer": 559726592,
+    "utility": 47235072
+   },
+   "lastRssBytes": 746029056,
+   "peakRssBytes": 746029056
+  },
+  "boot-2": {
+   "byTypePeak": {
+    "browser": 81739776,
+    "gpu-process": 57556992,
+    "renderer": 882589696,
+    "utility": 47579136
+   },
+   "lastRssBytes": 1068351488,
+   "peakRssBytes": 1068351488
+  },
+  "boot-3": {
+   "byTypePeak": {
+    "browser": 76251136,
+    "gpu-process": 48316416,
+    "renderer": 1010581504,
+    "utility": 46137344
+   },
+   "lastRssBytes": 954974208,
+   "peakRssBytes": 1181286400
+  },
+  "browser-start": {
+   "byTypePeak": {
+    "browser": 87343104,
+    "gpu-process": 65765376,
+    "renderer": 92372992,
+    "utility": 42663936
+   },
+   "lastRssBytes": 288145408,
+   "peakRssBytes": 288145408
+  },
+  "pool-2": {
+   "byTypePeak": {
+    "browser": 63963136,
+    "gpu-process": 35586048,
+    "renderer": 792346624,
+    "utility": 41861120
+   },
+   "lastRssBytes": 372097024,
+   "peakRssBytes": 933675008
+  },
+  "pool-released": {
+   "byTypePeak": {
+    "browser": 63963136,
+    "gpu-process": 35586048,
+    "renderer": 537608192,
+    "utility": 41861120
+   },
+   "lastRssBytes": 679018496,
+   "peakRssBytes": 679018496
+  },
+  "pool-single": {
+   "byTypePeak": {
+    "browser": 62111744,
+    "gpu-process": 32751616,
+    "renderer": 500531200,
+    "utility": 41025536
+   },
+   "lastRssBytes": 362037248,
+   "peakRssBytes": 636420096
+  },
+  "scale-up": {
+   "byTypePeak": {
+    "browser": 63979520,
+    "gpu-process": 35586048,
+    "renderer": 927498240,
+    "utility": 41861120
+   },
+   "lastRssBytes": 597540864,
+   "peakRssBytes": 1068924928
+  },
+  "scale-up-base": {
+   "byTypePeak": {
+    "browser": 63963136,
+    "gpu-process": 35586048,
+    "renderer": 638812160,
+    "utility": 41861120
+   },
+   "lastRssBytes": 780222464,
+   "peakRssBytes": 780222464
+  },
+  "scale-up-settled": {
+   "byTypePeak": {
+    "browser": 66043904,
+    "gpu-process": 35586048,
+    "renderer": 456130560,
+    "utility": 42729472
+   },
+   "lastRssBytes": 329138176,
+   "peakRssBytes": 597557248
+  },
+  "warm-1": {
+   "byTypePeak": {
+    "browser": 81608704,
+    "gpu-process": 57556992,
+    "renderer": 560398336,
+    "utility": 47235072
+   },
+   "lastRssBytes": 395247616,
+   "peakRssBytes": 746700800
+  },
+  "warm-2": {
+   "byTypePeak": {
+    "browser": 78987264,
+    "gpu-process": 57098240,
+    "renderer": 808501248,
+    "utility": 46841856
+   },
+   "lastRssBytes": 328564736,
+   "peakRssBytes": 991428608
+  },
+  "warm-3": {
+   "byTypePeak": {
+    "browser": 73793536,
+    "gpu-process": 48201728,
+    "renderer": 1199472640,
+    "utility": 44236800
+   },
+   "lastRssBytes": 278806528,
+   "peakRssBytes": 1365688320
+  }
+ },
+ "pool": [
+  {
+   "harnessWallMs": 470,
+   "hostsCreated": 1,
+   "initMs": 47.1,
+   "loadMs": 138.1,
+   "loadedModelIds": [
+    "uk-en",
+    "en-es"
+   ],
+   "ok": true,
+   "phase": "pool-boot",
+   "status": "ready",
+   "totalMs": 463.8
+  },
+  {
+   "concurrency": 1,
+   "harnessWallMs": 2169,
+   "hostsCreated": 1,
+   "medianTotalMs": 718.2,
+   "msPerSegment": 29.93,
+   "ok": true,
+   "phase": "pool-direct",
+   "repeats": 3,
+   "requestLatency": {
+    "max": 43.5,
+    "median": 29.7,
+    "min": 22.6,
+    "p95": 33.7
+   },
+   "requests": 24,
+   "status": "ready",
+   "throughputPerSecond": 33.42
+  },
+  {
+   "harnessWallMs": 5,
+   "hostsDisposed": 1,
+   "ok": true,
+   "phase": "pool-teardown"
+  },
+  {
+   "harnessWallMs": 441,
+   "hostsCreated": 1,
+   "initMs": 38.3,
+   "loadMs": 124.8,
+   "loadedModelIds": [
+    "uk-en",
+    "en-es"
+   ],
+   "ok": true,
+   "phase": "pool-boot",
+   "status": "ready",
+   "totalMs": 438
+  },
+  {
+   "concurrency": 2,
+   "harnessWallMs": 2377,
+   "hostsCreated": 2,
+   "medianTotalMs": 759.9,
+   "msPerSegment": 15.83,
+   "ok": true,
+   "phase": "pool-direct",
+   "repeats": 3,
+   "requestLatency": {
+    "max": 213.6,
+    "median": 30.9,
+    "min": 22.9,
+    "p95": 35.4
+   },
+   "requests": 48,
+   "status": "ready",
+   "throughputPerSecond": 63.17
+  },
+  {
+   "harnessWallMs": 1743,
+   "hostsCreated": 2,
+   "leg1Latency": {
+    "max": 48,
+    "median": 15.1,
+    "min": 11.6,
+    "p95": 21.9
+   },
+   "leg2Latency": {
+    "max": 41.8,
+    "median": 31.15,
+    "min": 22.9,
+    "p95": 40.5
+   },
+   "medianTotalMs": 575,
+   "msPerOp": 23.96,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 80.5,
+    "median": 46.2,
+    "min": 36.7,
+    "p95": 63.6
+   },
+   "ops": 24,
+   "phase": "pool-pivot",
+   "repeats": 3,
+   "status": "ready",
+   "throughputPerSecond": 41.74
+  },
+  {
+   "harnessWallMs": 5,
+   "hostsDisposed": 2,
+   "ok": true,
+   "phase": "pool-teardown"
+  }
+ ],
+ "scaleUp": {
+  "holdWhileScaling": {
+   "count": 324,
+   "ms": 10019.8,
+   "ok": true,
+   "phase": "hold-load"
+  },
+  "scaleUp": {
+   "harnessWallMs": 154,
+   "index": 1,
+   "initMs": 17.6,
+   "loadMs": 134.6,
+   "ok": true,
+   "phase": "scale-up",
+   "totalMs": 152.2,
+   "underLoad": true
+  }
+ },
+ "spike": "engine worker pool",
+ "throughput": [
+  {
+   "harnessWallMs": 651,
+   "initMs": [
+    66.4
+   ],
+   "loadMs": [
+    [
+     88.7,
+     73
+    ]
+   ],
+   "ok": true,
+   "phase": "boot",
+   "poolSize": 1,
+   "totalMs": 333.2,
+   "workersCreateMs": 1.4
+  },
+  {
+   "concurrency": 1,
+   "harnessWallMs": 4361,
+   "medianTotalMs": 1441.3,
+   "msPerSegment": 30.03,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 1,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 60.2,
+    "median": 29.7,
+    "min": 22.1,
+    "p95": 39.8
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 1471.6
+    },
+    {
+     "totalMs": 1441.3
+    },
+    {
+     "totalMs": 1441.2
+    }
+   ],
+   "throughputPerSecond": 33.3
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 3272,
+   "leg1Engine": {
+    "max": 21.4,
+    "median": 14.5,
+    "min": 10.7,
+    "p95": 17.9
+   },
+   "leg1Wait": {
+    "max": 41,
+    "median": 17.7,
+    "min": 0,
+    "p95": 33.4
+   },
+   "leg2Engine": {
+    "max": 41,
+    "median": 30.4,
+    "min": 22.4,
+    "p95": 38.9
+   },
+   "leg2Wait": {
+    "max": 38.9,
+    "median": 21.9,
+    "min": 13.7,
+    "p95": 33.9
+   },
+   "medianTotalMs": 1090.5,
+   "msPerOp": 45.44,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 105.9,
+    "median": 87.35,
+    "min": 62,
+    "p95": 103.1
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 1,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 1086.8
+    },
+    {
+     "totalMs": 1090.5
+    },
+    {
+     "totalMs": 1092.3
+    }
+   ],
+   "throughputPerSecond": 22.01
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 3243,
+   "leg1Engine": {
+    "max": 20.9,
+    "median": 14.4,
+    "min": 11.4,
+    "p95": 18
+   },
+   "leg1Wait": {
+    "max": 70,
+    "median": 40.15,
+    "min": 0,
+    "p95": 66.3
+   },
+   "leg2Engine": {
+    "max": 40.3,
+    "median": 30.1,
+    "min": 22,
+    "p95": 39.4
+   },
+   "leg2Wait": {
+    "max": 71.1,
+    "median": 45.1,
+    "min": 27.4,
+    "p95": 65.4
+   },
+   "medianTotalMs": 1078.1,
+   "msPerOp": 44.92,
+   "ok": true,
+   "opConcurrency": 3,
+   "opLatency": {
+    "max": 153.6,
+    "median": 133.9,
+    "min": 72.8,
+    "p95": 147.8
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 1,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 1085.6
+    },
+    {
+     "totalMs": 1078.1
+    },
+    {
+     "totalMs": 1076.7
+    }
+   ],
+   "throughputPerSecond": 22.26
+  },
+  {
+   "harnessWallMs": 1,
+   "ok": true,
+   "phase": "teardown",
+   "terminated": 1
+  },
+  {
+   "harnessWallMs": 648,
+   "initMs": [
+    39.3,
+    39.3
+   ],
+   "loadMs": [
+    [
+     90.7,
+     90.6
+    ],
+    [
+     75.4,
+     87.5
+    ]
+   ],
+   "ok": true,
+   "phase": "boot",
+   "poolSize": 2,
+   "totalMs": 230.4,
+   "workersCreateMs": 0.2
+  },
+  {
+   "concurrency": 1,
+   "harnessWallMs": 4430,
+   "medianTotalMs": 1464.2,
+   "msPerSegment": 30.5,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 2,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 55.7,
+    "median": 30.1,
+    "min": 22.2,
+    "p95": 37.6
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 1498.6
+    },
+    {
+     "totalMs": 1459.5
+    },
+    {
+     "totalMs": 1464.2
+    }
+   ],
+   "throughputPerSecond": 32.78
+  },
+  {
+   "concurrency": 2,
+   "harnessWallMs": 2319,
+   "medianTotalMs": 766.4,
+   "msPerSegment": 15.97,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 2,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 51.2,
+    "median": 30.95,
+    "min": 23.2,
+    "p95": 41.9
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 757.8
+    },
+    {
+     "totalMs": 792.5
+    },
+    {
+     "totalMs": 766.4
+    }
+   ],
+   "throughputPerSecond": 62.63
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 1753,
+   "leg1Engine": {
+    "max": 22.7,
+    "median": 15.2,
+    "min": 12.2,
+    "p95": 20.1
+   },
+   "leg1Wait": {
+    "max": 0.1,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "leg2Engine": {
+    "max": 42.7,
+    "median": 31.55,
+    "min": 23.2,
+    "p95": 40.8
+   },
+   "leg2Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "medianTotalMs": 584.7,
+   "msPerOp": 24.36,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 65.4,
+    "median": 46.65,
+    "min": 37.3,
+    "p95": 58.7
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 2,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 585.3
+    },
+    {
+     "totalMs": 584.7
+    },
+    {
+     "totalMs": 577.2
+    }
+   ],
+   "throughputPerSecond": 41.05
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 1722,
+   "leg1Engine": {
+    "max": 22.4,
+    "median": 15.25,
+    "min": 11.6,
+    "p95": 19.2
+   },
+   "leg1Wait": {
+    "max": 34,
+    "median": 11.5,
+    "min": 0,
+    "p95": 29.9
+   },
+   "leg2Engine": {
+    "max": 42.6,
+    "median": 31.3,
+    "min": 23,
+    "p95": 41.4
+   },
+   "leg2Wait": {
+    "max": 29,
+    "median": 10.9,
+    "min": 0,
+    "p95": 23
+   },
+   "medianTotalMs": 577.7,
+   "msPerOp": 24.07,
+   "ok": true,
+   "opConcurrency": 3,
+   "opLatency": {
+    "max": 93.6,
+    "median": 67.75,
+    "min": 46.3,
+    "p95": 92
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 2,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 577.7
+    },
+    {
+     "totalMs": 578.8
+    },
+    {
+     "totalMs": 562.4
+    }
+   ],
+   "throughputPerSecond": 41.54
+  },
+  {
+   "binding": "per-leg",
+   "harnessWallMs": 2229,
+   "leg1Engine": {
+    "max": 30.7,
+    "median": 15,
+    "min": 11.6,
+    "p95": 22.1
+   },
+   "leg1Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "leg2Engine": {
+    "max": 57.4,
+    "median": 44.1,
+    "min": 31.2,
+    "p95": 54.8
+   },
+   "leg2Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "medianTotalMs": 742.3,
+   "msPerOp": 30.93,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 78.3,
+    "median": 58.25,
+    "min": 44.5,
+    "p95": 74.1
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 2,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 743.9
+    },
+    {
+     "totalMs": 741.2
+    },
+    {
+     "totalMs": 742.3
+    }
+   ],
+   "throughputPerSecond": 32.33
+  },
+  {
+   "batch": 4,
+   "harnessWallMs": 2157,
+   "medianTotalMs": 712,
+   "msPerSegment": 14.83,
+   "ok": true,
+   "opConcurrency": 2,
+   "phase": "batched",
+   "poolSize": 2,
+   "runs": [
+    {
+     "totalMs": 731.1
+    },
+    {
+     "totalMs": 711.7
+    },
+    {
+     "totalMs": 712
+    }
+   ],
+   "segments": 48
+  },
+  {
+   "harnessWallMs": 1,
+   "ok": true,
+   "phase": "teardown",
+   "terminated": 2
+  },
+  {
+   "harnessWallMs": 804,
+   "initMs": [
+    48,
+    48.1,
+    48
+   ],
+   "loadMs": [
+    [
+     103.5,
+     82.6
+    ],
+    [
+     112.5,
+     85.6
+    ],
+    [
+     75.7,
+     80.1
+    ]
+   ],
+   "ok": true,
+   "phase": "boot",
+   "poolSize": 3,
+   "totalMs": 265.7,
+   "workersCreateMs": 0.2
+  },
+  {
+   "concurrency": 1,
+   "harnessWallMs": 4494,
+   "medianTotalMs": 1482,
+   "msPerSegment": 30.88,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 3,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 60.5,
+    "median": 30.5,
+    "min": 23.2,
+    "p95": 36.6
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 1531.2
+    },
+    {
+     "totalMs": 1472.8
+    },
+    {
+     "totalMs": 1482
+    }
+   ],
+   "throughputPerSecond": 32.39
+  },
+  {
+   "concurrency": 2,
+   "harnessWallMs": 2317,
+   "medianTotalMs": 762.9,
+   "msPerSegment": 15.89,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 3,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 47.6,
+    "median": 31.1,
+    "min": 23.1,
+    "p95": 38
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 795.6
+    },
+    {
+     "totalMs": 756.9
+    },
+    {
+     "totalMs": 762.9
+    }
+   ],
+   "throughputPerSecond": 62.92
+  },
+  {
+   "concurrency": 3,
+   "harnessWallMs": 1570,
+   "medianTotalMs": 522.5,
+   "msPerSegment": 10.89,
+   "ok": true,
+   "phase": "direct",
+   "poolSize": 3,
+   "repeats": 3,
+   "requestLatency": {
+    "max": 45.6,
+    "median": 31.95,
+    "min": 24.2,
+    "p95": 36.6
+   },
+   "requests": 48,
+   "runs": [
+    {
+     "totalMs": 522.5
+    },
+    {
+     "totalMs": 523.6
+    },
+    {
+     "totalMs": 522.1
+    }
+   ],
+   "throughputPerSecond": 91.87
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 1762,
+   "leg1Engine": {
+    "max": 23.4,
+    "median": 15.3,
+    "min": 12.5,
+    "p95": 20.5
+   },
+   "leg1Wait": {
+    "max": 0.1,
+    "median": 0,
+    "min": 0,
+    "p95": 0.1
+   },
+   "leg2Engine": {
+    "max": 45,
+    "median": 31.45,
+    "min": 23.2,
+    "p95": 40.5
+   },
+   "leg2Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "medianTotalMs": 586.5,
+   "msPerOp": 24.44,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 68,
+    "median": 46.85,
+    "min": 37.1,
+    "p95": 58.5
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 3,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 586.5
+    },
+    {
+     "totalMs": 582.6
+    },
+    {
+     "totalMs": 590.4
+    }
+   ],
+   "throughputPerSecond": 40.92
+  },
+  {
+   "binding": "free",
+   "harnessWallMs": 1221,
+   "leg1Engine": {
+    "max": 22.6,
+    "median": 16,
+    "min": 11.7,
+    "p95": 20.9
+   },
+   "leg1Wait": {
+    "max": 0.1,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "leg2Engine": {
+    "max": 44.9,
+    "median": 33.2,
+    "min": 24.6,
+    "p95": 41.9
+   },
+   "leg2Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "medianTotalMs": 409.3,
+   "msPerOp": 17.05,
+   "ok": true,
+   "opConcurrency": 3,
+   "opLatency": {
+    "max": 67.6,
+    "median": 49.25,
+    "min": 38.5,
+    "p95": 60.3
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 3,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 399.2
+    },
+    {
+     "totalMs": 409.3
+    },
+    {
+     "totalMs": 410.4
+    }
+   ],
+   "throughputPerSecond": 58.64
+  },
+  {
+   "binding": "per-leg",
+   "harnessWallMs": 2262,
+   "leg1Engine": {
+    "max": 31.8,
+    "median": 15.2,
+    "min": 11.3,
+    "p95": 29.1
+   },
+   "leg1Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "leg2Engine": {
+    "max": 69.4,
+    "median": 44.35,
+    "min": 32,
+    "p95": 57.2
+   },
+   "leg2Wait": {
+    "max": 0,
+    "median": 0,
+    "min": 0,
+    "p95": 0
+   },
+   "medianTotalMs": 755.2,
+   "msPerOp": 31.47,
+   "ok": true,
+   "opConcurrency": 2,
+   "opLatency": {
+    "max": 84.8,
+    "median": 58.55,
+    "min": 45.9,
+    "p95": 77.3
+   },
+   "ops": 24,
+   "phase": "pivot",
+   "poolSize": 3,
+   "repeats": 3,
+   "runs": [
+    {
+     "totalMs": 755.2
+    },
+    {
+     "totalMs": 762.2
+    },
+    {
+     "totalMs": 741.2
+    }
+   ],
+   "throughputPerSecond": 31.78
+  },
+  {
+   "batch": 4,
+   "harnessWallMs": 1512,
+   "medianTotalMs": 500,
+   "msPerSegment": 10.42,
+   "ok": true,
+   "opConcurrency": 3,
+   "phase": "batched",
+   "poolSize": 3,
+   "runs": [
+    {
+     "totalMs": 499.2
+    },
+    {
+     "totalMs": 500
+    },
+    {
+     "totalMs": 510.4
+    }
+   ],
+   "segments": 48
+  },
+  {
+   "harnessWallMs": 2,
+   "ok": true,
+   "phase": "teardown",
+   "terminated": 3
+  }
+ ]
+}

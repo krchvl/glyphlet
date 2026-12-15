@@ -1,11 +1,14 @@
 import type { MessageRouter } from '@/background/message-router';
 import type { ModelCatalogApi } from '@/models/catalog';
+import { candidateModelIds } from '@/models/route-candidate';
+import type { RouteCandidate } from '@/models/route-candidate';
 import type { ModelManager } from '@/background/models/model-manager';
 import { resolveSupportedLanguageTag } from '@/shared/languages';
 import { createProtocolError, isProtocolError } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
 import type { RequestContext, TabsMessageSender } from '@/shared/transport';
 import type {
+	ModelCheckResult,
 	PageModelStatus,
 	PageStateSnapshot,
 	TranslationPageDownloadResult,
@@ -23,6 +26,9 @@ export type PageTranslationHandlerOptions = {
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
 	pairOperations: PairModelOperations;
+	// Which terminology rules the translation service will run, so the page can key the outputs it
+	// already cached by them instead of replaying answers older rules produced.
+	dictionaryFingerprint: () => Promise<string>;
 	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
 	injectContentScripts: ContentScriptInjector;
 	sendMessage?: TabsMessageSender;
@@ -92,8 +98,8 @@ export function createPageTranslationHandlerRegistration(
 		router.registerHandler('translation.page.downloadStatus', (payload, context) =>
 			runPageDownloadStatus(options, payload, context),
 		);
-		router.registerHandler('translation.page.cancelDownload', (payload) =>
-			runPageCancelDownload(options, payload),
+		router.registerHandler('translation.page.cancelDownload', (payload, context) =>
+			runPageCancelDownload(options, payload, context),
 		);
 		router.registerHandler('translation.page.hello', (payload, context) =>
 			runPageHello(options, payload, context),
@@ -209,11 +215,11 @@ function unsupportedLanguagePair(
 	);
 }
 
-function resolveDirectModels(
+function resolveRouteCandidates(
 	catalog: ModelCatalogApi,
 	sourceLanguage: string,
 	targetLanguage: string,
-): string[] {
+): readonly RouteCandidate[] {
 	const resolution = catalog.resolveRouteCandidates(sourceLanguage, targetLanguage);
 
 	if (resolution.status === 'unsupported') {
@@ -224,20 +230,46 @@ function resolveDirectModels(
 		return [];
 	}
 
-	const direct = resolution.candidates.filter((candidate) => candidate.kind === 'direct');
-
-	if (direct.length === 0) {
+	if (resolution.candidates.length === 0) {
 		throw createProtocolError(
 			'UNSUPPORTED_ROUTE',
-			`The pair ${sourceLanguage} → ${targetLanguage} is only routable via pivoting, which is not supported yet.`,
+			`The pair ${sourceLanguage} → ${targetLanguage} has no executable route.`,
 			{
-				details: { reason: 'pivot', sourceLanguage, targetLanguage },
+				details: { reason: 'route', sourceLanguage, targetLanguage },
 				retryable: false,
 			},
 		);
 	}
 
-	return direct[0]!.route.modelIds;
+	return resolution.candidates;
+}
+
+function resolveRouteModelIds(
+	catalog: ModelCatalogApi,
+	sourceLanguage: string,
+	targetLanguage: string,
+): string[] {
+	return [
+		...new Set(
+			resolveRouteCandidates(catalog, sourceLanguage, targetLanguage).flatMap(candidateModelIds),
+		),
+	];
+}
+
+function selectPreflightRoute(
+	routes: readonly (readonly ModelCheckResult[])[],
+): readonly ModelCheckResult[] {
+	const ready = routes.find((checks) => checks.every((check) => check.available));
+
+	if (ready) {
+		return ready;
+	}
+
+	const downloadable = routes.find((checks) =>
+		checks.every((check) => check.available || check.status !== 'corrupted'),
+	);
+
+	return downloadable ?? routes[0]!;
 }
 
 // Resolves 'auto' through the page itself; an explicitly chosen code passes
@@ -285,18 +317,25 @@ async function resolvePageSource(
 	return resolved;
 }
 
-// Mirrors the TranslationService execution constraints: unsupported pairs and
-// pivot-only routes are rejected, and missing models are reported so the UI can
-// drive the download without starting the translation.
 async function preflightModels(
 	options: PageTranslationHandlerOptions,
 	sourceLanguage: string,
 	targetLanguage: string,
 ): Promise<PageModelStatus[]> {
-	const modelIds = resolveDirectModels(options.catalog, sourceLanguage, targetLanguage);
-	const checks = await Promise.all(
-		modelIds.map((modelId) => options.modelManager.checkModel(modelId)),
+	const candidates = resolveRouteCandidates(options.catalog, sourceLanguage, targetLanguage);
+
+	if (candidates.length === 0) {
+		return [];
+	}
+
+	const routes = await Promise.all(
+		candidates.map((candidate) =>
+			Promise.all(
+				candidateModelIds(candidate).map((modelId) => options.modelManager.checkModel(modelId)),
+			),
+		),
 	);
+	const checks = selectPreflightRoute(routes);
 
 	return checks
 		.filter((check) => !check.available)
@@ -383,6 +422,9 @@ async function runPageStart(
 			// later registry read could belong to a navigation that raced the
 			// recheck.
 			sessionId: context.sessionId ?? verifiedSession?.sessionId,
+			// Read last so the version describes the rules the first segment will be translated
+			// against rather than those that were active when the start arrived.
+			dictionaryFingerprint: await activeDictionaryFingerprint(options),
 		}),
 	);
 
@@ -394,6 +436,7 @@ function buildStartPagePayload(input: {
 	sourceLanguage: string;
 	targetLanguage: string;
 	sessionId?: string;
+	dictionaryFingerprint?: string;
 }): TranslationStartPagePayload {
 	const payload: TranslationStartPagePayload = {
 		tabId: input.tabId,
@@ -406,7 +449,23 @@ function buildStartPagePayload(input: {
 		payload.sessionId = input.sessionId;
 	}
 
+	if (input.dictionaryFingerprint !== undefined) {
+		payload.dictionaryFingerprint = input.dictionaryFingerprint;
+	}
+
 	return payload;
+}
+
+// The started page only needs the version for cache bookkeeping, so a dictionary layer that cannot
+// answer sends no version instead of failing the translation the user asked for.
+async function activeDictionaryFingerprint(
+	options: PageTranslationHandlerOptions,
+): Promise<string | undefined> {
+	try {
+		return await options.dictionaryFingerprint();
+	} catch {
+		return undefined;
+	}
 }
 
 async function runPagePrepare(
@@ -543,7 +602,10 @@ async function runPageDownload(
 		let operationId = missing.operationId;
 
 		if (operationId === undefined) {
-			const accepted = await options.modelManager.download(missing.modelId);
+			const accepted = await options.modelManager.download(
+				missing.modelId,
+				pageDownloadConsumer(context.tabId),
+			);
 
 			operationId = accepted.operationId;
 		}
@@ -559,14 +621,31 @@ async function runPageDownload(
 // banner cannot cancel models of pairs it is not translating.
 async function runPageCancelDownload(
 	options: PageTranslationHandlerOptions,
-	payload: { sourceLanguage: string; targetLanguage: string },
+	payload: {
+		sourceLanguage: string;
+		targetLanguage: string;
+		expectedTabId?: number;
+		sessionId?: string;
+	},
+	requestContext: RequestContext,
 ): Promise<{ cancelled: boolean }> {
+	const context = await resolvePageContext(options, payload, requestContext);
+
+	if (context.kind !== 'ok') {
+		return { cancelled: false };
+	}
+
 	const result = await options.pairOperations.cancelPairDownload(
 		payload.sourceLanguage,
 		payload.targetLanguage,
+		pageDownloadConsumer(context.tabId),
 	);
 
 	return { cancelled: result.cancelledModelIds.length > 0 };
+}
+
+function pageDownloadConsumer(tabId: number): string {
+	return `page:${tabId}`;
 }
 
 async function runPageDownloadStatus(
@@ -581,7 +660,7 @@ async function runPageDownloadStatus(
 	}
 
 	const modelIds = new Set(
-		resolveDirectModels(options.catalog, payload.sourceLanguage, payload.targetLanguage),
+		resolveRouteModelIds(options.catalog, payload.sourceLanguage, payload.targetLanguage),
 	);
 	const operations: TranslationPageDownloadStatusResult['operations'] = [];
 

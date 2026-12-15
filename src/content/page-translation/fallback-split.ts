@@ -38,8 +38,12 @@ function trimChain(
 ): readonly InlineAncestorSnapshot[] | null {
 	const index = chain.findIndex((entry) => entry.element === restricted);
 
+	// Chains are ordered innermost first, so the entries before `restricted` are
+	// the ancestors between the recorded element and `restricted`, which becomes
+	// the container of the fallback segment. The entries from `restricted` up
+	// stand above that container and must not be validated against it.
 	if (index >= 0) {
-		return chain.slice(index + 1);
+		return chain.slice(0, index);
 	}
 
 	return chain.length === 0 ? [] : null;

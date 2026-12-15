@@ -46,6 +46,8 @@ function createHarness(
 		sessionStatus?: 'ok' | 'unknown' | 'stale';
 		senderFrameId?: number;
 		models?: Array<{ id: string; sourceLanguage: string; targetLanguage: string }>;
+		dictionaryFingerprint?: string;
+		dictionaryFingerprintUnavailable?: boolean;
 	} = {},
 ) {
 	const catalog = createModelCatalog(
@@ -133,17 +135,27 @@ function createHarness(
 		})),
 	} as unknown as Parameters<typeof createPageTranslationHandlerRegistration>[0]['modelManager'];
 
+	const pairOperations = {
+		deletePairModels: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
+		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: ['en-es'] })),
+	};
+
 	createPageTranslationHandlerRegistration({
 		catalog: catalog.data,
 		modelManager,
-		pairOperations: {
-			deletePairModels: vi.fn(async () => ({
-				deletedModelIds: [],
-				keptModelIds: [],
-				failedModelIds: [],
-			})),
-			cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: ['en-es'] })),
+		dictionaryFingerprint: async () => {
+			if (overrides.dictionaryFingerprintUnavailable) {
+				throw new Error('The dictionary store is unavailable.');
+			}
+
+			return overrides.dictionaryFingerprint ?? 'none';
 		},
+		pairOperations,
 		resolveActiveTab: async () => {
 			const next = tabIds.length > 1 ? tabIds.shift() : tabIds[0];
 
@@ -178,7 +190,7 @@ function createHarness(
 		}),
 	);
 
-	return { client, sent, injected, modelManager, sessions };
+	return { client, sent, injected, modelManager, pairOperations, sessions };
 }
 
 describe('createPageTranslationHandlerRegistration', () => {
@@ -192,6 +204,41 @@ describe('createPageTranslationHandlerRegistration', () => {
 
 		expect(result).toMatchObject({ started: true, tabId: 7 });
 		expect(harness.injected).toEqual([7]);
+		expect(harness.sent).toEqual([
+			{
+				type: 'translation.startPage',
+				payload: {
+					tabId: 7,
+					frameId: 0,
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					dictionaryFingerprint: 'none',
+				},
+			},
+		]);
+	});
+
+	it('starts the page against the dictionary version the service will translate with', async () => {
+		const harness = createHarness({ dictionaryFingerprint: 'a1b2c3d4e5f60718' });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true });
+		expect(harness.sent[0]!.payload.dictionaryFingerprint).toBe('a1b2c3d4e5f60718');
+	});
+
+	it('still starts the page when the dictionary layer cannot report a version', async () => {
+		const harness = createHarness({ dictionaryFingerprintUnavailable: true });
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
 		expect(harness.sent).toEqual([
 			{
 				type: 'translation.startPage',
@@ -352,7 +399,57 @@ describe('createPageTranslationHandlerRegistration', () => {
 		expect(harness.sent).toHaveLength(0);
 	});
 
-	it('rejects unsupported and pivot-only pairs', async () => {
+	it('uses a ready pivot route when the direct model is missing', async () => {
+		const harness = createHarness({
+			models: [
+				{ id: 'en-es', sourceLanguage: 'en', targetLanguage: 'es' },
+				{ id: 'en-fr', sourceLanguage: 'en', targetLanguage: 'fr' },
+				{ id: 'fr-es', sourceLanguage: 'fr', targetLanguage: 'es' },
+			],
+			modelStatus: {
+				'en-es': { available: false, status: 'not_installed' },
+				'en-fr': { available: true, status: 'installed' },
+				'fr-es': { available: true, status: 'installed' },
+			},
+		});
+
+		const result = await harness.client.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toMatchObject({ started: true, tabId: 7 });
+		expect(harness.sent.map((message) => message.type)).toContain('translation.startPage');
+	});
+
+	it('reports both models of a pivot route that needs downloading', async () => {
+		const harness = createHarness({
+			models: [
+				{ id: 'uk-en', sourceLanguage: 'uk', targetLanguage: 'en' },
+				{ id: 'en-es', sourceLanguage: 'en', targetLanguage: 'es' },
+			],
+			modelStatus: {
+				'uk-en': { available: false, status: 'not_installed' },
+				'en-es': { available: false, status: 'not_installed' },
+			},
+		});
+
+		const result = await harness.client.send('translation.page.prepare', {
+			sourceLanguage: 'uk',
+			targetLanguage: 'es',
+		});
+
+		expect(result).toEqual({
+			sourceLanguage: 'uk',
+			missingModels: [
+				{ modelId: 'uk-en', status: 'not_installed' },
+				{ modelId: 'en-es', status: 'not_installed' },
+			],
+			tabId: 7,
+		});
+	});
+
+	it('rejects unsupported pairs and starts pivot-only pairs', async () => {
 		const harness = createHarness();
 
 		await expect(
@@ -367,7 +464,8 @@ describe('createPageTranslationHandlerRegistration', () => {
 				sourceLanguage: 'de',
 				targetLanguage: 'es',
 			}),
-		).rejects.toMatchObject({ code: 'UNSUPPORTED_ROUTE' });
+		).resolves.toMatchObject({ started: true, tabId: 7 });
+		expect(harness.sent.map((message) => message.type)).toContain('translation.startPage');
 	});
 
 	it('reports a tab change instead of targeting a different tab', async () => {
@@ -493,6 +591,7 @@ describe('createPageTranslationHandlerRegistration', () => {
 					sourceLanguage: 'en',
 					targetLanguage: 'es',
 					sessionId: 'session-1',
+					dictionaryFingerprint: 'none',
 				},
 			},
 		]);
@@ -550,7 +649,7 @@ describe('createPageTranslationHandlerRegistration', () => {
 			models: [{ modelId: 'en-es', operationId: 'op-en-es' }],
 			tabId: 7,
 		});
-		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es');
+		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es', 'page:7');
 
 		await expect(
 			harness.client.send('translation.page.downloadStatus', {
@@ -568,5 +667,45 @@ describe('createPageTranslationHandlerRegistration', () => {
 			],
 			tabId: 7,
 		});
+	});
+
+	it('accepts download status for a model of any route candidate', async () => {
+		const harness = createHarness({
+			models: [
+				{ id: 'en-es', sourceLanguage: 'en', targetLanguage: 'es' },
+				{ id: 'en-fr', sourceLanguage: 'en', targetLanguage: 'fr' },
+				{ id: 'fr-es', sourceLanguage: 'fr', targetLanguage: 'es' },
+			],
+		});
+		vi.mocked(harness.modelManager.getOperationStatus).mockResolvedValueOnce({
+			operationId: 'op-en-fr',
+			modelId: 'en-fr',
+			status: 'completed',
+			downloadedBytes: 1,
+		});
+
+		await expect(
+			harness.client.send('translation.page.downloadStatus', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				operationIds: ['op-en-fr'],
+			}),
+		).resolves.toEqual({
+			operations: [{ modelId: 'en-fr', operationId: 'op-en-fr', status: 'completed' }],
+			tabId: 7,
+		});
+	});
+
+	it('cancels the page download for the sending tab only', async () => {
+		const harness = createHarness();
+
+		await expect(
+			harness.client.send('translation.page.cancelDownload', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+			}),
+		).resolves.toEqual({ cancelled: true });
+
+		expect(harness.pairOperations.cancelPairDownload).toHaveBeenCalledWith('en', 'es', 'page:7');
 	});
 });

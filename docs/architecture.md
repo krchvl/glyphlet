@@ -572,6 +572,8 @@ Its responsibilities include:
 
 EngineHost should hide runtime-specific implementation details from TranslationService.
 
+In Chrome, the host the offscreen document exposes may be an EngineHostPool over up to two EngineHost instances, which keeps the same interface and dispatches whole translation requests to the least busy worker (`bergamot.md` §15.8). TranslationService, the message protocol, and the browser adapters are unaware of it; Firefox runs a single instance.
+
 ### 9.2. ModelManager
 
 ModelManager manages model availability and lifecycle.
@@ -690,6 +692,10 @@ The dictionary subsystem should support:
 
 Dictionary processing should be integrated into the translation pipeline through an explicit interface.
 
+Implemented (2026-11-26) as a two-stage correction layer: the pipeline consults the active snapshot before the engine runs, so a segment matching one rule completely never reaches it, and otherwise rewrites ranges the engine result maps unambiguously after translation. The range question is answered through a mapper interface rather than inline in the translation service, which is what lets a future alignment mechanism replace it without touching matching, storage, contracts, or UI. Import and export remain unimplemented.
+
+Dictionary state lives in its own IndexedDB database, separate from the model database: a dictionary migration failure must not be able to prevent models from opening. The translation pipeline treats a dictionary-layer fault as "no active rules" rather than as a translation error.
+
 The architecture should not assume that Bergamot provides native glossary functionality. If dictionary entries are applied before or after translation, that behavior must be defined separately and tested for correctness.
 
 The exact dictionary schema, matching algorithm, and precedence rules belong in a dedicated dictionary architecture document.
@@ -802,8 +808,9 @@ src/
   content/
     content-controller.ts     Content script transport runtime (content.md)
     page-translation/         element-policy.ts (element classification tables:
-                              inline allowlist, exclusions, block boundaries,
-                              marker attributes), dom-discovery.ts (TreeWalker
+                              inline allowlist, exclusions, transparent metadata,
+                              block boundaries, marker attributes),
+                              dom-discovery.ts (TreeWalker
                               traversal into flat token runs: language states,
                               structural conflicts, visibility),
                               segment-serializer.ts (whitespace normalization,
@@ -836,6 +843,7 @@ src/
     protocol.ts               Worker request types, config limits, worker error vocabulary
     schemas.ts                Worker request validation
     host/engine-host.ts       EngineHost lifecycle state machine
+    host/engine-host-pool.ts  Optional pool of EngineHost instances (Chromium offscreen only)
     worker/                   engine-worker.ts, engine-runtime.ts, model-registry.ts,
                               translation-queue.ts, bergamot-module.ts,
                               bergamot-worker.ts (?worker entrypoint)

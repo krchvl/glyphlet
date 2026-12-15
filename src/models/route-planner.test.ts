@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveRouteCandidates, selectInstalledRoute } from './route-planner';
-import type { RouteCandidate } from './route-planner';
+import {
+	assertRouteCandidate,
+	candidateLanguages,
+	candidateModelIds,
+	candidateModels,
+	candidateRoute,
+} from './route-candidate';
+import type { RouteCandidate } from './route-candidate';
 import type { ModelCatalogEntry } from './types';
 
 const OPTIONS = { supportedModelFormatVersions: ['3.0'] };
@@ -25,7 +32,8 @@ function createEntry(id: string, overrides: Partial<ModelCatalogEntry> = {}): Mo
 }
 
 function expectCandidateInvariant(candidate: RouteCandidate): void {
-	expect(candidate.route.modelIds).toEqual(candidate.models.map((model) => model.id));
+	assertRouteCandidate(candidate);
+	expect(candidateModelIds(candidate)).toEqual(candidateModels(candidate).map((model) => model.id));
 }
 
 describe('resolveRouteCandidates', () => {
@@ -38,7 +46,7 @@ describe('resolveRouteCandidates', () => {
 
 			const candidate = resolution.candidates[0];
 			expect(candidate?.kind).toBe('direct');
-			expect(candidate?.route).toEqual({
+			expect(candidateRoute(candidate!)).toEqual({
 				languages: ['en', 'es'],
 				modelIds: ['en-es'],
 			});
@@ -54,7 +62,7 @@ describe('resolveRouteCandidates', () => {
 
 		expect(resolution.status).toBe('supported');
 		if (resolution.status === 'supported') {
-			expect(resolution.candidates[0]?.route.languages).toEqual(['en', 'es']);
+			expect(candidateLanguages(resolution.candidates[0]!)).toEqual(['en', 'es']);
 		}
 	});
 
@@ -68,9 +76,9 @@ describe('resolveRouteCandidates', () => {
 			const [directCandidate, pivotCandidate] = resolution.candidates;
 
 			expect(resolution.candidates.map((candidate) => candidate.kind)).toEqual(['direct', 'pivot']);
-			expect(directCandidate?.route.modelIds).toEqual(['de-es']);
-			expect(pivotCandidate?.route.modelIds).toEqual(['de-en', 'en-es']);
-			expect(pivotCandidate?.route.languages).toEqual(['de', 'en', 'es']);
+			expect(candidateModelIds(directCandidate!)).toEqual(['de-es']);
+			expect(candidateModelIds(pivotCandidate!)).toEqual(['de-en', 'en-es']);
+			expect(candidateLanguages(pivotCandidate!)).toEqual(['de', 'en', 'es']);
 		}
 	});
 
@@ -86,7 +94,7 @@ describe('resolveRouteCandidates', () => {
 
 		expect(resolution.status).toBe('supported');
 		if (resolution.status === 'supported') {
-			expect(resolution.candidates.map((candidate) => candidate.route.languages)).toEqual([
+			expect(resolution.candidates.map((candidate) => candidateLanguages(candidate))).toEqual([
 				['es', 'en', 'pl'],
 				['es', 'fr', 'pl'],
 			]);
@@ -184,9 +192,9 @@ describe('selectInstalledRoute', () => {
 	});
 
 	it('skips a candidate whose model is installed at an older revision', () => {
-		const pivotModels = pivot.models;
+		const pivotModels = candidateModels(pivot);
 		const installed = new Map<string, string>([
-			[direct.models[0]?.id ?? '', 'outdated-revision'],
+			[candidateModels(direct)[0]?.id ?? '', 'outdated-revision'],
 			[pivotModels[0]?.id ?? '', pivotModels[0]?.revision ?? ''],
 			[pivotModels[1]?.id ?? '', pivotModels[1]?.revision ?? ''],
 		]);
@@ -200,7 +208,7 @@ describe('selectInstalledRoute', () => {
 	});
 
 	it('skips a partially installed pivot candidate', () => {
-		const pivotFirstModel = pivot.models[0];
+		const pivotFirstModel = candidateModels(pivot)[0];
 		const installed = new Map<string, string>([
 			[pivotFirstModel?.id ?? '', pivotFirstModel?.revision ?? ''],
 		]);
@@ -215,7 +223,7 @@ describe('selectInstalledRoute', () => {
 
 	it('returns the first fully installed candidate and passes catalog revisions', () => {
 		const installed = new Map<string, string>();
-		for (const model of pivot.models) {
+		for (const model of candidateModels(pivot)) {
 			installed.set(model.id, model.revision);
 		}
 
@@ -228,7 +236,7 @@ describe('selectInstalledRoute', () => {
 
 		expect(selected?.kind).toBe('pivot');
 
-		const pivotFirstModel = pivot.models[0];
+		const pivotFirstModel = candidateModels(pivot)[0];
 		expect(seenRefs).toContainEqual({
 			modelId: pivotFirstModel?.id,
 			revision: pivotFirstModel?.revision,

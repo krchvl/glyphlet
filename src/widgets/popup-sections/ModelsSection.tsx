@@ -3,22 +3,32 @@ import { useState } from 'react';
 import { Button } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type { CatalogPairStatus, ModelCancelPairDownloadResult } from '@/shared/messaging';
+import type {
+	CatalogPairStatus,
+	ModelAffectedPair,
+	ModelCancelPairDownloadResult,
+} from '@/shared/messaging';
 import type { ModelDeletePairResult } from '@/shared/messaging';
 
 export interface ModelsSectionProps {
 	pairStatuses: Record<string, CatalogPairStatus>;
-	onDeletePair?: (sourceLanguage: string, targetLanguage: string) => Promise<ModelDeletePairResult>;
+	onDeletePair?: (
+		sourceLanguage: string,
+		targetLanguage: string,
+		force?: boolean,
+	) => Promise<ModelDeletePairResult>;
 	onCancelPairDownload?: (
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
 }
 
-type RowPhase = 'idle' | 'confirm' | 'pending' | 'error';
+type RowPhase = 'idle' | 'confirm' | 'shared-confirm' | 'pending' | 'error';
 
 const DELETION_ERROR_MESSAGE = "Couldn't remove all files.";
 const SHARED_FILES_MESSAGE = 'Files are shared with other language pairs.';
+const SHARED_FILES_CONFIRM_MESSAGE =
+	'Delete the shared files anyway? These pairs will need them again:';
 const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
 
 export function ModelsSection({
@@ -61,6 +71,10 @@ function deleteButtonLabel(phase: RowPhase): string {
 		return 'Confirm delete';
 	}
 
+	if (phase === 'shared-confirm') {
+		return 'Delete shared files';
+	}
+
 	if (phase === 'pending') {
 		return 'Deleting…';
 	}
@@ -72,12 +86,27 @@ function deleteButtonLabel(phase: RowPhase): string {
 	return 'Delete';
 }
 
+function describeAffectedPairs(pairs: ModelAffectedPair[]): string {
+	return pairs
+		.map((pair) => {
+			const source = getLanguageInfo(pair.sourceLanguage).name;
+			const target = getLanguageInfo(pair.targetLanguage).name;
+
+			return `${source} → ${target}`;
+		})
+		.join('; ');
+}
+
 function modelRowMeta(status: CatalogPairStatus): string[] {
 	if (status.status === 'downloading') {
 		return ['Downloading…'];
 	}
 
 	const lines = [status.status === 'loaded' ? 'Loaded' : 'Installed'];
+
+	if (status.viaLanguage !== undefined) {
+		lines.push(`via ${getLanguageInfo(status.viaLanguage).name}`);
+	}
 
 	if (status.installedBytes !== undefined) {
 		lines.push(formatBytes(status.installedBytes));
@@ -101,6 +130,7 @@ function ModelRow({
 }) {
 	const [phase, setPhase] = useState<RowPhase>('idle');
 	const [message, setMessage] = useState<string | null>(null);
+	const [forceNext, setForceNext] = useState(false);
 
 	const source = getLanguageInfo(status.sourceLanguage).name;
 	const target = getLanguageInfo(status.targetLanguage).name;
@@ -113,19 +143,22 @@ function ModelRow({
 		if (phase === 'idle') {
 			setPhase('confirm');
 			setMessage(null);
+			setForceNext(false);
 
 			return;
 		}
 
-		if (phase !== 'confirm' && phase !== 'error') {
+		if (phase !== 'confirm' && phase !== 'shared-confirm' && phase !== 'error') {
 			return;
 		}
 
+		const force = forceNext || phase === 'shared-confirm';
+		setForceNext(force);
 		setPhase('pending');
 		setMessage(null);
 
 		try {
-			const result = await onDeletePair(status.sourceLanguage, status.targetLanguage);
+			const result = await onDeletePair(status.sourceLanguage, status.targetLanguage, force);
 
 			if (result.failedModelIds.length > 0) {
 				setMessage(DELETION_ERROR_MESSAGE);
@@ -134,10 +167,20 @@ function ModelRow({
 				return;
 			}
 
-			if (result.deletedModelIds.length === 0 && result.keptModelIds.length > 0) {
-				setMessage(SHARED_FILES_MESSAGE);
+			if (result.keptModelIds.length > 0) {
+				const affected = describeAffectedPairs(result.affectedPairs);
+				setMessage(
+					affected.length > 0
+						? `${SHARED_FILES_CONFIRM_MESSAGE} ${affected}`
+						: SHARED_FILES_MESSAGE,
+				);
+				setPhase('shared-confirm');
+
+				return;
 			}
 
+			setMessage(null);
+			setForceNext(false);
 			setPhase('idle');
 		} catch {
 			setMessage(DELETION_ERROR_MESSAGE);
@@ -193,7 +236,7 @@ function ModelRow({
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
-					<Button variant="secondary" onClick={handleDelete} disabled={busy}>
+					<Button variant="danger" onClick={handleDelete} disabled={busy}>
 						{deleteButtonLabel(phase)}
 					</Button>
 				)}

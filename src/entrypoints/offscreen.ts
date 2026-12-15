@@ -1,4 +1,5 @@
 import { createEngineHost } from '@/engine/host/engine-host';
+import { createEngineHostPool } from '@/engine/host/engine-host-pool';
 import BergamotWorker from '@/engine/worker/bergamot-worker?worker';
 import { createModelFileReader } from '@/background/models/persistence/model-file-reader';
 import { setupZstdDecodeRelay } from '@/background/models/download/zstd/zstd-decode-relay';
@@ -11,9 +12,12 @@ import { setupEngineHostBridge } from './offscreen/bridge';
 export default defineUnlistedScript(() => {
 	setupEngineHostBridge({
 		createEngineHost: () =>
-			createEngineHost({
-				workerFactory: () => new BergamotWorker(),
-				readModelFiles: createModelFileReader(),
+			createEngineHostPool({
+				createHost: () =>
+					createEngineHost({
+						workerFactory: () => new BergamotWorker(),
+						readModelFiles: createModelFileReader(),
+					}),
 			}),
 		registerHandlers: (transport) =>
 			setupZstdDecodeRelay(transport, {

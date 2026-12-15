@@ -150,6 +150,8 @@ Use 12–20 px for separation between major popup groups. Keep individual contro
 - Uses a subtle border when its boundary is needed.
 - Must not visually compete with the primary page-translation action.
 
+The `danger` variant is the secondary geometry for destructive row actions (the Models section's Delete): neutral at rest, and on hover the background fills with `--gl-error` at 12%, the border at 40%, and the label turns `--gl-error`. It confirms a destructive action without competing with the primary page-translation action.
+
 ### 6.3. Language selectors
 
 - Use the Secondary surface background.
@@ -189,12 +191,34 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 
 The page banner keeps its full card at all times; notifications are status pills on the same top-center anchor (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`):
 
-- Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
-- Confirmation: after the banner hides, the same look reports completed actions on the banner's anchor — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.`, the `--gl-success` icon for `Original page restored.` (shown as the banner's status line when the banner is visible). Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
+- Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. During `translating`, the pill's 1px border fills with the accent color from its bottom center toward both edges and up the sides, following the page controller's settled/outstanding progress; the fill is a smooth determinate outline, not a second spinner. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
+- Confirmation: the same look reports completed actions — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.` after the banner hides, and the `--gl-success` icon for `Original page restored.` below the banner while it stays visible. Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
 
 The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
 
-Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+### 6.9. Switch
+
+`src/shared/ui/switch/Switch.tsx` is the one component for a setting with exactly two persistent positions — on and off — where the control's own state is the whole meaning. A row in the Dictionary section is its only use today (`mockup-spec.md` §5); anything with more than two positions stays a set of buttons (`§6.1`–`§6.2`), and anything that confirms an action stays an `IconButton`.
+
+- Built on `@headlessui/react` `Switch`, so the control is a real `role="switch"` button with `aria-checked`, keyboard-operable through Space and Enter, and no custom focus or click handling.
+- Geometry: a 40×24 track (`--gl-radius-full`, 1px `--gl-content-chip-border` over `--gl-content-chip-bg`) holding an 18px `--gl-white` thumb with a soft shadow, centred 2px inside the track and travelling 16px.
+- On state: the track fills `--gl-accent`; the thumb stays `--gl-white`, which is what keeps the position legible in both themes without a second token. The off state is the quiet surface — a switch never uses a semantic color, because "off" is not an error.
+- Interaction: hover pulls the border to `--gl-accent`; `:focus-visible` takes `--gl-focus-ring`, the same ring every other control uses.
+- Disabled and busy: both dim the control to `opacity: 0.55` and stop it responding — a pending write is `cursor: progress`, a control with nothing to do it is `cursor: default` — and a busy switch additionally carries `aria-busy="true"` and `data-busy`, so a write in flight reads as working rather than broken. The control keeps the position it was given: it never guesses an answer locally, and the caller paints the position the background reported.
+- Motion: track color and thumb travel run for `--gl-duration-fast` on `--gl-ease`; the global `prefers-reduced-motion` clamp in `src/shared/styles/base.css` removes them, so the component adds no motion query of its own.
+- Label: the accessible name comes from the `label` prop (`aria-label`), phrased as the thing being switched rather than as the action, and the visible row title carries the same words. The switch itself renders no text, so a row's meta line stays the place for counts and directions.
+
+Page banner pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+
+### 6.10. Popup model-download pill
+
+While the popup waits for a translation model, a pill reports the download on the bottom-center anchor of the translation view, floating over the cards without changing the popup's fixed height:
+
+- It names the language pair in the user's language names — `Downloading English → Russian…` — and never the model identifier.
+- A 3px `ProgressBar` under the line shows determinate progress when the operation reports a total size; the percentage sits at the end of the line in tabular figures. Without a total the bar stays indeterminate and no percentage is shown.
+- The accent spinner, pill surface (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`) and enter animation reuse the banner pill's visual language; the dark theme gets the dark accent track for the bar.
+- The pill has no close control and no controls at all: it disappears when the download settles or the request is abandoned. It uses `role="status"` with a polite live region; the percentage is decorative for assistive technology and the bar carries the progressbar value.
+- This is the deliberate exception to the "no numeric download progress" rule (§6.7, `mockup-spec.md` §7): a model download is otherwise invisible in the popup, and the user asked for progress here. It remains the only surface that shows it.
 
 ## 7. Motion
 

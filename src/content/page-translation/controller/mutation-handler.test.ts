@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { createTestDocument } from '../testing';
+import { createDocumentEvent, createTestDocument } from '../testing';
 import { createMutationHandler } from './mutation-handler';
 import type {
 	MutationBatch,
@@ -406,16 +406,16 @@ describe('createMutationHandler', () => {
 		handler.start();
 
 		doc.defaultView!.history.pushState({}, '', '/spa-page-1');
-		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		doc.dispatchEvent(createDocumentEvent(doc, URL_CHANGE_EVENT));
 
 		expect(urlChanges).toHaveLength(1);
 		expect(urlChanges[0]!.current).toContain('/spa-page-1');
 
-		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		doc.dispatchEvent(createDocumentEvent(doc, URL_CHANGE_EVENT));
 		expect(urlChanges).toHaveLength(1);
 
 		doc.defaultView!.history.pushState({}, '', '/spa-page-2');
-		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		doc.dispatchEvent(createDocumentEvent(doc, URL_CHANGE_EVENT));
 		expect(urlChanges).toHaveLength(2);
 	});
 
@@ -426,7 +426,7 @@ describe('createMutationHandler', () => {
 		handler.start();
 
 		doc.defaultView!.history.pushState({}, '', '/spa-page-3');
-		doc.dispatchEvent(new CustomEvent('other:url-change'));
+		doc.dispatchEvent(createDocumentEvent(doc, 'other:url-change'));
 
 		expect(urlChanges).toHaveLength(0);
 	});
@@ -440,7 +440,7 @@ describe('createMutationHandler', () => {
 
 		root.querySelector('#a')!.firstChild!.nodeValue = 'Website edit';
 		doc.defaultView!.history.pushState({}, '', '/after-stop');
-		doc.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+		doc.dispatchEvent(createDocumentEvent(doc, URL_CHANGE_EVENT));
 
 		await flushMicrotasks();
 

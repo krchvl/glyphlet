@@ -5,6 +5,7 @@ import {
 	BLOCK_LEVEL_DISPLAYS,
 	EXCLUDED_ELEMENTS,
 	INLINE_ALLOWLIST,
+	TRANSPARENT_ELEMENTS,
 	whitespaceModeFor,
 } from './element-policy';
 
@@ -15,6 +16,7 @@ describe('element policy tables', () => {
 				'a',
 				'abbr',
 				'b',
+				'cite',
 				'del',
 				'em',
 				'i',
@@ -38,6 +40,16 @@ describe('element policy tables', () => {
 			expect(BLOCK_ELEMENTS.has(tag), `allowlist tag "${tag}" must not be a block boundary`).toBe(
 				false,
 			);
+			expect(TRANSPARENT_ELEMENTS.has(tag), `allowlist tag "${tag}" must not be transparent`).toBe(
+				false,
+			);
+		}
+	});
+
+	it('keeps transparent metadata elements out of every other table', () => {
+		for (const tag of TRANSPARENT_ELEMENTS) {
+			expect(EXCLUDED_ELEMENTS.has(tag), `"${tag}" must not be a run boundary`).toBe(false);
+			expect(BLOCK_ELEMENTS.has(tag), `"${tag}" must not be a block boundary`).toBe(false);
 		}
 	});
 
@@ -51,6 +63,7 @@ describe('element policy tables', () => {
 		for (const tag of [
 			...INLINE_ALLOWLIST,
 			...EXCLUDED_ELEMENTS,
+			...TRANSPARENT_ELEMENTS,
 			...BLOCK_ELEMENTS,
 			...BLOCK_LEVEL_DISPLAYS,
 		]) {

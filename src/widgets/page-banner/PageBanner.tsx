@@ -1,6 +1,6 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Check, ChevronDown, ChevronRight, Info, LoaderCircle } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 import type { SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
@@ -296,10 +296,118 @@ export interface BannerPillProps {
 	message: string;
 	kind: 'info' | 'success' | 'progress';
 	closing?: boolean;
+	progress?: number;
 	style?: CSSProperties;
 }
 
-export function BannerPill({ message, kind, closing = false, style }: BannerPillProps) {
+const PROGRESS_ANIMATION_MS = 650;
+
+function clampPercentage(value: number | undefined): number {
+	return Math.max(0, Math.min(100, value ?? 0));
+}
+
+function prefersReducedMotion(): boolean {
+	return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+function requestAnimation(callback: FrameRequestCallback): number {
+	if (typeof window.requestAnimationFrame === 'function') {
+		return window.requestAnimationFrame(callback);
+	}
+
+	return window.setTimeout(() => callback(performance.now()), 16);
+}
+
+function cancelAnimation(frame: number): void {
+	if (typeof window.cancelAnimationFrame === 'function') {
+		window.cancelAnimationFrame(frame);
+
+		return;
+	}
+
+	window.clearTimeout(frame);
+}
+
+function useBorderProgress(progress: number | undefined): (node: HTMLSpanElement | null) => void {
+	const borderRef = useRef<HTMLSpanElement | null>(null);
+	const targetRef = useRef(clampPercentage(progress));
+	const displayedRef = useRef(clampPercentage(progress));
+
+	const apply = useCallback((value: number) => {
+		const border = borderRef.current;
+
+		if (border === null) {
+			return;
+		}
+
+		border.style.setProperty('--gl-pill-progress-x', `${value * 0.71}%`);
+		border.style.setProperty('--gl-pill-progress-y', `${value * 1.42}%`);
+	}, []);
+
+	const setBorderRef = useCallback(
+		(node: HTMLSpanElement | null) => {
+			borderRef.current = node;
+
+			if (node === null) {
+				return;
+			}
+
+			displayedRef.current = targetRef.current;
+			apply(targetRef.current);
+		},
+		[apply],
+	);
+
+	useEffect(() => {
+		const target = clampPercentage(progress);
+		targetRef.current = target;
+
+		if (progress === undefined) {
+			return;
+		}
+
+		if (prefersReducedMotion()) {
+			displayedRef.current = target;
+			apply(target);
+
+			return;
+		}
+
+		const from = displayedRef.current;
+
+		if (Math.abs(target - from) < 0.01) {
+			return;
+		}
+
+		const startedAt = performance.now();
+		let frame = 0;
+
+		const tick = (now: number) => {
+			const elapsed = Math.min(1, (now - startedAt) / PROGRESS_ANIMATION_MS);
+			const eased = 1 - Math.pow(1 - elapsed, 3);
+			const value = from + (target - from) * eased;
+
+			displayedRef.current = value;
+			apply(value);
+
+			frame = elapsed < 1 ? requestAnimation(tick) : 0;
+		};
+
+		frame = requestAnimation(tick);
+
+		return () => {
+			if (frame !== 0) {
+				cancelAnimation(frame);
+			}
+		};
+	}, [apply, progress]);
+
+	return setBorderRef;
+}
+
+export function BannerPill({ message, kind, closing = false, progress, style }: BannerPillProps) {
+	const setBorderRef = useBorderProgress(kind === 'progress' ? progress : undefined);
+
 	return (
 		<section
 			className={cx(
@@ -311,6 +419,14 @@ export function BannerPill({ message, kind, closing = false, style }: BannerPill
 			role="status"
 			aria-live="polite"
 		>
+			{kind === 'progress' && progress !== undefined && progress > 0 && (
+				<span
+					ref={setBorderRef}
+					className="gl-page-banner-pill__border-progress"
+					aria-hidden="true"
+				/>
+			)}
+
 			<span className="gl-page-banner-pill__icon">
 				{kind === 'success' && <Check size={16} aria-hidden="true" />}
 				{kind === 'info' && <Info size={16} aria-hidden="true" />}

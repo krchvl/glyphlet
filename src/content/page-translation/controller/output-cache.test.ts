@@ -7,6 +7,7 @@ function key(payload: string, overrides: Record<string, string> = {}) {
 		sourceLanguage: 'en',
 		targetLanguage: 'es',
 		format: 'text',
+		dictionaryFingerprint: 'none',
 		payload,
 		...overrides,
 	} as const;
@@ -25,16 +26,23 @@ describe('createOutputCache', () => {
 		expect(cache.size()).toBe(1);
 	});
 
-	it('distinguishes entries by language pair, format and payload', () => {
+	it('distinguishes entries by language pair, format, dictionary version and payload', () => {
 		const cache = createOutputCache();
 
 		cache.set(key('Hola'), { translatedText: 'A', routeModelIds: [] });
 		cache.set(key('Hola', { targetLanguage: 'de' }), { translatedText: 'B', routeModelIds: [] });
 		cache.set(key('Hola', { format: 'html' }), { translatedText: 'C', routeModelIds: [] });
+		cache.set(key('Hola', { dictionaryFingerprint: 'a1b2c3d4e5f60718' }), {
+			translatedText: 'D',
+			routeModelIds: [],
+		});
 
 		expect(cache.get(key('Hola'))?.translatedText).toBe('A');
 		expect(cache.get(key('Hola', { targetLanguage: 'de' }))?.translatedText).toBe('B');
 		expect(cache.get(key('Hola', { format: 'html' }))?.translatedText).toBe('C');
+		expect(
+			cache.get(key('Hola', { dictionaryFingerprint: 'a1b2c3d4e5f60718' }))?.translatedText,
+		).toBe('D');
 	});
 
 	it('evicts the least recently used entry beyond the entry limit', () => {
@@ -58,7 +66,7 @@ describe('createOutputCache', () => {
 
 		expect(cache.get(key('a'))).toBeUndefined();
 		expect(cache.get(key('b'))).toBeDefined();
-		expect(cache.totalChars()).toBe(18);
+		expect(cache.totalChars()).toBe(23);
 	});
 
 	it('counts the stored key payload against the character budget', () => {
@@ -79,7 +87,7 @@ describe('createOutputCache', () => {
 		cache.set(key('a'), { translatedText: 'yy', routeModelIds: [] });
 
 		expect(cache.size()).toBe(1);
-		expect(cache.totalChars()).toBe(14);
+		expect(cache.totalChars()).toBe(19);
 		expect(cache.get(key('a'))?.translatedText).toBe('yy');
 	});
 

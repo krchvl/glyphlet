@@ -6,3 +6,4 @@ coverage/
 pnpm-lock.yaml
 
 **/*.md
+docs/benchmarks/*.json

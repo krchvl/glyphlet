@@ -17,7 +17,11 @@ type TranslationRegistration = Pick<ContentController, 'registerHandler'>;
 type TranslationSend = ContentController['send'];
 
 export type PageTranslationRuntime = {
-	start: (sourceLanguage: string, targetLanguage: string) => PageStateSnapshot;
+	start: (
+		sourceLanguage: string,
+		targetLanguage: string,
+		dictionaryFingerprint?: string,
+	) => PageStateSnapshot;
 	stop: () => void;
 	restore: () => {
 		restored: boolean;
@@ -51,11 +55,12 @@ export function createPageTranslationRuntime(
 		cancelTranslation: async (targetRequestId, reason) => {
 			await send('translation.cancel', { targetRequestId, reason }).catch(() => undefined);
 		},
+		schedulerOptions: { maxConcurrentOperations: 2 },
 	});
 
 	const runtime: PageTranslationRuntime = {
-		start: (sourceLanguage, targetLanguage) =>
-			startPageTranslation(controller, sourceLanguage, targetLanguage),
+		start: (sourceLanguage, targetLanguage, dictionaryFingerprint) =>
+			startPageTranslation(controller, sourceLanguage, targetLanguage, dictionaryFingerprint),
 		stop: () => controller.stop(),
 		restore: () => {
 			const report = controller.restore();
@@ -76,7 +81,13 @@ export function createPageTranslationRuntime(
 	registration.registerHandler('translation.startPage', (payload) => {
 		assertDocumentSession(payload.sessionId, sessionId);
 
-		return { state: runtime.start(payload.sourceLanguage, payload.targetLanguage) };
+		return {
+			state: runtime.start(
+				payload.sourceLanguage,
+				payload.targetLanguage,
+				payload.dictionaryFingerprint,
+			),
+		};
 	});
 	registration.registerHandler('translation.stateQuery', (payload) => {
 		assertDocumentSession(payload.sessionId, sessionId);
@@ -123,15 +134,17 @@ function startPageTranslation(
 	controller: PageTranslationController,
 	sourceLanguage: string,
 	targetLanguage: string,
+	dictionaryFingerprint: string | undefined,
 ): PageStateSnapshot {
 	const current = controller.snapshot();
 
-	// The error state with the same pair is a retry of the failed work; a new
-	// pair restarts over the old translation (translate() restores first).
+	// The error state with the same pair is a retry of the failed work; a new pair restarts over the
+	// old translation (translate() restores first). A retry keeps the version the run started with:
+	// the work it re-offers was produced against that one.
 	if (current.state === 'error' && isSamePair(current, sourceLanguage, targetLanguage)) {
 		controller.retry();
 	} else {
-		controller.translate({ sourceLanguage, targetLanguage });
+		controller.translate({ sourceLanguage, targetLanguage, dictionaryFingerprint });
 	}
 
 	return serializeSnapshot(controller.snapshot());
@@ -156,6 +169,7 @@ function serializeSnapshot(snapshot: PageTranslationSnapshot): PageStateSnapshot
 		sourceLanguage: snapshot.sourceLanguage,
 		targetLanguage: snapshot.targetLanguage,
 		counts: { ...snapshot.counts },
+		...(snapshot.progress === null ? {} : { progress: snapshot.progress }),
 		hasAppliedContent: snapshot.hasAppliedContent,
 		hasRestorationConflicts: snapshot.hasRestorationConflicts,
 		error: snapshot.error,

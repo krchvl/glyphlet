@@ -12,6 +12,7 @@ export const STORAGE_ERROR_CODES = [
 	'verification-failed',
 	'file-missing',
 	'quota-exceeded',
+	'rule-exists',
 ] as const;
 
 export type StorageErrorCode = (typeof STORAGE_ERROR_CODES)[number];

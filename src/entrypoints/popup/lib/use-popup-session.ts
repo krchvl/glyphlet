@@ -34,6 +34,9 @@ export type PopupSession = {
 	languages: string[];
 	languagePairs: LanguagePair[];
 	pairStatuses: Record<string, CatalogPairStatus>;
+	// The backend the session itself talks through, exposed because the menu sections need the same
+	// one: a screen that builds its own would open a second channel to the background.
+	backend: PopupBackend;
 	sourceLanguage: string;
 	targetLanguage: string;
 	sourceText: string;
@@ -316,6 +319,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		languages,
 		languagePairs,
 		pairStatuses,
+		backend,
 		sourceLanguage,
 		targetLanguage,
 		sourceText,

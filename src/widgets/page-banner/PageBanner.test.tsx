@@ -380,4 +380,55 @@ describe('BannerPill', () => {
 		expect(screen.getByRole('status')).toHaveClass('gl-page-banner-pill--progress');
 		expect(screen.queryByRole('button')).toBeNull();
 	});
+
+	it('renders a bottom-centred border fill for translation progress', () => {
+		const { container } = render(
+			<BannerPill message="Translating…" kind="progress" progress={50} />,
+		);
+		const border = container.querySelector('.gl-page-banner-pill__border-progress');
+
+		expect(border).not.toBeNull();
+		expect((border as HTMLElement).style.getPropertyValue('--gl-pill-progress-x')).toBe('35.5%');
+		expect((border as HTMLElement).style.getPropertyValue('--gl-pill-progress-y')).toBe('71%');
+	});
+
+	it('interpolates the border fill between progress values', () => {
+		const frames: FrameRequestCallback[] = [];
+		const originalRequest = window.requestAnimationFrame;
+		const originalCancel = window.cancelAnimationFrame;
+		const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(0);
+
+		window.requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
+			frames.push(callback);
+
+			return frames.length;
+		});
+		window.cancelAnimationFrame = vi.fn();
+
+		try {
+			const { container, rerender } = render(
+				<BannerPill message="Translating…" kind="progress" progress={0} />,
+			);
+
+			rerender(<BannerPill message="Translating…" kind="progress" progress={100} />);
+
+			const border = container.querySelector(
+				'.gl-page-banner-pill__border-progress',
+			) as HTMLElement;
+
+			nowSpy.mockReturnValue(325);
+			frames.shift()?.(325);
+
+			expect(parseFloat(border.style.getPropertyValue('--gl-pill-progress-y'))).toBeCloseTo(124.25);
+
+			nowSpy.mockReturnValue(650);
+			frames.shift()?.(650);
+
+			expect(border.style.getPropertyValue('--gl-pill-progress-y')).toBe('142%');
+		} finally {
+			window.requestAnimationFrame = originalRequest;
+			window.cancelAnimationFrame = originalCancel;
+			nowSpy.mockRestore();
+		}
+	});
 });

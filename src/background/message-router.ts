@@ -5,6 +5,9 @@ import type { RequestHandler, SenderPolicyMap, TransportChannel } from '@/shared
 export type MessageRouter = {
 	registerHandler: <T extends RequestType>(type: T, handler: RequestHandler<T>) => () => void;
 	publish: <T extends EventType>(type: T, payload: EventPayload<T>) => Promise<void>;
+	// What this router actually serves: a handler without a sender policy is denied, so a caller
+	// can check that everything registered here is covered by one.
+	registeredTypes: () => readonly RequestType[];
 	destroy: () => void;
 };
 
@@ -18,11 +21,14 @@ export function createMessageRouter(options: MessageRouterOptions): MessageRoute
 		senderPolicy: options.senderPolicy,
 	});
 	let destroyed = false;
+	const registered = new Set<RequestType>();
 
 	function registerHandler<T extends RequestType>(type: T, handler: RequestHandler<T>): () => void {
 		if (destroyed) {
 			throw new Error('MessageRouter has been destroyed.');
 		}
+
+		registered.add(type);
 
 		return transport.onRequest(type, handler);
 	}
@@ -47,6 +53,7 @@ export function createMessageRouter(options: MessageRouterOptions): MessageRoute
 	return {
 		registerHandler,
 		publish,
+		registeredTypes: () => [...registered],
 		destroy,
 	};
 }

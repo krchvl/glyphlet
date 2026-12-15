@@ -21,6 +21,7 @@ import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
+import { ModelDownloadPill } from './ModelDownloadPill';
 
 import './app.css';
 
@@ -217,8 +218,17 @@ function App({ backend }: AppProps) {
 						defaultTargetLanguage={settings.defaultTargetLanguage}
 						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
 						pairStatuses={session.pairStatuses}
-						onDeletePair={backend?.deletePair}
-						onCancelPairDownload={backend?.cancelPairDownload}
+						onDeletePair={session.backend.deletePair}
+						onCancelPairDownload={session.backend.cancelPairDownload}
+						dictionaryPair={{
+							sourceLanguage: session.sourceLanguage,
+							targetLanguage: session.targetLanguage,
+						}}
+						availablePairs={session.languagePairs}
+						getDictionaryRules={session.backend.getDictionaryRules}
+						saveDictionaryRule={session.backend.saveDictionaryRule}
+						deleteDictionaryRule={session.backend.deleteDictionaryRule}
+						toggleDictionarySet={session.backend.toggleDictionarySet}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 					/>
@@ -333,6 +343,10 @@ function PopupBody({
 						: translation.retry
 				}
 			/>
+
+			{translation.downloadProgress !== null && (
+				<ModelDownloadPill progress={translation.downloadProgress} />
+			)}
 		</>
 	);
 }

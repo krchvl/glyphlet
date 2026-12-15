@@ -107,9 +107,11 @@ The structured path must sanitize the returned HTML into an inert `DocumentFragm
 
 DOMPurify is the selected sanitizer for Bergamot's structured HTML output. It is not a sandbox for arbitrary JavaScript and does not replace the need for a constrained serializer or post-sanitization structural validation.
 
-The initial tag allowlist is limited to inline elements that the page-translation serializer explicitly supports:
+The tag allowlist is limited to inline elements that the page-translation serializer explicitly supports, and is derived from `INLINE_ALLOWLIST` in `src/content/page-translation/element-policy.ts` rather than maintained separately:
 
-`abbr`, `a`, `b`, `del`, `em`, `i`, `ins`, `mark`, `q`, `small`, `span`, `strong`, `sub`, `sup`, `time`, and `u`.
+`abbr`, `a`, `b`, `cite`, `del`, `em`, `i`, `ins`, `mark`, `q`, `small`, `span`, `strong`, `sub`, `sup`, `time`, and `u`.
+
+`cite` is allowed because it is a pure phrasing element with no attribute-driven behavior: it carries no URL, no embedding, and no semantics that the renderer has to reinterpret. Wikipedia reference lists wrap their citations in it, so excluding it made those runs untranslatable while adding it costs nothing beyond one inert tag name. A `test` in `element-policy.test.ts` pins the list to this section.
 
 The only permitted attribute is the generated `data-glyphlet-ref` marker. Its value must resolve to an element reference created by the current Content Script segment. No `href`, `target`, `rel`, event handler, class, style, ARIA, or arbitrary data attributes are accepted from the translator. Links regain their real attributes only by reusing the original source anchor node after validation.
 

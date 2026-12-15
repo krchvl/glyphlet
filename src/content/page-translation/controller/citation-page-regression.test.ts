@@ -14,9 +14,9 @@ import type { SchedulerOptions } from './translation-scheduler';
 
 // Reproduces the Wikipedia reference-list structure: every `li` keeps a
 // backlink (span > a > span) and a reference-text span whose content sits
-// inside a `cite` element. The `cite` element is inline but not serializable,
-// so runs crossing it can never be mapped back by the renderer. Long unique
-// body paragraphs force multi-chunk segmentation and pending-pool overflow.
+// inside a `cite` element. `cite` is on the serializer allowlist, so these runs
+// are dispatched and rebuilt by element identity. Long unique body paragraphs
+// force multi-chunk segmentation and pending-pool overflow.
 function citationBody(liCount: number): string {
 	const items = Array.from({ length: liCount }, (_, index) => {
 		const citation = `Unique citation text for reference ${index} `.repeat(12).trim();
@@ -36,6 +36,19 @@ function citationBody(liCount: number): string {
 	};
 
 	return `<div id="page-root"><ol id="references">${items}</ol>${bodyParagraph(1)}${bodyParagraph(2)}</div>`;
+}
+
+// Echoes an html payload back with every marked inline element's content
+// translated, so validation sees the same markers the segment was built with.
+function translatePayload(payload: DeferredSend['payload']): string {
+	if (payload.format !== 'html') {
+		return `Traducido: ${payload.text.slice(0, 30)}`;
+	}
+
+	return payload.text.replace(
+		/(<[a-z]+ data-glyphlet-ref="\d+">)[^<]*(<\/[a-z]+>)/g,
+		(_match, open: string, close: string) => `${open}Traducido.${close}`,
+	);
 }
 
 type DeferredSend = {
@@ -104,7 +117,7 @@ function createCitationHarness(liCount: number, schedulerOptions: SchedulerOptio
 
 			for (const send of pending) {
 				send.released = true;
-				send.release(`Traducido: ${send.payload.text.slice(0, 30)}`);
+				send.release(translatePayload(send.payload));
 			}
 
 			await new Promise((resolve) => setTimeout(resolve, 0));
@@ -136,23 +149,38 @@ describe('citation page regression (Wikipedia reference list)', () => {
 
 		const snapshot = harness.snapshot();
 
-		// The cite-crossing runs are excluded at discovery and counted as
-		// skipped; the serializable body chunks all apply. Nothing is dropped
-		// by backpressure and nothing reaches the renderer to be rejected.
-		expect(snapshot.counts.skipped).toBe(liCount);
+		// Cite content is serializable, so reference-list runs are dispatched
+		// instead of being excluded at discovery. Nothing is dropped by
+		// backpressure and nothing reaches the renderer to be rejected.
+		expect(snapshot.counts.skipped).toBe(0);
 		expect(snapshot.counts.deferred).toBe(0);
 		expect(snapshot.counts.failed).toBe(0);
-		expect(snapshot.counts.applied).toBeGreaterThan(0);
-		expect(snapshot.state).toBe('partially_translated');
+		expect(snapshot.state).toBe('translated');
 
-		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
-		expect(sentTexts).not.toContain('Jump up to: ');
-		expect(sentTexts.some((text) => text.includes('Unique citation text'))).toBe(false);
+		const sent = harness.sendTranslation.mock.calls.map(([, payload]) => payload);
+		const citationSegments = sent.filter(
+			(payload) => payload.format === 'html' && payload.text.includes('Unique citation text'),
+		);
+
+		// Every reference entry travels as one structured segment.
+		expect(citationSegments).toHaveLength(liCount);
 
 		// The long body paragraphs are chunked; every chunk is dispatched
 		// exactly once through the pending pool.
-		const bodyChunks = sentTexts.filter((text) => text.startsWith('Body paragraph'));
+		const bodyChunks = sent
+			.filter((payload) => payload.text.startsWith('Body paragraph'))
+			.map((payload) => payload.text);
 		expect(new Set(bodyChunks).size).toBe(bodyChunks.length);
-		expect(bodyChunks.length).toBe(snapshot.counts.applied);
+		expect(bodyChunks.length).toBeLessThan(snapshot.counts.applied);
+
+		// The rebuilt entries keep their own anchor nodes: the link identity and
+		// its href survive, while the citation text is replaced.
+		const anchors = [...harness.root.querySelectorAll('#references cite a')];
+
+		expect(anchors).toHaveLength(liCount);
+		expect(anchors.every((anchor) => anchor.getAttribute('href')?.startsWith('/source-'))).toBe(
+			true,
+		);
+		expect(anchors.every((anchor) => anchor.textContent === 'Traducido.')).toBe(true);
 	});
 });

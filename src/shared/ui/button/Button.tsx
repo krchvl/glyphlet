@@ -6,7 +6,7 @@ import { cx } from '../utils';
 import './button.css';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-	variant?: 'primary' | 'secondary';
+	variant?: 'primary' | 'secondary' | 'danger';
 	loading?: boolean;
 	fullWidth?: boolean;
 	children: ReactNode;

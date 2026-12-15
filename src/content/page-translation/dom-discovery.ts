@@ -9,6 +9,7 @@ import {
 	INERT_ATTRIBUTE,
 	INLINE_ALLOWLIST,
 	LANG_ATTRIBUTE,
+	TRANSPARENT_ELEMENTS,
 	XHTML_NAMESPACE,
 	whitespaceModeFor,
 } from './element-policy';
@@ -274,6 +275,10 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 				}
 
 				const element = node as Element;
+				if (TRANSPARENT_ELEMENTS.has(element.localName)) {
+					return NodeFilter.FILTER_SKIP;
+				}
+
 				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
 					if (isAriaHidden(element)) {
 						reportHiddenElement(element);

@@ -310,6 +310,29 @@ describe('banner integration', () => {
 		expect(getBannerView().getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 	});
 
+	it('fills the translating pill border from the bottom centre', async () => {
+		vi.useFakeTimers();
+
+		const harness = createHarness({
+			initialSnapshot: idleSnapshot({
+				state: 'translating',
+				progress: { completed: 1, total: 2, percentage: 50 },
+			}),
+		});
+
+		await act(async () => {
+			await harness.integration.initializeAutoShow();
+		});
+
+		const border = queryPill()?.querySelector(
+			'.gl-page-banner-pill__border-progress',
+		) as HTMLElement | null;
+
+		expect(border).not.toBeNull();
+		expect(border?.style.getPropertyValue('--gl-pill-progress-x')).toBe('35.5%');
+		expect(border?.style.getPropertyValue('--gl-pill-progress-y')).toBe('71%');
+	});
+
 	it('downloads missing models and starts the translation without another click', async () => {
 		vi.useFakeTimers();
 
@@ -830,7 +853,7 @@ describe('banner integration', () => {
 		expect(getBannerView().queryByRole('status')).toBeNull();
 	});
 
-	it('reports the restored page as a temporary status', async () => {
+	it('reports the restored page as a temporary pill', async () => {
 		vi.useFakeTimers();
 
 		const harness = createHarness({
@@ -854,10 +877,10 @@ describe('banner integration', () => {
 
 		expect(view.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 		expect(view.getByRole('status')).toHaveTextContent('Original page restored.');
-		expect(queryPill()).toBeNull();
+		expect(queryPill()).toHaveClass('gl-page-banner-pill--success');
 
 		await act(async () => {
-			vi.advanceTimersByTime(5000);
+			vi.advanceTimersByTime(5421);
 		});
 		await act(async () => {});
 

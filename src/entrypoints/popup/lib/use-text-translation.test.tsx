@@ -3,6 +3,7 @@ import { cleanup, renderHook, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PopupBackend } from './backend';
+import { createDictionaryRuleBackendStub, dictionaryState } from './testing';
 import { TEXT_TRANSLATION_DEBOUNCE_MS, useTextTranslation } from './use-text-translation';
 
 import type { ModelCheckResult, TranslationResult } from '@/shared/messaging';
@@ -78,6 +79,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 		})),
 		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		getDictionaryState: vi.fn(async () => dictionaryState()),
+		...createDictionaryRuleBackendStub(),
 		onModelStatusChanged: () => () => {},
 
 		translateText: vi.fn((payload, requestId) => {
@@ -96,7 +99,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel,
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: (listener) => {
 			completedListeners.add(listener);
@@ -133,6 +141,7 @@ type Options = {
 		targetLanguage: string;
 		sourceText: string;
 		translatedText: string;
+		dictionaryFingerprint?: string;
 	};
 };
 
@@ -344,6 +353,109 @@ describe('useTextTranslation', () => {
 		expect(calls).toHaveLength(0);
 	});
 
+	it('keeps a restored result whose dictionary version is still the active one', async () => {
+		const { backend, calls } = createBackend({
+			getDictionaryState: vi.fn(async () => dictionaryState({ fingerprint: 'aaaa' })),
+		});
+		const { result } = renderTranslation(backend, {
+			text: 'Hello',
+			initialDisplayed: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+				dictionaryFingerprint: 'aaaa',
+			},
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(result.current.translatedText).toBe('Hola');
+		expect(result.current.status).toBe('idle');
+		expect(calls).toHaveLength(0);
+	});
+
+	it('re-requests a restored result the active rules no longer produce', async () => {
+		const { backend, calls } = createBackend({
+			getDictionaryState: vi.fn(async () => dictionaryState({ fingerprint: 'bbbb' })),
+		});
+		const { result } = renderTranslation(backend, {
+			text: 'Hello',
+			initialDisplayed: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+				dictionaryFingerprint: 'aaaa',
+			},
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.payload.text).toBe('Hello');
+		expect(result.current.status).toBe('translating');
+
+		await resolveCall(calls[0]!, 'Hola de nuevo');
+
+		expect(result.current.translatedText).toBe('Hola de nuevo');
+	});
+
+	it('keeps a restored result when the active dictionary version cannot be read', async () => {
+		const { backend, calls } = createBackend({
+			getDictionaryState: vi.fn(async () => {
+				throw new Error('The dictionary store is unavailable.');
+			}),
+		});
+		const { result } = renderTranslation(backend, {
+			text: 'Hello',
+			initialDisplayed: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+				dictionaryFingerprint: 'aaaa',
+			},
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(result.current.translatedText).toBe('Hola');
+		expect(result.current.status).toBe('idle');
+		expect(calls).toHaveLength(0);
+	});
+
+	it('does not restore a second request for text the user already replaced', async () => {
+		const { backend, calls } = createBackend({
+			getDictionaryState: vi.fn(async () => dictionaryState({ fingerprint: 'bbbb' })),
+		});
+		const { update } = renderTranslation(backend, {
+			text: 'Hello',
+			initialDisplayed: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+				dictionaryFingerprint: 'aaaa',
+			},
+		});
+
+		update({ text: 'Hello world' });
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.payload.text).toBe('Hello world');
+	});
+
 	it('detects an already running download from MODEL_NOT_FOUND and resumes without downloading again', async () => {
 		let checkCount = 0;
 
@@ -382,6 +494,63 @@ describe('useTextTranslation', () => {
 		expect(downloadModel).not.toHaveBeenCalled();
 		expect(checkModel).toHaveBeenCalledWith('en-es');
 		expect(calls).toHaveLength(2);
+	});
+
+	it('summarizes download progress for the language pair', async () => {
+		let checkCount = 0;
+
+		const { backend, calls } = createBackend({
+			checkModel: vi.fn(async (modelId: string): Promise<ModelCheck> => {
+				checkCount += 1;
+
+				return checkCount === 1
+					? { modelId, available: false, status: 'downloading', operationId: 'op-running' }
+					: { modelId, available: true, status: 'installed' };
+			}),
+			getOperationStatus: vi.fn(async (operationId: string) => ({
+				operationId,
+				modelId: 'en-es',
+				status: 'downloading' as const,
+				downloadedBytes: 40,
+				totalBytes: 100,
+			})),
+		});
+		const { result, update } = renderTranslation(backend);
+
+		update({ text: 'Hello' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			calls[0]!.deferred.reject(
+				modelNotFound([{ modelId: 'en-es', status: 'downloading', operationId: 'op-running' }]),
+			);
+		});
+
+		expect(result.current.downloadProgress).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			downloadedBytes: 0,
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(result.current.downloadProgress).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			downloadedBytes: 40,
+			totalBytes: 100,
+			percentage: 40,
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(result.current.downloadProgress).toBeNull();
 	});
 
 	it('starts a download for missing models and retries the translation', async () => {

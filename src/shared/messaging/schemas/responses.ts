@@ -18,15 +18,24 @@ import { createErrorResult, createSuccessResult, isSupportedProtocolVersion } fr
 import type { ResponseMessage, Result } from '../protocol';
 import {
 	CATALOG_PAIR_STATUSES,
+	DICTIONARY_RULE_TEXT_MAX_LENGTH,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
 	OPERATION_STATUSES,
+	OVERLAY_SOURCES,
 	PAGE_TRANSLATION_STATES,
 } from '../messages';
 import type {
 	CatalogLanguagesResult,
 	CatalogPairStatus,
 	CatalogPairStatusesResult,
+	DictionaryRuleDeleteResult,
+	DictionaryRuleEntry,
+	DictionaryRuleListResult,
+	DictionaryRuleSaveResult,
+	DictionaryBuiltinSetEntry,
+	DictionarySetToggleResult,
+	DictionaryStateResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -36,6 +45,7 @@ import type {
 	EngineUnloadModelResult,
 	ModelCancelDownloadResult,
 	ModelCancelPairDownloadResult,
+	ModelAffectedPair,
 	ModelCheckResult,
 	ModelDeletePairResult,
 	ModelDeleteResult,
@@ -98,6 +108,32 @@ function validateTranslationResult(value: unknown): Result<TranslationResult> {
 		targetLanguage: value.targetLanguage,
 		route: value.route,
 	};
+
+	// The overlay fields arrived with the dictionary layer, so a result written by an older
+	// background stays valid: they are copied when present and rejected when malformed.
+	if (value.dictionaryFingerprint !== undefined) {
+		if (!isNonEmptyString(value.dictionaryFingerprint)) {
+			return invalidPayload('dictionaryFingerprint must be a non-empty string.');
+		}
+
+		result.dictionaryFingerprint = value.dictionaryFingerprint;
+	}
+
+	if (value.overlayAppliedCount !== undefined) {
+		if (!isNonNegativeInteger(value.overlayAppliedCount)) {
+			return invalidPayload('overlayAppliedCount must be a non-negative integer.');
+		}
+
+		result.overlayAppliedCount = value.overlayAppliedCount;
+	}
+
+	if (value.overlaySource !== undefined) {
+		if (!isOneOf(value.overlaySource, OVERLAY_SOURCES)) {
+			return invalidPayload(`overlaySource must be one of ${OVERLAY_SOURCES.join(', ')}.`);
+		}
+
+		result.overlaySource = value.overlaySource;
+	}
 
 	return createSuccessResult(result);
 }
@@ -205,6 +241,29 @@ function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 		return invalidPayload('counts must contain non-negative integers.');
 	}
 
+	const progress = value.progress;
+	let checkedProgress: PageStateSnapshot['progress'];
+
+	if (progress !== undefined) {
+		if (
+			!isRecord(progress) ||
+			!isNonNegativeInteger(progress.completed) ||
+			!isNonNegativeInteger(progress.total) ||
+			!isNonNegativeInteger(progress.percentage) ||
+			progress.percentage > 100
+		) {
+			return invalidPayload(
+				'progress must contain completed, total and a percentage between 0 and 100.',
+			);
+		}
+
+		checkedProgress = {
+			completed: progress.completed,
+			total: progress.total,
+			percentage: progress.percentage,
+		};
+	}
+
 	if (!isBoolean(value.hasAppliedContent)) {
 		return invalidPayload('hasAppliedContent must be a boolean.');
 	}
@@ -223,6 +282,7 @@ function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 			skipped: counts.skipped,
 			deferred: counts.deferred,
 		},
+		...(checkedProgress === undefined ? {} : { progress: checkedProgress }),
 		hasAppliedContent: value.hasAppliedContent,
 		hasRestorationConflicts: value.hasRestorationConflicts,
 		error: null,
@@ -279,6 +339,14 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 			status: item.status,
 		};
 
+		if (item.viaLanguage !== undefined) {
+			if (!isNonEmptyString(item.viaLanguage)) {
+				return invalidPayload('viaLanguage must be a non-empty string.');
+			}
+
+			status.viaLanguage = item.viaLanguage;
+		}
+
 		for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
 			const value = item[field];
 
@@ -297,6 +365,247 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 	}
 
 	return createSuccessResult({ statuses });
+}
+
+function validateDictionaryStateResult(value: unknown): Result<DictionaryStateResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.fingerprint)) {
+		return invalidPayload('fingerprint must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.builtinDigest)) {
+		return invalidPayload('builtinDigest must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.mapperId)) {
+		return invalidPayload('mapperId must be a non-empty string.');
+	}
+
+	if (!isBoolean(value.canMapPartial)) {
+		return invalidPayload('canMapPartial must be a boolean.');
+	}
+
+	if (!isNonNegativeInteger(value.revision)) {
+		return invalidPayload('revision must be a non-negative integer.');
+	}
+
+	const { ruleCount, pairCount } = value;
+
+	if (!isNonNegativeInteger(ruleCount)) {
+		return invalidPayload('ruleCount must be a non-negative integer.');
+	}
+
+	if (!isNonNegativeInteger(pairCount)) {
+		return invalidPayload('pairCount must be a non-negative integer.');
+	}
+
+	return createSuccessResult({
+		fingerprint: value.fingerprint,
+		builtinDigest: value.builtinDigest,
+		revision: value.revision,
+		ruleCount,
+		pairCount,
+		mapperId: value.mapperId,
+		canMapPartial: value.canMapPartial,
+	});
+}
+
+// One row of the editing surface. The identity the store keys a row by stays in the runtime, so the
+// interface only ever sees the text a user reads and types.
+function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry> {
+	if (!isRecord(value)) {
+		return invalidPayload('Each rule must be an object.');
+	}
+
+	const { id, sourceLanguage, targetLanguage, source, target } = value;
+
+	if (!isNonEmptyString(id)) {
+		return invalidPayload('Each rule must carry an id.');
+	}
+
+	if (!isNonEmptyString(sourceLanguage) || !isNonEmptyString(targetLanguage)) {
+		return invalidPayload('Each rule must carry the pair it applies to.');
+	}
+
+	if (!isNonEmptyString(source) || !isNonEmptyString(target)) {
+		return invalidPayload('Each rule must carry the phrase and its replacement.');
+	}
+
+	if (
+		source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH ||
+		target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH
+	) {
+		return invalidPayload(
+			`Rule text must stay within ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (!isBoolean(value.enabled) || !isBoolean(value.overridesBuiltin)) {
+		return invalidPayload('Each rule must carry its enabled and override flags.');
+	}
+
+	return createSuccessResult({
+		id,
+		sourceLanguage,
+		targetLanguage,
+		source,
+		target,
+		enabled: value.enabled,
+		overridesBuiltin: value.overridesBuiltin,
+	});
+}
+
+// A shipped dictionary as the interface switches it. The name is what the user reads, so a set
+// without one is a row that cannot be labelled and is refused rather than shown as an id.
+function validateDictionaryBuiltinSetEntry(value: unknown): Result<DictionaryBuiltinSetEntry> {
+	if (!isRecord(value)) {
+		return invalidPayload('Each built-in dictionary must be an object.');
+	}
+
+	const { id, name, version, sourceLanguage, targetLanguage } = value;
+
+	if (!isNonEmptyString(id) || !isNonEmptyString(name) || !isNonEmptyString(version)) {
+		return invalidPayload('Each built-in dictionary must carry an id, a name and a version.');
+	}
+
+	if (!isNonEmptyString(sourceLanguage) || !isNonEmptyString(targetLanguage)) {
+		return invalidPayload('Each built-in dictionary must carry the pair it applies to.');
+	}
+
+	if (!isNonNegativeInteger(value.entryCount) || !isBoolean(value.enabled)) {
+		return invalidPayload('Each built-in dictionary must carry its phrase count and its switch.');
+	}
+
+	return createSuccessResult({
+		id,
+		name,
+		version,
+		sourceLanguage,
+		targetLanguage,
+		entryCount: value.entryCount,
+		enabled: value.enabled,
+	});
+}
+
+function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRuleListResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.rules) || !Array.isArray(value.sets)) {
+		return invalidPayload('rules and sets must be arrays.');
+	}
+
+	if (!isNonEmptyStringArray(value.diagnostics)) {
+		return invalidPayload('diagnostics must be an array of non-empty strings.');
+	}
+
+	const rules: DictionaryRuleEntry[] = [];
+	const sets: DictionaryBuiltinSetEntry[] = [];
+
+	for (const item of value.rules) {
+		const rule = validateDictionaryRuleEntry(item);
+
+		if (!rule.success) {
+			return rule;
+		}
+
+		rules.push(rule.data);
+	}
+
+	for (const item of value.sets) {
+		const set = validateDictionaryBuiltinSetEntry(item);
+
+		if (!set.success) {
+			return set;
+		}
+
+		sets.push(set.data);
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({
+		sets,
+		rules,
+		diagnostics: value.diagnostics,
+		state: state.data,
+	});
+}
+
+function validateDictionaryRuleSaveResult(value: unknown): Result<DictionaryRuleSaveResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	const rule = validateDictionaryRuleEntry(value.rule);
+
+	if (!rule.success) {
+		return rule;
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ rule: rule.data, state: state.data });
+}
+
+function validateDictionaryRuleDeleteResult(value: unknown): Result<DictionaryRuleDeleteResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.deleted)) {
+		return invalidPayload('deleted must be a boolean.');
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ deleted: value.deleted, state: state.data });
+}
+
+function validateDictionarySetToggleResult(value: unknown): Result<DictionarySetToggleResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.sets)) {
+		return invalidPayload('sets must be an array.');
+	}
+
+	const sets: DictionaryBuiltinSetEntry[] = [];
+
+	for (const item of value.sets) {
+		const set = validateDictionaryBuiltinSetEntry(item);
+
+		if (!set.success) {
+			return set;
+		}
+
+		sets.push(set.data);
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ sets, state: state.data });
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -849,6 +1158,30 @@ function validateModelDeleteResult(value: unknown): Result<ModelDeleteResult> {
 	});
 }
 
+function validateModelAffectedPair(value: unknown): Result<ModelAffectedPair> {
+	if (!isRecord(value)) {
+		return invalidPayload('Affected pair must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('Affected pair sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('Affected pair targetLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyStringArray(value.modelIds)) {
+		return invalidPayload('Affected pair modelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		modelIds: value.modelIds,
+	});
+}
+
 function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
@@ -866,10 +1199,25 @@ function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairRe
 		return invalidPayload('Model id lists must be arrays of non-empty strings.');
 	}
 
+	if (!Array.isArray(value.affectedPairs)) {
+		return invalidPayload('affectedPairs must be an array.');
+	}
+
+	const affectedPairs: ModelAffectedPair[] = [];
+	for (const candidate of value.affectedPairs) {
+		const pair = validateModelAffectedPair(candidate);
+		if (!pair.success) {
+			return pair;
+		}
+
+		affectedPairs.push(pair.data);
+	}
+
 	return createSuccessResult({
 		deletedModelIds,
 		keptModelIds,
 		failedModelIds,
+		affectedPairs,
 	});
 }
 
@@ -1127,6 +1475,11 @@ const RESPONSE_DATA_VALIDATORS: {
 	'ui.banner.teardown': validateUiBannerTeardownResult,
 	'catalog.languages': validateCatalogLanguagesResult,
 	'catalog.pairStatuses': validateCatalogPairStatusesResult,
+	'dictionary.state': validateDictionaryStateResult,
+	'dictionary.rule.list': validateDictionaryRuleListResult,
+	'dictionary.rule.save': validateDictionaryRuleSaveResult,
+	'dictionary.rule.delete': validateDictionaryRuleDeleteResult,
+	'dictionary.set.toggle': validateDictionarySetToggleResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,

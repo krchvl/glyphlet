@@ -5,8 +5,13 @@ import { createBackgroundServices } from '@/background/background-wiring';
 import type { BackgroundServicesDependencies } from '@/background/background-wiring';
 import { createBackgroundController } from '@/background/background-controller';
 import { createBackgroundSenderPolicy } from '@/background/sender-policy';
+import { createDictionaryRepository } from '@/background/dictionaries/dictionary-repository';
+import { createTestDictionaryDatabase } from '@/background/dictionaries/testing';
 import type { EngineHostAdapter } from '@/background/engine/engine-host-adapter';
 import type { ModelManager } from '@/background/models/model-manager';
+import { createTestRule } from '@/overlay/testing';
+import { loadBuiltinOverlays, rulesOfSets } from '@/overlay/builtin/registry';
+import type { OverlayRule } from '@/overlay/types';
 import {
 	MODEL_DB_VERSION,
 	openDatabase,
@@ -34,6 +39,19 @@ function flushAsync(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+// A translation request opens with one read of the dictionary store, so the first pipeline step of a
+// generation can span more than a single macrotask. Waiting for the condition the test asserts next
+// keeps that wait honest; the turn bound only stops a hung pipeline from looking settled.
+async function settleUntil(condition: () => boolean, turns = 24): Promise<void> {
+	for (let turn = 0; turn < turns; turn += 1) {
+		await flushAsync();
+
+		if (condition()) {
+			return;
+		}
+	}
+}
+
 type RecordedEngineCall = {
 	segments: readonly string[];
 	html: boolean;
@@ -49,6 +67,7 @@ type EngineHold = {
 type Harness = {
 	runtime: PageTranslationRuntime;
 	engineCalls: readonly RecordedEngineCall[];
+	requestedTexts: string[];
 	hold: EngineHold;
 	internalClient: ReturnType<typeof createTransport>;
 	popupClient: ReturnType<typeof createTransport>;
@@ -102,6 +121,7 @@ function createModelManagerStub(): ModelManager {
 			available: true,
 			status: 'installed' as const,
 		})),
+		invalidateCheck: vi.fn(),
 		getOperationStatus: vi.fn(async () => ({
 			operationId: 'op-1',
 			modelId: 'en-es',
@@ -112,8 +132,31 @@ function createModelManagerStub(): ModelManager {
 	};
 }
 
-function createHarness(): Harness {
+// Rules seeded as stored user rows, so the background reads them through the same repository and
+// snapshot path a real dictionary edit goes through.
+async function createDictionaryStore(
+	rules: readonly OverlayRule[],
+): Promise<() => Promise<IDBDatabase>> {
+	const db = await createTestDictionaryDatabase();
+	const repository = createDictionaryRepository(db);
+
+	for (const rule of rules) {
+		await repository.saveRule({ rule });
+	}
+
+	return async () => db;
+}
+
+type HarnessOptions = {
+	// The dictionary store the background overlay reads: a harness that seeds rules here is answered
+	// from them, and one that fails to open must still translate.
+	dictionary?: () => Promise<IDBDatabase>;
+	modelManager?: ModelManager;
+};
+
+function createHarness(options: HarnessOptions = {}): Harness {
 	const engineCalls: RecordedEngineCall[] = [];
+	const requestedTexts: string[] = [];
 	let held = false;
 	const pendingEngineResults: Array<() => void> = [];
 	const hold: EngineHold = {
@@ -189,7 +232,8 @@ function createHarness(): Harness {
 			throw new Error('The page translation harness never downloads models.');
 		},
 		createEngineAdapter: () => createScriptedAdapter(engineCalls, hold),
-		createModelManager: () => createModelManagerStub(),
+		createModelManager: () => options.modelManager ?? createModelManagerStub(),
+		openDictionaryDatabase: options.dictionary,
 		translationRestoreSendMessage: (_tabId, message) =>
 			contentChannel.deliverFromBackground(message),
 		pageTranslationSendMessage: (_tabId, message) => contentChannel.deliverFromBackground(message),
@@ -214,7 +258,19 @@ function createHarness(): Harness {
 		registerHandlers: (registration) => {
 			runtime = createPageTranslationRuntime(
 				registration,
-				(type, payload, options) => content.send(type, payload, options),
+				// A segment the page cannot serve from its cache reaches the background whether or not
+				// the answer then goes on to the engine, so a rule-covered segment shows up here too.
+				(type, payload, sendOptions) => {
+					if (type === 'translation.start') {
+						const text = (payload as { text?: unknown }).text;
+
+						if (typeof text === 'string') {
+							requestedTexts.push(text);
+						}
+					}
+
+					return content.send(type, payload, sendOptions);
+				},
 				'session-1',
 			);
 		},
@@ -244,6 +300,7 @@ function createHarness(): Harness {
 	return {
 		runtime: runtime as unknown as PageTranslationRuntime,
 		engineCalls,
+		requestedTexts,
 		hold,
 		internalClient,
 		popupClient,
@@ -273,8 +330,8 @@ describe('page translation end-to-end through the background', () => {
 		}
 	});
 
-	function createTrackedHarness(): Harness {
-		const harness = createHarness();
+	function createTrackedHarness(options: HarnessOptions = {}): Harness {
+		const harness = createHarness(options);
 		liveHarnesses.push(harness);
 		return harness;
 	}
@@ -283,7 +340,7 @@ describe('page translation end-to-end through the background', () => {
 		const harness = createTrackedHarness();
 
 		harness.runtime.start('en', 'es');
-		await flushAsync();
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
 
 		expect(harness.engineCalls).toHaveLength(2);
 
@@ -318,7 +375,7 @@ describe('page translation end-to-end through the background', () => {
 
 		harness.hold.enable();
 		harness.runtime.start('en', 'es');
-		await flushAsync();
+		await settleUntil(() => harness.engineCalls.length > 0);
 
 		expect(harness.engineCalls.length).toBeGreaterThan(0);
 		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Plain text paragraph.');
@@ -340,14 +397,16 @@ describe('page translation end-to-end through the background', () => {
 		const harness = createTrackedHarness();
 
 		harness.runtime.start('en', 'es');
-		await flushAsync();
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
 
 		const callsBeforeSpa = harness.engineCalls.length;
 
 		harness.doc.querySelector('#plain')!.textContent = 'Replaced content.';
 		harness.doc.defaultView!.history.pushState({}, '', '/spa-page');
 		harness.doc.dispatchEvent(new CustomEvent(DEFAULT_URL_CHANGE_EVENT_NAME));
-		await flushAsync();
+		await settleUntil(
+			() => harness.doc.querySelector('#plain')!.textContent === 'ES Replaced content.',
+		);
 
 		expect(harness.engineCalls.length).toBeGreaterThan(callsBeforeSpa);
 		expect(harness.doc.querySelector('#plain')!.textContent).toBe('ES Replaced content.');
@@ -409,8 +468,8 @@ describe('popup-driven page translation end-to-end', () => {
 		}
 	});
 
-	function createTrackedHarness(): Harness {
-		const harness = createHarness();
+	function createTrackedHarness(options: HarnessOptions = {}): Harness {
+		const harness = createHarness(options);
 		liveHarnesses.push(harness);
 
 		return harness;
@@ -448,7 +507,7 @@ describe('popup-driven page translation end-to-end', () => {
 		expect(started.started).toBe(true);
 		expect(started.tabId).toBe(7);
 
-		await flushAsync();
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
 
 		const translated = await harness.popupClient.send('translation.page.state', {});
 
@@ -543,7 +602,7 @@ describe('popup-driven page translation end-to-end', () => {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
 		});
-		await flushAsync();
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
 
 		expect(harness.doc.querySelector('#plain')!.textContent).toBe('ES Plain text paragraph.');
 
@@ -553,7 +612,11 @@ describe('popup-driven page translation end-to-end', () => {
 		});
 
 		expect(restarted.started).toBe(true);
-		await flushAsync();
+		await settleUntil(() => {
+			const snapshot = harness.runtime.snapshot();
+
+			return snapshot.state === 'translated' && snapshot.targetLanguage === 'de';
+		});
 
 		const state = await harness.popupClient.send('translation.page.state', {});
 
@@ -578,8 +641,8 @@ describe('popup text translation end-to-end through the background', () => {
 		}
 	});
 
-	function createTrackedHarness(): Harness {
-		const harness = createHarness();
+	function createTrackedHarness(options: HarnessOptions = {}): Harness {
+		const harness = createHarness(options);
 		liveHarnesses.push(harness);
 		return harness;
 	}
@@ -670,5 +733,227 @@ describe('popup text translation end-to-end through the background', () => {
 
 		await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
 		await expect(second).resolves.toMatchObject({ translatedText: 'ES Second' });
+	});
+});
+
+describe('translation overlay end-to-end through the background', () => {
+	const liveHarnesses: Harness[] = [];
+
+	afterEach(async () => {
+		for (const harness of liveHarnesses.splice(0)) {
+			harness.runtime.dispose();
+			harness.internalClient.destroy();
+			harness.popupClient.destroy();
+			await harness.background.destroy();
+		}
+	});
+
+	function createTrackedHarness(options: HarnessOptions = {}): Harness {
+		const harness = createHarness(options);
+		liveHarnesses.push(harness);
+
+		return harness;
+	}
+
+	function plainRule(): OverlayRule {
+		return createTestRule('e2e-plain', 'Plain text paragraph.', 'Frase fixes.', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+	}
+
+	it('answers a covered page segment from its rule and leaves the engine out', async () => {
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+		});
+
+		harness.runtime.start('en', 'es');
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Frase fixes.');
+		expect(harness.doc.querySelector('#rich')!.textContent).toBe('ES With bold markup.');
+		expect(harness.engineCalls).toHaveLength(1);
+		expect(harness.engineCalls[0]).toMatchObject({ html: true });
+		expect(harness.engineCalls[0]!.segments[0]).toContain('data-glyphlet-ref');
+	});
+
+	it('re-requests a covered segment when the run starts under another dictionary version', async () => {
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+		});
+
+		const covered = () => harness.requestedTexts.filter((text) => text === 'Plain text paragraph.');
+		const active = (await harness.popupClient.send('dictionary.state', {})).fingerprint;
+
+		harness.runtime.start('en', 'es', active);
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Frase fixes.');
+		expect(covered()).toHaveLength(1);
+
+		// A restart under the same version replays the cached answers rather than asking again.
+		harness.runtime.restore();
+		harness.runtime.start('en', 'es', active);
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+		expect(covered()).toHaveLength(1);
+
+		// Under another version the stored answers belong to rules that are no longer active, so the
+		// run asks again. The text is unchanged here because the seeded rules are, and the engine
+		// stays out for the covered segment because both answers came from the rule.
+		harness.runtime.restore();
+		harness.runtime.start('en', 'es', 'bbbbbbbbbbbbbbbb');
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+		expect(covered()).toHaveLength(2);
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Frase fixes.');
+		expect(harness.engineCalls).toHaveLength(2);
+	});
+
+	it('re-translates a covered segment after the popup edits its rule', async () => {
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+		});
+
+		const covered = () => harness.requestedTexts.filter((text) => text === 'Plain text paragraph.');
+		const before = await harness.popupClient.send('dictionary.rule.list', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const entry = before.rules.find((rule) => rule.source === 'Plain text paragraph.')!;
+
+		harness.runtime.start('en', 'es', before.state.fingerprint);
+		await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Frase fixes.');
+		expect(covered()).toHaveLength(1);
+
+		// The edit is the editing surface's own request, and the version it echoes is the one the next
+		// run starts under, so no side channel between the two is needed.
+		const saved = await harness.popupClient.send('dictionary.rule.save', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			id: entry.id,
+			source: 'Plain text paragraph.',
+			target: 'Frase corregida.',
+		});
+
+		expect(saved.state.fingerprint).not.toBe(before.state.fingerprint);
+
+		harness.runtime.restore();
+		harness.runtime.start('en', 'es', saved.state.fingerprint);
+		await settleUntil(
+			() => harness.doc.querySelector('#plain')!.textContent === 'Frase corregida.',
+		);
+
+		// The stored answer belonged to rules that no longer produce it, so the segment was asked for
+		// again, and the engine stayed out of it both times.
+		expect(covered()).toHaveLength(2);
+		expect(harness.engineCalls).toHaveLength(2);
+		expect(harness.runtime.snapshot().state).toBe('translated');
+	});
+
+	it('reports the rules the background is serving through dictionary.state', async () => {
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+		});
+
+		const state = await harness.popupClient.send('dictionary.state', {});
+		const builtinCount = rulesOfSets(loadBuiltinOverlays().sets).filter(
+			(rule) => rule.enabled,
+		).length;
+
+		// The shipped built-in set is active whatever the user stores, so the seeded rule adds one
+		// rule and the second pair rather than replacing the set.
+		expect(state).toMatchObject({
+			ruleCount: builtinCount + 1,
+			pairCount: 2,
+			revision: 1,
+			mapperId: 'sentence-spans',
+			canMapPartial: false,
+		});
+		expect(state.fingerprint).toMatch(/^[0-9a-f]{16}$/);
+	});
+
+	it('echoes the same fingerprint for a rule answer and an engine answer', async () => {
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+		});
+
+		const covered = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Plain text paragraph.',
+		});
+		const uncovered = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'A sentence no rule claims.',
+		});
+
+		expect(covered).toMatchObject({
+			translatedText: 'Frase fixes.',
+			overlaySource: 'rule',
+			overlayAppliedCount: 1,
+		});
+		expect(uncovered).toMatchObject({
+			translatedText: 'ES A sentence no rule claims.',
+			overlaySource: 'engine',
+			overlayAppliedCount: 0,
+		});
+		expect(uncovered.dictionaryFingerprint).toBe(covered.dictionaryFingerprint);
+		expect(harness.engineCalls).toEqual([
+			{ segments: ['A sentence no rule claims.'], html: false },
+		]);
+	});
+
+	it('answers a covered popup text while the pair model is not installed', async () => {
+		const manager = createModelManagerStub();
+
+		vi.mocked(manager.checkModel).mockResolvedValue({
+			modelId: 'en-es',
+			available: false,
+			status: 'not_installed',
+		});
+
+		const harness = createTrackedHarness({
+			dictionary: await createDictionaryStore([plainRule()]),
+			modelManager: manager,
+		});
+
+		const result = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Plain text paragraph.',
+		});
+
+		expect(result).toMatchObject({ translatedText: 'Frase fixes.', overlaySource: 'rule' });
+		expect(manager.download).not.toHaveBeenCalled();
+		expect(harness.engineCalls).toHaveLength(0);
+	});
+
+	it('translates untouched when the dictionary store cannot be opened', async () => {
+		const harness = createTrackedHarness({
+			dictionary: async () => {
+				throw new Error('The dictionary store is blocked.');
+			},
+		});
+
+		const result = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Plain text paragraph.',
+		});
+
+		expect(result).toMatchObject({
+			translatedText: 'ES Plain text paragraph.',
+			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+		});
+		expect(result.overlaySource).toBeUndefined();
+		expect(result.dictionaryFingerprint).toBeUndefined();
+		await expect(harness.popupClient.send('dictionary.state', {})).resolves.toMatchObject({
+			fingerprint: 'none',
+			ruleCount: 0,
+		});
 	});
 });

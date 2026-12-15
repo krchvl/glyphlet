@@ -1,2 +1,2 @@
-export { LanguageBar } from './LanguageBar';
-export type { LanguageBarProps } from './LanguageBar';
+export { LanguageBar, LanguageChip } from './LanguageBar';
+export type { LanguageBarProps, LanguageChipProps } from './LanguageBar';

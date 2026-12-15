@@ -1,0 +1,417 @@
+{
+  "sequential": {
+    "intermediate": [
+      "Greet, the world! This is a translation test.",
+      "The second sentence for verification."
+    ],
+    "final": [
+      {
+        "originalText": "Greet, the world! This is a translation test.",
+        "translatedText": "Saluda, el mundo! Se trata de una prueba de traducción.",
+        "sentences": [
+          {
+            "source": {
+              "begin": 0,
+              "end": 17
+            },
+            "target": {
+              "begin": 0,
+              "end": 17
+            }
+          },
+          {
+            "source": {
+              "begin": 18,
+              "end": 45
+            },
+            "target": {
+              "begin": 18,
+              "end": 56
+            }
+          }
+        ]
+      },
+      {
+        "originalText": "The second sentence for verification.",
+        "translatedText": "La segunda frase para la verificación.",
+        "sentences": [
+          {
+            "source": {
+              "begin": 0,
+              "end": 37
+            },
+            "target": {
+              "begin": 0,
+              "end": 39
+            }
+          }
+        ]
+      }
+    ],
+    "latencyMs": {
+      "cold": 661.9560829999999,
+      "warm": [
+        167.3884579999999,
+        89.960959,
+        95.64695899999992
+      ],
+      "medianWarm": 95.64695899999992
+    },
+    "html": {
+      "intermediate": [
+        {
+          "originalText": "Читайте <a data-glyphlet-ref=\"1\">цю важливу</a> сторінку.",
+          "translatedText": "Read <a data-glyphlet-ref=\"1\">this important</a> page.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 81
+              },
+              "target": {
+                "begin": 0,
+                "end": 54
+              }
+            }
+          ]
+        },
+        {
+          "originalText": "Збережіть <b data-glyphlet-ref=\"1\">жирний <i data-glyphlet-ref=\"2\">вкладений</i> текст</b> тут.",
+          "translatedText": "Save <b data-glyphlet-ref=\"1\">the bold <i data-glyphlet-ref=\"2\">intent</i> text</b> here.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 127
+              },
+              "target": {
+                "begin": 0,
+                "end": 89
+              }
+            }
+          ]
+        }
+      ],
+      "final": [
+        {
+          "originalText": "Read <a data-glyphlet-ref=\"1\">this important</a> page.",
+          "translatedText": "Lea <a data-glyphlet-ref=\"1\">esta página importante</a>.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 54
+              },
+              "target": {
+                "begin": 0,
+                "end": 57
+              }
+            }
+          ]
+        },
+        {
+          "originalText": "Save <b data-glyphlet-ref=\"1\">the bold <i data-glyphlet-ref=\"2\">intent</i> text</b> here.",
+          "translatedText": "Guarda <b data-glyphlet-ref=\"1\">el texto <i data-glyphlet-ref=\"2\">de</i> intención en negrita</b> aquí.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 89
+              },
+              "target": {
+                "begin": 0,
+                "end": 105
+              }
+            }
+          ]
+        }
+      ],
+      "fingerprint": {
+        "openTags": [
+          "<a data-glyphlet-ref=\"1\">",
+          "<b data-glyphlet-ref=\"1\">",
+          "<i data-glyphlet-ref=\"2\">"
+        ],
+        "closeTags": [
+          "</a>",
+          "</i>",
+          "</b>"
+        ],
+        "refs": [
+          "data-glyphlet-ref=\"1\"",
+          "data-glyphlet-ref=\"1\"",
+          "data-glyphlet-ref=\"2\""
+        ]
+      }
+    }
+  },
+  "pivot": {
+    "final": [
+      {
+        "originalText": "Привіт, світ! Це тест перекладу.",
+        "translatedText": "Saluda, el mundo! Se trata de una prueba de traducción.",
+        "sentences": [
+          {
+            "source": {
+              "begin": 0,
+              "end": 23
+            },
+            "target": {
+              "begin": 0,
+              "end": 17
+            }
+          },
+          {
+            "source": {
+              "begin": 24,
+              "end": 57
+            },
+            "target": {
+              "begin": 18,
+              "end": 56
+            }
+          }
+        ]
+      },
+      {
+        "originalText": "Друге речення для перевірки.",
+        "translatedText": "La segunda frase para la verificación.",
+        "sentences": [
+          {
+            "source": {
+              "begin": 0,
+              "end": 52
+            },
+            "target": {
+              "begin": 0,
+              "end": 39
+            }
+          }
+        ]
+      }
+    ],
+    "latencyMs": {
+      "cold": 146.20733399999995,
+      "warm": [
+        98.58520799999997,
+        75.96725000000015,
+        74.65570900000012
+      ],
+      "medianWarm": 75.96725000000015
+    },
+    "html": {
+      "final": [
+        {
+          "originalText": "Читайте <a data-glyphlet-ref=\"1\">цю важливу</a> сторінку.",
+          "translatedText": "Lea <a data-glyphlet-ref=\"1\">esta página importante</a>.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 81
+              },
+              "target": {
+                "begin": 0,
+                "end": 57
+              }
+            }
+          ]
+        },
+        {
+          "originalText": "Збережіть <b data-glyphlet-ref=\"1\">жирний <i data-glyphlet-ref=\"2\">вкладений</i> текст</b> тут.",
+          "translatedText": "Guarda <b data-glyphlet-ref=\"1\">el texto <i data-glyphlet-ref=\"2\">de</i> intención en</b> negrita aquí.",
+          "sentences": [
+            {
+              "source": {
+                "begin": 0,
+                "end": 127
+              },
+              "target": {
+                "begin": 0,
+                "end": 105
+              }
+            }
+          ]
+        }
+      ],
+      "fingerprint": {
+        "openTags": [
+          "<a data-glyphlet-ref=\"1\">",
+          "<b data-glyphlet-ref=\"1\">",
+          "<i data-glyphlet-ref=\"2\">"
+        ],
+        "closeTags": [
+          "</a>",
+          "</i>",
+          "</b>"
+        ],
+        "refs": [
+          "data-glyphlet-ref=\"1\"",
+          "data-glyphlet-ref=\"1\"",
+          "data-glyphlet-ref=\"2\""
+        ]
+      }
+    }
+  },
+  "alignment": {
+    "sequentialLegOne": [
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 23
+          },
+          "target": {
+            "begin": 0,
+            "end": 17
+          }
+        },
+        {
+          "source": {
+            "begin": 24,
+            "end": 57
+          },
+          "target": {
+            "begin": 18,
+            "end": 45
+          }
+        }
+      ],
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 52
+          },
+          "target": {
+            "begin": 0,
+            "end": 37
+          }
+        }
+      ]
+    ],
+    "sequentialLegTwo": [
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 17
+          },
+          "target": {
+            "begin": 0,
+            "end": 17
+          }
+        },
+        {
+          "source": {
+            "begin": 18,
+            "end": 45
+          },
+          "target": {
+            "begin": 18,
+            "end": 56
+          }
+        }
+      ],
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 37
+          },
+          "target": {
+            "begin": 0,
+            "end": 39
+          }
+        }
+      ]
+    ],
+    "pivot": [
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 23
+          },
+          "target": {
+            "begin": 0,
+            "end": 17
+          }
+        },
+        {
+          "source": {
+            "begin": 24,
+            "end": 57
+          },
+          "target": {
+            "begin": 18,
+            "end": 56
+          }
+        }
+      ],
+      [
+        {
+          "source": {
+            "begin": 0,
+            "end": 52
+          },
+          "target": {
+            "begin": 0,
+            "end": 39
+          }
+        }
+      ]
+    ],
+    "sourceLengths": [
+      32,
+      28
+    ],
+    "sourceUtf8Bytes": [
+      57,
+      52
+    ],
+    "pivotSourceBytesDecoded": [
+      "Привіт, світ! Це тест перекладу.",
+      "Друге речення для перевірки."
+    ]
+  },
+  "reversedError": null,
+  "reversedText": "Greet, the world! This is a translation test .",
+  "batching": {
+    "1": {
+      "ms": 278.2138749999999,
+      "perSegment": 17.388367187499995
+    },
+    "2": {
+      "ms": 172.99220800000012,
+      "perSegment": 10.812013000000007
+    },
+    "4": {
+      "ms": 188.96108400000048,
+      "perSegment": 11.81006775000003
+    },
+    "8": {
+      "ms": 215.6313340000006,
+      "perSegment": 13.476958375000038
+    },
+    "16": {
+      "ms": 155.5632080000005,
+      "perSegment": 9.72270050000003
+    }
+  },
+  "memory": {
+    "baseline": {
+      "rss": 59168504,
+      "wasm": 234291200
+    },
+    "loaded": {
+      "rss": 305682408,
+      "wasm": 234291200
+    },
+    "finished": {
+      "rss": 414292040,
+      "wasm": 281149440
+    }
+  },
+  "emvalHandles": 0
+}

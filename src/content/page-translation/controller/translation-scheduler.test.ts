@@ -24,6 +24,7 @@ function context(overrides: Partial<DispatchContext> = {}): DispatchContext {
 		format: 'text',
 		text: 'Hello',
 		priority: 'document',
+		dictionaryFingerprint: 'none',
 		...overrides,
 	};
 }
@@ -144,6 +145,26 @@ describe('createTranslationScheduler', () => {
 
 		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
 		expect(harness.settlements[0]!.subscribers.map((entry) => entry.segmentId)).toEqual(['a', 'b']);
+	});
+
+	// An answer produced against one rule set is not the answer for another, so the same text under a
+	// different dictionary version is separate work rather than a merged subscription.
+	it('keeps the same text under different dictionary versions as separate requests', async () => {
+		const harness = createHarness({
+			sendTranslation: async (_requestId, payload) => resultFor(payload.text),
+		});
+
+		harness.scheduler.enqueue(context({ segmentId: 'a' }));
+		harness.scheduler.enqueue(
+			context({ segmentId: 'b', dictionaryFingerprint: 'a1b2c3d4e5f60718' }),
+		);
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(2));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+		expect(harness.settlements.map((settlement) => settlement.subscribers[0]?.segmentId)).toEqual([
+			'a',
+			'b',
+		]);
 	});
 
 	it('keeps two generations of one segmentId as independent subscriptions', async () => {
@@ -367,6 +388,23 @@ describe('createTranslationScheduler', () => {
 		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(2));
 
 		expect(harness.settlements[0]!.requestId).toBe(harness.sendTranslation.mock.calls[0]![0]);
+	});
+
+	it('dispatches up to the configured number of concurrent operations', async () => {
+		const harness = createHarness({}, { maxConcurrentOperations: 2 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'first', text: 'First' }));
+		harness.scheduler.enqueue(context({ segmentId: 'second', text: 'Second' }));
+		harness.scheduler.enqueue(context({ segmentId: 'third', text: 'Third' }));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+
+		harness.deferreds[1]?.();
+		harness.deferreds[2]?.();
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(3));
 	});
 
 	it('propagates failures to the subscribers through onSettled', async () => {
