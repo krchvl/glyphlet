@@ -879,13 +879,15 @@ describe('createModelManager', () => {
 		const status = await manager.getOperationStatus(accepted.operationId);
 
 		expect(status.status).toBe('failed');
-		expect(
-			events.some(
-				(event) =>
-					event.type === 'model.status.changed' &&
-					(event.payload as { status: string }).status === 'not_installed',
-			),
-		).toBe(true);
+		await vi.waitFor(() => {
+			expect(
+				events.some(
+					(event) =>
+						event.type === 'model.status.changed' &&
+						(event.payload as { status: string }).status === 'not_installed',
+				),
+			).toBe(true);
+		});
 		expect(events.some((event) => event.type === 'model.download.failed')).toBe(true);
 		expect(await testDb.listStagedChunks()).toHaveLength(0);
 
