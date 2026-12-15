@@ -55,6 +55,11 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-19 | Output cache cannot key on the model revision | Low | Medium | Medium | Accepted MVP limitation |
 | R-20 | Duplicate-request joining resolves a route before the background resolves it | Low | Medium | Low | Accepted MVP limitation |
 | R-21 | Website edits inside translated content are not re-translated | Low | Medium | Medium | Accepted MVP limitation |
+| R-22 | Page-access permission and injection lifecycle | Medium | High | High | Mitigation implemented |
+| R-23 | Content inside non-serializable inline elements stays untranslated | High | Low | Medium | Accepted MVP limitation |
+| R-24 | Un-splittable multi-marker segments stay untranslated when the engine mis-reconstructs markers | Medium | Low | Low | Mitigation implemented (marker budget + fail-closed validation) |
+| R-25 | Engine returns untranslated source fragments inside translations (copy mode) | Medium | Medium | Medium | Accepted MVP limitation; guard deferred |
+| R-26 | Single-word segments translate unstably (transliteration, truncation, wrong meaning) | Medium | Medium | Medium | Accepted MVP limitation; case transformation rejected by probe matrix |
 
 ## 4. Risk Details and Mitigation
 
@@ -348,7 +353,7 @@ Implemented in `src/content/page-translation/renderer/`: the sanitizer runs DOMP
 
 **Description**
 
-The MVP uses a sequential translation queue inside the Bergamot Worker. This simplifies resource management but limits throughput when translating large pages or processing multiple requests.
+The MVP uses a sequential translation queue inside the Bergamot Worker. This simplifies resource management but limits throughput when translating large pages or processing multiple requests. Additionally, the discovery pass is fully synchronous and runs before the scheduler sees any work: the traversal, segmentation, and enqueueing of a large document happen in one task and cannot be interrupted mid-flight (page-translation.md §6.4 covers the scheduling side; chunked traversal is a dedicated follow-up).
 
 **Potential impact**
 - Long translation delays.
@@ -493,6 +498,7 @@ Although translation is intended to run locally, model downloads and other exter
 - Keep translation processing local.
 - Do not transmit page content to external translation services.
 - Restrict external requests to documented model sources and necessary update resources.
+- Automatic page translation declares `http://*/*` + `https://*/*` as required host permissions, granted at install in Chrome and ad hoc in Firefox; the manifest keeps no `<all_urls>` access, both schemes are required, and revocation tears active runtimes down.
 - Document all permissions and their purposes.
 - Validate that telemetry or diagnostics do not collect page content.
 
@@ -612,6 +618,11 @@ Bergamot reconstructs inline markup using internal source-to-target hard alignme
 
 Marker preservation and identity-preserving reuse are implemented and verified against the pinned runtime for a link and nested formatting through the en-es HTML-mode integration test (`engine-worker.integration.test.ts`). Discontinuous tag spans, empty or void elements, and long multi-sentence outputs are not covered by fixtures yet; the renderer's conservative rejection rules handle them by leaving such segments unchanged, so the residual alignment risk stays open.
 
+**Live-run observations (2026-11-16, Wikipedia article with ~1120 segments)**
+
+- A small share of segments (~1%) is rejected with duplicated reference markers — the engine split a sentence that crosses an inline element and re-emitted its tag per sentence fragment. The renderer rejects the whole segment (the marker no longer occurs exactly once); the segment stays untranslated and is retryable, because rejected results are never written to the output cache and a retry re-requests them from the engine.
+- The engine can also move link text out of its element while keeping the marker count intact; such outputs map back unambiguously and render, so the visual result is produced by Bergamot's HTML mode, not by Glyphlet's matching.
+
 **Related documents:** `bergamot.md`, `page-translation.md`, `security.md`.
 
 ### R-19: Output Cache Cannot Key on the Model Revision
@@ -656,6 +667,180 @@ Translated regions edited by the website keep their stale translation until the 
 
 Accepted for the MVP under the mutation-handler invariant: own operations never damage the page, foreign changes are never destroyed, and conflicting segments are safely skipped. Extending re-segmentation into managed parents requires renderer record-model work beyond the MVP (content.md §9, issue #51 contract).
 
+### R-22: Page-Access Permission and Injection Lifecycle
+
+**Description**
+
+Page translation previously used the activeTab model for a manual banner reveal (issue #53). Automatic display needs access without a popup gesture, so the 2026-11-16 integration declares `http://*/*` + `https://*/*` as required host permissions; Chrome grants them at install. When both schemes are granted, the background injects the content runtime on completed http/https navigations and synchronizes already-open tabs; a partial or revoked grant keeps automatic mode off. Revocation is handled by a best-effort `ui.banner.teardown`, and the runtime is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar targets).
+
+**Impact**
+
+The install-time grant is broad and increases the impact of a content-script vulnerability; the install prompt shows full site access. Automatic display relies on declared `documentElement.lang` and starts only when it matches an executable direct pair. Teardown after revocation can miss a tab when tab messaging fails, leaving the runtime until navigation. Firefox treats MV3 host permissions as ad hoc: injection stays off until the user grants them through the browser's extension UI, and Firefox versions without the MAIN-world SPA hook fall back to popstate-based navigation detection. In Chrome page access is granted at install; in Firefox it may remain ungranted.
+
+**Mitigation**
+
+The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. The manual reveal path remains internal-only; the popup no longer exposes it. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
+
+### R-23: Content Inside Non-Serializable Inline Elements Stays Untranslated
+
+**Description**
+
+Inline-display elements outside the serializer allowlist (`cite`, `var`, `dfn`, custom elements) are transparent to discovery: their text joins the surrounding run, but they are not serialized and the renderer cannot rebuild them. A run crossing such an element is structurally conflicted and excluded at discovery (page-translation.md §2.3), together with text left inside an inline subtree whose serialization was dropped at a block boundary. This includes the surrounding text of the same run, so a citation list (each entry crossing a `cite`) stays entirely untranslated. Before the 2026-11-16 fix these runs were dispatched anyway and always failed at the renderer with a stale-source rejection, so the visible coverage is unchanged; the failure moved from a late renderer rejection to an honest discovery-time conflict.
+
+The same guarantee applies to DOM nodes the token stream cannot represent at all — HTML comments and `display:contents` elements inside a serialized parent: their segments are rejected at apply (`noncontiguous-range`, "untracked child nodes"). A live run against a large Wikipedia article (2026-11-16, ~1050 dispatched segments) measured 47 such rejections (~4.5%); before the scheduling fix most of these segments were silently dropped by queue backpressure instead of reaching the renderer.
+
+**Impact**
+
+Citation lists, bibliography blocks and any block whose text crosses a non-allowlist inline element keep their original language; paragraphs containing HTML comments (common in wiki markup) are rejected whole. The partial-translation status now reflects this through `counts.skipped` (discovery conflicts) and `counts.failed` (renderer rejections), so the untranslated share is visible instead of silently reported as fully translated.
+
+**Mitigation**
+
+Accepted for the MVP: serializing these elements would widen the sanitizer allowlist (security.md §4.2) and require the renderer to rebuild elements it deliberately does not own; re-parenting the text around them would change the page DOM. Extending discovery to flag comment/`display:contents`-bearing runs as conflicts (moving the remaining rejections to `skipped`) is a possible follow-up; a dedicated representation for unsupported inline elements (serialize with markers and rebuild by identity) would remove the gap and needs design work in the renderer's structured-builder contract.
+
+**Related documents:** `page-translation.md`, `content.md`, `security.md`.
+
+### R-24: Un-Splittable Multi-Marker Segments Stay Untranslated When the Engine Mis-Reconstructs Markers
+
+**Description**
+
+The pinned Bergamot build mis-reconstructs reference markers on specific multi-marker shapes: three sibling anchors in one sentence duplicate the first marker and empty later ones, and a nested-marker sentence can empty an inner marker while its text escapes the element (bergamot.md §6.5; pinned by `engine-marker-duplication.integration.test.ts`). The segmenter therefore enforces a marker budget of one marker per segment, splitting runs at sentence boundaries and at depth-0 boundaries directly before inline elements (page-translation.md §5.2). Runs that cannot be split further — nested inline markup inside one sentence, such as Wikipedia citation superscripts (`<sup><a><span><span>[</span>1<span>]</span></a></sup>`) — ship as is, and the renderer rejects them when the engine empties or duplicates a marker whose source held meaningful text. A live sweep across large sites (2026-11-20, before/after the budget) measured GitHub failed 15→4, github.blog/changelog 135→0, MDN 29→2; Wikipedia kept 67 fail-closed rejections, dominated by citation superscripts, against 196 additional applied segments.
+
+**Impact**
+
+Citation superscripts, reference brackets and any sentence whose nested inline structure cannot be split keep their original language. The empty-marker validation prevents a worse outcome observed in the probe: silently applying an output where a link's text was moved outside the link, which would erase or misplace link content.
+
+**Mitigation**
+
+Mitigated by the marker budget, fail-closed validation and a single fallback retry that re-segments the rejected span into isolated marker segments and plain-text fragments (bergamot.md §6.5, page-translation.md §5.2). The residual risk is nested markers inside a fallback marker segment: if the engine corrupts a nested marker there, the structured child fails and stays untranslated, because the fallback never recurses. Teaching the renderer to reconstruct partial engine output directly (for example, tolerating a whitespace-only or bracket-only mismatch) would need its own engine-behavior design and is not scheduled for the MVP.
+
+Relocating budget cuts away from the marker-adjacent position to clause punctuation boundaries was evaluated against the real engine (2026-11-20, en→ru probes) and rejected: a single-marker payload carrying meaningful text before the marker deterministically corrupts the output — the sentence-final period after the marker is wrapped in a duplicated marker, a short single-word marker mid-clause comes back empty, and trailing text can come back with garbled marker content — while the same marker payload without preceding text reconstructs cleanly. Marker-isolated cuts are therefore load-bearing for output validity, and the dangling-clause fragments they produce are an accepted quality cost.
+
+**Related documents:** `bergamot.md`, `page-translation.md`.
+
+### R-25: Engine Returns Untranslated Source Fragments Inside Translations (Copy Mode)
+
+**Description**
+
+On fragmented or marker-heavy input the pinned en→ru model sometimes returns the source text (or a large verbatim portion of it) inside an otherwise translated segment instead of translating it, while marker structure stays valid and the output passes render validation. Observed live on MDN (2026-11-20): a sentence split at an inline marker was translated only in its first word («С тех пор map builds a new array, calling it…»), and the rest of the source came back verbatim. The cause is model degradation on truncated contexts, not a pipeline defect: the full sentence translates (imperfectly) in both text and HTML modes.
+
+**Impact**
+
+Readers see mixed-language fragments presented as translation. The frequency is low and concentrated on marker-dense pages, but the output is applied because it is structurally valid.
+
+**Mitigation**
+
+Accepted for the MVP. A candidate guard — rejecting a plain-text translation that repeats a long consecutive run of source tokens verbatim — was considered and deferred: it risks rejecting legitimate long quotations and preserved proper names, needs a relative-length threshold and stable tokenization tuned on collected examples, and must be counted as a distinct skip reason separate from DOM conflicts. The remaining options (better catalog models, engine-side fixes) are tracked through the model catalog rather than a heuristic filter.
+
+**Related documents:** `page-translation.md`, `bergamot.md`.
+
+### R-26: Single-Word Segments Translate Unstably
+
+**Description**
+
+The pinned en→ru model is unreliable on standalone single-word inputs, which the page pipeline produces for navigation labels and buttons. A 61-word UI-label matrix probed against the real engine (2026-11-20) showed the failure is word-specific in both directions and includes three shapes: transliteration of the capitalized form (`Destinations` → «Дестины», `Toggle` → «Тоггл», `Skip` → «Скип»), mid-word truncation of the generated word (`travel` → «Пут» from «Путешествия», `calendar` → «календа», `Privacy` → «Конфиденци»), and wrong-meaning translations (`checkout` → «выезд», `cart` → «теле и корзина»). The same word can translate correctly in one case and fail in the other, and a trailing period reshuffles but does not remove the instability.
+
+**Impact**
+
+Short interface labels translate into non-words, truncated words, or wrong meanings with no structural validation signal: the output is a valid word-shaped string, so the fail-closed renderer checks cannot detect it. Popup text translation of single typed words hits the same model behavior.
+
+**Mitigation**
+
+Accepted for the MVP. Sending single-word segments lowercased with the display case restored was implemented and reverted the same day: across the probe matrix the transformation fixed the transliteration shape for about four words (Destinations, Wishlist, Privacy, Toggle) but degraded about seven more frequent ones whose capitalized form translates correctly while the lowercase form truncates (Travel, Calendar, About, Checkout, Reports, Tutorials, Flights), making it net-negative. A transliteration-detection retry with the other case was considered and rejected: the retry can replace a harmless transliteration with a wrong-meaning translation (Toggle → «спотыкаться»), so no case rule wins without a dictionary or quality model. The residual mitigation is a better en→ru catalog model when one becomes available.
+
+**Related documents:** `page-translation.md`, `bergamot.md`.
+
+### R-27: Out-of-Order Document Hello May Restore a Previous Session
+
+**Description**
+
+The `translation.page.hello` registration replaces the tab's document session unconditionally
+(`document-session-registry.ts`). If a delayed hello from a destroyed document A is processed
+after the hello of its successor B, the registry returns to A until B re-registers. The static
+path is confirmed, but the delivery ordering of messages from a destroyed document was never
+reproduced in a real browser, so the defect itself is not proven.
+
+**Impact**
+
+A restored stale session would make subsequent requests from B fail with `stale` checks or let
+internal flows pin the wrong identity until the next hello. Sessions self-heal on the next
+registration, so the exposure is bounded.
+
+**Mitigation**
+
+Accepted for the MVP as a recorded race. A naive monotonic replacement rule (newest
+`performance.timeOrigin` wins) was evaluated and rejected: a document restored from BFCache
+re-registers with its original, older time origin and would permanently lose registration,
+breaking the implemented BFCache resume. Resolving the race safely requires either a
+background-assigned navigation generation delivered to the content script before any hello, or
+a reproduced browser-level ordering test (delayed A/B/A) in real Chrome and Firefox.
+
+**Related documents:** `page-translation.md`, `content.md`.
+
+### R-28: Zstd Decoded Batches and Base64 Amplification Are Unmeasured
+
+**Description**
+
+Compressed input is fed to the decoder in 64 KiB pieces, but the decoded
+output of one push accumulates in full and travels as a single message; on Chrome the
+offscreen relay additionally base64-encodes the whole batch. The cumulative decoded size is
+bounded per stream (`maxDecodedBytes` rejects decompression bombs), so the memory exposure is
+a transient amplification peak — decoder buffers, staging copies, base64 strings, and the
+decoded copy — proportional to one push's output, not the stream total.
+
+**Impact**
+
+A highly compressed model file could produce a multi-megabyte single-batch spike. The peak was
+not measured, and the practical threshold depends on browser IPC and the model shapes in the
+catalog.
+
+**Mitigation**
+
+Accepted for the MVP as recorded exposure. Bounding the per-push granularity requires a
+protocol-level change (the relay would stream decoded chunks per push instead of one batch);
+that change should follow measured browser memory profiles rather than precede them.
+
+**Related documents:** `models.md`, `protocol.md`.
+
+### R-29: Segmenter Token Scans Are Quadratic in the Worst Case
+
+**Description**
+
+Sentence and marker splitting re-scan the token stream per candidate point and per chunk
+(`isValidSplitPoint`, `sliceTokens`, `countMarkers`, the final build), which approaches
+O(points × tokens) on pathological pages (static analysis; no profile captured yet).
+
+**Impact**
+
+A large page with many split candidates could stall the main thread noticeably during
+segmentation. Real-world impact is unmeasured.
+
+**Mitigation**
+
+Accepted for the MVP. The fix is indexing or prefix metadata over the token stream; it should
+follow a profile on real large pages so the added complexity is justified by a measured hotspot.
+
+**Related documents:** `page-translation.md`.
+
+### R-30: Development-Tooling Dependency Advisories
+
+**Description**
+
+`pnpm audit` reports five advisories in the development dependency tree only
+(`minimatch` moderate via the lint tooling and four `node-forge` advisories pulled through
+`wxt`/`web-ext`); `pnpm audit --prod` reports none.
+
+**Impact**
+
+The advisories affect local build and packaging tooling, not the shipped extension runtime.
+The exposure is a compromised local toolchain, which is bounded by the development environment.
+
+**Mitigation**
+
+Accepted for the MVP; the affected transitive versions should be updated together with the
+next planned `wxt`/`web-ext` upgrade, verified against the build and packaging workflows.
+
+**Related documents:** `license.md`, `compatibility.md`.
+
 ## 5. Unresolved Architectural Questions
 
 The following questions require additional investigation or implementation-level validation.
@@ -673,6 +858,7 @@ The following questions require additional investigation or implementation-level
 | Q-09 | Which language detection approach will be used when explicit language metadata is missing? | `page-translation.md` | Medium |
 | Q-10 | What are the final dictionary matching and conflict resolution rules? | `dictionaries.md` | Medium |
 | Q-11 | ~~Does the pinned Bergamot build preserve generated reference markers and produce safe one-to-one mappings for nested formatting and links?~~ Resolved (2026-11-09) for the verified scenarios: the pinned v0.6.0 build keeps the `data-glyphlet-ref` marker exactly once with the source tag and nesting for a link and for nested formatting in HTML mode; ambiguous outputs are rejected by the renderer, and R-18 remains open for broader alignment cases. | `bergamot.md`, `page-translation.md` | High |
+| Q-12 | ~~When and how does the popup gain System/Light/Dark theme switching?~~ Resolved (2026-11-18): the Settings section stores a `settings:theme` preference (`system`/`light`/`dark`); the resolved theme is applied as a `data-theme` attribute on the popup document and a token-remapping block in `tokens.css` flips the light content-region tokens (cards, chips, popovers, option states, semantic status colors) onto the dark primitives, while the dark header region stays dark in every theme. `system` follows `prefers-color-scheme` through a listener that is active only while the preference is selected. Verified live in Chrome MV3 (navigation, dark/light/system switching incl. an emulated color-scheme change, persisted preference, `mockup-spec.md` §6). | `mockup-spec.md` §6, `design-system.md` §3.3, §8 | Medium |
 
 An unresolved question does not necessarily block the MVP. Its priority indicates when it must be answered to avoid architectural rework or release risks.
 

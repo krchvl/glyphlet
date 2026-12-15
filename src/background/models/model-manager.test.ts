@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createModelManager } from './model-manager';
 import type { EventPublisher } from './model-manager';
@@ -15,6 +15,7 @@ import { isTerminalOperationStatus } from '@/background/operations/operation.rep
 import {
 	openDatabase,
 	requestToPromise,
+	OPERATION_STORE,
 	transactionDone,
 } from '@/background/storage/model-database';
 import {
@@ -337,6 +338,87 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('accounts for the existing installation in the quota preflight', async () => {
+		const databaseName = `quota-peak-${(nextHarnessId += 1)}`;
+		let used = 0;
+		const { manager } = createHarness({
+			databaseName,
+			storageEstimate: async () => ({ quota: 2000, usage: used }),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const first = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, first.operationId);
+
+		const installation = await testDb.models.getInstallation('en-es');
+
+		// A lost Blob keeps the metadata record (and its byte accounting) while
+		// allowing the re-download to reach the preflight: the remaining quota
+		// fits the new files alone but not the transient staging-plus-installation peak.
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: installation!.revision,
+			installedAt: installation!.installedAt,
+			fileReferences: [
+				{ fileId: 'a.bin', sha256: 'missing-a', sizeBytes: 40, source: 'mozilla' },
+				{ fileId: 'b.bin', sha256: 'missing-b', sizeBytes: 15, source: 'mozilla' },
+			],
+			status: 'installed',
+		});
+
+		used = 2000 - 55 - 55 + 1;
+
+		await expect(manager.download('en-es')).rejects.toMatchObject({
+			code: 'MODEL_DOWNLOAD_FAILED',
+		});
+
+		expect(await testDb.listOperations()).toHaveLength(1);
+
+		testDb.close();
+	});
+
+	it('re-downloads a model whose metadata record lost its files', async () => {
+		const databaseName = `stale-installation-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({ databaseName });
+		const testDb = await openTestRepositories(databaseName);
+
+		const first = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, first.operationId);
+
+		const installation = await testDb.models.getInstallation('en-es');
+
+		await expect(manager.download('en-es')).rejects.toMatchObject({
+			code: 'MODEL_DOWNLOAD_FAILED',
+		});
+
+		// Simulate a lost Blob: the installation record survives with file
+		// references that no longer resolve in the file store.
+		await testDb.putInstallation({
+			modelId: 'en-es',
+			revision: installation!.revision,
+			installedAt: installation!.installedAt,
+			fileReferences: [
+				{ fileId: 'gone.bin', sha256: 'missing-sha', sizeBytes: 10, source: 'mozilla' },
+			],
+			status: 'installed',
+		});
+
+		const second = await manager.download('en-es');
+
+		expect(second.status).toBe('accepted');
+
+		await waitForTerminalOperation(testDb, second.operationId);
+
+		const operations = await testDb.listOperations();
+
+		expect(operations).toHaveLength(2);
+		expect(operations.every((record) => record.status === 'completed')).toBe(true);
+
+		testDb.close();
+	});
+
 	it('rejects a download of a model missing from the catalog', async () => {
 		const { manager } = createHarness();
 
@@ -400,6 +482,58 @@ describe('createModelManager', () => {
 		expect(await manager.cancelDownload('missing-operation')).toEqual({ cancelled: false });
 
 		testDb.close();
+	});
+
+	it('bounds concurrent downloads across models', async () => {
+		const startedModels: string[] = [];
+		const releaseGates: Array<() => void> = [];
+
+		const { manager } = createHarness({
+			modelIds: ['en-es', 'en-de', 'en-fr'],
+			downloadFile: (input) => {
+				if (input.file.role !== 'model') {
+					return Promise.resolve({
+						provider: 'mozilla' as const,
+						decodedBytes: input.file.sizeBytes,
+					});
+				}
+
+				startedModels.push(input.file.id);
+
+				return new Promise((resolve) => {
+					releaseGates.push(() => {
+						resolve({ provider: 'mozilla' as const, decodedBytes: input.file.sizeBytes });
+					});
+				});
+			},
+		});
+
+		const downloads = [
+			manager.download('en-es'),
+			manager.download('en-de'),
+			manager.download('en-fr'),
+		];
+
+		for (const download of downloads) {
+			await download;
+		}
+
+		// The first two pipelines occupy the two slots; the third stays queued.
+		await vi.waitFor(() => {
+			expect(startedModels).toHaveLength(2);
+		});
+
+		releaseGates[0]?.();
+
+		await vi.waitFor(() => {
+			expect(startedModels).toHaveLength(3);
+		});
+
+		for (const gate of releaseGates) {
+			gate?.();
+		}
+
+		await Promise.all(downloads.map((download) => download.catch(() => undefined)));
 	});
 
 	it('refuses deletion while a download is active and allows it afterwards', async () => {
@@ -558,14 +692,17 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 55,
 		});
 
-		await manager.download('en-es');
+		const accepted = await manager.download('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
 			available: false,
 			status: 'downloading',
+			operationId: accepted.operationId,
+			downloadBytes: 55,
 		});
 
 		testDb.close();
@@ -582,6 +719,18 @@ describe('createModelManager', () => {
 
 		const installation = await testDb.models.getInstallation('en-es');
 
+		const installedCheck = await manager.checkModel('en-es');
+
+		expect(installedCheck).toEqual({
+			modelId: 'en-es',
+			available: true,
+			status: 'installed',
+			installedAt: installation!.installedAt,
+			installedBytes: expect.any(Number),
+			downloadBytes: 55,
+		});
+		expect(installedCheck.installedBytes).toBeGreaterThan(0);
+
 		await testDb.models.markCorrupted({
 			modelId: 'en-es',
 			revision: installation!.revision,
@@ -591,6 +740,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'corrupted',
+			downloadBytes: 55,
 		});
 
 		await testDb.putInstallation({
@@ -605,6 +755,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 55,
 		});
 
 		testDb.close();
@@ -691,6 +842,38 @@ describe('createModelManager', () => {
 		expect(await testDb.listStagedChunks()).toHaveLength(0);
 
 		testDb.close();
+	});
+
+	it('sweeps staging leftovers of terminal operations at startup', async () => {
+		const databaseName = `terminal-sweep-${(nextHarnessId += 1)}`;
+
+		const first = createHarness({ databaseName, downloadFile: downloadThatHangsAfterFirstFile() });
+
+		const accepted = await first.manager.download('en-es');
+
+		const testDb = await openTestRepositories(databaseName);
+		const [operation] = await testDb.listOperations();
+
+		// Force the operation into a terminal state without its cleanup: the
+		// staging chunks model an abort whose repository write failed.
+		const tx = testDb.db.transaction([OPERATION_STORE], 'readwrite');
+		tx.objectStore(OPERATION_STORE).get(operation!.operationId).onsuccess = (event) => {
+			const record = (event.target as IDBRequest<{ status: string }>).result;
+			record.status = 'cancelled';
+			tx.objectStore(OPERATION_STORE).put(record);
+		};
+		await transactionDone(tx);
+
+		expect((await testDb.listStagedChunks()).length).toBeGreaterThan(0);
+
+		const restarted = createHarness({ databaseName });
+
+		await restarted.manager.getOperationStatus(operation!.operationId);
+
+		expect(await testDb.listStagedChunks()).toHaveLength(0);
+
+		testDb.close();
+		void accepted;
 	});
 
 	it('completes an installing operation when the installation already exists', async () => {
@@ -782,7 +965,12 @@ describe('createModelManager', () => {
 		// cached failure.
 		const check = await manager.checkModel('en-es');
 
-		expect(check).toEqual({ modelId: 'en-es', available: false, status: 'not_installed' });
+		expect(check).toEqual({
+			modelId: 'en-es',
+			available: false,
+			status: 'not_installed',
+			downloadBytes: 55,
+		});
 		expect(openAttempts).toBe(2);
 		void events;
 	});

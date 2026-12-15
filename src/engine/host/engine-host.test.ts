@@ -82,6 +82,7 @@ function createHostHarness(
 		initTimeoutMs?: number;
 		disposeTimeoutMs?: number;
 		loadModelTimeoutMs?: number;
+		unloadModelTimeoutMs?: number;
 		workerSetup?: (worker: FakeWorker) => void;
 		readModelFiles?: (ref: {
 			modelId: string;
@@ -111,6 +112,7 @@ function createHostHarness(
 			init: options.initTimeoutMs ?? 45_000,
 			dispose: options.disposeTimeoutMs ?? 8_000,
 			loadModel: options.loadModelTimeoutMs ?? 90_000,
+			unloadModel: options.unloadModelTimeoutMs ?? 15_000,
 		},
 	});
 
@@ -1001,6 +1003,55 @@ describe('createEngineHost', () => {
 			}
 		});
 
+		it('reconciles the registry when a timed-out unload finishes late', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers } = createHostHarness({ unloadModelTimeoutMs: 1_000 });
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const load = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+				await load;
+
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				const unload = host.unloadModel({ modelId: 'en-es' });
+				await vi.advanceTimersByTimeAsync(0);
+				const rejection = expect(unload).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(1_000);
+				await rejection;
+
+				// The registry still trusts the worker until the late response
+				// arrives; the model stays observable as loaded in the meantime.
+				expect(host.getStatus().loadedModelIds).toEqual(['en-es']);
+
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: true });
+				await vi.advanceTimersByTimeAsync(0);
+
+				// The late worker-side success must not leave a stale loaded entry:
+				// a same-revision reload would otherwise be answered with reused
+				// and translate would fail with MODEL_NOT_FOUND.
+				expect(host.getStatus().loadedModelIds).toEqual([]);
+
+				const reload = host.loadModel(LOAD_REF);
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'unloadModel', { unloaded: false });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[0]!, 'loadModel', { modelId: 'en-es', reused: false });
+
+				await expect(reload).resolves.toEqual({ modelId: 'en-es', reused: false });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('unloads from the worker before a fresh load to heal a desynced registry', async () => {
 			vi.useFakeTimers();
 			try {
@@ -1214,7 +1265,7 @@ describe('createEngineHost', () => {
 			await expect(second).resolves.toEqual({ initialized: true, loadedModelIds: [] });
 		});
 
-		it('fails a translate after the translate deadline', async () => {
+		it('fails a translate after the translate deadline and marks the runtime failed', async () => {
 			vi.useFakeTimers();
 			try {
 				const { host, workers } = createHostHarness();
@@ -1230,8 +1281,45 @@ describe('createEngineHost', () => {
 				await vi.advanceTimersByTimeAsync(55_000);
 				await rejection;
 
-				// A sender-side timeout does not terminate the remote operation.
-				expect(host.getStatus().status).toBe('ready');
+				// A translate that outlives its deadline blocks the worker's event
+				// loop, so the runtime goes through the fatal failure path.
+				expect(host.getStatus()).toEqual({ status: 'error', loadedModelIds: [] });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('recovers with a fresh worker after a translate deadline', async () => {
+			vi.useFakeTimers();
+			try {
+				const { host, workers } = createHostHarness();
+
+				const initializePromise = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[0]!);
+				await initializePromise;
+
+				const hung = host.translate({ modelIds: ['en-es'], segments: ['Hello'] });
+				const hungRejection = expect(hung).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+				await vi.advanceTimersByTimeAsync(55_000);
+				await hungRejection;
+
+				const reinitialize = host.initialize();
+				await vi.advanceTimersByTimeAsync(0);
+				succeedInit(workers[1]!);
+				await reinitialize;
+
+				expect(workers).toHaveLength(2);
+
+				const retried = host.translate({ modelIds: ['en-es'], segments: ['Hello'] });
+				await vi.advanceTimersByTimeAsync(0);
+				succeedWorkerRequest(workers[1]!, 'translate', {
+					segments: [{ index: 0, text: 'Hola', sentences: [] }],
+				});
+
+				await expect(retried).resolves.toEqual({
+					segments: [{ index: 0, text: 'Hola', sentences: [] }],
+				});
 			} finally {
 				vi.useRealTimers();
 			}

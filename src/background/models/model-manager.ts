@@ -51,6 +51,10 @@ export type ModelManager = {
 		modelId: string;
 		available: boolean;
 		status: ModelStatus;
+		operationId?: string;
+		installedAt?: number;
+		installedBytes?: number;
+		downloadBytes?: number;
 	}>;
 	getOperationStatus: (operationId: string) => Promise<{
 		operationId: string;
@@ -100,6 +104,15 @@ function mapDownloadError(error: unknown): ProtocolError {
 			});
 		}
 
+		// A commit-time verification failure means the staged bytes do not match
+		// the catalog; retrying the download cannot succeed, so it maps to the
+		// dedicated non-retryable code instead of a retryable storage failure.
+		if (error.code === 'verification-failed') {
+			return createProtocolError('MODEL_VERIFICATION_FAILED', error.message, {
+				retryable: false,
+			});
+		}
+
 		return downloadFailed(error.message, { reason: 'storage', storageCode: error.code }, true);
 	}
 
@@ -133,6 +146,38 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 	let destroyed = false;
 
 	const activeDownloads = new Map<string, ActiveDownload>();
+
+	// File downloads run sequentially inside one model, but different models
+	// started immediately and in parallel: fetches, decode sessions, and
+	// IndexedDB writes scaled with the number of initiated pairs. A global
+	// slot count bounds the aggregate download work; queued operations keep
+	// their accepted status until a slot frees, and a cancellation of a queued
+	// download aborts its controller so the pipeline fails fast once it starts.
+	const MAX_CONCURRENT_DOWNLOADS = 2;
+	const downloadSlotWaiters: Array<() => void> = [];
+	let activeDownloadSlots = 0;
+
+	async function withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+		if (activeDownloadSlots >= MAX_CONCURRENT_DOWNLOADS) {
+			await new Promise<void>((resolve) => {
+				downloadSlotWaiters.push(resolve);
+			});
+		}
+
+		activeDownloadSlots += 1;
+
+		try {
+			return await task();
+		} finally {
+			const next = downloadSlotWaiters.shift();
+
+			if (next) {
+				next();
+			} else {
+				activeDownloadSlots -= 1;
+			}
+		}
+	}
 	const modelLocks = new Map<string, Promise<void>>();
 
 	function withModelLock<T>(modelId: string, task: () => Promise<T>): Promise<T> {
@@ -279,7 +324,18 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			if (operation.status === 'installing') {
 				const installation = await modelRepository.getInstallation(operation.modelId);
 
-				if (installation) {
+				// A record alone is not proof: the commit must have produced an
+				// installed record whose files still resolve, or the operation
+				// reported completed for an unavailable model.
+				const physicallyInstalled =
+					installation?.status === 'installed'
+						? await modelRepository.isInstalled({
+								modelId: operation.modelId,
+								revision: installation.revision,
+							})
+						: false;
+
+				if (installation && physicallyInstalled) {
 					// The commit transaction already created the installation, so the
 					// operation succeeded regardless of the catalog revision it came from.
 					await operationRepository.update(operation.operationId, {
@@ -308,6 +364,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			if (observedAsDownloading) {
 				await publishModelStatus(operation.modelId, 'downloading', restoredStatus);
 			}
+		}
+
+		// A terminal operation whose abort-time cleanup failed keeps its staging
+		// chunks until the retention trim; the startup sweep retries the
+		// cleanup so one swallowed error self-heals on the next start.
+		const terminal = (await operationRepository.listOperations()).filter((operation) =>
+			isTerminalOperationStatus(operation.status),
+		);
+
+		for (const operation of terminal) {
+			await modelRepository.abortStaging(operation.operationId).catch(() => undefined);
 		}
 
 		await modelRepository.removeOrphanedFiles();
@@ -461,37 +528,66 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			const installation = await modelRepository.getInstallation(modelId);
 
 			if (installation?.status === 'installed' && installation.revision === entry.revision) {
-				throw downloadFailed(`Model "${modelId}" is already installed.`, {
-					reason: 'already-installed',
+				const physicallyInstalled = await modelRepository.isInstalled({
 					modelId,
+					revision: entry.revision,
 				});
+
+				if (physicallyInstalled) {
+					throw downloadFailed(`Model "${modelId}" is already installed.`, {
+						reason: 'already-installed',
+						modelId,
+					});
+				}
+
+				// The metadata record survived while its files did not: the stale
+				// installation must not block re-downloading the model.
 			}
 
 			const totalBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
 
-			await ensureDiskSpace(totalBytes);
+			// The commit holds the staged model and the permanent record in one
+			// transaction while the previous revision's files are still counted,
+			// so a re-download of an existing installation needs headroom for
+			// both copies; sizing the preflight to the new bytes alone let the
+			// whole transfer finish before quota rejected the install.
+			const existingBytes =
+				installation?.status === 'installed'
+					? installation.fileReferences.reduce((sum, file) => sum + file.sizeBytes, 0)
+					: 0;
+
+			await ensureDiskSpace(totalBytes + existingBytes);
+
+			// Downloaded models are long-lived origin data; ask for persistent
+			// storage where the browser grants it, so quota pressure cannot evict
+			// them between sessions. Best-effort: unsupported or denied is fine.
+			try {
+				await navigator.storage?.persist?.();
+			} catch {}
 
 			const operationId = generateIdentifier();
 			const now = Date.now();
 
-			await operationRepository.create({
-				operationId,
-				modelId,
-				status: 'accepted',
-				downloadedBytes: 0,
-				totalBytes,
-				createdAt: now,
-				updatedAt: now,
-			});
+			await operationRepository
+				.create({
+					operationId,
+					modelId,
+					status: 'accepted',
+					downloadedBytes: 0,
+					totalBytes,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.catch((error: unknown) => {
+					// A quota failure while creating the operation must surface as
+					// insufficient storage, not as a generic internal error.
+					throw mapDownloadError(error);
+				});
 
 			const controller = new AbortController();
 			const previousModelStatus = deriveModelStatus(modelId, installation?.status ?? null);
-			const pipeline = runDownloadPipeline(
-				modelId,
-				operationId,
-				entry,
-				previousModelStatus,
-				controller,
+			const pipeline = withDownloadSlot(() =>
+				runDownloadPipeline(modelId, operationId, entry, previousModelStatus, controller),
 			);
 
 			activeDownloads.set(modelId, { operationId, controller, pipeline });
@@ -590,9 +686,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		}
 	}
 
-	async function checkModel(
-		modelId: string,
-	): Promise<{ modelId: string; available: boolean; status: ModelStatus }> {
+	type ModelCheckInfo = {
+		modelId: string;
+		available: boolean;
+		status: ModelStatus;
+		operationId?: string;
+		installedAt?: number;
+		installedBytes?: number;
+		downloadBytes?: number;
+	};
+
+	async function checkModel(modelId: string): Promise<ModelCheckInfo> {
 		await ensureReady();
 
 		const { modelRepository } = requireRepositories();
@@ -603,8 +707,18 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			throw modelNotFound(modelId);
 		}
 
-		if (activeDownloads.has(modelId)) {
-			return { modelId, available: false, status: 'downloading' };
+		const downloadBytes = entry.files.reduce((sum, file) => sum + file.sizeBytes, 0);
+
+		const active = activeDownloads.get(modelId);
+
+		if (active) {
+			return {
+				modelId,
+				available: false,
+				status: 'downloading',
+				operationId: active.operationId,
+				downloadBytes,
+			};
 		}
 
 		const installation = await modelRepository.getInstallation(modelId);
@@ -612,7 +726,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 		if (!installation || installation.status === 'corrupted') {
 			const status: ModelStatus = installation ? 'corrupted' : 'not_installed';
 
-			return { modelId, available: false, status };
+			return { modelId, available: false, status, downloadBytes };
 		}
 
 		const usable =
@@ -621,10 +735,17 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			(await modelRepository.isInstalled({ modelId, revision: entry.revision }));
 
 		if (!usable) {
-			return { modelId, available: false, status: 'not_installed' };
+			return { modelId, available: false, status: 'not_installed', downloadBytes };
 		}
 
-		return { modelId, available: true, status: 'installed' };
+		return {
+			modelId,
+			available: true,
+			status: 'installed',
+			installedAt: installation.installedAt,
+			installedBytes: installation.fileReferences.reduce((sum, file) => sum + file.sizeBytes, 0),
+			downloadBytes,
+		};
 	}
 
 	async function getOperationStatus(operationId: string): Promise<{

@@ -1,0 +1,108 @@
+/* The popup window is sized to the document, and an unstretched body lets the
+ * viewport bleed in around the shell; pinning the document to the shell size
+ * keeps the window edge-to-edge with the popup content.
+ *
+ * The shell has a rounded mask, which exposes four corner wedges of the
+ * canvas. Chrome paints that canvas opaque white, so the wedges are painted
+ * with the colors they sit against — dark under the header at the top, light
+ * under the content at the bottom — instead of showing white corners. */
+html,
+body {
+	width: var(--gl-popup-width);
+	height: var(--gl-popup-height);
+	overflow: hidden;
+	background: linear-gradient(to bottom, var(--gl-header-bg) 0 50%, var(--gl-content-bg) 50% 100%);
+}
+
+.popup {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: var(--gl-popup-width);
+	height: var(--gl-popup-height);
+	background: var(--gl-content-bg);
+	border-radius: var(--gl-radius-shell);
+	overflow: hidden;
+}
+
+.popup__loading {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--gl-space-6);
+	background: var(--gl-header-bg);
+	opacity: 1;
+	transition: opacity var(--gl-duration-base) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.popup__loading-bar-fill {
+		animation: none;
+		transform: none;
+		width: 100%;
+		opacity: 0.6;
+	}
+}
+
+.popup__loading--fading {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* The dimmer sits behind the popup shell and covers the canvas wedges that
+ * the shell's rounded corners expose; it fades out together with the splash,
+ * so the corners cross-fade into the canvas gradient instead of snapping. */
+/* The dimmer must stay above the body's gradient background (negative
+ * z-index would render behind it) and below the shell painted after it. */
+.popup__canvas-dimming {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	background: var(--gl-dark-bg);
+	opacity: 1;
+	transition: opacity var(--gl-duration-base) ease;
+}
+
+.popup__canvas-dimming--fading {
+	opacity: 0;
+}
+
+.popup__stage {
+	position: relative;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--gl-dark-bg);
+}
+
+.popup__translate {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu-close) var(--gl-ease-menu);
+}
+
+.popup__translate--pushed {
+	transform: translateX(-22%);
+	opacity: 0.45;
+	pointer-events: none;
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu) var(--gl-ease-menu);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.popup__translate {
+		transition: none;
+	}
+}

@@ -10,7 +10,7 @@ import type {
 
 import { createMemoryBus, createMemoryChannelPair } from './testing';
 import { TransportDeliveryError } from './transport';
-import { createTransport } from './transport';
+import { DEFAULT_REQUEST_TIMEOUTS_MS, createTransport } from './transport';
 import type { TransportChannel, TransportChannelListener } from './transport';
 
 function createResponse(requestId: string, data: unknown): unknown {
@@ -80,6 +80,25 @@ describe('createTransport', () => {
 			const result = await client.send('engine.status', {});
 
 			expect(result).toEqual({ status: 'ready', loadedModelIds: ['deen'] });
+
+			client.destroy();
+			server.destroy();
+		});
+
+		it('rejects a duplicate explicit requestId without disturbing the original request', async () => {
+			const [clientChannel, serverChannel] = createMemoryChannelPair();
+			const client = createTransport(clientChannel);
+			const server = createTransport(serverChannel);
+
+			server.onRequest('engine.status', () => ({ status: 'ready', loadedModelIds: ['deen'] }));
+
+			const first = client.send('engine.status', {}, { requestId: 'duplicate-1' });
+
+			await expect(
+				client.send('engine.status', {}, { requestId: 'duplicate-1' }),
+			).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+
+			await expect(first).resolves.toEqual({ status: 'ready', loadedModelIds: ['deen'] });
 
 			client.destroy();
 			server.destroy();
@@ -302,6 +321,12 @@ describe('createTransport', () => {
 
 			client.destroy();
 			vi.useRealTimers();
+		});
+
+		it('uses the documented budgets for translation requests', () => {
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.start']).toBe(300_000);
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.text.start']).toBe(300_000);
+			expect(DEFAULT_REQUEST_TIMEOUTS_MS['translation.text.cancel']).toBe(5_000);
 		});
 
 		it('does not time out model.download requests by default', async () => {

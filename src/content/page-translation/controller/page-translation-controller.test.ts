@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import type { TranslationCancelReason, TranslationResult } from '@/shared/messaging';
+import {
+	createProtocolError,
+	type TranslationCancelReason,
+	type TranslationResult,
+} from '@/shared/messaging';
 
 import { createSegmenter } from '../segmenter';
 import { createSegmentRegistry } from '../segment-registry';
@@ -14,6 +18,7 @@ import type {
 	PageTranslationController,
 	PageTranslationSnapshot,
 } from './page-translation-controller';
+import type { SchedulerOptions } from './translation-scheduler';
 
 const PAGE_BODY = `
 <div id="page-root">
@@ -60,7 +65,24 @@ function resultFor(payload: DeferredSend['payload'], translated: string): Transl
 	};
 }
 
-function createHarness(bodyHtml: string = PAGE_BODY): Harness {
+// Echoes an html payload back with every marked inline element's content
+// translated, so validation sees the same markers the segment was built with.
+function translateRun(payloadText: string): string {
+	return payloadText.replace(
+		/(<[a-z]+ data-glyphlet-ref="\d+">)[^<]*(<\/[a-z]+>)/g,
+		(_match, open: string, close: string) => `${open}Traducido.${close}`,
+	);
+}
+
+function translateRunOrText(payload: DeferredSend['payload']): string {
+	return payload.format === 'html' ? translateRun(payload.text) : 'Traducido.';
+}
+
+function createHarness(
+	bodyHtml: string = PAGE_BODY,
+	schedulerOptions: SchedulerOptions = {},
+	segmenter: ReturnType<typeof createSegmenter> = createSegmenter(),
+): Harness {
 	const doc = createTestDocument(bodyHtml);
 	const view = createRendererTestView(doc) as unknown as Window;
 	const root = doc.getElementById('page-root')!;
@@ -96,7 +118,7 @@ function createHarness(bodyHtml: string = PAGE_BODY): Harness {
 		root,
 		view,
 		MutationObserver: (view as unknown as { MutationObserver: never }).MutationObserver,
-		segmenter: createSegmenter(),
+		segmenter,
 		registry: createSegmentRegistry(),
 		renderer: createSegmentRenderer(
 			doc.defaultView as unknown as Parameters<typeof createSegmentRenderer>[0],
@@ -106,6 +128,7 @@ function createHarness(bodyHtml: string = PAGE_BODY): Harness {
 			requestId: string,
 		) => Promise<TranslationResult>,
 		cancelTranslation,
+		schedulerOptions,
 	});
 
 	async function settleAll(translate: (payload: DeferredSend['payload']) => string): Promise<void> {
@@ -301,6 +324,26 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().counts.deferred).toBe(1);
 	});
 
+	it.each([
+		'ENGINE_NOT_READY',
+		'ENGINE_INITIALIZATION_FAILED',
+		'ENGINE_DISPOSED',
+		'MODEL_LOAD_FAILED',
+		'UNSUPPORTED_RUNTIME',
+		'QUEUE_FULL',
+	] as const)('halts the doomed queue when the engine reports %s', async (code) => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]!.fail(createProtocolError(code, `The engine reported ${code}.`));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+		expect(harness.snapshot().error).toMatchObject({ code });
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+	});
+
 	it('retries failed and deferred segments only', async () => {
 		const harness = createHarness();
 
@@ -363,7 +406,7 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().hasAppliedContent).toBe(false);
 	});
 
-	it('keeps applied content after stop and restores it on the next restore call', async () => {
+	it('keeps a fully applied run translated after stop and restores it on demand', async () => {
 		const harness = createHarness();
 
 		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
@@ -371,7 +414,7 @@ describe('createPageTranslationController', () => {
 
 		harness.controller.stop();
 
-		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().hasAppliedContent).toBe(true);
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
 
@@ -394,6 +437,249 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.snapshot().counts.applied).toBe(2);
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('marks a stopped run with pending work as partially translated', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// Only the first segment settles; the second stays in flight.
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		const snapshot = harness.snapshot();
+
+		expect(snapshot.hasAppliedContent).toBe(true);
+		expect(snapshot.counts.applied).toBe(1);
+		expect(snapshot.counts.deferred).toBe(1);
+		expect(snapshot.state).toBe('partially_translated');
+	});
+
+	it('drops a stopped run without applied content back to idle', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.controller.stop();
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().hasAppliedContent).toBe(false);
+	});
+
+	it('keeps a just-completed translation translated when stop races the last settlement', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('ignores a late failed settlement that arrives after stop', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The first segment applies; the second is still in flight when the run
+		// is stopped, and its rejection settles afterwards.
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.sends[0]?.fail(new Error('The in-flight request was cancelled.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('partially_translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps a stopped run out of error when a late request-level failure settles', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('partially_translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps a restored page idle when a late request-level failure settles', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.restore();
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps the restarted run translating when a stopped-run failure settles late', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[1]?.fail(createProtocolError('REQUEST_TIMEOUT', 'The request timed out.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('keeps the SPA-restarted run translating when a cancelled-run failure settles late', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]?.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-late-error');
+		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		harness.sends[1]?.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().error).toBeNull();
+	});
+
+	it('restarts cleanly when a new start follows a stopped run', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const first = harness.sends[0]!;
+		first.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.stop();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const snapshot = harness.snapshot();
+
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(2);
+		expect(snapshot.error).toBeNull();
+	});
+
+	it('sends the remote cancel for a timed-out request', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.sends[0]!.fail(createProtocolError('REQUEST_TIMEOUT', 'The request timed out.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+		expect(harness.cancelTranslation).toHaveBeenCalledWith(
+			harness.sends[0]!.requestId,
+			'superseded',
+		);
+	});
+
+	it('re-offers pooled segments when a retry follows a request-level failure', async () => {
+		const harness = createHarness(
+			`
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<p id="second">Second paragraph.</p>
+	<p id="third">Third paragraph.</p>
+</div>
+`,
+			{ maxQueuedSegments: 1 },
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The queue holds one entry behind the in-flight request; the third
+		// segment overflows the scheduler and stays in the controller pool.
+		expect(harness.sends.length).toBe(1);
+
+		harness.sends[0]!.fail(createProtocolError('TRANSPORT_ERROR', 'The transport failed.'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('error');
+
+		harness.controller.retry();
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('#second')!.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('#third')!.textContent).toBe('Traducido.');
+	});
+
+	it('restarts with a new pair that arrives while the run is still translating', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The first segment settles; the second stays in flight when the new
+		// pair arrives.
+		harness.sends[0]!.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'de' });
+
+		expect(harness.snapshot().state).toBe('translating');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Hello world.');
+
+		// The superseded in-flight request still occupies the sequential queue
+		// slot until it settles; the new pair's requests follow.
+		harness.sends[1]!.release('Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(
+			harness.sendTranslation.mock.calls.filter((call) => call[1].targetLanguage === 'de').length,
+		).toBeGreaterThan(0);
+
+		await harness.settleAll(() => 'Übersetzt.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Übersetzt.');
+		expect(harness.root.querySelector('#second')!.textContent).toBe('Übersetzt.');
 	});
 
 	it('treats a repeat translate call for the translated pair as a no-op', async () => {
@@ -455,6 +741,98 @@ describe('createPageTranslationController', () => {
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Hello world.');
 	});
 
+	it('translates a hidden inline tip revealed inside an already translated block', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Visible text <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// The revealed tip turns the block into a structured run: the marker in
+		// the echoed payload must survive into the output.
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(1);
+	});
+
+	it('re-translates a structured block after a hidden inline tip is revealed inside it', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Read <a href="/page">this link</a> <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		expect(harness.snapshot().state).toBe('translated');
+
+		const anchor = harness.root.querySelector('a')!;
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.root.querySelector('a')).toBe(anchor);
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('skips pending segments when the inherited page language becomes incompatible', async () => {
+		const harness = createHarness(`
+<div id="page-root" lang="en">
+	<p id="a">Hello world.</p>
+	<p id="b">Second paragraph.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.root.setAttribute('lang', 'fr');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.skipped).toBe(2);
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Hello world.');
+		expect(harness.root.querySelector('#b')!.textContent).toBe('Second paragraph.');
+	});
+
+	it('re-scans a container whose lang attribute changes while its segment is in flight', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="a">Hello world.</p>
+	<p id="b">Second paragraph.</p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		expect(harness.sends.length).toBe(1);
+
+		const second = harness.root.querySelector('#b')!;
+		second.setAttribute('lang', 'fr');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.skipped).toBe(1);
+		expect(second.textContent).toBe('Second paragraph.');
+		expect(harness.root.querySelector('#a')!.textContent).toBe('Traducido.');
+	});
+
 	it('removes extension output and re-segments after SPA navigation', async () => {
 		const harness = createHarness();
 
@@ -477,6 +855,76 @@ describe('createPageTranslationController', () => {
 
 		expect(harness.snapshot().state).toBe('translated');
 		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('keeps SPA navigation working after a stop that kept the translation', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+		expect(harness.snapshot().state).toBe('translated');
+
+		harness.root.querySelector('#first')!.textContent = 'Replaced content.';
+		harness.doc.defaultView!.history.pushState({}, '', '/spa-after-stop');
+		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.querySelector('#first')!.textContent).toBe('Traducido.');
+	});
+
+	it('translates dynamic content that appears after a stop that kept the translation', async () => {
+		const harness = createHarness();
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		harness.controller.stop();
+
+		const fresh = harness.doc.createElement('div');
+		fresh.id = 'fresh';
+		fresh.textContent = 'Fresh website content.';
+		harness.root.appendChild(fresh);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translating');
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(fresh.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('tracks a hidden element again after a restore cycle', async () => {
+		const harness = createHarness(`
+<div id="page-root">
+	<p id="block">Visible text <span id="tip" hidden>Hidden tip text</span></p>
+</div>
+`);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		harness.controller.restore();
+		expect(harness.snapshot().state).toBe('idle');
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(translateRunOrText);
+
+		const tip = harness.root.querySelector('#tip')!;
+		tip.removeAttribute('hidden');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(translateRunOrText);
+
+		expect(tip.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
 	});
 
 	it('segments a newly appended text node in a clean region', async () => {
@@ -716,5 +1164,490 @@ describe('createPageTranslationController', () => {
 		expect(report.status).toBe('discarded');
 		expect(harness.controller.restorationReport()!.status).toBe('discarded');
 		expect(harness.root.querySelector('#second')!.textContent).toBe('Second paragraph.');
+	});
+});
+
+describe('controller pending pool (lossless backpressure)', () => {
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	function manyParagraphBody(count: number, text: (index: number) => string): string {
+		const paragraphs = Array.from(
+			{ length: count },
+			(_, index) => `<p id="p${index}">${text(index)}</p>`,
+		).join('\n');
+
+		return `<div id="page-root">${paragraphs}</div>`;
+	}
+
+	it('counts conflict-excluded runs as skipped and reports partial status', () => {
+		const harness = createHarness(
+			`<div id="page-root"><p>With <cite>citation</cite> inside</p></div>`,
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('partially_translated');
+		expect(snapshot.counts.skipped).toBe(1);
+		expect(snapshot.counts.applied).toBe(0);
+		expect(harness.sendTranslation).not.toHaveBeenCalled();
+	});
+
+	it('applies every unique segment when the queue overflows, with no deferred outcomes', async () => {
+		const count = 60;
+		const harness = createHarness(
+			manyParagraphBody(count, (i) => `Paragraph ${i} text.`),
+			{
+				maxQueuedSegments: 2,
+			},
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The sequential worker dispatched one request; the rest wait in the
+		// queue or in the pending pool.
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(count);
+		expect(snapshot.counts.deferred).toBe(0);
+		expect(snapshot.counts.failed).toBe(0);
+
+		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
+		expect(new Set(sentTexts).size).toBe(count);
+	});
+
+	it('does not complete while pooled segments still wait', async () => {
+		const harness = createHarness(
+			manyParagraphBody(6, (i) => `Paragraph ${i} text.`),
+			{
+				maxQueuedSegments: 1,
+			},
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		await harness.releaseCurrent(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translating');
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(6);
+	});
+
+	it('never dispatches a pooled segment that was invalidated while it waited', async () => {
+		const harness = createHarness(
+			manyParagraphBody(4, (i) => `Paragraph ${i} text.`),
+			{
+				maxQueuedSegments: 1,
+			},
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		// The website edits the last paragraph while its segment sits in the
+		// pool; the rescan supersedes the pooled reference.
+		const edited = harness.root.querySelector('#p3')!;
+		edited.textContent = 'Edited by the website.';
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
+		expect(sentTexts).not.toContain('Paragraph 3 text.');
+		expect(sentTexts).toContain('Edited by the website.');
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(4);
+		expect(snapshot.counts.deferred).toBe(0);
+	});
+
+	it('never dispatches pooled segments after stop', async () => {
+		const harness = createHarness(
+			manyParagraphBody(6, (i) => `Paragraph ${i} text.`),
+			{
+				maxQueuedSegments: 1,
+			},
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+
+		harness.controller.stop();
+
+		const sentAtStop = harness.sendTranslation.mock.calls.length;
+
+		await harness.releaseCurrent(() => 'Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(sentAtStop);
+		expect(['idle', 'partially_translated']).toContain(harness.snapshot().state);
+	});
+
+	it('never dispatches pooled segments from the previous page after an URL change', async () => {
+		const harness = createHarness(
+			manyParagraphBody(6, (i) => `Paragraph ${i} text.`),
+			{
+				maxQueuedSegments: 1,
+			},
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.doc.defaultView!.history.pushState({}, '', '/next-page');
+		harness.doc.dispatchEvent(new CustomEvent('glyphlet:url-change'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// The request in flight at the navigation still resolves; its result is
+		// dropped as stale. Post-navigation dispatches must be the fresh scan.
+		const callsAtNavigation = harness.sendTranslation.mock.calls.length;
+
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(6);
+		expect(snapshot.counts.deferred).toBe(0);
+
+		const postNavigationTexts = harness.sendTranslation.mock.calls
+			.slice(callsAtNavigation)
+			.map(([, payload]) => payload.text);
+		expect(new Set(postNavigationTexts).size).toBe(postNavigationTexts.length);
+		expect(postNavigationTexts).toHaveLength(6);
+	});
+
+	it('applies every subscriber beyond the per-operation cap through the pool', async () => {
+		const body = `<div id="page-root">
+			<p id="same-1">Same text.</p>
+			<p id="same-2">Same text.</p>
+			<p id="same-3">Same text.</p>
+			<p id="unique-1">Unique one.</p>
+			<p id="unique-2">Unique two.</p>
+		</div>`;
+		const harness = createHarness(body, {
+			maxSubscribersPerOperation: 2,
+			maxQueuedSegments: 1,
+		});
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(5);
+		expect(snapshot.counts.deferred).toBe(0);
+
+		const sameRequests = harness.sendTranslation.mock.calls.filter(
+			([, payload]) => payload.text === 'Same text.',
+		);
+		expect(sameRequests.length).toBe(1);
+	});
+});
+
+describe('rescan region guard', () => {
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('re-segments an edited sibling block while its translated neighbour stays applied', async () => {
+		const harness = createHarness(
+			`<div id="page-root">
+				<div id="wrapper">
+					<p id="first">First paragraph.</p>
+					<p id="second">Second paragraph.</p>
+				</div>
+			</div>`,
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		await harness.releaseCurrent(() => 'Traducido.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// The second paragraph is now dispatched and waits for its result; the
+		// website edits it while the first paragraph holds applied content.
+		harness.root.querySelector('#second')!.textContent = 'Edited paragraph.';
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await harness.settleAll(() => 'Traducido.');
+
+		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
+		expect(sentTexts.filter((text) => text === 'First paragraph.')).toHaveLength(1);
+		expect(sentTexts).toContain('Edited paragraph.');
+
+		const snapshot = harness.snapshot();
+		expect(snapshot.state).toBe('translated');
+		expect(snapshot.counts.applied).toBe(2);
+		expect(snapshot.counts.deferred).toBe(0);
+	});
+
+	it('skips a mixed container whose applied chunk survives segment invalidation', async () => {
+		const segmenter = createSegmenter({ maxSegmentLength: 60 });
+		const harness = createHarness(
+			`<div id="page-root"><p id="big">First sentence. <b>Second sentence runs much longer so that it lands in its own chunk with room to spare.</b> Tail part.</p></div>`,
+			{},
+			segmenter,
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		await harness.releaseCurrent((payload) =>
+			payload.format === 'text' ? 'Primera frase.' : 'TRADUCIDO',
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		// The html chunk is dispatched by now; fail it so its text node stays
+		// unmanaged and editable while the text chunk holds applied content.
+		const htmlSend = harness.sends.find((send) => send.payload.format === 'html');
+		expect(htmlSend).toBeDefined();
+		htmlSend!.fail(new Error('transient failure'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().counts.failed).toBe(1);
+
+		// Editing the failed chunk's text node rescans the paragraph container.
+		// The rescan invalidates and forgets both segments of the container
+		// first, and the guard must still skip: the applied chunk's renderer
+		// record is independent of the registry.
+		const boldText = harness.root.querySelector('#big b')!.firstChild as Text;
+		boldText.data = 'Edited by the website.';
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
+		expect(sentTexts).not.toContain('Edited by the website.');
+
+		// Forgetting the container's segments reset their outcomes, but the
+		// applied chunk's content is still restorable through the renderer.
+		const report = harness.controller.restore();
+		expect(report.status).toBe('restored');
+		expect(harness.root.querySelector('#big')!.childNodes[0]!.textContent).toBe('First sentence. ');
+	});
+
+	it('translates content that becomes visible after an attribute change', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><p>Visible text.</p><p id="hidden" style="display: none">Hidden text.</p></div>',
+		);
+		const hidden = harness.doc.getElementById('hidden') as HTMLElement;
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().counts.applied).toBe(1);
+		expect(hidden.textContent).toBe('Hidden text.');
+
+		hidden.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Oculto traducido.');
+
+		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(hidden.textContent).toBe('Oculto traducido.');
+	});
+
+	it('translates a hidden navigation panel revealed through its item', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item"><button>World</button>' +
+				'<div id="panel" style="display:none"><p>Section One</p><p>Section Two</p></div></li></ul>' +
+				'<p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toBe('Section OneSection Two');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.classList.add('open');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Section');
+	});
+
+	it('translates a hidden navigation panel revealed through aria-expanded', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item"><button>World</button>' +
+				'<div id="panel" style="display:none"><p>Section One</p><p>Section Two</p></div></li></ul>' +
+				'<p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toContain('Section');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.setAttribute('aria-expanded', 'true');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Section');
+	});
+
+	it('translates a nav dropdown whose item label shares its block container', async () => {
+		// The real nested-nav shape: the item name is a link, so its segment's
+		// container is the list item that also encloses the dropdown panel. The
+		// revealed panel itself was never scanned, so the rescan must not be
+		// blocked by the item's applied label.
+		const harness = createHarness(
+			'<div id="page-root"><ul id="nav"><li id="item">' +
+				'<a href="/video">Video</a>' +
+				'<button aria-label="open Video">▾</button>' +
+				'<div id="panel" aria-hidden="true" style="display:none"><p>Playlists</p><p>Today\'s Videos</p></div>' +
+				'</li></ul><p>Body text.</p></div>',
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const panel = harness.doc.getElementById('panel') as HTMLElement;
+		expect(panel.textContent).toContain('Playlists');
+
+		const item = harness.doc.getElementById('item') as HTMLElement;
+		item.setAttribute('aria-expanded', 'true');
+		panel.removeAttribute('aria-hidden');
+		panel.style.display = 'block';
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(panel.textContent).not.toContain('Playlists');
+		expect(panel.textContent).not.toContain("Today's Videos");
+	});
+
+	describe('unstable-marker fallback', () => {
+		const CORRUPT_EMPTY = '<strong data-glyphlet-ref="1"></strong>Частный.';
+		const translateText = (payload: DeferredSend['payload']) =>
+			payload.format === 'text' ? payload.text.toUpperCase() : payload.text;
+
+		const fallbackBody =
+			'<div id="page-root"><p>Click <strong>Create repository</strong>.</p></div>';
+
+		async function settleNext(
+			harness: Harness,
+			translate: (payload: DeferredSend['payload']) => string,
+		) {
+			await harness.settleAll(translate);
+		}
+
+		it('replaces a marker-corrupted segment with applied fallback children', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			expect(harness.sends).toHaveLength(1);
+
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			expect(harness.sends).toHaveLength(2);
+			expect(harness.sends[1]!.payload.format).toBe('text');
+
+			await settleNext(harness, translateText);
+
+			const snapshot = harness.snapshot();
+			expect(snapshot.counts).toEqual({
+				applied: 3,
+				failed: 0,
+				skipped: 0,
+				deferred: 0,
+			});
+			expect(snapshot.state).toBe('translated');
+			expect(harness.sends).toHaveLength(4);
+
+			const strong = harness.root.querySelector('strong');
+			expect(strong?.textContent).toBe('CREATE REPOSITORY');
+			expect(harness.root.textContent).toContain('CLICK ');
+		});
+
+		it('keeps the sibling fallback children valid while the first applies', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			const first = harness.sends[1]!;
+			first.release(translateText(first.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			const second = harness.sends[2];
+			expect(second).toBeDefined();
+			second!.release(translateText(second!.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			const third = harness.sends[3];
+			expect(third).toBeDefined();
+			third!.release(translateText(third!.payload));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(harness.snapshot().counts.applied).toBe(3);
+			expect(harness.snapshot().state).toBe('translated');
+		});
+
+		it('does not recurse when a structured fallback child corrupts again', async () => {
+			const harness = createHarness(
+				'<div id="page-root"><p>Keep <b>bold <i>nested</i> text</b> here.</p></div>',
+			);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			expect(harness.sends).toHaveLength(1);
+
+			await harness.releaseCurrent(
+				() => '<b data-glyphlet-ref="1">bold <i data-glyphlet-ref="2"></i> text</b> here.',
+			);
+
+			await harness.settleAll((payload) =>
+				payload.format === 'html' ? 'bold <i data-glyphlet-ref="2"></i> text' : payload.text,
+			);
+
+			const snapshot = harness.snapshot();
+			expect(snapshot.counts.failed).toBe(1);
+			expect(snapshot.counts.applied).toBe(2);
+			expect(snapshot.state).toBe('partially_translated');
+			expect(harness.sends).toHaveLength(4);
+		});
+
+		it('cancels unapplied fallback children when the source changes', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			harness.root.querySelector('p')!.firstChild!.nodeValue = 'Website edit.';
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			await harness.settleAll(translateText);
+
+			expect(harness.snapshot().counts.applied).toBeLessThan(3);
+		});
+
+		it('dispatches no fallback work after stop', async () => {
+			const harness = createHarness(fallbackBody);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.releaseCurrent(() => CORRUPT_EMPTY);
+
+			const pendingSends = harness.sends.length;
+			harness.controller.stop();
+
+			await harness.settleAll(translateText);
+
+			expect(harness.sends).toHaveLength(pendingSends);
+		});
 	});
 });

@@ -360,6 +360,8 @@ The feature must not be enabled for page translation until real-engine tests cov
 
 Status (issue #52): the real-engine integration tests cover the reference marker through anchors and nested formatting (§8 reference), plus discontinuous reworded spans, sentence-spanning markup, empty elements and multi-anchor reordering — the marker survives each exactly once. Malformed markup aborts the pinned build fatally (a native abort, not a structured failure): the worker reports the disposed state for later requests, which is why the page pipeline never produces such input (page-translation.md §5.3) and the controller classifies an engine abort as a request-level failure. The runtime part of the gate was verified in the packed extensions (2026-11-09, dev-only smoke page autostart with a marker-bearing segment): Chrome (headless, CDP-driven) translated with `html: true` — anchor marker and nested markers preserved exactly once, the plain-text path emitting no markup — and Firefox (temporary add-on via geckodriver) preserved the anchor marker through `html: true` with the real WASM runtime. The page-level flow smoke follows with the translation trigger (content.md §9).
 
+Status (2026-11-20, real-engine marker probe `src/engine/worker/engine-marker-duplication.integration.test.ts`): the pinned build mis-reconstructs markers on specific multi-marker shapes. Two sibling markers separated by text inside one short sentence are preserved exactly once on both probed models (en-es, en-ru). Three sibling anchors in one sentence — on en-ru — duplicate the first marker and leave later markers empty; a nested-marker sentence can empty an inner marker while its text escapes the element. The page pipeline therefore never sends a segment with more than one marker unless the run cannot be split further (page-translation.md §5.2), and the renderer treats an empty marker whose source held meaningful text as an invalid output (fail-closed, the segment stays unchanged). When validation rejects an output for exactly those two marker shapes, the controller re-segments the rejected segment once into fallback sub-segments — each top-level inline element becomes its own segment with the element kept in place, and each group of adjacent container text nodes becomes a plain-text segment — and dispatches them instead of keeping the sentence untranslated. The damaged engine output is never applied; fallback segments that fail again stay failed (single retry, no recursion).
+
 References:
 - [Mozilla's Bergamot integration documentation](https://firefox-source-docs.mozilla.org/toolkit/components/translations/resources/03_bergamot.html)
 - [Bergamot HTML class documentation](https://browser.mt/docs/main/api/classmarian_1_1bergamot_1_1HTML.html)
@@ -662,10 +664,18 @@ comparing numbers.
 Artifacts are recorded in `engine-artifacts.lock.json` (upstream repository, revision, URL,
 compressed and decompressed sizes and SHA-256 digests, license, provenance) and downloaded with
 checksum verification at build preparation time by `pnpm artifacts:fetch`
-(`scripts/fetch-engine-artifacts.mjs`). The fetched files live in `public/engine/` and are not
-committed to the repository. The extension never fetches executable engine code at runtime.
+(`scripts/fetch-engine-artifacts.mjs`). The fetch is chained into every `pnpm build`,
+`pnpm build:firefox`, `pnpm zip`, and `pnpm zip:firefox` invocation, so a clean checkout cannot
+produce a package without the engine runtime. The fetched files live in `public/engine/` and are
+not committed to the repository. The extension never fetches executable engine code at runtime.
 The lock file also pins the en→es test model (three files from `translations-models-v2`) used by
 the runtime integration tests; it is fetched into `.cache/` and is never bundled with the extension.
+
+Release packaging is verified by `pnpm verify:package`
+(`scripts/verify-extension-package.mjs`) before upload: every built target directory and every
+release ZIP in `.output/` (excluding `-sources` archives) must contain the pinned engine files
+with the exact lock-file sizes and digests. The release workflow runs this verification as a
+mandatory step.
 
 Verification status (2026-11-01): the pinned pair initializes and translates correctly with the
 real en→es model in the Node-based runtime integration suite. Browser verification passed with
@@ -789,7 +799,8 @@ not part of the public protocol (`protocol.md` §16). The contracts below are im
 EngineHost is implemented in `src/engine/host/engine-host.ts` and runs inside its hosting
 context: the Chrome Offscreen Document or the Firefox background context. The browser adapters in
 `src/background/engine/` own the hosting-context lifecycle on the Background side, and the
-offscreen bridge in `src/entrypoints/offscreen/` exposes EngineHost over the transport. The
+offscreen bridge in `src/entrypoints/offscreen/bridge.ts`, loaded by `src/entrypoints/offscreen.ts`
+from `public/offscreen.html`, exposes EngineHost over the transport. The
 boundaries are fixed: EngineHost owns the Worker lifecycle, the browser adapter owns the hosting
 context, Background only routes the public `engine.*` messages and holds no engine state.
 
@@ -846,10 +857,19 @@ Final states:
 | worker failure during init | `error` |
 | init timeout | `error` |
 | worker failure with pending requests (any state except destroyed) | `error` |
+| translate deadline | `error` (the hung worker blocks everything queued behind it; §8.1) |
 | dispose send failure | forced terminate, `uninitialized` |
 | worker failure during dispose | `error`, then the dispose resolves its forced termination as `uninitialized` |
 | graceful dispose timeout | forced terminate, `uninitialized` |
 | successful dispose | `uninitialized` |
+
+A translate deadline is the one command deadline that means the Worker is unresponsive:
+translations run synchronously on the worker's event loop, so an unanswered translate blocks
+every queued command and even a `cancel` cannot be processed. The host treats it as a fatal
+worker failure: the Worker is terminated, pending requests are settled with the timeout error,
+loaded models are dropped from the host registry, and the next `initialize` creates a fresh
+Worker. A `cancel` deadline is not fatal for the same reason: a worker busy inside a long
+translation legitimately cannot answer a cancel until that translation returns.
 
 In every forced-termination case `{ disposed: true }` means that EngineHost no longer considers
 the Worker live, not that the Worker confirmed a successful runtime release.
@@ -877,6 +897,12 @@ reason `WORKERS`; `engine.status` and `engine.dispose` never create it.
 - After a confirmed dispose response, Background closes the document with
   `offscreen.closeDocument()`. The document outlives background service worker restarts, so the
   adapter re-discovers it instead of caching its existence.
+- A document closed by the browser without a release must not keep the retained fast path
+  alive: the session verifies the document's existence on every retain and invalidates its
+  creation flag when discovery finds nothing, and the adapter drops its retained flag on a
+  retryable delivery failure, on a dispose that finds no document (releasing its own lease), and
+  on a status check that finds no document. The next operation therefore re-runs discovery and
+  recreates the document.
 
 The offscreen bridge accepts runtime messages only from extension-internal senders: the
 browser-provided `sender.id` must match the extension, and a present `sender.origin` must equal

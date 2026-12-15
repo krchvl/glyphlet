@@ -30,6 +30,15 @@ function contentScriptSender() {
 	};
 }
 
+function internalSender() {
+	const extensionOrigin = new URL(browser.runtime.getURL('/offscreen.html')).origin;
+
+	return {
+		extensionId: browser.runtime.id,
+		url: `${extensionOrigin}/popup.html`,
+	};
+}
+
 function createConnectedClient(service: TranslationService) {
 	const bus = createMemoryBus();
 	const controller = createBackgroundController({
@@ -40,6 +49,20 @@ function createConnectedClient(service: TranslationService) {
 	controller.start();
 
 	const client = createTransport(bus.connect({ sender: contentScriptSender() }));
+
+	return { client, controller };
+}
+
+function createInternalClient(service: TranslationService) {
+	const bus = createMemoryBus();
+	const controller = createBackgroundController({
+		channel: bus.connect(),
+		registerHandlers: createTranslationHandlerRegistration(service),
+		senderPolicy: createBackgroundSenderPolicy(),
+	});
+	controller.start();
+
+	const client = createTransport(bus.connect({ sender: internalSender() }));
 
 	return { client, controller };
 }
@@ -73,7 +96,7 @@ describe('createTranslationHandlerRegistration', () => {
 				generation: 0,
 				text: 'Hello',
 			},
-			{ requestId: expect.any(String) },
+			{ requestId: expect.any(String), ownerKey: 'tab:7:frame:0' },
 		);
 
 		await controller.destroy();
@@ -86,7 +109,70 @@ describe('createTranslationHandlerRegistration', () => {
 		await expect(client.send('translation.cancel', { targetRequestId: 'req-1' })).resolves.toEqual({
 			cancelled: true,
 		});
-		expect(service.cancel).toHaveBeenCalledWith({ targetRequestId: 'req-1' });
+		expect(service.cancel).toHaveBeenCalledWith(
+			{ targetRequestId: 'req-1' },
+			{ ownerKey: 'tab:7:frame:0' },
+		);
+
+		await controller.destroy();
+	});
+
+	it('routes translation.text.start with the envelope requestId as segmentId', async () => {
+		const service = createFakeService();
+		const { client, controller } = createInternalClient(service);
+
+		const result = await client.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Hello',
+		});
+
+		expect(result).toEqual({
+			translatedText: 'Hola',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+		});
+
+		const [payload, context] = vi.mocked(service.start).mock.calls[0]!;
+
+		expect(payload).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			segmentId: context.requestId,
+			format: 'text',
+			generation: 0,
+			text: 'Hello',
+		});
+		expect(context.requestId).toEqual(expect.any(String));
+
+		await controller.destroy();
+	});
+
+	it('routes translation.text.cancel to the service', async () => {
+		const service = createFakeService();
+		const { client, controller } = createInternalClient(service);
+
+		await expect(
+			client.send('translation.text.cancel', { targetRequestId: 'req-1' }),
+		).resolves.toEqual({ cancelled: true });
+		expect(service.cancel).toHaveBeenCalledWith({ targetRequestId: 'req-1' }, { ownerKey: null });
+
+		await controller.destroy();
+	});
+
+	it('denies translation.text requests from content script senders', async () => {
+		const service = createFakeService();
+		const { client, controller } = createConnectedClient(service);
+
+		await expect(
+			client.send('translation.text.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				text: 'Hello',
+			}),
+		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+		expect(service.start).not.toHaveBeenCalled();
 
 		await controller.destroy();
 	});

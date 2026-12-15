@@ -207,6 +207,7 @@ describe('createBackgroundServices', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 36576277,
 		});
 		await expect(
 			client.send('model.operation.status', { operationId: 'op-missing' }),
@@ -214,6 +215,100 @@ describe('createBackgroundServices', () => {
 		await expect(client.send('model.check', { modelId: 'xx-yy' })).rejects.toMatchObject({
 			code: 'MODEL_NOT_FOUND',
 		});
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('answers catalog.pairStatuses with per-pair model availability', async () => {
+		const manager = createManagerStub();
+		vi.mocked(manager.checkModel).mockImplementation(async (modelId: string) => ({
+			modelId,
+			available: modelId === 'en-es',
+			status: modelId === 'en-es' ? ('installed' as const) : ('not_installed' as const),
+			installedAt: modelId === 'en-es' ? 1_700_000_000_000 : undefined,
+			installedBytes: modelId === 'en-es' ? 36_576_277 : undefined,
+			downloadBytes: 36_576_277,
+		}));
+		const { controller, client } = createWiringHarness({ createModelManager: () => manager });
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			),
+		).toEqual({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed',
+			installedAt: expect.any(Number),
+			installedBytes: expect.any(Number),
+			downloadBytes: 36576277,
+		});
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'ru' && status.targetLanguage === 'en',
+			)?.ready,
+		).toBe(false);
+
+		// Shared models across pairs are checked once, not once per pair.
+		const checkedModelIds = vi.mocked(manager.checkModel).mock.calls.map((call) => call[0]);
+		expect(new Set(checkedModelIds).size).toBe(checkedModelIds.length);
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('reports the loaded state when every route model is in engine memory', async () => {
+		const adapter = createAdapterStub();
+		vi.mocked(adapter.getStatus).mockResolvedValue({
+			status: 'ready',
+			loadedModelIds: ['en-es'],
+		});
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => createManagerStub(),
+		});
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			)?.status,
+		).toBe('loaded');
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('keeps the installed state when the engine status is unavailable', async () => {
+		const adapter = createAdapterStub();
+		vi.mocked(adapter.getStatus).mockRejectedValue(new Error('offscreen unavailable'));
+		const { controller, client } = createWiringHarness({
+			createEngineAdapter: () => adapter,
+			createModelManager: () => createManagerStub(),
+		});
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+
+		expect(
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === 'en' && status.targetLanguage === 'es',
+			)?.status,
+		).toBe('installed');
 
 		client.destroy();
 		await controller.destroy();
@@ -398,6 +493,7 @@ describe('createBackgroundServices', () => {
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
+			downloadBytes: 36576277,
 		});
 		await expect(
 			client.send('model.operation.status', { operationId: 'op-abandoned' }),

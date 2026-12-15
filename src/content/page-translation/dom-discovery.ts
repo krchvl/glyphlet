@@ -40,6 +40,10 @@ export type TextRun = {
 
 export type DiscoveryOptions = {
 	signal?: AbortSignal;
+	// Invoked once per skipped hidden element that carries meaningful text, so
+	// callers can track content that may become visible later and must be
+	// re-scanned when it does.
+	onHiddenElement?: (element: Element) => void;
 };
 
 export function isMeaningfulText(text: string): boolean {
@@ -128,6 +132,22 @@ function languageStateForElement(element: Element): LanguageState | null {
 	return { kind: 'explicit', value };
 }
 
+// The effective language metadata for an element: the nearest declared lang
+// attribute on the element itself or an ancestor, or null when the nearest
+// declaration is empty. Mirrors the traversal-time language state so apply-time
+// freshness can detect a language change after segmentation.
+export function resolveElementLanguage(element: Element): string | null {
+	for (let current: Element | null = element; current; current = current.parentElement) {
+		const state = languageStateForElement(current);
+
+		if (state) {
+			return languageStateValue(state);
+		}
+	}
+
+	return null;
+}
+
 function languageStatesEqual(a: LanguageState, b: LanguageState): boolean {
 	if (a.kind === 'unknown' || b.kind === 'unknown') {
 		return a.kind === b.kind;
@@ -207,11 +227,21 @@ function resolveInitialLanguageState(root: Element): LanguageState {
 	return UNKNOWN_LANGUAGE;
 }
 
+// Documents with an active design mode are editing hosts for their whole
+// content (page-translation.md §11.2): discovery must not segment them.
+export function isDocumentDesignModeActive(root: Element): boolean {
+	return (root.ownerDocument?.designMode ?? '').toLowerCase() === 'on';
+}
+
 // TODO: Chunk large-document traversal across tasks once the scheduler integration
 // defines backpressure requirements (page-translation.md §6.4); the synchronous pass
 // cannot be interrupted mid-flight, so the signal is honored before the traversal only.
 export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}): TextRun[] {
 	options.signal?.throwIfAborted();
+
+	if (isDocumentDesignModeActive(root)) {
+		return [];
+	}
 
 	const styles = createStyleCache(root);
 	if (!isEligibleRoot(root, styles)) {
@@ -219,6 +249,21 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 	}
 
 	const boundaryElements: Element[] = [];
+	const reportedHiddenElements = new Set<Element>();
+
+	function reportHiddenElement(element: Element): void {
+		if (!options.onHiddenElement) {
+			return;
+		}
+
+		if (reportedHiddenElements.has(element) || !isMeaningfulText(element.textContent ?? '')) {
+			return;
+		}
+
+		reportedHiddenElements.add(element);
+		options.onHiddenElement(element);
+	}
+
 	const walker = root.ownerDocument.createTreeWalker(
 		root,
 		NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -230,11 +275,16 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 				const element = node as Element;
 				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
+					if (isAriaHidden(element)) {
+						reportHiddenElement(element);
+					}
+
 					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
 				if (isHiddenSubtree(element, styles)) {
+					reportHiddenElement(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
@@ -250,6 +300,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 	const scopeStack: ScopeEntry[] = [];
 	const inlineStack: Element[] = [];
 	const bufferStack: RunBuffer[] = [];
+	const abandonedInlineElements = new Set<Element>();
 	const runs: TextRun[] = [];
 
 	function topBuffer(): RunBuffer | undefined {
@@ -327,6 +378,51 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		}
 	}
 
+	function isInlineTokenOf(token: RunToken, element: Element): boolean {
+		return (
+			(token.kind === 'inline-open' || token.kind === 'inline-close') && token.element === element
+		);
+	}
+
+	function detachInlineSerialization(element: Element): void {
+		for (const buffer of bufferStack) {
+			buffer.tokens = buffer.tokens.filter((token) => !isInlineTokenOf(token, element));
+		}
+	}
+
+	function abandonSerializedInlineScopes(): void {
+		while (inlineStack.length > 0) {
+			const inlineElement = inlineStack[inlineStack.length - 1];
+			if (!inlineElement) {
+				return;
+			}
+
+			while (scopeStack.length > 0) {
+				const top = scopeStack[scopeStack.length - 1];
+				if (!top || top.element === inlineElement) {
+					break;
+				}
+
+				exitScope();
+			}
+
+			exitScope();
+
+			// The detached tokens leave the surviving text without its recorded
+			// inline ancestors, so the renderer could never map a translation
+			// back onto this run. Flagging keeps it out of translation instead
+			// of producing segments that are rejected at apply time.
+			abandonedInlineElements.add(inlineElement);
+			for (const buffer of bufferStack) {
+				if (buffer.tokens.some((token) => isInlineTokenOf(token, inlineElement))) {
+					addConflict(buffer, 'structure');
+				}
+			}
+
+			detachInlineSerialization(inlineElement);
+		}
+	}
+
 	function createBuffer(sourceNode: Node): RunBuffer {
 		return {
 			container: resolveContainer(sourceNode),
@@ -371,6 +467,10 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			bufferStack.push(buffer);
 		}
 
+		if (crossesPassthroughScope(buffer) || crossesAbandonedSerialization(buffer, sourceNode)) {
+			addConflict(buffer, 'structure');
+		}
+
 		if (
 			token.kind === 'text' &&
 			isMeaningfulText(token.text) &&
@@ -381,6 +481,41 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		}
 
 		buffer.tokens.push(token);
+	}
+
+	// Non-serializable inline elements (passthrough scopes) sit between the run
+	// container and the text in the real DOM but are absent from the token
+	// stream, so the renderer's ancestor-chain validation could never match a
+	// run that crosses one. Lang containers are excluded: they are their own
+	// run containers or tracked through the language conflict machinery.
+	function crossesPassthroughScope(buffer: RunBuffer): boolean {
+		for (let index = scopeStack.length - 1; index >= 0; index -= 1) {
+			const entry = scopeStack[index]!;
+			if (entry.kind !== 'passthrough' || entry.pushedContainer) {
+				continue;
+			}
+
+			return entry.element !== buffer.container && buffer.container.contains(entry.element);
+		}
+
+		return false;
+	}
+
+	// Text attached after its inline serialization was abandoned still sits
+	// inside the abandoned element's subtree; its real parent chain contains an
+	// element that no longer takes part in the token stream.
+	function crossesAbandonedSerialization(buffer: RunBuffer, sourceNode: Node): boolean {
+		for (
+			let parent = sourceNode.parentElement;
+			parent && parent !== buffer.container;
+			parent = parent.parentElement
+		) {
+			if (abandonedInlineElements.has(parent)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	function enterScope(
@@ -486,6 +621,15 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			return;
 		}
 
+		const block =
+			BLOCK_ELEMENTS.has(tagName) ||
+			BLOCK_LEVEL_DISPLAYS.has(style.display) ||
+			tagName === 'button';
+
+		if (block && style.display !== 'contents' && inlineStack.length > 0) {
+			abandonSerializedInlineScopes();
+		}
+
 		const insideSerializedInline = inlineStack.length > 0;
 		const elementLangState = languageStateForElement(element);
 		const langChanged =
@@ -510,17 +654,6 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			return;
 		}
 
-		const block = BLOCK_ELEMENTS.has(tagName) || BLOCK_LEVEL_DISPLAYS.has(style.display);
-
-		if (block && insideSerializedInline) {
-			const buffer = topBuffer();
-			if (buffer) {
-				addConflict(buffer, 'structure');
-			}
-			enterScope(element, 'passthrough', false, languageRegion);
-			return;
-		}
-
 		let pushedContainer = false;
 
 		if (block) {
@@ -532,7 +665,11 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 			pushedContainer = true;
 		}
 
-		const serializedInline = !langChanged && INLINE_ALLOWLIST.has(tagName);
+		// A block-level element from the allowlist pushes itself as a run
+		// container; serializing it into the parent run as well would couple the
+		// parent run to a container owned by another run, which can never be
+		// rebuilt. Its text is translated through its own container instead.
+		const serializedInline = !block && !langChanged && INLINE_ALLOWLIST.has(tagName);
 		enterScope(
 			element,
 			serializedInline ? 'inline' : 'passthrough',
@@ -554,6 +691,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 
 		const parentStyle = styles.of(parent);
 		if (parentStyle.visibility === 'hidden' || parentStyle.visibility === 'collapse') {
+			reportHiddenElement(parent);
 			return;
 		}
 

@@ -129,7 +129,9 @@ Anchor text is part of the same logical segment. The `a` tag is represented to B
 
 Text collection preserves source order and meaningful whitespace. The serializer must not concatenate raw `outerHTML` or normalize whitespace across inline boundaries.
 
-Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
+Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. A block-level descendant of an inline element (for example a whole-card link such as `<a><div><p>…</p></div></a>`) is such a boundary: the block becomes the segment container, the inline wrapper is not serialized, and the wrapper node itself stays untouched in the DOM. This applies to block-styled elements on the serializer allowlist as well (for example a `display: block` label `<span>` inside a tab or navigation link): the span acts as the run container and its text is translated as the span's own segment, so such labels translate even though the wrapper anchor cannot be serialized. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
+
+Inline-display elements that are not on the serializer allowlist (for example `<cite>`, `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
 
 ### 2.4. Text Node References
 
@@ -199,7 +201,7 @@ Visibility must not be determined only by the presence of the `hidden` attribute
 
 Interactive elements require an explicit policy.
 
-`input`, `textarea`, `select`, buttons, form controls, and editable regions remain excluded from automatic page translation. Their behavior is not approximated by translating their visible labels or values.
+`input`, `textarea`, `select`, form controls, and editable regions remain excluded from automatic page translation; their values are never translated. Button label text is translated through the button's own run container (the button is treated as a boundary like a block element): the label text nodes are the only thing touched, while the button element, its attributes, icons and event listeners stay untouched. Collapse headers and accordion toggles implemented as buttons therefore translate, which static text alone would leave in the source language (2026-11-20).
 
 Anchor text (`a`) may be translated as part of its surrounding logical segment. The source `a` element is represented with a generated reference, but its URL and other attributes are not passed to Bergamot. The renderer must reuse the original anchor node, preserving its attributes and event listeners.
 
@@ -319,6 +321,8 @@ Splitting must not arbitrarily divide words.
 
 The maximum segment size depends on Bergamot limitations and performance measurements for the selected models. A single global limit may not be suitable for all models.
 
+In addition to the size limit, every structured segment carries at most one reference marker (the marker budget). The pinned engine duplicates or empties markers on multi-marker inputs when alignment is discontinuous (bergamot.md §6.5), so after the size pass, a chunk holding more than one marker is re-split at sentence boundaries and at depth-0 boundaries directly before an inline element. A span that cannot be split further (nested inline markup inside one sentence) ships as is; when the engine mis-reconstructs such a segment's markers, the controller retries once with fallback resplitting: every top-level inline element becomes its own segment (the element stays in place, preserving links and emphasis) and every group of adjacent container text nodes becomes a plain-text segment; every meaningful source range must be covered exactly once or the fallback is abandoned and the original segment stays failed. The fallback sub-segments are the accounting unit for that region — the rejected parent is not counted. Fallback segments that fail again stay failed; there is no second retry.
+
 ### 5.3. Translation Context
 
 Sentences within one logical block should retain as much context as the request size permits.
@@ -385,12 +389,15 @@ Concurrency can be increased after profiling and confirmation of thread safety i
 
 When text discovery is faster than translation:
 
-- the queue is bounded;
-- duplicate segments are merged or replaced by their latest version;
+- the scheduler queue is bounded (by queued segment count, total queued characters, and subscribers per merged operation);
+- duplicate segments are merged into a shared operation;
+- overflow is lossless: a segment that does not fit is never dropped, the controller retains it in a pending pool and re-offers it as dispatched operations settle;
 - stale entries are removed;
 - newly visible segments receive higher priority.
 
-Glyphlet must not accumulate an unlimited amount of text in the queue during infinite scrolling or on highly dynamic pages.
+The only condition that discards a dispatched segment is cancellation (stop, restore, navigation, superseding rescan); overflow must not lose work.
+
+The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Repeated rescans of the same content are served from the output cache and do not accumulate.
 
 ## 7. Visibility-Based Prioritization
 
@@ -464,7 +471,8 @@ The structured path follows this contract:
 4. Renderer sanitizes the returned markup into an inert `DocumentFragment` using the strict allowlist in `security.md`. It does not use `innerHTML`, `outerHTML`, or `insertAdjacentHTML`.
 5. Renderer validates every returned element, attribute, and reference marker. Every marker must resolve to a source element of the same tag name and must occur exactly once. The relative ancestor/descendant relationships between marked source elements must also remain compatible with the original structure; a marker cannot be moved under a different marked ancestor merely because it is unique. Unknown, missing, duplicated, malformed, or structurally incompatible references invalidate the entire segment.
 6. After source freshness and generation checks pass, Renderer builds the translated child structure with DOM APIs. It reuses the original referenced elements rather than cloning them, preserving their identity, attributes, and event listeners. Translated words remain new Text nodes; they are not heuristically assigned to source Text nodes.
-7. The source block is committed only after all validation succeeds. Any failed check leaves the whole segment unchanged.
+7. Children of the segment parent that the serializer deliberately dropped from the token stream (whitespace-only text, comments, excluded subtrees, contentless inline pairs) re-enter the translated sequence as the original nodes themselves, moved into place at their original DOM positions; they are never cloned, dropped, or appended out of order. A filler whose neighbors on both sides are meaningful text nodes cannot be placed back precisely, because the serializer merges those nodes into one payload text run: that source shape is rejected fail-closed. The plain-text path keeps interleaved non-text nodes at their positions and records the whole translation in the first covered range, because splitting translated text back across source nodes is prohibited.
+8. The source block is committed only after all validation succeeds. Any failed check leaves the whole segment unchanged.
 
 The exact marker format is an internal implementation detail. It must not be exposed as a stable page attribute or accepted from page-controlled DOM.
 
@@ -508,9 +516,12 @@ The MVP observes:
 
 - `childList`;
 - `characterData`;
-- `subtree`.
+- `subtree`;
+- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`).
 
 Broad observation of all attributes is disabled by default because it may generate substantial event traffic on dynamic websites.
+
+Attribute mutations drive the visibility rescan: when the effective visibility of a mutated element flips (or the first observed mutation finds a visible text-bearing element), the nearest block container is re-scanned. Navigation dropdowns, drawers and tabs reveal server-rendered hidden content through a class or aria change on an ancestor, so the rescan alone is not enough: discovery reports every skipped hidden element that carries meaningful text, the controller keeps a bounded set of them (256), and each tracked element is re-checked against the mutated subtree on attribute mutations. A tracked element that became visible is re-scanned by itself under a relaxed region check: the revealed region was hidden during every earlier scan, so no live segment can cover its text, and only renderer-managed nodes or live containers inside the region block the rescan. Ancestor containers that merely enclose it — a translated navigation item around its dropdown — do not. When the revealed region does intersect applied content (a hidden inline revealed inside an already translated block), the controller first restores the invalidated segments of that region through the renderer and re-checks: a clean restoration returns the region to its original DOM and the fresh segmentation proceeds; a conflicted or discarded restoration keeps the region blocked. A batch that reaches the same container through both the visibility flip and the hidden-element watch runs only the revealed rescan, because the plain rescan invalidates the region's segments before they could be restored. A `lang` attribute change is observed alongside visibility attributes: the mutated element's block container — and, for an ancestor change, every descendant segment container — is invalidated and re-scanned, so pending work re-segments with the fresh language metadata (and is skipped when the new language is incompatible with the source), while regions with applied content stay blocked by the region check. Apply-time freshness additionally rejects a result whose segment language no longer matches the live document metadata. Tracking is one-shot per element and cleared when translation is stopped.
 
 The observer starts after the initial content root has been identified and is disconnected when translation is stopped or the page context is disposed.
 
@@ -793,6 +804,17 @@ The `translated` state means all eligible segments known at the time of evaluati
 
 Page state does not replace individual segment statuses or long-running model download operation states.
 
+### 13.1. Operation Trigger and Control
+
+The user-facing trigger asks the background to start, cancel, or restore the translation of a page tab (`protocol.md` §6.5), and the background forwards the command to the tab's content script. The content controller is the single authority on the page's translation state; the trigger holds a read model that it refreshes through state requests, including after reopening and when the addressed tab changes. The popup implemented this trigger in issue #53, then returned to its bilingual shell on 2026-11-13; on 2026-11-16 the trigger moved into the "Translate?" page banner. The banner is part of the page runtime (`content.md` §6.1), runs automatically after the user grants page access, starts translation through `translation.page.start`, and keeps Restore available after success. The request flow and semantics below are unchanged.
+
+Operation-level semantics:
+
+- **Start** begins a fresh run. Repeating it with the same language pair while translated is a no-op, and from `partially_translated` it retries the remaining segments. A different pair restores the previous translation first and then restarts. From `error` with the same pair it retries the failed work; `error` stores the last request-level `ProtocolError` code and details in the snapshot so the trigger can react (for example, drive a model download).
+- **Cancel** (`stop()`) stops the run and keeps already applied segments on the page: the state becomes `partially_translated` (or `translated` when everything had already landed) whenever content was applied, and `idle` only when nothing was applied. Restoring stays a separate explicit action, so the trigger never claims the page is original while translated content remains visible. While applied content remains on the page, the controller keeps its mutation and URL-change tracking alive: a later SPA transition restores the original content and re-translates the new page state the same way an active run does, dynamic content is translated, and dynamic reveals continue to work; the tracking stops only when nothing is applied, on an explicit restore, or on disposal. Late settlements from the cancelled requests are rejected by the acceptance epoch. A late request-level failure settles without live subscribers after a cancel wave (stop, restore, navigation, superseding start), and such a settlement never moves the controller to `error` and never cancels the work of a run started after the cancellation: halting on a request-level error requires at least one subscriber from the current acceptance state.
+- **Restore** returns the page to `idle`; a partial restoration keeps the state `idle` and reports `restored: false` to the trigger, which surfaces a human-readable warning.
+
+The source language `"auto"` is resolved once, in the background, from the page's declared language metadata (`document.documentElement.lang` primary subtag). A page without that metadata fails the start with `SOURCE_LANGUAGE_UNDETECTED` and the popup asks for an explicit source; content-based language detection remains a separate future task.
 
 ## 14. MVP Decisions Summary
 

@@ -1,4 +1,5 @@
 import { isMeaningfulText } from '../dom-discovery';
+import { isKeepableNonTokenChild } from './structured-builder';
 import type { SegmentTextRange, TranslationSegment } from '../segmenter';
 import type {
 	RenderOutcome,
@@ -211,7 +212,7 @@ export function createTextApplicationEngine(
 		let current: Node | null = first.node;
 
 		while (current) {
-			if (!rangeNodes.has(current)) {
+			if (!rangeNodes.has(current) && !isKeepableNonTokenChild(current as ChildNode)) {
 				return reject('noncontiguous-range', 'Unrepresented node between segment text ranges.');
 			}
 

@@ -109,11 +109,14 @@ Defaults follow `docs/protocol.md` §10 and are initial implementation defaults,
 
 | Request type | Default timeout |
 |---|---|
+| `catalog.pairStatuses` | 10 s |
 | `model.check` | 5 s |
 | `engine.status` | 5 s |
 | `model.operation.status` | 5 s |
 | `engine.initialize` | 60 s |
-| `translation.start` | 30 s |
+| `translation.start` | 300 s |
+| `translation.text.start` | 300 s |
+| `translation.text.cancel` | 5 s |
 | `model.delete` | 10 s |
 | `translation.cancel` | 5 s |
 | `model.download` | none |

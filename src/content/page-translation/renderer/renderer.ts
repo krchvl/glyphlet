@@ -1,6 +1,6 @@
 import type { WindowLike } from 'dompurify';
 
-import { isMeaningfulText } from '../dom-discovery';
+import { isDocumentDesignModeActive, isMeaningfulText } from '../dom-discovery';
 import type { TranslationSegment } from '../segmenter';
 import { createTranslationSanitizer } from './sanitizer';
 import { validateSanitizedFragment } from './structured-validation';
@@ -35,7 +35,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	const { sanitize } = createTranslationSanitizer(view);
 	const restoration = createRestorationExecutor(structured, textEngine);
 
-	const appliedOrder: string[] = [];
+	const appliedOrder = new Set<string>();
 
 	function apply(segment: TranslationSegment, output: SegmentOutput): RenderOutcome {
 		if (output.format !== segment.input.format) {
@@ -53,13 +53,21 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		}
 
 		if (
-			appliedOrder.includes(segment.segmentId) ||
+			appliedOrder.has(segment.segmentId) ||
 			structured.hasAppliedTransaction(segment.segmentId)
 		) {
 			return {
 				status: 'rejected',
 				reason: 'already-applied',
 				detail: 'Segment has already been applied.',
+			};
+		}
+
+		if (isDocumentDesignModeActive(segment.snapshot.container)) {
+			return {
+				status: 'rejected',
+				reason: 'stale-source',
+				detail: 'The document switched to design mode after segmentation.',
 			};
 		}
 
@@ -77,33 +85,48 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 				: applyStructured(segment, output.html);
 
 		if (outcome.status === 'applied') {
-			appliedOrder.push(segment.segmentId);
+			appliedOrder.add(segment.segmentId);
 		}
 
 		return outcome;
 	}
 
 	function applyStructured(segment: TranslationSegment, html: string): RenderOutcome {
-		const markers = new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
-		const fragment = sanitize(html, markers);
+		try {
+			const markers = new Set(segment.snapshot.inlineElements.map((entry) => entry.marker));
+			const fragment = sanitize(html, markers);
 
-		if (!fragment) {
-			return { status: 'rejected', reason: 'invalid-output', detail: 'Sanitization failed.' };
+			if (!fragment) {
+				return { status: 'rejected', reason: 'invalid-output', detail: 'Sanitization failed.' };
+			}
+
+			const validation = validateSanitizedFragment(fragment, segment);
+
+			if (!validation.valid) {
+				return {
+					status: 'rejected',
+					reason: validation.unstableMarkers === true ? 'unstable-markers' : 'invalid-output',
+					detail: validation.detail,
+				};
+			}
+
+			const plan = structured.buildPlan(fragment, segment);
+
+			if (!plan.ok) {
+				return plan.outcome;
+			}
+
+			return structured.commitPlan(plan.plan);
+		} catch (error) {
+			// Validation and commit reject through RenderOutcome, but an
+			// unexpected exception (a failed rollback, deep output) must not
+			// escape into the scheduler callback.
+			return {
+				status: 'rejected',
+				reason: 'invalid-output',
+				detail: `Structured apply failed: ${error instanceof Error ? error.message : String(error)}`,
+			};
 		}
-
-		const validation = validateSanitizedFragment(fragment, segment);
-
-		if (!validation.valid) {
-			return { status: 'rejected', reason: 'invalid-output', detail: validation.detail };
-		}
-
-		const plan = structured.buildPlan(fragment, segment);
-
-		if (!plan.ok) {
-			return plan.outcome;
-		}
-
-		return structured.commitPlan(plan.plan);
 	}
 
 	function isSourceUnchanged(segment: TranslationSegment): boolean {
@@ -121,7 +144,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function restoreAll(): RestorationReport {
-		const report = restoration.restoreAll(appliedOrder);
+		const report = restoration.restoreAll([...appliedOrder]);
 
 		for (const segmentReport of report.segments) {
 			if (segmentReport.status !== 'conflicted') {
@@ -140,11 +163,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function removeApplied(segmentId: string): void {
-		const index = appliedOrder.indexOf(segmentId);
-
-		if (index >= 0) {
-			appliedOrder.splice(index, 1);
-		}
+		appliedOrder.delete(segmentId);
 	}
 
 	function isExpectedRendererMutation(record: MutationRecord): boolean {
@@ -179,7 +198,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 		restoreSegment,
 		restoreAll,
 		discardSegment,
-		hasAppliedContent: () => appliedOrder.length > 0,
+		hasAppliedContent: () => appliedOrder.size > 0,
 		hasRestorationConflicts: () => restoration.hasConflicts(),
 		isRendererManagedNode,
 		isExpectedRendererMutation,

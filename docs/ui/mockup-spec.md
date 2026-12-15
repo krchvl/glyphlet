@@ -4,57 +4,93 @@
 
 This document defines the target popup design. It is not a description of a fully implemented interface.
 
-At the time of this revision, `src/entrypoints/popup/App.tsx` still contains the WXT + React starter screen. The user-facing page-translation trigger is not implemented yet. The mockup below is the design target to implement; it must not be treated as evidence that the UI behavior already exists.
+The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs; both languages persist across sessions.
 
-The popup should let a user translate the current page with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
+Direct text translation is implemented in the popup: typing in the source card translates after a 400 ms pause, the previous result is cleared while a new request runs, and the translated card shows the result, a translating/downloading status, or a readable error with a **Try again** action. The source text is capped at 5000 UTF-16 code units. Auto-detect is not offered in this mode: typed text has no page metadata to resolve, so the source language is explicit. Multiple requests are single-flight: a new text or pair cancels the superseded request. The "Translate?" page banner is product-integrated: page access is declared in the manifest and granted at install, and the banner appears automatically when the declared page language differs from the browser language. It drives page translation, model download, cancel/retry and restore. The popup keeps direct text translation and exposes no page-banner control.
 
-Reference: [Light and Dark popup mockups](./img/popup.svg).
+The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
 ## 2. Popup information architecture
 
-The popup has one primary job: configure the language pair and start or restore page translation.
+The popup has one primary job: configure the language pair and translate the text the user asks for.
+
+Product decision (2026-11-11, amended 2026-11-13): the popup uses the following fixed structure. The page-translation action described in §2.4 moves to the page banner mode and is not shown in the popup.
+
+### 2.0. Implemented shell structure
+
+The popup is composed of three regions:
+
+1. **Header** — Glyphlet brand mark and wordmark on a dark surface, with a menu icon button on the right that opens the in-popup menu view (§5). The pin control was removed (2026-11-13): an action popup always closes on focus loss, so a pinned-popup mode cannot be implemented with this container.
+2. **Language bar** — a dark substrate directly under the header holding the source and target selectors (§2.3) and the swap control between them.
+3. **Content area** — a light region holding two side-by-side cards: an editable source card ("Type or paste text") and the translated card, each with a copy action in its lower corner; the source card also carries a clear action that empties the text (and with it the shown result and the stored session state). The cards sit flush against the dark region and split it in half.
+
+While the session state is loading, the shell shows a full-shell dark loading state with the animated brand icon (`design-system.md` §7) over an indeterminate progress bar (accent color on a subtle dark track, no percentages); a dimming layer behind the shell keeps the canvas wedges dark so no light corners show through. When the session state is applied, the splash and the dimming layer fade out together (180 ms), cross-fading the corners into the canvas gradient.
+
+The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
+
+The popup window keeps a constant height: the selector menu renders as an overlay above the content and must never change the popup's dimensions.
 
 ### 2.1. Header
 
 Contains:
 - Glyphlet app icon and wordmark.
-- Settings button.
+- Menu button (opens the menu view, §5).
 
-Use the current theme-specific brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
+Use the current dark brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
 
 ### 2.2. Page-translation heading
 
-Use a short heading such as **Translate this page** and a concise supporting line. The current tab is the translation target; avoid exposing technical context or model information.
+Superseded by the §2.0 structure decision (2026-11-11): the popup has no page-translation heading; the language bar and content area carry the meaning. Revisit this only if the workflow step needs a heading again.
 
 ### 2.3. Language pair
 
 Display two selectors:
-- **From** — defaults to **Auto-detect**.
-- **To** — uses the saved target language.
+- **From** — the saved source language; defaults to the first run pair (RU → EN).
+- **To** — the saved target language.
 
 Requirements:
 - Both selectors open a searchable language list.
 - Display readable language names; show language codes only when needed to distinguish entries.
-- Persist the target language across sessions.
-- Keep Auto-detect available as a source-language option.
-- Show a swap control only when the source is an explicit language. Do not imply that Auto-detect is a language that can be swapped.
+- Persist both languages across sessions; never write defaults while the saved values are still loading.
+- Only executable direct pairs are offered; if the saved pair is no longer executable it is clamped to an available one.
+- Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
 - Do not download a model merely because a language preference changes.
+- Auto-detect is not part of the popup text mode. The banner resolves the page's declared `documentElement.lang`; content-based detection remains deferred (technical-risks.md Q-09).
+- Languages with an installed executable pair are marked with a small success-colored check icon in the list (`catalog.pairStatuses` data).
+- The info pane (design-system.md §6.7) shows the highlighted language's name and native name over a label–value specification: Code, Script, and On device. The status value is a dot plus text from `catalog.pairStatuses` (protocol.md §6.5, refreshed on model status changes): **Loaded** (green dot) and **Installed** (yellow dot) with the download date and the on-device size as meta lines, **Available** (neutral dot; not installed or readiness unknown) with the expected download size, or **Downloading…** while a download runs. The pane stays inside design-system.md §6.7 and never exposes model identifiers or progress.
 
 ### 2.4. Primary action
 
-The main button acts on the current page:
+Implemented in the page banner (2026-11-16). The action belongs to the page-translation mode: the banner appears automatically when the declared page language differs from the browser language and page access is granted. The banner keeps the documented states:
 - Original page — **Translate page**.
-- Translation in progress — **Translating…**; prevent duplicate starts and offer cancellation when the operation supports it.
-- Translated page — **Restore original**.
+- Translation in progress — no phase button: the status pill below the banner carries `Translating…` (design-system.md §6.8); **Cancel** available while starting/translating.
+- Missing models — no phase button: the pill carries `Downloading the translation model…`; the requested translation starts once the downloads finish, without another user action.
+- Translated page — **Restore original**; no status line for translated or partially translated results (restore conflicts and errors keep theirs).
 - Recoverable failure — **Try again**.
 
-The action must be visually dominant. Preserve its dimensions and position across states to avoid layout jumps.
+The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
+
+While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo, and a successful restore reports `Original page restored.` on the banner's status line.
 
 ### 2.5. Local-processing reassurance
 
-A quiet line near the primary action may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
+A quiet line in the page banner or the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
+
+### 2.6. Text-translation states
+
+| Card state | Translated card |
+|---|---|
+| Empty source | "Translation will appear here"; copy disabled |
+| Typing or request running | Previous result cleared; "Translating…" |
+| Missing models | "Downloading the translation model…"; no percentages or model names |
+| Result | Translated text; copy enabled |
+| Error | Human-readable message in the error tone and a compact **Try again** action |
+
+Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
 ## 3. Popup states
+
+The table describes the page-translation mode (see §2.4). It is implemented in the page banner; the popup itself only has the language selectors and the two text cards.
 
 | State | Main action | Supporting UI |
 |---|---|---|
@@ -77,7 +113,7 @@ The animation is a visual indicator, not a progress measurement. Do not invent p
 
 ### 3.3. Translated
 
-Change the primary action to Restore original. Keep the selected target language visible. Reopening the popup on the same tab must reflect the actual page state.
+Change the primary action to Restore original. Keep the selected target language visible. Reloading the page or reopening the popup on the same tab must reflect the actual page state.
 
 ### 3.4. Error
 
@@ -101,20 +137,31 @@ Its compact interface may appear near selected text and contain:
 
 The activation mechanism remains a separate product decision. Do not add an unapproved popup mode switch or imply that the selected-text entry point is already implemented.
 
-## 5. Settings
+## 5. Menu (settings)
 
-The settings page is opened from the popup header. It may contain:
-- General — theme preference and default target language.
-- Languages — language preferences and source detection behavior.
-- Translation — user-facing translation preferences.
-- Shortcuts — supported keyboard shortcuts.
-- About — version, project links, license, and third-party notices.
+Decision (2026-11-17): the header menu button opens a menu view rendered as a panel inside the popup, replacing the earlier "settings page" concept for the MVP.
 
-Do not move model installation, model deletion, WASM diagnostics, or technical download progress into the popup.
+The transition is a push: the menu panel slides in from the right edge beneath the persistent header, while the translation view shifts left (−22%) and dims toward the dark background behind it. The header stays in place; its button morphs between the menu and back icons at the same spot and toggles the view. Opening runs 440 ms, closing 320 ms (iOS-style deceleration curve); transitions are disabled under reduced motion. The panel must not change the popup's dimensions.
+
+The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing chevron in the text color (black in the light theme, white in the dark theme) that turns accent-colored on hover; rows have hover and keyboard-focus states.
+- Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
+- Dictionary — translation overrides (empty-state view; the dictionary backend is specified in `docs/dictionaries.md` but not implemented).
+- Models — management & storage (see below).
+- Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
+- Advanced — placeholder for future options.
+- About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
+
+Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
+
+The Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+
+A divider separates the footer: a static "Version <manifest version>" row with no icon, no chevron, and no action yet; the version is read from the runtime manifest.
 
 ## 6. Theme behavior
 
 Support System, Light, and Dark. System is the default. The popup must preserve the same layout and visual hierarchy in both themes.
+
+Decision (2026-11-18): theme switching is implemented in the Settings section. The preference (`settings:theme`, values `system`/`light`/`dark`) resolves through `prefers-color-scheme` while `system` is selected; the resolved value is applied as a `data-theme` attribute on the popup document and remaps the light content-region tokens onto the dark palette (`design-system.md` §8). The dark header region stays dark in every theme. The stored theme is applied before the first paint; the splash covers the remaining latency. A theme change through Settings is covered by the splash with a determinate progress bar while the swap and its transitions run underneath; the splash is skipped when the resolved theme does not change. Verified live in Chrome MV3 on 2026-11-18 (`docs/technical-risks.md` Q-12).
 
 See `design-system.md` for exact color and component tokens.
 
@@ -129,4 +176,4 @@ See `design-system.md` for exact color and component tokens.
 
 ## 8. Mockup interpretation
 
-`img/popup.svg` shows the same Ready state in Light and Dark themes. It is a visual reference for hierarchy, spacing, and color usage, not a pixel-perfect implementation contract. The state table above defines behavior. If implementation constraints require a visual adjustment, update the mockup and specification together.
+There is no reference mockup image in the repository; the previous mockup file was removed during the 2026-11 rebranding. This specification and `design-system.md` are the authoritative visual references. If implementation constraints require a visual adjustment, update the specification and the design system together.

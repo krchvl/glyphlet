@@ -84,4 +84,34 @@ describe('createOffscreenDocumentSession', () => {
 		expect(calls.filter((call) => call === 'close')).toHaveLength(0);
 		expect(state.exists).toBe(true);
 	});
+
+	it('recreates a document that was closed externally without a release', async () => {
+		const calls: string[] = [];
+		const state = { exists: false };
+
+		const session = createOffscreenDocumentSession({
+			offscreenApi: {
+				createDocument: async () => {
+					calls.push('create');
+					state.exists = true;
+				},
+				closeDocument: async () => {
+					calls.push('close');
+					state.exists = false;
+				},
+			},
+			discovery: {
+				getContexts: async () => (state.exists ? [{ documentUrl: CONTEXT_URL }] : []),
+			},
+		});
+
+		await session.retain();
+		expect(calls).toEqual(['create']);
+
+		state.exists = false;
+
+		await session.retain();
+
+		expect(calls.filter((call) => call === 'create')).toHaveLength(2);
+	});
 });

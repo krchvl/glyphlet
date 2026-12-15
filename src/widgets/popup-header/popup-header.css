@@ -1,0 +1,94 @@
+.gl-popup-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-4) var(--gl-space-5);
+	background: var(--gl-header-bg);
+}
+
+.gl-popup-header__brand {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	min-width: 0;
+	user-select: none;
+}
+
+.gl-popup-header__wordmark {
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+	color: var(--gl-header-text);
+	white-space: nowrap;
+}
+
+.gl-popup-header__actions {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-1);
+	position: relative;
+	right: -7px;
+}
+
+.gl-popup-header__toggle-icons {
+	position: relative;
+	display: block;
+	width: 18px;
+	height: 18px;
+}
+
+/* Scoped through the toggle so these transitions outrank the generic
+ * `.gl-icon-button svg` fill transition, which would otherwise drop them. */
+.gl-popup-header__menu-toggle .gl-popup-header__burger {
+	position: absolute;
+	inset: 0;
+	display: block;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-header__menu-toggle .gl-popup-header__arrow {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	transform: scale(0.6);
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-header__menu-toggle--section .gl-popup-header__burger {
+	opacity: 0;
+	transform: scale(0.6);
+}
+
+.gl-popup-header__menu-toggle--section .gl-popup-header__arrow {
+	opacity: 1;
+	transform: scale(1);
+}
+
+.gl-popup-header__burger-line {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	transform-box: fill-box;
+	transform-origin: center;
+	transition:
+		transform var(--gl-duration-base) var(--gl-ease),
+		opacity var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line:first-child {
+	transform: translateY(6px) rotate(45deg);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line--middle {
+	opacity: 0;
+	transform: scaleX(0.2);
+}
+
+.gl-popup-header__menu-toggle--back .gl-popup-header__burger-line:last-child {
+	transform: translateY(-6px) rotate(-45deg);
+}

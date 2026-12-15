@@ -30,16 +30,6 @@ describe('validateSanitizedFragment', () => {
 		expect(validateSanitizedFragment(fragment, fixture.segment)).toEqual({ valid: true });
 	});
 
-	it('accepts reordered marked siblings', () => {
-		const fixture = createSegmentFixture('<b>one</b> and <i>two</i>.');
-		const fragment = sanitizeEngineOutput(
-			fixture,
-			'<i data-glyphlet-ref="2">dos</i> y <b data-glyphlet-ref="1">uno</b>.',
-		);
-
-		expect(validateSanitizedFragment(fragment, fixture.segment)).toEqual({ valid: true });
-	});
-
 	it('rejects empty and whitespace-only output', () => {
 		const fixture = createSegmentFixture('Just text.');
 		const empty = sanitizeEngineOutput(fixture, '');
@@ -58,6 +48,16 @@ describe('validateSanitizedFragment', () => {
 		const result = validateSanitizedFragment(fragment, fixture.segment);
 		expect(result.valid).toBe(false);
 		expect(result.valid === false && result.detail).toContain('exactly one reference marker');
+	});
+
+	it('rejects a marker element whose content the engine dropped', () => {
+		const fixture = createSegmentFixture('Read <a href="/x">this important</a> page.');
+		const fragment = sanitizeEngineOutput(fixture, 'Lea <a data-glyphlet-ref="1"></a> página.');
+
+		const result = validateSanitizedFragment(fragment, fixture.segment);
+
+		expect(result.valid).toBe(false);
+		expect(result.valid === false && result.detail).toContain('no text content');
 	});
 
 	it('rejects output where a marked element disappeared entirely', () => {
@@ -157,5 +157,21 @@ describe('validateSanitizedFragment', () => {
 		const result = validateSanitizedFragment(fragment, fixture.segment);
 		expect(result.valid).toBe(false);
 		expect(result.valid === false && result.detail).toContain('non-text node');
+	});
+
+	it('rejects output whose nesting exceeds the supported depth instead of overflowing', () => {
+		const fixture = createSegmentFixture('Keep bold text here.');
+		const depth = 100;
+		const opening = Array.from(
+			{ length: depth },
+			(_, index) => `<b data-glyphlet-ref="${index + 1}">`,
+		).join('');
+		const closing = '</b>'.repeat(depth);
+		const fragment = sanitizeEngineOutput(fixture, `${opening}bold${closing}`);
+
+		const result = validateSanitizedFragment(fragment, fixture.segment);
+
+		expect(result.valid).toBe(false);
+		expect(result.valid === false && result.detail).toContain('exceeds the supported depth');
 	});
 });

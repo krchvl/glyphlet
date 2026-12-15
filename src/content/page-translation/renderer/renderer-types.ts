@@ -9,6 +9,7 @@ export type RenderRejectionReason =
 	| 'stale-source'
 	| 'noncontiguous-range'
 	| 'unsupported-source-shape'
+	| 'unstable-markers'
 	| 'invalid-output';
 
 export type RenderOutcome =
@@ -30,7 +31,7 @@ export type AppliedTransaction = {
 	readonly parent: Element;
 	readonly removedChildren: readonly ChildNode[];
 	readonly appliedChildren: readonly ChildNode[];
-	readonly expectedTextValues: ReadonlyMap<Text, string>;
+	readonly expectedTextValues: ReadonlyMap<Text | Comment, string>;
 	readonly consumedSpans: readonly ConsumedSpan[];
 };
 

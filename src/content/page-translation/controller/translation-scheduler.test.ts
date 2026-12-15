@@ -53,7 +53,7 @@ type Harness = {
 		result?: TranslationResult;
 		error?: unknown;
 	}>;
-	dropped: Array<{ contexts: DispatchContext[]; source: 'backpressure' | 'cancelled' }>;
+	dropped: Array<{ contexts: DispatchContext[]; source: 'cancelled' }>;
 	deferreds: Deferred[];
 };
 
@@ -243,61 +243,116 @@ describe('createTranslationScheduler', () => {
 		await vi.waitFor(() => expect(harness.settlements).toHaveLength(1));
 	});
 
-	it('enforces queue limits on subscribed segments, not unique operations', () => {
+	it('rejects enqueues beyond the queue segment limit without storing or dropping them', () => {
 		const harness = createHarness({}, { maxQueuedSegments: 3 });
 
 		harness.scheduler.enqueue(context({ segmentId: 'active' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q1', text: 'One' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q2', text: 'Two' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q3', text: 'Three' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q4', text: 'Four' }));
 
-		expect(harness.dropped).toEqual([
-			{ contexts: [context({ segmentId: 'q1', text: 'One' })], source: 'backpressure' },
-		]);
+		const accepted = [
+			harness.scheduler.enqueue(context({ segmentId: 'q1', text: 'One' })),
+			harness.scheduler.enqueue(context({ segmentId: 'q2', text: 'Two' })),
+			harness.scheduler.enqueue(context({ segmentId: 'q3', text: 'Three' })),
+		];
+		const rejected = [
+			harness.scheduler.enqueue(context({ segmentId: 'q4', text: 'Four' })),
+			harness.scheduler.enqueue(context({ segmentId: 'q5', text: 'Five' })),
+		];
+
+		expect(accepted).toEqual([true, true, true]);
+		expect(rejected).toEqual([false, false]);
+		expect(harness.dropped).toEqual([]);
 		expect(harness.scheduler.queuedSubscriptionCount()).toBe(3);
+
+		harness.deferreds[0]?.();
 	});
 
-	it('counts merged duplicate subscriptions against the queue limits', () => {
-		const harness = createHarness({}, { maxQueuedSegments: 3 });
+	it('merges duplicates and accepts them even when the queue is full', () => {
+		const harness = createHarness({}, { maxQueuedSegments: 1 });
 
-		// Occupies the worker slot so the duplicates merge into a queued entry.
 		harness.scheduler.enqueue(context({ segmentId: 'active', text: 'Active' }));
-
 		harness.scheduler.enqueue(context({ segmentId: 'q2', text: 'Two' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q3', text: 'Two' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q4', text: 'Two' }));
-		harness.scheduler.enqueue(context({ segmentId: 'q5', text: 'Two' }));
 
-		expect(harness.dropped).toEqual([
-			{ contexts: [context({ segmentId: 'q5', text: 'Two' })], source: 'backpressure' },
-		]);
-		expect(harness.scheduler.queuedSubscriptionCount()).toBe(3);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'q3', text: 'Two' }))).toBe(true);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'unique', text: 'Unique' }))).toBe(false);
+		expect(harness.dropped).toEqual([]);
+		expect(harness.scheduler.queuedSubscriptionCount()).toBe(2);
+
+		harness.deferreds[0]?.();
+	});
+
+	it('accepts merges into an in-flight operation regardless of the queue limits', async () => {
+		const harness = createHarness({}, { maxQueuedSegments: 1 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'a' }));
+		expect(harness.scheduler.enqueue(context({ segmentId: 'b', text: 'Unique' }))).toBe(true);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'c', text: 'Other' }))).toBe(false);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'd' }))).toBe(true);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(1));
+
+		expect(harness.settlements[0]!.subscribers.map((c) => c.segmentId)).toEqual(['a', 'd']);
+	});
+
+	it('rejects enqueues beyond the character budget without dropping them', () => {
+		const harness = createHarness({}, { maxQueuedChars: 10 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'active', text: 'Active' }));
+		harness.scheduler.enqueue(context({ segmentId: 'fitting', text: 'A'.repeat(10) }));
+
+		expect(harness.scheduler.enqueue(context({ segmentId: 'too-big', text: 'B'.repeat(11) }))).toBe(
+			false,
+		);
+		expect(harness.dropped).toEqual([]);
+		expect(harness.scheduler.queuedSubscriptionCount()).toBe(1);
+
+		harness.deferreds[0]?.();
 	});
 
 	it('queues a single segment that alone exceeds the character budget', () => {
 		const harness = createHarness({}, { maxQueuedChars: 5 });
 
-		harness.scheduler.enqueue(context({ segmentId: 'huge', text: 'A'.repeat(50) }));
+		expect(harness.scheduler.enqueue(context({ segmentId: 'huge', text: 'A'.repeat(50) }))).toBe(
+			true,
+		);
 
 		expect(harness.dropped).toEqual([]);
 		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
 		expect(harness.sendTranslation.mock.calls[0]![1].text).toHaveLength(50);
 	});
 
-	it('drops queued subscriptions beyond the per-operation subscriber cap', async () => {
+	it('rejects enqueues beyond the per-operation subscriber cap without dropping', async () => {
 		const harness = createHarness({}, { maxSubscribersPerOperation: 2 });
 
-		harness.scheduler.enqueue(context({ segmentId: 'a' }));
-		harness.scheduler.enqueue(context({ segmentId: 'b' }));
-		harness.scheduler.enqueue(context({ segmentId: 'c' }));
+		expect(harness.scheduler.enqueue(context({ segmentId: 'a' }))).toBe(true);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'b' }))).toBe(true);
+		expect(harness.scheduler.enqueue(context({ segmentId: 'c' }))).toBe(false);
 
-		expect(harness.dropped.map((entry) => entry.contexts.map((c) => c.segmentId))).toEqual([['c']]);
+		expect(harness.dropped).toEqual([]);
 		expect(harness.scheduler.queuedSubscriptionCount()).toBe(0);
 
 		harness.deferreds[0]?.();
 		await vi.waitFor(() => expect(harness.settlements).toHaveLength(1));
 		expect(harness.settlements[0]!.subscribers.map((c) => c.segmentId).sort()).toEqual(['a', 'b']);
+	});
+
+	it('accepts a previously rejected enqueue after the queue drains', async () => {
+		const harness = createHarness({}, { maxQueuedSegments: 1 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'active', text: 'Active' }));
+		harness.scheduler.enqueue(context({ segmentId: 'q1', text: 'One' }));
+		expect(harness.scheduler.enqueue(context({ segmentId: 'q2', text: 'Two' }))).toBe(false);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(2));
+
+		expect(harness.scheduler.enqueue(context({ segmentId: 'q2', text: 'Two' }))).toBe(true);
+
+		harness.deferreds[1]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+
+		harness.deferreds[2]?.();
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(3));
 	});
 
 	it('dispatches the next queued request only after the active one settles', async () => {

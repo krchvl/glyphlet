@@ -128,10 +128,10 @@ The content script is injected only when required by the extension's permissions
 
 Responsible for:
 
-- Displaying the current tab's translation state.
-- Starting and stopping page translation.
+- Translating typed text directly (`translation.text.start`/`cancel`, debounced, single-flight).
 - Providing quick access to language settings.
 - Displaying relevant errors and model availability information.
+- Leaving page actions and page-translation state to the page banner.
 
 ### 3.4. Options Entrypoint
 
@@ -148,7 +148,7 @@ EngineHost runs in a browser-specific execution context.
 
 The implemented arrangement is:
 
-- **Chrome:** an Offscreen Document (`src/entrypoints/offscreen/`, built as `/offscreen.html`) hosts EngineHost and the Web Worker. It is created lazily by the browser adapter (`src/background/engine/offscreen-engine-host-adapter.ts`) on the first `engine.initialize` and closed after a confirmed dispose response. Lifecycle contracts are documented in `bergamot.md` §15.
+- **Chrome:** an Offscreen Document (`public/offscreen.html` loading the unlisted script `src/entrypoints/offscreen.ts`) hosts EngineHost and the Web Worker. The page and its scripts stay on the extension origin in both development and production, so the workers it creates are same-origin. It is created lazily by the browser adapter (`src/background/engine/offscreen-engine-host-adapter.ts`) on the first `engine.initialize` and closed after a confirmed dispose response. Lifecycle contracts are documented in `bergamot.md` §15.
 - **Firefox:** EngineHost runs in the background extension context (`src/background/engine/in-process-engine-host-adapter.ts`), subject to the browser's supported APIs and lifecycle behavior.
 
 This difference is isolated behind the browser adapter (`src/background/engine/engine-host-adapter.ts`); no browser conditionals appear in the engine implementation.
@@ -842,9 +842,10 @@ src/
   models/
     catalog.ts                createModelCatalog factory
     catalog-schema.ts, types.ts, language.ts, route-planner.ts, canonical-json.ts, sha256.ts
-  entrypoints/                WXT entrypoints: background.ts, content.ts,
-                              content-spa.ts (MAIN-world history hook, content.md §9),
-                              offscreen/, popup/, engine-smoke/ (dev-only)
+  entrypoints/                WXT entrypoints: background.ts, content-runtime.ts (isolated
+                              content runtime), spa-hook.ts (MAIN-world history hook, content.md §9),
+                              offscreen/, popup/, engine-smoke/ (dev-only; excluded from
+                              production builds)
 ```
 
 Layout rules:

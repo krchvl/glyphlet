@@ -31,7 +31,7 @@ The app icon uses an indigo gradient. Its current stops are:
 - `#3C40E8` at 68%.
 - `#314DF1` at 100%.
 
-The gradient is a brand treatment for the app icon and occasional high-emphasis brand surfaces. Do not apply it to every button, card, border, or the whole popup. Solid `#4D4CEB` is the default UI accent.
+The gradient is a brand treatment for the app icon and occasional high-emphasis brand surfaces. Do not apply it to every button, card, border, or the whole popup. Solid `#4D4CEB` is the default UI accent on light surfaces. On the dark palette the accent lightens to `#6867F4`: `#4D4CEB` falls below the 3:1 non-text contrast minimum against the dark surfaces, so tokens.css remaps `--gl-accent` under `data-theme='dark'` exactly like the semantic colors.
 
 ### 2.2. Logo variants
 
@@ -43,6 +43,8 @@ Use the approved assets:
 - Animated variants are reserved for the translating state; use the matching theme asset.
 
 Do not redraw, recolor, stretch, or add effects to the brand mark. Use the matching static logo for idle states.
+
+The popup header composes the app-icon asset with the wordmark rendered as HTML text instead of using the brand lockup assets: the lockups carry an opaque canvas rectangle (white or deep navy) and cannot sit on a differently colored surface. Do not treat the HTML wordmark as a substitute for the lockups where a lockup's own canvas color matches the surface.
 
 ## 3. Color palette
 
@@ -57,8 +59,8 @@ Do not redraw, recolor, stretch, or add effects to the brand mark. Use the match
 | Border | `#E2E4F0` | `#30344B` |
 | Primary text | `#151624` | `#F7F8FF` |
 | Secondary text | `#707286` | `#A5A9C3` |
-| Primary accent | `#4D4CEB` | `#4D4CEB` |
-| Accent hover | `#3F3ED1` | `#6867F4` |
+| Primary accent | `#4D4CEB` | `#6867F4` |
+| Accent hover | `#3F3ED1` | `#8B8AF8` |
 | Accent subtle | `#ECECFF` | `#28294D` |
 | Focus ring | `rgba(77, 76, 235, 0.28)` | `rgba(104, 103, 244, 0.36)` |
 
@@ -85,6 +87,8 @@ Use semantic colors only when communicating the corresponding state. Do not use 
 - Accent subtle is for selected backgrounds and restrained highlights.
 - Avoid large accent-colored panels; keep the accent concentrated around actions and active states.
 - Borders should remain subtle and must not be the only indicator of selection or focus.
+
+Popup composition note (2026-11-11): the popup uses a fixed regional layout — a dark header and language bar (dark palette tokens) over a light content area (light palette tokens). Both palettes therefore ship as tokens regardless of theme switching; see `mockup-spec.md` §2.0 and §6.
 
 ## 4. Typography
 
@@ -164,6 +168,34 @@ Use 12–20 px for separation between major popup groups. Keep individual contro
 
 Use a consistent simple line-icon set. Keep stroke widths and optical sizes consistent. An icon-only control must have an accessible name and a tooltip where its meaning is not obvious.
 
+### 6.6. Progress bar
+
+- Indeterminate loading indicator: an accent segment sliding along a subtle track; no percentages or stage counts.
+- Track uses the subtle accent of the matching surface tone (`--gl-accent-subtle` on light, `--gl-accent-subtle-dark` on dark); the segment uses the Primary accent.
+- Purely decorative: the component is hidden from assistive tech, and the container owns the status semantics (`role="status"`, `aria-busy`).
+- Under `prefers-reduced-motion` the sliding segment is replaced by a static full-width fill.
+
+### 6.7. Language info pane
+
+The picker's right pane is a quiet, structured summary of the highlighted language:
+
+- Header: language name (large) and native name (secondary text).
+- Specification rows (label–value) under the header: Code (the language tag), Script ("Cyrillic", "Latin", …; omitted when unknown), and On device. Rows are separated by subtle 1px dividers in `--gl-card-border`; values are right-aligned.
+- The On device value is a status dot plus text, expressing the model lifecycle (`catalog.pairStatuses`): green success dot with "Loaded" (the pair's models are resident in engine memory), yellow warning token with "Installed" (files on disk, not in memory), neutral dot with "Available" (not installed, downloadable; also used while readiness is unknown) or "Downloading…". The dots communicate lifecycle stages, not warnings or success of a user action — this is a deliberate exception to the §3.2 semantic-color rule.
+- Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
+- List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).
+
+### 6.8. Page banner status pill
+
+The page banner keeps its full card at all times; notifications are status pills on the same top-center anchor (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`):
+
+- Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
+- Confirmation: after the banner hides, the same look reports completed actions on the banner's anchor — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.`, the `--gl-success` icon for `Original page restored.` (shown as the banner's status line when the banner is visible). Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
+
+The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
+
+Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+
 ## 7. Motion
 
 Motion must communicate a state change or ongoing work.
@@ -171,6 +203,7 @@ Motion must communicate a state change or ongoing work.
 - Use the static brand asset in Ready, Translated, and Error states.
 - During Translating, use the matching animated Glyphlet icon asset from `src/assets/brand/`.
 - Stop the animation when the operation ends or is cancelled.
+- Screen-level views swap with a push: the incoming view slides over the outgoing one, which shifts aside and dims, while shared chrome (such as the popup header) stays put and its triggering control morphs in place (see `mockup-spec.md` §5 for the popup menu).
 - Respect `prefers-reduced-motion`; do not rely on animation to communicate status.
 - Avoid unrelated perpetual motion, bouncing controls, or decorative loops.
 
@@ -182,6 +215,10 @@ Glyphlet supports:
 - Dark — forces the Dark tokens.
 
 System is the default. Both themes use the same component geometry, spacing, and hierarchy. Theme changes must not alter interaction behavior.
+
+The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, and the semantic status colors) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
+
+The page banner (the "Translate?" toast) uses the same preference: the resolved theme is applied as a `data-theme` attribute on the banner's shadow wrapper, which activates the same token-remapping block inside its shadow DOM. `system` follows `prefers-color-scheme` live, and a preference change while the banner is visible applies immediately. The banner sits fully on a theme surface, so unlike the popup it also takes the dark accent, accent hover and focus ring from the §3.1 table; the dark remap therefore points `--gl-accent`, `--gl-accent-hover` and `--gl-focus-ring` at their dark values as well. The dark chip and option hover backgrounds point at the dark border token: the dark secondary and elevated surfaces are nearly identical, so the previous mapping produced an invisible hover on the banner controls and menus.
 
 ## 9. Accessibility
 

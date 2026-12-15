@@ -357,12 +357,61 @@ describe('createTranslationService', () => {
 		});
 	});
 
+	it('refuses a cancellation from a caller that does not own the operation', async () => {
+		const { service } = createHarness();
+
+		const translation = service.start(startPayload(), {
+			requestId: 'req-1',
+			ownerKey: 'tab:7:frame:0',
+		});
+
+		await vi.waitFor(() => {
+			expect(service.cancel).toBeDefined();
+		});
+
+		const foreign = await service.cancel(
+			{ targetRequestId: 'req-1' },
+			{ ownerKey: 'tab:8:frame:0' },
+		);
+
+		expect(foreign).toEqual({ cancelled: false });
+
+		const owned = await service.cancel({ targetRequestId: 'req-1' }, { ownerKey: 'tab:7:frame:0' });
+
+		expect(owned).toEqual({ cancelled: true });
+
+		await expect(translation).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+	});
+
 	it('answers cancelled:false for an unknown request', async () => {
 		const { service } = createHarness();
 
 		await expect(service.cancel({ targetRequestId: 'missing' })).resolves.toEqual({
 			cancelled: false,
 		});
+	});
+
+	it('unloads least recently used models beyond the cap and skips leased ones', async () => {
+		const { service, engineAdapter, usageCoordinator } = createHarness();
+
+		engineAdapter.getStatus = vi.fn(async () => ({
+			status: 'ready' as const,
+			loadedModelIds: ['m1', 'm2', 'm3', 'm4', 'en-es'],
+		}));
+
+		const held = await usageCoordinator.acquire(['m1']);
+
+		await service.start(startPayload(), { requestId: 'req-1' });
+
+		await vi.waitFor(() => {
+			expect(engineAdapter.unloadModel).toHaveBeenCalled();
+		});
+
+		expect(engineAdapter.unloadModel).toHaveBeenCalledWith({ modelId: 'm2' });
+		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'm1' });
+		expect(engineAdapter.unloadModel).not.toHaveBeenCalledWith({ modelId: 'en-es' });
+
+		held.release();
 	});
 
 	it('coordinates with model deletion: deletion drains after the translation lease', async () => {

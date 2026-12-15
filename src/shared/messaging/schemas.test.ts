@@ -36,10 +36,68 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetRequestId: 'req-1',
 		reason: 'user',
 	},
+	'translation.text.start': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		text: 'Hello',
+	},
+	'translation.text.cancel': {
+		targetRequestId: 'req-1',
+		reason: 'user',
+	},
 	'translation.restore': {
 		tabId: 1,
 		frameId: 0,
 	},
+	'translation.resolveSource': {
+		tabId: 1,
+	},
+	'translation.startPage': {
+		tabId: 1,
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+	},
+	'translation.stateQuery': {
+		tabId: 1,
+	},
+	'translation.stopPage': {
+		tabId: 1,
+	},
+	'translation.page.start': {
+		sourceLanguage: 'auto',
+		targetLanguage: 'de',
+		sessionId: 'session-1',
+	},
+	'translation.page.prepare': {
+		sourceLanguage: 'auto',
+		targetLanguage: 'de',
+		sessionId: 'session-1',
+	},
+	'translation.page.state': { sessionId: 'session-1' },
+	'translation.page.cancel': { sessionId: 'session-1' },
+	'translation.page.restore': { sessionId: 'session-1' },
+	'translation.page.download': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		sessionId: 'session-1',
+	},
+	'translation.page.downloadStatus': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		operationIds: ['op-1'],
+		sessionId: 'session-1',
+	},
+	'translation.page.cancelDownload': {
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+	},
+	'translation.page.hello': { sessionId: 'session-1' },
+	'ui.banner.show': {},
+	'ui.banner.sync': {},
+	'ui.banner.reveal': { tabId: 1, frameId: 0 },
+	'ui.banner.teardown': { tabId: 1, frameId: 0 },
+	'catalog.languages': {},
+	'catalog.pairStatuses': {},
 	'model.check': {
 		modelId: 'deen',
 	},
@@ -51,6 +109,14 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	},
 	'model.delete': {
 		modelId: 'deen',
+	},
+	'model.deletePair': {
+		sourceLanguage: 'de',
+		targetLanguage: 'en',
+	},
+	'model.cancelPairDownload': {
+		sourceLanguage: 'de',
+		targetLanguage: 'en',
 	},
 	'model.operation.status': {
 		operationId: 'op-1',
@@ -127,6 +193,43 @@ describe('validateRequestMessage', () => {
 				expect(result.data.requestId).toBe(request.requestId);
 			}
 		}
+	});
+
+	it('accepts 5000 UTF-16 code units for popup text translation', () => {
+		const text = 'a'.repeat(5000);
+		const request = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text,
+		});
+
+		expect(validateRequestMessage(request).success).toBe(true);
+	});
+
+	it('rejects popup text longer than 5000 UTF-16 code units', () => {
+		const request = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: 'a'.repeat(5001),
+		});
+
+		expect(validateRequestMessage(request).success).toBe(false);
+	});
+
+	it('counts astral characters in UTF-16 code units', () => {
+		const accepted = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: '😀'.repeat(2500),
+		});
+		const rejected = createRequestMessage('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			text: '😀'.repeat(2501),
+		});
+
+		expect(validateRequestMessage(accepted).success).toBe(true);
+		expect(validateRequestMessage(rejected).success).toBe(false);
 	});
 
 	it('rejects non-object input with INVALID_MESSAGE', () => {
@@ -624,11 +727,108 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		route: { languages: ['en', 'de'], modelIds: ['deen'] },
 	},
 	'translation.cancel': { cancelled: true },
+	'translation.text.start': {
+		translatedText: 'Hallo',
+		sourceLanguage: 'en',
+		targetLanguage: 'de',
+		route: { languages: ['en', 'de'], modelIds: ['deen'] },
+	},
+	'translation.text.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
+	'translation.resolveSource': { sourceLanguage: 'en' },
+	'translation.startPage': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stateQuery': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stopPage': { stopped: true },
+	'translation.page.start': {
+		started: true,
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+		tabId: 1,
+	},
+	'translation.page.prepare': {
+		sourceLanguage: 'en',
+		tabId: 1,
+	},
+	'translation.page.state': {
+		state: null,
+		tabId: 1,
+	},
+	'translation.page.cancel': { stopped: true, tabId: 1 },
+	'translation.page.restore': { restored: true, tabId: 1 },
+	'translation.page.download': {
+		models: [{ modelId: 'deen', operationId: 'op-1' }],
+		tabId: 1,
+	},
+	'translation.page.downloadStatus': {
+		operations: [{ modelId: 'deen', operationId: 'op-1', status: 'completed' }],
+		tabId: 1,
+	},
+	'translation.page.cancelDownload': { cancelled: true },
+	'translation.page.hello': { registered: true },
+	'ui.banner.show': { shown: true, tabId: 1 },
+	'ui.banner.sync': { synced: 2 },
+	'ui.banner.reveal': { shown: true },
+	'ui.banner.teardown': { disposed: true, restoration: 'restored' },
+	'catalog.languages': {
+		languages: ['en', 'de'],
+		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],
+	},
+	'catalog.pairStatuses': {
+		statuses: [
+			{
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				ready: true,
+				status: 'installed',
+				installedAt: 1700000000000,
+				installedBytes: 36000000,
+				downloadBytes: 36000000,
+			},
+			{
+				sourceLanguage: 'ru',
+				targetLanguage: 'de',
+				ready: false,
+				status: 'loaded',
+			},
+		],
+	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: false },
 	'model.delete': { modelId: 'deen', deleted: true },
+	'model.deletePair': {
+		deletedModelIds: ['deen-en'],
+		keptModelIds: ['shared'],
+		failedModelIds: [],
+	},
+	'model.cancelPairDownload': { cancelledModelIds: ['deen-en'] },
 	'model.operation.status': {
 		operationId: 'op-1',
 		modelId: 'deen',
@@ -679,6 +879,54 @@ describe('validateResponseData', () => {
 		if (result.success) {
 			expect(result.data).toEqual({ cancelled: true });
 		}
+	});
+
+	it('accepts an empty translatedText so the renderer owns the empty-output verdict', () => {
+		const result = validateResponseData('translation.start', {
+			translatedText: '',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			route: { languages: ['en', 'de'], modelIds: ['deen'] },
+		});
+
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects an oversized page segment and an oversized operation-id batch', () => {
+		const oversizedSegment = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'request',
+			requestId: 'req-1',
+			payload: {
+				type: 'translation.start',
+				payload: {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					segmentId: 'seg-1',
+					format: 'text',
+					generation: 0,
+					text: 'x'.repeat(10_001),
+				},
+			},
+		});
+
+		expect(oversizedSegment.success).toBe(false);
+
+		const oversizedStatus = validateRequestMessage({
+			protocolVersion: 1,
+			type: 'request',
+			requestId: 'req-2',
+			payload: {
+				type: 'translation.page.downloadStatus',
+				payload: {
+					sourceLanguage: 'en',
+					targetLanguage: 'de',
+					operationIds: Array.from({ length: 33 }, (_, index) => `op-${index}`),
+				},
+			},
+		});
+
+		expect(oversizedStatus.success).toBe(false);
 	});
 
 	it('rejects non-object result data with INVALID_PAYLOAD', () => {

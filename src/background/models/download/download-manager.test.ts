@@ -312,7 +312,8 @@ describe('createDownloadManager', () => {
 		});
 		const input = createInput({
 			file: fileEntry(
-				[wireSource(MOZILLA_URL, wire, 'mozilla', 'gzip')],
+				// The schema no longer admits gzip; the downloader keeps its own runtime guard.
+				[wireSource(MOZILLA_URL, wire, 'mozilla', 'gzip' as never)],
 				0,
 				sha256Hex(new Uint8Array(0)),
 			),
@@ -381,6 +382,29 @@ describe('createDownloadManager', () => {
 		// The same source was attempted twice; staging was reset in between.
 		expect(fetchImpl).toHaveBeenCalledTimes(2);
 		expect(input.resets).toEqual([0]);
+	});
+
+	it('fails malformed compressed data as a verification failure without restarting', async () => {
+		const garbage = new Uint8Array(64);
+		garbage.fill(0x5a);
+
+		const fetchImpl = vi.fn(() => Promise.resolve(fakeResponse(MOZILLA_URL, streamOf([garbage]))));
+		const manager = createDownloadManager({
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry([wireSource(MOZILLA_URL, garbage)], garbage.length, sha256Hex(garbage)),
+			fetchImpl,
+		});
+
+		const error = await manager.downloadFile(input).catch((caught: unknown) => caught);
+
+		// Malformed data is the source's fault: the attempt is not restartable
+		// and re-downloading the same bytes cannot succeed.
+		expect(isDownloadAttemptFailure(error)).toBe(true);
+		expect((error as Error).message).toContain('malformed-data');
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 
 	it('fails the file after the bounded session restarts are exhausted', async () => {

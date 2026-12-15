@@ -64,6 +64,152 @@ function flushMicrotasks(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+it('reports the container when an attribute change reveals hidden content', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><section id="panel" style="display: none">Hidden text.</section></div>',
+	);
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	panel.style.display = 'block';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).toEqual(['panel']);
+
+	harness.handler.stop();
+});
+
+it('ignores attribute changes that do not flip visibility after the baseline', async () => {
+	const harness = createHarness('<div id="mutation-root"><p id="target">Visible text.</p></div>');
+	const target = harness.doc.getElementById('target') as HTMLElement;
+
+	harness.handler.start();
+
+	// The first observed attribute mutation on a visible, text-bearing
+	// element emits one baseline rescan so an unseen reveal is never missed.
+	target.className = 'initial';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(harness.batches).toHaveLength(1);
+
+	target.className = 'hovered';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(harness.batches).toHaveLength(1);
+
+	harness.handler.stop();
+});
+
+it('reports a container once when a drawer becomes visible through aria-hidden', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><div id="drawer" aria-hidden="true" style="visibility: hidden"><p>Menu item.</p></div></div>',
+	);
+	const drawer = harness.doc.getElementById('drawer') as HTMLElement;
+
+	harness.handler.start();
+
+	drawer.removeAttribute('aria-hidden');
+	drawer.style.visibility = 'visible';
+	await new Promise((resolve) => setTimeout(resolve, 0));
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.visibilityChangedContainers).toHaveLength(1);
+
+	harness.handler.stop();
+});
+
+it('reports a tracked hidden element revealed through an ancestor attribute change', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><div id="menu" style="display: none"><div id="panel"><p>Menu item.</p></div></div></div>',
+	);
+	const menu = harness.doc.getElementById('menu') as HTMLElement;
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	harness.handler.trackHiddenElements([panel]);
+
+	menu.style.display = 'block';
+	await flushMicrotasks();
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.revealedContainers.map((el) => el.id)).toContain('panel');
+	expect(harness.batches[0]?.visibilityChangedContainers.map((el) => el.id)).not.toContain('panel');
+
+	harness.handler.stop();
+});
+
+it('reports a tracked hidden element when aria-expanded flips on an ancestor', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><div id="menu" style="display: none"><div id="panel"><p>Menu item.</p></div></div></div>',
+	);
+	const menu = harness.doc.getElementById('menu') as HTMLElement;
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	harness.handler.trackHiddenElements([panel]);
+
+	menu.setAttribute('aria-expanded', 'true');
+	menu.style.display = 'block';
+	await flushMicrotasks();
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]?.revealedContainers.map((el) => el.id)).toContain('panel');
+
+	harness.handler.stop();
+});
+
+it('does not report a tracked element that stays hidden through an ancestor change', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><nav id="nav"><button>World</button><div id="panel" style="display: none">Menu item.</div></nav></div>',
+	);
+	const nav = harness.doc.getElementById('nav') as HTMLElement;
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	harness.handler.trackHiddenElements([panel]);
+
+	nav.classList.add('open');
+	await flushMicrotasks();
+
+	for (const batch of harness.batches) {
+		expect(batch.visibilityChangedContainers.map((el) => el.id)).not.toContain('panel');
+	}
+
+	harness.handler.stop();
+});
+
+it('stops tracking an element after reporting its reveal', async () => {
+	const harness = createHarness(
+		'<div id="mutation-root"><div id="menu" style="display: none"><div id="panel"><p>Menu item.</p></div></div></div>',
+	);
+	const menu = harness.doc.getElementById('menu') as HTMLElement;
+	const panel = harness.doc.getElementById('panel') as HTMLElement;
+
+	harness.handler.start();
+	harness.handler.trackHiddenElements([panel]);
+
+	menu.style.display = 'block';
+	await flushMicrotasks();
+
+	const reportedAfterFirst = harness.batches.reduce(
+		(count, batch) => count + batch.revealedContainers.filter((el) => el.id === 'panel').length,
+		0,
+	);
+	expect(reportedAfterFirst).toBe(1);
+
+	// A later ancestor mutation must not re-report the already-revealed panel.
+	menu.style.display = 'none';
+	menu.style.display = 'block';
+	await flushMicrotasks();
+
+	const reportedAfterSecond = harness.batches.reduce(
+		(count, batch) => count + batch.revealedContainers.filter((el) => el.id === 'panel').length,
+		0,
+	);
+	expect(reportedAfterSecond).toBe(reportedAfterFirst);
+
+	harness.handler.stop();
+});
+
 describe('createMutationHandler', () => {
 	it('reports external text changes on unmanaged nodes', async () => {
 		const { handler, root, batches } = createHarness(

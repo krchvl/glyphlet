@@ -1,3 +1,5 @@
+import { BLOCK_ELEMENTS, BLOCK_LEVEL_DISPLAYS } from '../element-policy';
+
 export type RendererMutationContract = {
 	isRendererManagedNode: (node: Node) => boolean;
 	isExpectedRendererMutation: (record: MutationRecord) => boolean;
@@ -8,6 +10,9 @@ export type MutationBatch = {
 	readonly changedTextNodes: readonly Text[];
 	readonly addedNodes: readonly Node[];
 	readonly removedNodes: readonly Node[];
+	readonly visibilityChangedContainers: readonly Element[];
+	readonly revealedContainers: readonly Element[];
+	readonly languageChangedContainers: readonly Element[];
 };
 
 export type MutationHandlerCallbacks = {
@@ -37,9 +42,20 @@ export type MutationHandler = {
 	start: () => void;
 	stop: () => void;
 	runOwnedDomOperation: <T>(operation: () => T) => T;
+	trackHiddenElements: (elements: readonly Element[]) => void;
 };
 
 export const DEFAULT_URL_CHANGE_EVENT_NAME = 'glyphlet:url-change';
+
+// Hidden text-bearing elements discovered during scans are tracked here so a
+// reveal driven by an ancestor's class or aria change can be detected. Hidden
+// menus and panels are rare per page, so the set stays small; the cap keeps a
+// pathological page from growing it without bound.
+const TRACKED_HIDDEN_LIMIT = 256;
+
+// Dispatched by the content runtime when it is fully destroyed, so the
+// MAIN-world history hook can restore the wrapped history methods.
+export const DEFAULT_HOOK_TEARDOWN_EVENT_NAME = 'glyphlet:history-hook-teardown';
 
 // The DOM lib types these NodeList members loosely; cast once here.
 function nodesOf(list: NodeList): readonly Node[] {
@@ -55,11 +71,26 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 	let flushScheduled = false;
 	let started = false;
 	let lastUrl: string | null = null;
+	const trackedHidden = new Set<Element>();
 
 	const observer = new MutationObserverCtor((records: MutationRecord[]) => {
 		pending.push(...records);
 		scheduleFlush();
 	});
+
+	function trackHiddenElements(elements: readonly Element[]): void {
+		for (const element of elements) {
+			if (!element.isConnected || trackedHidden.has(element)) {
+				continue;
+			}
+
+			if (trackedHidden.size >= TRACKED_HIDDEN_LIMIT) {
+				continue;
+			}
+
+			trackedHidden.add(element);
+		}
+	}
 
 	function start(): void {
 		if (started) {
@@ -68,7 +99,13 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 
 		started = true;
 		lastUrl = currentUrl();
-		observer.observe(root, { childList: true, characterData: true, subtree: true });
+		observer.observe(root, {
+			childList: true,
+			characterData: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded', 'lang'],
+		});
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
 		view.document.addEventListener(urlChangeEventName, handleUrlEvent);
@@ -82,6 +119,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		started = false;
 		observer.disconnect();
 		pending.length = 0;
+		trackedHidden.clear();
 		view.removeEventListener('popstate', handleUrlEvent);
 		view.removeEventListener('hashchange', handleUrlEvent);
 		view.document.removeEventListener(urlChangeEventName, handleUrlEvent);
@@ -129,21 +167,129 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const hasChanges =
 			batch.changedTextNodes.length > 0 ||
 			batch.addedNodes.length > 0 ||
-			batch.removedNodes.length > 0;
+			batch.removedNodes.length > 0 ||
+			batch.visibilityChangedContainers.length > 0 ||
+			batch.revealedContainers.length > 0 ||
+			batch.languageChangedContainers.length > 0;
 
 		if (hasChanges) {
 			callbacks.onBatch(batch);
 		}
 	}
 
+	type VisibilityState = 'shown' | 'hidden';
+
+	const visibilityStates = new WeakMap<Element, VisibilityState>();
+
+	function visibilityStateOf(element: Element): VisibilityState {
+		const style = view.getComputedStyle(element);
+		const hidden =
+			style.display === 'none' ||
+			style.visibility === 'hidden' ||
+			style.visibility === 'collapse' ||
+			element.hasAttribute('hidden') ||
+			(element.getAttribute('aria-hidden') ?? '').trim().toLowerCase() === 'true';
+
+		return hidden ? 'hidden' : 'shown';
+	}
+
+	function containsText(element: Element): boolean {
+		return element.textContent !== null && element.textContent.trim() !== '';
+	}
+
+	function resolveRescanContainer(element: Element): Element | null {
+		for (let current: Element | null = element; current; current = current.parentElement) {
+			if (current === root) {
+				return root;
+			}
+
+			if (BLOCK_ELEMENTS.has(current.localName) || current.localName === 'button') {
+				return current;
+			}
+
+			if (BLOCK_LEVEL_DISPLAYS.has(view.getComputedStyle(current).display)) {
+				return current;
+			}
+		}
+
+		return null;
+	}
+
 	function classifyRecords(records: readonly MutationRecord[]): MutationBatch {
 		const changedTextNodes = new Set<Text>();
 		const addedNodes = new Set<Node>();
 		const removedNodes = new Set<Node>();
+		const visibilityChangedContainers = new Set<Element>();
+		const revealedContainers = new Set<Element>();
+		const languageChangedContainers = new Set<Element>();
 
 		for (const record of records) {
 			if (isWebsiteCharacterData(record)) {
 				changedTextNodes.add(record.target as Text);
+				continue;
+			}
+
+			if (record.type === 'attributes') {
+				const target = record.target;
+
+				if (target.nodeType !== Node.ELEMENT_NODE) {
+					continue;
+				}
+
+				const element = target as Element;
+
+				if (record.attributeName?.toLowerCase() === 'lang') {
+					const container = resolveRescanContainer(element);
+
+					if (container) {
+						languageChangedContainers.add(container);
+					}
+
+					continue;
+				}
+
+				const state = visibilityStateOf(element);
+				const previousState = visibilityStates.get(element);
+				visibilityStates.set(element, state);
+
+				// The first observed mutation has no baseline: emit once for a
+				// text-bearing element that is currently visible, so a reveal that
+				// happens before any earlier hydration mutation is never missed.
+				const revealWithoutBaseline =
+					previousState === undefined && state === 'shown' && containsText(element);
+
+				if (revealWithoutBaseline || (previousState !== undefined && previousState !== state)) {
+					const container = resolveRescanContainer(element);
+
+					if (container) {
+						visibilityChangedContainers.add(container);
+					}
+				}
+
+				// A tracked hidden element can be revealed by a change on an
+				// ancestor (a class or aria flip that drives descendant CSS), so
+				// the mutated element's own visibility is not enough: recheck
+				// every tracked element inside the mutated subtree and rescan the
+				// revealed one by itself — its region holds no applied content,
+				// because it was hidden during every earlier scan.
+				for (const tracked of trackedHidden) {
+					if (element !== tracked && !element.contains(tracked)) {
+						continue;
+					}
+
+					if (visibilityStateOf(tracked) !== 'shown') {
+						continue;
+					}
+
+					trackedHidden.delete(tracked);
+
+					const container = resolveRescanContainer(tracked);
+
+					if (container) {
+						revealedContainers.add(container);
+					}
+				}
+
 				continue;
 			}
 
@@ -170,6 +316,9 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			changedTextNodes: [...changedTextNodes],
 			addedNodes: [...addedNodes],
 			removedNodes: [...removedNodes],
+			visibilityChangedContainers: [...visibilityChangedContainers],
+			revealedContainers: [...revealedContainers],
+			languageChangedContainers: [...languageChangedContainers],
 		};
 	}
 
@@ -241,5 +390,5 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		return false;
 	}
 
-	return { start, stop, runOwnedDomOperation };
+	return { start, stop, runOwnedDomOperation, trackHiddenElements };
 }

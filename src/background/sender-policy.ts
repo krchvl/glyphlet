@@ -3,6 +3,13 @@ import type { SenderPolicy, SenderPolicyMap } from '@/shared/transport';
 
 export const allowAnySender: SenderPolicy = () => true;
 
+// The page-translation surface is callable by the extension's own internal
+// pages and by its content runtime. The handler decides which tab each sender
+// may act on: internal pages act on the active tab, content scripts on their
+// own tab.
+const isPageTranslationSender: SenderPolicy = (sender) =>
+	isInternalExtensionSender(sender) || isContentScriptSender(sender);
+
 export function createBackgroundSenderPolicy(): SenderPolicyMap {
 	return {
 		'engine.initialize': isInternalExtensionSender,
@@ -12,6 +19,8 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'model.download': isInternalExtensionSender,
 		'model.cancelDownload': isInternalExtensionSender,
 		'model.delete': isInternalExtensionSender,
+		'model.deletePair': isInternalExtensionSender,
+		'model.cancelPairDownload': isInternalExtensionSender,
 
 		'model.check': allowAnySender,
 		'model.operation.status': allowAnySender,
@@ -19,6 +28,24 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.start': isContentScriptSender,
 		'translation.cancel': isContentScriptSender,
 
+		'translation.text.start': isInternalExtensionSender,
+		'translation.text.cancel': isInternalExtensionSender,
+
 		'translation.restore': isInternalExtensionSender,
+
+		'catalog.languages': isPageTranslationSender,
+		'catalog.pairStatuses': isPageTranslationSender,
+		'translation.page.start': isPageTranslationSender,
+		'translation.page.prepare': isPageTranslationSender,
+		'translation.page.state': isPageTranslationSender,
+		'translation.page.cancel': isPageTranslationSender,
+		'translation.page.restore': isPageTranslationSender,
+		'translation.page.download': isPageTranslationSender,
+		'translation.page.downloadStatus': isPageTranslationSender,
+		'translation.page.cancelDownload': isPageTranslationSender,
+		'translation.page.hello': isContentScriptSender,
+
+		'ui.banner.show': isInternalExtensionSender,
+		'ui.banner.sync': isInternalExtensionSender,
 	};
 }

@@ -4,6 +4,7 @@ export type RequestSender = {
 	url?: string;
 	tabId?: number;
 	frameId?: number;
+	documentId?: string;
 };
 
 export function normalizeMessageSender(raw: unknown): RequestSender | undefined {
@@ -17,6 +18,7 @@ export function normalizeMessageSender(raw: unknown): RequestSender | undefined 
 		url?: unknown;
 		tab?: { id?: unknown };
 		frameId?: unknown;
+		documentId?: unknown;
 	};
 
 	const sender: RequestSender = {};
@@ -35,6 +37,10 @@ export function normalizeMessageSender(raw: unknown): RequestSender | undefined 
 
 	if (typeof candidate.frameId === 'number') {
 		sender.frameId = candidate.frameId;
+	}
+
+	if (typeof candidate.documentId === 'string') {
+		sender.documentId = candidate.documentId;
 	}
 
 	if (typeof candidate.tab?.id === 'number') {

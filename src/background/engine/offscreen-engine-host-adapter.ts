@@ -104,19 +104,16 @@ export function createOffscreenEngineHostAdapter(
 						const remainingMs = () =>
 							totalMs === null ? null : Math.max(totalMs - (now() - startedAt), 0);
 
-						return (retained ? Promise.resolve() : session.retain(controller.signal)).then(() => {
-							retained = true;
-							throwIfAborted(controller.signal);
-
-							return transport.send(
+						return retainAndSend(controller, () =>
+							transport.send(
 								'engine.initialize',
 								{},
 								{
 									timeoutMs: remainingMs(),
 									signal: controller.signal,
 								},
-							);
-						});
+							),
+						);
 					},
 					{ timeoutMs: DEFAULT_REQUEST_TIMEOUTS_MS['engine.initialize'] },
 				)
@@ -181,21 +178,35 @@ export function createOffscreenEngineHostAdapter(
 					const remainingMs = () =>
 						totalMs === null ? null : Math.max(totalMs - (now() - startedAt), 0);
 
-					return (retained ? Promise.resolve() : session.retain(controller.signal)).then(() => {
-						retained = true;
-						throwIfAborted(controller.signal);
-
-						return transport.send(type, payload, {
+					return retainAndSend(controller, () =>
+						transport.send(type, payload, {
 							timeoutMs: remainingMs(),
 							signal: controller.signal,
 							requestId: options.requestId,
-						});
-					});
+						}),
+					);
 				},
 				{ timeoutMs: budgetMs },
 			)
 			.finally(() => {
 				inFlightOperations.delete(controller);
+			});
+	}
+
+	function retainAndSend<T>(controller: AbortController, send: () => Promise<T>): Promise<T> {
+		return (retained ? Promise.resolve() : session.retain(controller.signal))
+			.then(() => {
+				retained = true;
+				throwIfAborted(controller.signal);
+
+				return send();
+			})
+			.catch((error) => {
+				if (isRetryableDeliveryFailure(error)) {
+					retained = false;
+				}
+
+				throw error;
 			});
 	}
 
@@ -222,7 +233,11 @@ export function createOffscreenEngineHostAdapter(
 							throwIfAborted(controller.signal);
 
 							if (!alive) {
-								retained = false;
+								if (retained) {
+									retained = false;
+
+									await session.release();
+								}
 
 								return { disposed: true };
 							}
@@ -261,6 +276,8 @@ export function createOffscreenEngineHostAdapter(
 		);
 
 		if (!alive) {
+			retained = false;
+
 			return { status: 'uninitialized', loadedModelIds: [] };
 		}
 

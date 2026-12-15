@@ -2,6 +2,7 @@ import {
 	invalidMessage,
 	invalidPayload,
 	isBoolean,
+	isNullableString,
 	isNonEmptyString,
 	isNonEmptyStringArray,
 	isNonNegativeInteger,
@@ -15,8 +16,17 @@ import {
 } from './common';
 import { createErrorResult, createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { ResponseMessage, Result } from '../protocol';
-import { ENGINE_STATUSES, MODEL_STATUSES, OPERATION_STATUSES } from '../messages';
+import {
+	CATALOG_PAIR_STATUSES,
+	ENGINE_STATUSES,
+	MODEL_STATUSES,
+	OPERATION_STATUSES,
+	PAGE_TRANSLATION_STATES,
+} from '../messages';
 import type {
+	CatalogLanguagesResult,
+	CatalogPairStatus,
+	CatalogPairStatusesResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -25,15 +35,36 @@ import type {
 	EngineTranslateResult,
 	EngineUnloadModelResult,
 	ModelCancelDownloadResult,
+	ModelCancelPairDownloadResult,
 	ModelCheckResult,
+	ModelDeletePairResult,
 	ModelDeleteResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
+	PageModelStatus,
+	PageStateSnapshot,
 	RequestType,
 	ResponseData,
 	TranslationCancelResult,
+	TranslationPageCancelResult,
+	TranslationPageDownloadResult,
+	TranslationPageCancelDownloadResult,
+	TranslationPageDownloadStatusResult,
+	TranslationPageHelloResult,
+	TranslationPagePrepareResult,
+	TranslationPageRestoreResult,
+	TranslationPageStartResult,
+	TranslationPageStateResult,
+	TranslationResolveSourceResult,
 	TranslationRestoreResult,
 	TranslationResult,
+	TranslationStartPageResult,
+	TranslationStateQueryResult,
+	TranslationStopPageResult,
+	UiBannerRevealResult,
+	UiBannerShowResult,
+	UiBannerSyncResult,
+	UiBannerTeardownResult,
 	ZstdCloseResult,
 	ZstdPushResult,
 } from '../messages';
@@ -42,8 +73,11 @@ function validateTranslationResult(value: unknown): Result<TranslationResult> {
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!isNonEmptyString(value.translatedText)) {
-		return invalidPayload('translatedText must be a non-empty string.');
+	// An empty translation is a valid wire result: the page renderer rejects
+	// empty outputs fail-closed (page-translation.md §8), so the transport must
+	// not mask that path with an INVALID_PAYLOAD error.
+	if (typeof value.translatedText !== 'string') {
+		return invalidPayload('translatedText must be a string.');
 	}
 
 	if (!isNonEmptyString(value.sourceLanguage)) {
@@ -92,6 +126,629 @@ function validateTranslationRestoreResult(value: unknown): Result<TranslationRes
 	return createSuccessResult({ restored: value.restored });
 }
 
+function validatePageModelStatus(value: unknown): Result<PageModelStatus> {
+	if (!isRecord(value)) {
+		return invalidPayload('Model status must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	if (!isOneOf(value.status, MODEL_STATUSES)) {
+		return invalidPayload('status must be a known model status.');
+	}
+
+	if (value.operationId !== undefined && !isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	const model: PageModelStatus = { modelId: value.modelId, status: value.status };
+
+	if (value.operationId !== undefined) {
+		model.operationId = value.operationId;
+	}
+
+	return createSuccessResult(model);
+}
+
+function validateMissingModels(value: unknown): Result<PageModelStatus[] | undefined> {
+	if (value === undefined) {
+		return createSuccessResult(undefined);
+	}
+
+	if (!Array.isArray(value)) {
+		return invalidPayload('missingModels must be an array.');
+	}
+
+	const models: PageModelStatus[] = [];
+
+	for (const item of value) {
+		const model = validatePageModelStatus(item);
+
+		if (!model.success) {
+			return model;
+		}
+
+		models.push(model.data);
+	}
+
+	return createSuccessResult(models);
+}
+
+function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
+	if (!isRecord(value)) {
+		return invalidPayload('Page state must be an object.');
+	}
+
+	if (!isOneOf(value.state, PAGE_TRANSLATION_STATES)) {
+		return invalidPayload('state must be a known page translation state.');
+	}
+
+	if (!isNullableString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a string or null.');
+	}
+
+	if (!isNullableString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a string or null.');
+	}
+
+	const counts = value.counts;
+
+	if (
+		!isRecord(counts) ||
+		!isNonNegativeInteger(counts.applied) ||
+		!isNonNegativeInteger(counts.failed) ||
+		!isNonNegativeInteger(counts.skipped) ||
+		!isNonNegativeInteger(counts.deferred)
+	) {
+		return invalidPayload('counts must contain non-negative integers.');
+	}
+
+	if (!isBoolean(value.hasAppliedContent)) {
+		return invalidPayload('hasAppliedContent must be a boolean.');
+	}
+
+	if (!isBoolean(value.hasRestorationConflicts)) {
+		return invalidPayload('hasRestorationConflicts must be a boolean.');
+	}
+
+	const snapshot: PageStateSnapshot = {
+		state: value.state,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		counts: {
+			applied: counts.applied,
+			failed: counts.failed,
+			skipped: counts.skipped,
+			deferred: counts.deferred,
+		},
+		hasAppliedContent: value.hasAppliedContent,
+		hasRestorationConflicts: value.hasRestorationConflicts,
+		error: null,
+	};
+
+	if (value.error !== undefined && value.error !== null) {
+		const error = value.error;
+
+		if (!isRecord(error) || !isNonEmptyString(error.code)) {
+			return invalidPayload('error.code must be a non-empty string.');
+		}
+
+		const pageError: PageStateSnapshot['error'] = { code: error.code };
+
+		if (error.details !== undefined) {
+			pageError.details = error.details;
+		}
+
+		snapshot.error = pageError;
+	}
+
+	return createSuccessResult(snapshot);
+}
+
+function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairStatusesResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!Array.isArray(value.statuses)) {
+		return invalidPayload('statuses must be an array.');
+	}
+
+	const statuses: CatalogPairStatus[] = [];
+
+	for (const item of value.statuses) {
+		if (!isRecord(item)) {
+			return invalidPayload('Each pair status must be an object.');
+		}
+
+		if (
+			!isNonEmptyString(item.sourceLanguage) ||
+			!isNonEmptyString(item.targetLanguage) ||
+			!isBoolean(item.ready) ||
+			!isOneOf(item.status, CATALOG_PAIR_STATUSES)
+		) {
+			return invalidPayload('Each pair status must carry two languages, ready and status flags.');
+		}
+
+		const status: CatalogPairStatus = {
+			sourceLanguage: item.sourceLanguage,
+			targetLanguage: item.targetLanguage,
+			ready: item.ready,
+			status: item.status,
+		};
+
+		for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
+			const value = item[field];
+
+			if (value === undefined) {
+				continue;
+			}
+
+			if (!isNonNegativeInteger(value)) {
+				return invalidPayload(`${field} must be a non-negative integer.`);
+			}
+
+			status[field] = value;
+		}
+
+		statuses.push(status);
+	}
+
+	return createSuccessResult({ statuses });
+}
+
+function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyStringArray(value.languages)) {
+		return invalidPayload('languages must be an array of non-empty strings.');
+	}
+
+	if (!Array.isArray(value.pairs)) {
+		return invalidPayload('pairs must be an array.');
+	}
+
+	const pairs: CatalogLanguagesResult['pairs'] = [];
+
+	for (const pair of value.pairs) {
+		if (
+			!isRecord(pair) ||
+			!isNonEmptyString(pair.sourceLanguage) ||
+			!isNonEmptyString(pair.targetLanguage)
+		) {
+			return invalidPayload('pairs must contain source and target language codes.');
+		}
+
+		pairs.push({ sourceLanguage: pair.sourceLanguage, targetLanguage: pair.targetLanguage });
+	}
+
+	return createSuccessResult({ languages: value.languages, pairs });
+}
+
+function validatePageReason(value: Record<string, unknown>): Result<{ reason?: 'tab-changed' }> {
+	if (value.reason !== undefined && value.reason !== 'tab-changed') {
+		return invalidPayload('reason must be "tab-changed".');
+	}
+
+	const payload: { reason?: 'tab-changed' } = {};
+
+	if (value.reason !== undefined) {
+		payload.reason = value.reason;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateTranslationPageStartResult(value: unknown): Result<TranslationPageStartResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.started)) {
+		return invalidPayload('started must be a boolean.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	const reason = validatePageReason(value);
+
+	if (!reason.success) {
+		return reason;
+	}
+
+	const result: TranslationPageStartResult = { started: value.started, tabId: value.tabId };
+
+	if (reason.data.reason !== undefined) {
+		result.reason = reason.data.reason;
+	}
+
+	if (value.state !== undefined) {
+		const state = validatePageStateSnapshot(value.state);
+
+		if (!state.success) {
+			return state;
+		}
+
+		result.state = state.data;
+	}
+
+	const missingModels = validateMissingModels(value.missingModels);
+
+	if (!missingModels.success) {
+		return missingModels;
+	}
+
+	if (missingModels.data !== undefined) {
+		result.missingModels = missingModels.data;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateTranslationPagePrepareResult(
+	value: unknown,
+): Result<TranslationPagePrepareResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	const result: TranslationPagePrepareResult = {
+		sourceLanguage: value.sourceLanguage,
+		tabId: value.tabId,
+	};
+
+	const missingModels = validateMissingModels(value.missingModels);
+
+	if (!missingModels.success) {
+		return missingModels;
+	}
+
+	if (missingModels.data !== undefined) {
+		result.missingModels = missingModels.data;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateTranslationPageStateResult(value: unknown): Result<TranslationPageStateResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	const result: TranslationPageStateResult = { state: null, tabId: value.tabId };
+
+	if (value.state !== undefined && value.state !== null) {
+		const state = validatePageStateSnapshot(value.state);
+
+		if (!state.success) {
+			return state;
+		}
+
+		result.state = state.data;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateTranslationPageCancelResult(value: unknown): Result<TranslationPageCancelResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.stopped)) {
+		return invalidPayload('stopped must be a boolean.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	const reason = validatePageReason(value);
+
+	if (!reason.success) {
+		return reason;
+	}
+
+	const result: TranslationPageCancelResult = { stopped: value.stopped, tabId: value.tabId };
+
+	if (reason.data.reason !== undefined) {
+		result.reason = reason.data.reason;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateTranslationPageRestoreResult(
+	value: unknown,
+): Result<TranslationPageRestoreResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.restored)) {
+		return invalidPayload('restored must be a boolean.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	const reason = validatePageReason(value);
+
+	if (!reason.success) {
+		return reason;
+	}
+
+	const result: TranslationPageRestoreResult = { restored: value.restored, tabId: value.tabId };
+
+	if (reason.data.reason !== undefined) {
+		result.reason = reason.data.reason;
+	}
+
+	return createSuccessResult(result);
+}
+
+function validateUiBannerShowResult(value: unknown): Result<UiBannerShowResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.shown)) {
+		return invalidPayload('shown must be a boolean.');
+	}
+
+	if (value.shown) {
+		if (!isNonNegativeInteger(value.tabId)) {
+			return invalidPayload('tabId must be a non-negative integer when shown is true.');
+		}
+
+		return createSuccessResult({ shown: true, tabId: value.tabId });
+	}
+
+	if (value.reason === 'no-tab') {
+		if (value.tabId !== null) {
+			return invalidPayload('tabId must be null when reason is no-tab.');
+		}
+
+		return createSuccessResult({ shown: false, tabId: null, reason: 'no-tab' });
+	}
+
+	if (value.reason === 'injection-failed') {
+		if (!isNonNegativeInteger(value.tabId)) {
+			return invalidPayload(
+				'tabId must be a non-negative integer when reason is injection-failed.',
+			);
+		}
+
+		return createSuccessResult({
+			shown: false,
+			tabId: value.tabId,
+			reason: 'injection-failed',
+		});
+	}
+
+	return invalidPayload('reason must be no-tab or injection-failed when shown is false.');
+}
+
+function validateTranslationPageCancelDownloadResult(
+	value: unknown,
+): Result<TranslationPageCancelDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.cancelled)) {
+		return invalidPayload('cancelled must be a boolean.');
+	}
+
+	return createSuccessResult({ cancelled: value.cancelled });
+}
+
+function validateTranslationPageDownloadResult(
+	value: unknown,
+): Result<TranslationPageDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	if (!Array.isArray(value.models)) {
+		return invalidPayload('models must be an array.');
+	}
+
+	const models: TranslationPageDownloadResult['models'] = [];
+
+	for (const item of value.models) {
+		if (!isRecord(item) || !isNonEmptyString(item.modelId) || !isNonEmptyString(item.operationId)) {
+			return invalidPayload('Each model must carry modelId and operationId.');
+		}
+
+		models.push({ modelId: item.modelId, operationId: item.operationId });
+	}
+
+	return createSuccessResult({ models, tabId: value.tabId });
+}
+
+function validateTranslationPageDownloadStatusResult(
+	value: unknown,
+): Result<TranslationPageDownloadStatusResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (value.tabId !== null && !isNonNegativeInteger(value.tabId)) {
+		return invalidPayload('tabId must be a non-negative integer.');
+	}
+
+	if (!Array.isArray(value.operations)) {
+		return invalidPayload('operations must be an array.');
+	}
+
+	const operations: TranslationPageDownloadStatusResult['operations'] = [];
+
+	for (const item of value.operations) {
+		if (
+			!isRecord(item) ||
+			!isNonEmptyString(item.modelId) ||
+			!isNonEmptyString(item.operationId) ||
+			!isOneOf(item.status, OPERATION_STATUSES)
+		) {
+			return invalidPayload('Each operation must carry modelId, operationId and status.');
+		}
+
+		const operation: TranslationPageDownloadStatusResult['operations'][number] = {
+			modelId: item.modelId,
+			operationId: item.operationId,
+			status: item.status,
+		};
+
+		if (item.error !== undefined) {
+			const error = validateProtocolError(item.error);
+
+			if (!error.success) {
+				return error;
+			}
+
+			operation.error = error.data;
+		}
+
+		operations.push(operation);
+	}
+
+	return createSuccessResult({ operations, tabId: value.tabId });
+}
+
+function validateTranslationPageHelloResult(value: unknown): Result<TranslationPageHelloResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.registered)) {
+		return invalidPayload('registered must be a boolean.');
+	}
+
+	return createSuccessResult({ registered: value.registered });
+}
+
+function validateUiBannerSyncResult(value: unknown): Result<UiBannerSyncResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonNegativeInteger(value.synced)) {
+		return invalidPayload('synced must be a non-negative integer.');
+	}
+
+	return createSuccessResult({ synced: value.synced });
+}
+
+function validateUiBannerRevealResult(value: unknown): Result<UiBannerRevealResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.shown)) {
+		return invalidPayload('shown must be a boolean.');
+	}
+
+	return createSuccessResult({ shown: value.shown });
+}
+
+function validateUiBannerTeardownResult(value: unknown): Result<UiBannerTeardownResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.disposed)) {
+		return invalidPayload('disposed must be a boolean.');
+	}
+
+	if (!isOneOf(value.restoration, ['restored', 'partial', 'failed'] as const)) {
+		return invalidPayload('restoration must be restored, partial or failed.');
+	}
+
+	return createSuccessResult({ disposed: value.disposed, restoration: value.restoration });
+}
+
+function validateTranslationResolveSourceResult(
+	value: unknown,
+): Result<TranslationResolveSourceResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNullableString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a string or null.');
+	}
+
+	return createSuccessResult({ sourceLanguage: value.sourceLanguage });
+}
+
+function validateTranslationStartPageResult(value: unknown): Result<TranslationStartPageResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isRecord(value.state)) {
+		return invalidPayload('state must be an object.');
+	}
+
+	const state = validatePageStateSnapshot(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ state: state.data });
+}
+
+function validateTranslationStateQueryResult(value: unknown): Result<TranslationStateQueryResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	const state = validatePageStateSnapshot(value.state);
+
+	if (!state.success) {
+		return state;
+	}
+
+	return createSuccessResult({ state: state.data });
+}
+
+function validateTranslationStopPageResult(value: unknown): Result<TranslationStopPageResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isBoolean(value.stopped)) {
+		return invalidPayload('stopped must be a boolean.');
+	}
+
+	return createSuccessResult({ stopped: value.stopped });
+}
+
 function validateModelCheckResult(value: unknown): Result<ModelCheckResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
@@ -109,11 +766,35 @@ function validateModelCheckResult(value: unknown): Result<ModelCheckResult> {
 		return invalidPayload('status must be a known model status.');
 	}
 
-	return createSuccessResult({
+	if (value.operationId !== undefined && !isNonEmptyString(value.operationId)) {
+		return invalidPayload('operationId must be a non-empty string.');
+	}
+
+	const result: ModelCheckResult = {
 		modelId: value.modelId,
 		available: value.available,
 		status: value.status,
-	});
+	};
+
+	if (value.operationId !== undefined) {
+		result.operationId = value.operationId;
+	}
+
+	for (const field of ['installedAt', 'installedBytes', 'downloadBytes'] as const) {
+		const raw = value[field];
+
+		if (raw === undefined) {
+			continue;
+		}
+
+		if (!isNonNegativeInteger(raw)) {
+			return invalidPayload(`${field} must be a non-negative integer.`);
+		}
+
+		result[field] = raw;
+	}
+
+	return createSuccessResult(result);
 }
 
 function validateModelDownloadResult(value: unknown): Result<ModelDownloadResult> {
@@ -166,6 +847,44 @@ function validateModelDeleteResult(value: unknown): Result<ModelDeleteResult> {
 		modelId: value.modelId,
 		deleted: value.deleted,
 	});
+}
+
+function validateModelDeletePairResult(value: unknown): Result<ModelDeletePairResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	const deletedModelIds = value.deletedModelIds;
+	const keptModelIds = value.keptModelIds;
+	const failedModelIds = value.failedModelIds;
+
+	if (
+		!isNonEmptyStringArray(deletedModelIds) ||
+		!isNonEmptyStringArray(keptModelIds) ||
+		!isNonEmptyStringArray(failedModelIds)
+	) {
+		return invalidPayload('Model id lists must be arrays of non-empty strings.');
+	}
+
+	return createSuccessResult({
+		deletedModelIds,
+		keptModelIds,
+		failedModelIds,
+	});
+}
+
+function validateModelCancelPairDownloadResult(
+	value: unknown,
+): Result<ModelCancelPairDownloadResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyStringArray(value.cancelledModelIds)) {
+		return invalidPayload('cancelledModelIds must be an array of non-empty strings.');
+	}
+
+	return createSuccessResult({ cancelledModelIds: value.cancelledModelIds });
 }
 
 function validateModelOperationStatusResult(value: unknown): Result<ModelOperationStatusResult> {
@@ -386,11 +1105,34 @@ const RESPONSE_DATA_VALIDATORS: {
 } = {
 	'translation.start': validateTranslationResult,
 	'translation.cancel': validateTranslationCancelResult,
+	'translation.text.start': validateTranslationResult,
+	'translation.text.cancel': validateTranslationCancelResult,
 	'translation.restore': validateTranslationRestoreResult,
+	'translation.resolveSource': validateTranslationResolveSourceResult,
+	'translation.startPage': validateTranslationStartPageResult,
+	'translation.stateQuery': validateTranslationStateQueryResult,
+	'translation.stopPage': validateTranslationStopPageResult,
+	'translation.page.start': validateTranslationPageStartResult,
+	'translation.page.prepare': validateTranslationPagePrepareResult,
+	'translation.page.state': validateTranslationPageStateResult,
+	'translation.page.cancel': validateTranslationPageCancelResult,
+	'translation.page.restore': validateTranslationPageRestoreResult,
+	'translation.page.download': validateTranslationPageDownloadResult,
+	'translation.page.downloadStatus': validateTranslationPageDownloadStatusResult,
+	'translation.page.cancelDownload': validateTranslationPageCancelDownloadResult,
+	'translation.page.hello': validateTranslationPageHelloResult,
+	'ui.banner.show': validateUiBannerShowResult,
+	'ui.banner.sync': validateUiBannerSyncResult,
+	'ui.banner.reveal': validateUiBannerRevealResult,
+	'ui.banner.teardown': validateUiBannerTeardownResult,
+	'catalog.languages': validateCatalogLanguagesResult,
+	'catalog.pairStatuses': validateCatalogPairStatusesResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,
 	'model.delete': validateModelDeleteResult,
+	'model.deletePair': validateModelDeletePairResult,
+	'model.cancelPairDownload': validateModelCancelPairDownloadResult,
 	'model.operation.status': validateModelOperationStatusResult,
 	'engine.initialize': validateEngineInitializeResult,
 	'engine.dispose': validateEngineDisposeResult,

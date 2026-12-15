@@ -14,12 +14,32 @@ const INTERNAL_ONLY_TYPES = [
 	'model.download',
 	'model.cancelDownload',
 	'model.delete',
+	'model.deletePair',
+	'model.cancelPairDownload',
 	'translation.restore',
+	'translation.text.start',
+	'translation.text.cancel',
+	'ui.banner.show',
+	'ui.banner.sync',
+] as const satisfies readonly RequestType[];
+
+const EXTENSION_CONTEXT_TYPES = [
+	'catalog.languages',
+	'catalog.pairStatuses',
+	'translation.page.start',
+	'translation.page.prepare',
+	'translation.page.state',
+	'translation.page.cancel',
+	'translation.page.restore',
+	'translation.page.download',
+	'translation.page.downloadStatus',
+	'translation.page.cancelDownload',
 ] as const satisfies readonly RequestType[];
 
 const CONTENT_ONLY_TYPES = [
 	'translation.start',
 	'translation.cancel',
+	'translation.page.hello',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -84,15 +104,33 @@ describe('createBackgroundSenderPolicy', () => {
 	it.each([...PUBLIC_TYPES])('allows any sender for %s', (type) => {
 		expect(createBackgroundSenderPolicy()[type]).toBe(allowAnySender);
 	});
+
+	it.each([...EXTENSION_CONTEXT_TYPES])('allows internal and content senders for %s', (type) => {
+		const entry = createBackgroundSenderPolicy()[type];
+
+		expect(entry).toBeDefined();
+		expect(entry!(internalSender())).toBe(true);
+		expect(entry!(contentScriptSender())).toBe(true);
+		expect(entry!(undefined)).toBe(false);
+	});
+
+	it('leaves the background-to-content banner requests without an inbound policy', () => {
+		const policy = createBackgroundSenderPolicy();
+
+		expect(policy['ui.banner.reveal']).toBeUndefined();
+		expect(policy['ui.banner.teardown']).toBeUndefined();
+	});
 });
 
 type MatrixSenderKind = 'extension page' | 'content script';
 
 const MATRIX_CASES: ReadonlyArray<readonly [RequestType, MatrixSenderKind]> = [
 	...INTERNAL_ONLY_TYPES.map((type) => [type, 'content script'] as const),
+	...EXTENSION_CONTEXT_TYPES.map((type) => [type, 'content script'] as const),
 	...CONTENT_ONLY_TYPES.map((type) => [type, 'content script'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'content script'] as const),
 	...INTERNAL_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
+	...EXTENSION_CONTEXT_TYPES.map((type) => [type, 'extension page'] as const),
 	...CONTENT_ONLY_TYPES.map((type) => [type, 'extension page'] as const),
 	...PUBLIC_TYPES.map((type) => [type, 'extension page'] as const),
 ];
@@ -114,6 +152,8 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'model.download': { modelId: 'en-es' },
 	'model.cancelDownload': { operationId: 'op-1' },
 	'model.delete': { modelId: 'en-es' },
+	'model.deletePair': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'model.cancelPairDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'model.operation.status': { operationId: 'op-1' },
 	'translation.start': {
 		sourceLanguage: 'en',
@@ -124,7 +164,47 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 		text: 'Hello',
 	},
 	'translation.cancel': { targetRequestId: 'req-1' },
+	'translation.text.start': {
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		text: 'Hello',
+	},
+	'translation.text.cancel': { targetRequestId: 'req-1' },
 	'translation.restore': { tabId: 1 },
+	'translation.resolveSource': { tabId: 1 },
+	'translation.startPage': {
+		tabId: 1,
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stateQuery': { tabId: 1 },
+	'translation.stopPage': { tabId: 1 },
+	'translation.page.start': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.prepare': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.state': {},
+	'translation.page.cancel': {},
+	'translation.page.restore': {},
+	'translation.page.download': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.downloadStatus': {
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		operationIds: ['op-1'],
+	},
+	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
+	'translation.page.hello': { sessionId: 'session-1' },
+	'ui.banner.show': {},
+	'ui.banner.sync': {},
+	'ui.banner.reveal': { tabId: 1 },
+	'ui.banner.teardown': { tabId: 1 },
+	'catalog.languages': {},
+	'catalog.pairStatuses': {},
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
 };
@@ -137,6 +217,8 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: true },
 	'model.delete': { modelId: 'en-es', deleted: true },
+	'model.deletePair': { deletedModelIds: ['en-es'], keptModelIds: [], failedModelIds: [] },
+	'model.cancelPairDownload': { cancelledModelIds: ['en-es'] },
 	'model.operation.status': {
 		operationId: 'op-1',
 		modelId: 'en-es',
@@ -151,7 +233,74 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
 	},
 	'translation.cancel': { cancelled: true },
+	'translation.text.start': {
+		translatedText: 'Hola',
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+	},
+	'translation.text.cancel': { cancelled: true },
 	'translation.restore': { restored: true },
+	'translation.resolveSource': { sourceLanguage: 'en' },
+	'translation.startPage': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stateQuery': {
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+	},
+	'translation.stopPage': { stopped: true },
+	'translation.page.start': {
+		started: true,
+		state: {
+			state: 'translating',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			hasAppliedContent: false,
+			hasRestorationConflicts: false,
+			error: null,
+		},
+		tabId: 7,
+	},
+	'translation.page.prepare': { sourceLanguage: 'en', tabId: 7 },
+	'translation.page.state': { state: null, tabId: 7 },
+	'translation.page.cancel': { stopped: true, tabId: 7 },
+	'translation.page.restore': { restored: true, tabId: 7 },
+	'translation.page.download': {
+		models: [{ modelId: 'en-es', operationId: 'op-1' }],
+		tabId: 7,
+	},
+	'translation.page.downloadStatus': {
+		operations: [{ modelId: 'en-es', operationId: 'op-1', status: 'completed' }],
+		tabId: 7,
+	},
+	'translation.page.cancelDownload': { cancelled: true },
+	'translation.page.hello': { registered: true },
+	'ui.banner.show': { shown: true, tabId: 7 },
+	'ui.banner.sync': { synced: 1 },
+	'catalog.languages': {
+		languages: ['en', 'es'],
+		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
+	},
+	'catalog.pairStatuses': {
+		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' }],
+	},
 };
 
 function createPolicyHarness(sender: RequestSender) {

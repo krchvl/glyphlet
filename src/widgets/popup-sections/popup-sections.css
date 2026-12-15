@@ -1,0 +1,292 @@
+.gl-popup-sections {
+	position: absolute;
+	inset: 0;
+	z-index: var(--gl-z-popover);
+	background: var(--gl-content-bg);
+	visibility: hidden;
+	pointer-events: none;
+	transform: translateX(102%);
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		visibility 0s linear var(--gl-duration-menu-close);
+}
+
+.gl-popup-sections--open {
+	visibility: visible;
+	pointer-events: auto;
+	transform: translateX(0%);
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		visibility 0s;
+}
+
+.gl-popup-sections__body {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	overflow-y: auto;
+	padding: var(--gl-space-2) 0 var(--gl-space-3);
+}
+
+.gl-popup-sections__body::-webkit-scrollbar {
+	width: var(--gl-scrollbar-size-thin);
+}
+
+/* Same trap as base.css: scrollbar-width would switch Chrome back to the
+ * native scrollbar and disable the webkit styling. */
+@supports not selector(::-webkit-scrollbar) {
+	.gl-popup-sections__body {
+		scrollbar-width: thin;
+	}
+}
+
+.gl-popup-section {
+	display: flex;
+	flex-direction: column;
+}
+
+.gl-popup-section__title {
+	padding: var(--gl-space-2) var(--gl-space-5) var(--gl-space-1);
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__label {
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-2);
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__text {
+	padding: var(--gl-space-1) var(--gl-space-5);
+	font-size: var(--gl-text-sm);
+	line-height: var(--gl-leading-normal);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__empty {
+	padding: var(--gl-space-2) var(--gl-space-5);
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__theme-cards {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: var(--gl-space-3);
+	padding: 0 var(--gl-space-5);
+}
+
+.gl-popup-section__theme-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	padding: 0;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	border-radius: var(--gl-radius-control);
+}
+
+.gl-popup-section__theme-thumb {
+	position: relative;
+	display: block;
+	height: 64px;
+	overflow: hidden;
+	background: var(--gl-card-bg);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	transition:
+		box-shadow var(--gl-duration-base) var(--gl-ease),
+		border-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__theme-card:not(.gl-popup-section__theme-card--selected):hover
+	.gl-popup-section__theme-thumb {
+	border-color: color-mix(in srgb, var(--gl-accent) 45%, var(--gl-card-border));
+}
+
+.gl-popup-section__theme-card--selected .gl-popup-section__theme-thumb {
+	border-color: transparent;
+	box-shadow: 0 0 0 2px var(--gl-accent);
+}
+
+.gl-popup-section__theme-label {
+	font-size: var(--gl-text-xs);
+	text-align: center;
+	color: var(--gl-content-text-secondary);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__theme-card:hover .gl-popup-section__theme-label {
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__theme-card--selected .gl-popup-section__theme-label {
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__theme-check {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	color: var(--gl-white);
+}
+
+/* The miniatures depict the palettes themselves, so they use the palette
+ * primitives instead of the region tokens that follow the current theme. */
+.gl-popup-section__theme-composition {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--gl-light-bg);
+}
+
+.gl-popup-section__theme-composition--dark {
+	background: var(--gl-dark-bg);
+}
+
+.gl-popup-section__theme-fold {
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.gl-popup-section__theme-header {
+	height: 14px;
+	background: var(--gl-dark-bg);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-header {
+	background: var(--gl-dark-surface);
+}
+
+.gl-popup-section__theme-body {
+	display: flex;
+	flex: 1;
+	gap: var(--gl-space-1);
+	padding: 6px;
+}
+
+.gl-popup-section__theme-card-sample {
+	flex: 1;
+	border-radius: var(--gl-space-1);
+	background: var(--gl-light-surface);
+}
+
+.gl-popup-section__theme-card-sample--secondary {
+	background: var(--gl-light-surface-secondary);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample {
+	background: var(--gl-dark-surface);
+}
+
+.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample--secondary {
+	background: var(--gl-dark-surface-secondary);
+}
+
+.gl-popup-section__navigate {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	width: 100%;
+	padding: var(--gl-space-2) var(--gl-space-5);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__navigate:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-popup-section__row {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-2) var(--gl-space-5);
+}
+
+.gl-popup-section__row-text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-popup-section__row-title {
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-popup-section__row-meta {
+	font-size: var(--gl-text-2xs);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-popup-section__row-error {
+	font-size: var(--gl-text-2xs);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-error);
+}
+
+.gl-popup-section__row-chevron {
+	flex-shrink: 0;
+	color: var(--gl-content-text);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__navigate:hover .gl-popup-section__row-chevron {
+	color: var(--gl-accent);
+}
+
+.gl-popup-section__entry {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	padding: var(--gl-space-3) var(--gl-space-5) var(--gl-space-1);
+}
+
+.gl-popup-section__entry .gl-popup-section__text {
+	padding: 0;
+}
+
+.gl-popup-section__link {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gl-space-1);
+	align-self: flex-start;
+	margin: var(--gl-space-1) var(--gl-space-5) 0;
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+	text-decoration: none;
+}
+
+.gl-popup-section__link:hover {
+	color: var(--gl-accent-hover);
+}
+
+.gl-popup-section__divider {
+	height: 1px;
+	margin: var(--gl-space-3) var(--gl-space-5);
+	background: var(--gl-card-border);
+}

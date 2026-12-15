@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createSegmenter } from '../segmenter';
 import type { TranslationSegment } from '../segmenter';
@@ -50,6 +50,61 @@ describe('createSegmentRenderer', () => {
 
 		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toEqual({ status: 'applied' });
 		expect(fixture.block.textContent).toBe('Перевод');
+	});
+
+	it('converts an unexpected structured failure into a rejected outcome', () => {
+		const fixture = createRendererFixture('Read <a href="/page">this</a> page.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		// A commit whose rollback also fails throws inside the builder: the
+		// renderer must contain the exception instead of letting it escape
+		// into the scheduler callback.
+		const commitSpy = vi.spyOn(fixture.block, 'insertBefore').mockImplementation(() => {
+			throw new Error('simulated DOM failure');
+		});
+
+		const outcome = fixture.renderer.apply(
+			segment,
+			htmlOutput('Lea <a data-glyphlet-ref="1">esto</a> página.'),
+		);
+		commitSpy.mockRestore();
+
+		expect(outcome).toEqual({
+			status: 'rejected',
+			reason: 'invalid-output',
+			detail: 'Structured apply failed: Commit rollback failed: simulated DOM failure',
+		});
+	});
+
+	it('rejects a segment whose document switched to design mode after segmentation', () => {
+		const fixture = createRendererFixture('Just a sentence.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		fixture.doc.designMode = 'on';
+
+		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toEqual({
+			status: 'rejected',
+			reason: 'stale-source',
+			detail: 'The document switched to design mode after segmentation.',
+		});
+		expect(fixture.block.textContent).toBe('Just a sentence.');
+
+		fixture.doc.designMode = 'off';
+	});
+
+	it('applies a block segment inside a block-level link without replacing the anchor', () => {
+		const doc = createTestDocument(
+			'<div id="root"><a id="link" href="/story"><div><p id="headline">Headline</p></div></a></div>',
+		);
+		const root = doc.getElementById('root') as Element;
+		const segments = createSegmenter().segmentRoot(root);
+		const renderer = createSegmentRenderer(createRendererTestView(doc));
+
+		expect(renderer.apply(requireSegment(segments, 0), textOutput('Заголовок'))).toEqual({
+			status: 'applied',
+		});
+		expect(doc.getElementById('link')?.getAttribute('href')).toBe('/story');
+		expect(doc.getElementById('headline')?.textContent).toBe('Заголовок');
 	});
 
 	it('applies a structured segment end to end through sanitize, validation, and commit', () => {

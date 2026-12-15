@@ -19,6 +19,10 @@ export function isNonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0;
 }
 
+export function isNullableString(value: unknown): value is string | null {
+	return value === null || typeof value === 'string';
+}
+
 export function isNonEmptyStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isNonEmptyString);
 }

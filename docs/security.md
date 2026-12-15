@@ -63,6 +63,8 @@ Every incoming message must be checked for:
 - Permitted operation for the sending context.
 - Valid sender metadata.
 
+The popup text-translation contract (`translation.text.start`, `protocol.md` §6.7) enforces its field limit at the runtime-validation boundary: `text` is rejected above 5000 UTF-16 code units, matching the textarea `maxLength`; payloads are never logged.
+
 The sender's tab and frame identifiers must be obtained from browser-provided message metadata, not trusted from fields supplied by a Content Script.
 
 Message handlers must use explicit allowlists. A Content Script must not be able to invoke arbitrary Background operations, access model storage directly, or request unrestricted network operations.
@@ -165,7 +167,9 @@ The exact CSP and worker loading behavior must be verified in the generated Chro
 
 Glyphlet must follow least privilege.
 
-Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience if optional host permissions or a user-initiated permission flow can provide the required access.
+Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience; the documented page-translation requirement below is the only exception.
+
+Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The runtime is injected only into http/https top frames, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
 
 Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins.
 
@@ -293,8 +297,11 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 | Model verification | Size and SHA-256 before installation |
 | Catalog trust | Bundled, versioned catalog |
 | Dictionary import | Strict schema validation and atomic commit |
-| MAIN-world history hook | One documented hook (`content-spa.ts`): wraps `pushState`/`replaceState`, dispatches a contentless DOM event; no data or control crosses MAIN→ISOLATED, page spoofing degrades UX only |
-| `translation.*` sender policy | `start`/`cancel` content scripts only; `restore` internal contexts only (background.md §3) |
+| MAIN-world history hook | One documented hook (`spa-hook.ts`): wraps `pushState`/`replaceState`, dispatches a contentless DOM event; no data or control crosses MAIN→ISOLATED, page spoofing degrades UX only |
+| Page banner trust boundary | Closed shadow root (`attachShadow({ mode: 'closed' })`): page JavaScript cannot reach the shadow tree and cannot deliver any event into it, so banner controls cannot be activated programmatically. The page can still remove or hide the host element, which only suppresses the offer and grants no privileges. The shadow root reference exists only in the content-script world; composed real-user clicks remain observable to the page as retargeted host events (observation, not activation). A page-dispatched hook-teardown event can only disable the MAIN-world hook (self-degrade, same as the page overwriting `history.pushState` itself). |
+| Page banner privileged effects | `Translate page` (translation and model downloads), `Never translate`, and `Don't show for site` are the only page-reachable surfaces with background effects or persisted preferences, and none of them is reachable from page JavaScript through the closed shadow root. Moving these controls into an extension-origin surface (side panel) is the considered next step if the boundary needs to move off the page entirely. |
+| `translation.*` sender policy | Segment `start`/`cancel` content scripts only; `restore` internal contexts only. Page-level `translation.page.*` accepts internal pages and content scripts; content senders act on their own top-frame tab and must present the registered document session. |
+| Document sessions | Content runtime registers a per-document `sessionId`; the background rejects stale sessions and the content runtime re-validates every forwarded page request. The registry lives in `storage.session`; trusted `sender.documentId` is stored when available. |
 | Dynamic code execution | Prohibited |
 | External transmission of page text | Not part of MVP |
 

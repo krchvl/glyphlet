@@ -36,9 +36,10 @@ export type SchedulerCallbacks = {
 		readonly result?: TranslationResult;
 		readonly error?: unknown;
 	}) => void;
-	// Subscriptions dropped without ever being dispatched (backpressure or
-	// cancellation). The controller decides whether they count as deferred.
-	onDropped: (contexts: readonly DispatchContext[], source: 'backpressure' | 'cancelled') => void;
+	// Subscriptions dropped without ever being dispatched. The only drop source
+	// is cancellation: an overflow of the queue limits is reported to the caller
+	// through enqueue's `false` result instead.
+	onDropped: (contexts: readonly DispatchContext[], source: 'cancelled') => void;
 };
 
 export type SchedulerDependencies = {
@@ -56,7 +57,11 @@ export type SchedulerOptions = {
 };
 
 export type Scheduler = {
-	enqueue: (context: DispatchContext) => void;
+	// Lossless backpressure: a `false` result means the queue limits are reached
+	// and the caller retains ownership of the context (nothing was stored or
+	// dropped). Merges into an existing operation or queued entry are accepted
+	// regardless of the queue limits, up to the subscriber cap.
+	enqueue: (context: DispatchContext) => boolean;
 	cancelSegment: (segmentId: string, reason: TranslationCancelReason) => void;
 	cancelAll: (reason: TranslationCancelReason) => void;
 	queuedSubscriptionCount: () => number;
@@ -71,7 +76,7 @@ type QueuedEntry = {
 type InFlightOperation = {
 	readonly requestId: string;
 	readonly key: string;
-	state: 'in-flight' | 'cancelling';
+	state: 'in-flight' | 'cancelling' | 'settled';
 	subscriptions: DispatchContext[];
 };
 
@@ -104,42 +109,47 @@ export function createTranslationScheduler(
 	let insertionCounter = 0;
 	let pumping = false;
 
-	function enqueue(context: DispatchContext): void {
+	function enqueue(context: DispatchContext): boolean {
 		const key = dedupKeyOf(context);
 
 		const operation = inFlight.get(key);
 
 		if (operation && operation.state === 'in-flight') {
-			if (operation.subscriptions.length < maxSubscribersPerOperation) {
-				operation.subscriptions.push(context);
-				return;
+			if (operation.subscriptions.length >= maxSubscribersPerOperation) {
+				return false;
 			}
 
-			callbacks.onDropped([context], 'backpressure');
-			return;
+			operation.subscriptions.push(context);
+			return true;
 		}
 
 		const queued = queue.find((entry) => entry.key === key);
 
 		if (queued) {
-			const fitsSubscribers = queued.contexts.length < maxSubscribersPerOperation;
-			const fitsQueue =
-				queuedSubscriptionCount() + 1 <= maxQueuedSegments &&
-				queuedChars() + context.text.length <= maxQueuedChars;
-
-			if (fitsSubscribers && fitsQueue) {
-				queued.contexts.push(context);
-				return;
+			if (queued.contexts.length >= maxSubscribersPerOperation) {
+				return false;
 			}
 
-			callbacks.onDropped([context], 'backpressure');
-			return;
+			queued.contexts.push(context);
+			return true;
 		}
 
-		enforceQueueLimits(context);
+		// A single segment larger than the whole character budget is still
+		// queued when it lands on an empty queue: the limit bounds accumulation
+		// and must not permanently stall the only segment that cannot be split
+		// further.
+		const fits =
+			queue.length === 0 ||
+			(queuedSubscriptionCount() + 1 <= maxQueuedSegments &&
+				queuedChars() + context.text.length <= maxQueuedChars);
+
+		if (!fits) {
+			return false;
+		}
 
 		queue.push({ key, insertionIndex: insertionCounter++, contexts: [context] });
 		pump();
+		return true;
 	}
 
 	function queuedSubscriptionCount(): number {
@@ -152,27 +162,6 @@ export function createTranslationScheduler(
 				total + entry.contexts.reduce((sum, context) => sum + context.text.length, 0),
 			0,
 		);
-	}
-
-	function enforceQueueLimits(incoming: DispatchContext): void {
-		// A single segment larger than the whole character budget is still
-		// queued: the limit bounds accumulation and must not permanently stall
-		// the only segment that cannot be split further. The character check
-		// then never becomes satisfiable, so the loop evicts every other queued
-		// entry and the oversized segment waits alone.
-		while (
-			queue.length > 0 &&
-			(queuedSubscriptionCount() + 1 > maxQueuedSegments ||
-				queuedChars() + incoming.text.length > maxQueuedChars)
-		) {
-			const oldest = queue.shift();
-
-			if (!oldest) {
-				return;
-			}
-
-			callbacks.onDropped(oldest.contexts, 'backpressure');
-		}
 	}
 
 	function pump(): void {
@@ -246,18 +235,31 @@ export function createTranslationScheduler(
 		operation: InFlightOperation,
 		outcome: { result?: TranslationResult; error?: unknown },
 	): void {
-		if (inFlight.get(operation.key) === operation) {
-			inFlight.delete(operation.key);
+		// The settlement consumes the subscriptions, and the callback may cancel
+		// the whole run in reaction to a request-level error: the operation
+		// stays reachable in inFlight until the callback returns, so the cancel
+		// wave can still reach the remote requestId, while its subscribers are
+		// already accounted for and must not be dropped a second time.
+		const subscribers = [...operation.subscriptions];
+		operation.state = 'settled';
+		operation.subscriptions = [];
+
+		try {
+			callbacks.onSettled({
+				requestId: operation.requestId,
+				subscribers,
+				result: outcome.result,
+				error: outcome.error,
+			});
+		} finally {
+			// A throwing callback must not stall the queue: the next operation
+			// pumps even when the settlement path failed.
+			if (inFlight.get(operation.key) === operation) {
+				inFlight.delete(operation.key);
+			}
+
+			pump();
 		}
-
-		callbacks.onSettled({
-			requestId: operation.requestId,
-			subscribers: [...operation.subscriptions],
-			result: outcome.result,
-			error: outcome.error,
-		});
-
-		pump();
 	}
 
 	function cancelSegment(segmentId: string, reason: TranslationCancelReason): void {

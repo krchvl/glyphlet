@@ -1,0 +1,626 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+
+import App from './App';
+import type { PopupBackend } from './lib/backend';
+import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
+
+import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
+
+type Deferred<T> = {
+	promise: Promise<T>;
+	resolve: (value: T) => void;
+	reject: (error: unknown) => void;
+};
+
+function createDeferred<T>(): Deferred<T> {
+	let resolve: (value: T) => void = () => {};
+	let reject: (error: unknown) => void = () => {};
+	const promise = new Promise<T>((promiseResolve, promiseReject) => {
+		resolve = promiseResolve;
+		reject = promiseReject;
+	});
+
+	return { promise, resolve, reject };
+}
+
+function result(text: string): TranslationResult {
+	return {
+		translatedText: text,
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+	};
+}
+
+function createBackend(overrides: Partial<PopupBackend> = {}) {
+	const pending: Array<Deferred<TranslationResult>> = [];
+	const statusListeners = new Set<(event: ModelStatusChangedEvent) => void>();
+	const backend: PopupBackend = {
+		getLanguages: vi.fn(async () => ({
+			languages: ['en', 'es'],
+			pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
+		})),
+		translateText: vi.fn(() => {
+			const deferred = createDeferred<TranslationResult>();
+
+			pending.push(deferred);
+
+			return deferred.promise;
+		}),
+		cancelText: vi.fn(async () => ({ cancelled: true })),
+		checkModel: vi.fn(),
+		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		onModelStatusChanged: (listener) => {
+			statusListeners.add(listener);
+
+			return () => {
+				statusListeners.delete(listener);
+			};
+		},
+
+		getOperationStatus: vi.fn(),
+		startPage: vi.fn(),
+		preparePage: vi.fn(),
+		getPageState: vi.fn(),
+		cancelPage: vi.fn(),
+		restorePage: vi.fn(),
+		downloadModel: vi.fn(),
+		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
+		onModelDownloadCompleted: () => () => {},
+		onModelDownloadFailed: () => () => {},
+		destroy: vi.fn(),
+		...overrides,
+	};
+
+	return { backend, pending, statusListeners };
+}
+
+beforeAll(() => {
+	Element.prototype.scrollIntoView = vi.fn();
+
+	fakeBrowser.runtime.getManifest = vi.fn(() => ({
+		manifest_version: 3 as const,
+		name: 'Glyphlet',
+		version: '1.0.0',
+	}));
+
+	class ResizeObserverStub {
+		observe() {}
+
+		unobserve() {}
+
+		disconnect() {}
+	}
+
+	window.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
+
+	function matchMediaStub(query: string): MediaQueryList {
+		return {
+			matches: false,
+			media: query,
+			onchange: null,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			addListener: () => {},
+			removeListener: () => {},
+			dispatchEvent: () => false,
+		} as MediaQueryList;
+	}
+
+	window.matchMedia ??= matchMediaStub as typeof window.matchMedia;
+});
+
+beforeEach(() => {
+	vi.useFakeTimers();
+});
+
+afterEach(async () => {
+	cleanup();
+	vi.useRealTimers();
+});
+
+async function flushEffects() {
+	await act(async () => {});
+}
+
+async function renderHydratedApp() {
+	const { backend } = createBackend();
+
+	render(<App backend={backend} />);
+	await flushEffects();
+
+	act(() => {
+		vi.advanceTimersByTime(250);
+	});
+
+	return screen.getByRole('button', { name: 'Menu' });
+}
+
+describe('App text translation', () => {
+	it('keeps the menu action and no longer renders the pin control', async () => {
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(document.querySelector('.popup__loading--fading')).toBeNull();
+		expect(screen.queryByLabelText('Text to translate')).not.toBeInTheDocument();
+
+		await flushEffects();
+
+		expect(document.querySelector('.popup__loading--fading')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
+
+		expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Pin popup' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Unpin popup' })).not.toBeInTheDocument();
+	});
+
+	it('translates typed text after the debounce and shows the result', async () => {
+		const { backend, pending } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'Hello' },
+		});
+
+		expect(screen.getByText('Translating…')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(pending).toHaveLength(1);
+
+		await act(async () => {
+			pending[0]!.resolve(result('Hola'));
+		});
+
+		expect(screen.getByText('Hola')).toBeInTheDocument();
+		expect(screen.queryByText('Translating…')).not.toBeInTheDocument();
+	});
+
+	it('shows a human-readable error without leaking the source text and retries', async () => {
+		const { backend, pending } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'SECRET-TEXT' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			pending[0]!.reject(
+				Object.assign(new Error('SECRET-TEXT failed'), {
+					code: 'UNSUPPORTED_LANGUAGE_PAIR',
+					message: 'SECRET-TEXT failed',
+					retryable: false,
+				}),
+			);
+		});
+
+		expect(screen.getByText('This language pair is not available.')).toBeInTheDocument();
+
+		const status = document.querySelector('.gl-translation-cards__placeholder--error');
+		expect(status?.textContent).toBe('This language pair is not available.');
+		expect(status?.textContent).not.toContain('SECRET-TEXT');
+
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		});
+
+		expect(pending).toHaveLength(2);
+	});
+});
+
+describe('App menu view', () => {
+	function menuState() {
+		return {
+			open: document.querySelector('.gl-popup-menu--open') !== null,
+			pushed: document.querySelector('.popup__translate--pushed') !== null,
+			inert: document.querySelector('.popup__translate')?.hasAttribute('inert') ?? false,
+		};
+	}
+
+	it('opens the menu as a pushed panel and morphs the toggle to Back', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+
+		expect(menuState()).toEqual({ open: true, pushed: true, inert: true });
+		expect(screen.getByRole('button', { name: 'Back' })).toBe(menuButton);
+		expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+	});
+
+	it('closes the menu on Escape and morphs the toggle back to Menu', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(menuState()).toEqual({ open: false, pushed: false, inert: false });
+		expect(screen.getByRole('button', { name: 'Menu' })).toBe(menuButton);
+	});
+
+	it('closes the menu via the same toggle button', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+		expect(menuState()).toEqual({ open: false, pushed: false, inert: false });
+		expect(screen.getByRole('button', { name: 'Menu' })).toBe(menuButton);
+	});
+
+	it('keeps a single menu panel across rapid toggles', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		fireEvent.click(menuButton);
+
+		expect(document.querySelectorAll('.gl-popup-menu')).toHaveLength(1);
+		expect(menuState()).toEqual({ open: true, pushed: true, inert: true });
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(menuState()).toEqual({ open: false, pushed: false, inert: false });
+	});
+
+	it('renders the menu content with the manifest version', async () => {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+
+		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(7);
+		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(7);
+
+		for (const title of [
+			'Settings',
+			'Dictionary',
+			'Models',
+			'Privacy',
+			'Advanced',
+			'About Glyphlet',
+			'Help & Support',
+		]) {
+			expect(screen.getByText(title)).toBeInTheDocument();
+		}
+
+		expect(screen.getByText('Languages, models, behavior')).toBeInTheDocument();
+		expect(screen.getByRole('heading', { name: 'About product' })).toBeInTheDocument();
+
+		const settingsRow = screen.getByText('Settings').closest('button');
+		expect(settingsRow).not.toHaveAttribute('aria-current');
+
+		expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+		expect(screen.getByText('v1.0.0').closest('button')).toBeNull();
+	});
+});
+
+describe('App menu sections', () => {
+	function sectionBody(): HTMLElement {
+		const container = document.querySelector<HTMLElement>('.gl-popup-sections');
+
+		if (container === null) {
+			throw new Error('The section panel is not mounted.');
+		}
+
+		return container;
+	}
+
+	function sectionState() {
+		return {
+			open: document.querySelector('.gl-popup-sections--open') !== null,
+			menuPushed: document.querySelector('.gl-popup-menu--pushed') !== null,
+			menuInert: document.querySelector('.gl-popup-menu')?.hasAttribute('inert') ?? false,
+		};
+	}
+
+	async function openSection(title: string) {
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByText(title));
+
+		return menuButton;
+	}
+
+	it('opens a section over the pushed menu and returns via the header button', async () => {
+		const menuButton = await openSection('Settings');
+
+		expect(sectionState()).toEqual({ open: true, menuPushed: true, menuInert: true });
+		expect(within(sectionBody()).getByText('Theme')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Back' })).toBe(menuButton);
+
+		// The crossed lines stay in the X state under the crossfade, so the
+		// toggle transitions from X to the arrow instead of un-crossing first.
+		expect(menuButton).toHaveClass('gl-popup-header__menu-toggle--back');
+		expect(menuButton).toHaveClass('gl-popup-header__menu-toggle--section');
+
+		fireEvent.click(menuButton);
+
+		expect(sectionState()).toEqual({ open: false, menuPushed: false, menuInert: false });
+		expect(screen.getByRole('button', { name: 'Back' })).toBe(menuButton);
+	});
+
+	it('renders the static sections', async () => {
+		const menuButton = await renderHydratedApp();
+		const backToMenu = () => {
+			fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+			expect(sectionState()).toEqual({ open: false, menuPushed: false, menuInert: false });
+		};
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByText('Dictionary'));
+		expect(within(sectionBody()).getByText('No dictionaries yet.')).toBeInTheDocument();
+		backToMenu();
+
+		fireEvent.click(screen.getByText('Advanced'));
+		expect(within(sectionBody()).getByText('More options will appear here.')).toBeInTheDocument();
+		backToMenu();
+
+		fireEvent.click(screen.getByText('About Glyphlet'));
+		const about = within(sectionBody());
+		expect(about.getByText('Version')).toBeInTheDocument();
+		expect(about.getByText('1.0.0')).toBeInTheDocument();
+		expect(about.getByText('Project page')).toHaveAttribute('rel', 'noopener noreferrer');
+		backToMenu();
+
+		fireEvent.click(screen.getByText('Help & Support'));
+		expect(within(sectionBody()).getByText('How does translation work?')).toBeInTheDocument();
+	});
+
+	it('switches the theme and persists the choice', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByText('Dark'));
+
+		expect(document.documentElement.dataset.theme).toBe('dark');
+
+		const darkCard = within(sectionBody()).getByText('Dark').closest('button');
+		expect(darkCard).toHaveClass('gl-popup-section__theme-card--selected');
+		expect(darkCard).toHaveAttribute('aria-pressed', 'true');
+
+		await act(async () => {});
+
+		await expect(fakeBrowser.storage.local.get('settings:theme')).resolves.toEqual({
+			'settings:theme': 'dark',
+		});
+
+		fireEvent.click(within(sectionBody()).getByText('Light'));
+
+		expect(document.documentElement.dataset.theme).toBe('light');
+	});
+
+	it('covers the theme change with the splash and its progress bar', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByText('Dark'));
+
+		expect(document.documentElement.dataset.theme).toBe('dark');
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming')).not.toBeNull();
+		expect(document.querySelector('.gl-progress-bar--determinate')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(30);
+		});
+
+		expect(document.querySelector('.gl-progress-bar__fill')).toHaveStyle({ width: '100%' });
+
+		act(() => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(document.querySelector('.popup__loading--fading')).not.toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming--fading')).not.toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(180);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
+		expect(document.querySelector('.popup__canvas-dimming')).toBeNull();
+	});
+
+	it('skips the splash when the resolved theme stays the same', async () => {
+		await fakeBrowser.storage.local.set({ 'settings:theme': 'light' });
+
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByText('Light'));
+
+		expect(document.documentElement.dataset.theme).toBe('light');
+		expect(document.querySelector('.popup__loading')).toBeNull();
+	});
+
+	it('falls back to the system theme when the stored value is invalid', async () => {
+		await fakeBrowser.storage.local.set({ 'settings:theme': 'blue' });
+
+		await renderHydratedApp();
+
+		expect(document.documentElement.dataset.theme).toBe('light');
+	});
+
+	it('clears the typed text across storage and the visible state', async () => {
+		await renderHydratedApp();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'SECRET-NOTE' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(400);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Privacy'));
+
+		const privacy = within(sectionBody());
+		const clearButtons = privacy.getAllByText('Clear');
+
+		fireEvent.click(clearButtons[1]!);
+		fireEvent.click(privacy.getByText('Confirm'));
+
+		expect(screen.getByLabelText('Text to translate')).toHaveValue('');
+
+		await act(async () => {});
+
+		const stored = await fakeBrowser.storage.local.get([
+			'translation:sourceText',
+			'translation:lastTextResult',
+		]);
+
+		expect(stored).toEqual({});
+	});
+
+	it('deletes a downloaded pair after confirmation and refreshes the list', async () => {
+		const installedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed' as const,
+			installedAt: new Date(2026, 10, 12).getTime(),
+			installedBytes: 44 * 1024 * 1024,
+		};
+		const { backend, statusListeners } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		expect(models.getByText('English → Spanish')).toBeInTheDocument();
+		expect(models.getByText('44 MB')).toBeInTheDocument();
+		expect(models.getByText('Downloaded Nov 12, 2026')).toBeInTheDocument();
+
+		fireEvent.click(models.getByText('Delete'));
+		fireEvent.click(models.getByText('Confirm delete'));
+
+		await act(async () => {});
+
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es');
+
+		vi.mocked(backend.getPairStatuses).mockResolvedValue({ statuses: [] });
+		act(() => {
+			for (const listener of statusListeners) {
+				listener({ modelId: 'en-es', status: 'not_installed' });
+			}
+		});
+		await flushEffects();
+
+		expect(models.queryByText('English → Spanish')).not.toBeInTheDocument();
+	});
+
+	it('lists a loaded pair with the Loaded meta and a delete action', async () => {
+		const loadedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'loaded' as const,
+			installedAt: new Date(2026, 10, 12).getTime(),
+			installedBytes: 44 * 1024 * 1024,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [loadedPair] })),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		expect(models.getByText('English → Spanish')).toBeInTheDocument();
+		expect(models.getByText('Loaded')).toBeInTheDocument();
+		expect(models.getByText('44 MB')).toBeInTheDocument();
+		expect(models.getByText('Delete')).toBeInTheDocument();
+	});
+
+	it('shows a retry state when only part of the pair could be removed', async () => {
+		const installedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed' as const,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
+			deletePair: vi.fn(async () => ({
+				deletedModelIds: [],
+				keptModelIds: [],
+				failedModelIds: ['m-en-es'],
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		fireEvent.click(models.getByText('Delete'));
+		fireEvent.click(models.getByText('Confirm delete'));
+
+		await act(async () => {});
+
+		expect(models.getByText("Couldn't remove all files.")).toBeInTheDocument();
+		expect(models.getByText('Retry')).toBeInTheDocument();
+	});
+
+	it('closes exactly one layer per Escape press', async () => {
+		await openSection('Privacy');
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(sectionState()).toEqual({ open: false, menuPushed: false, menuInert: false });
+		expect(document.querySelector('.gl-popup-menu--open')).not.toBeNull();
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(document.querySelector('.gl-popup-menu--open')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
+	});
+
+	it('restores focus to the originating menu row when the section closes', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+		expect(document.activeElement).toBe(screen.getByText('Settings').closest('button'));
+	});
+});

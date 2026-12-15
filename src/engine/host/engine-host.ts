@@ -94,6 +94,7 @@ type ActiveWorker = {
 	worker: Worker;
 	pending: Map<string, PendingWorkerRequest>;
 	lateResponses: Map<string, TimedOutLoad>;
+	lateUnloads: Map<string, string>;
 };
 
 export function createEngineHost(options: EngineHostOptions): EngineHost {
@@ -271,6 +272,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			payload,
 			timeouts.unloadModel,
 			'ENGINE_NOT_READY',
+			undefined,
+			undefined,
+			(requestId) => {
+				// A timed-out unload keeps running in the worker: the late response
+				// reconciles the registry the same way a timed-out load does.
+				active.lateUnloads.set(requestId, payload.modelId);
+			},
 		);
 
 		// unloaded:false means the worker never knew the model; the host stops tracking it either way.
@@ -292,6 +300,13 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			timeouts.translate,
 			'ENGINE_NOT_READY',
 			options?.requestId,
+			undefined,
+			(_requestId, error) => {
+				// A translate that outlives its deadline blocks the worker's event
+				// loop for everything queued behind it, so the worker cannot be
+				// trusted again: the runtime goes through the fatal failure path.
+				handleWorkerFailure(active, error);
+			},
 		);
 	}
 
@@ -387,6 +402,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 			worker,
 			pending: new Map(),
 			lateResponses: new Map(),
+			lateUnloads: new Map(),
 		};
 		attachWorkerHandlers(active);
 		activeWorker = active;
@@ -522,6 +538,14 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 				}
 			}
 
+			const timedOutUnload = active.lateUnloads.get(data.requestId);
+
+			if (timedOutUnload && data.requestType === 'unloadModel') {
+				active.lateUnloads.delete(data.requestId);
+
+				loadedModels.delete(timedOutUnload);
+			}
+
 			return;
 		}
 
@@ -562,19 +586,18 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
 		deliveryFailureCode: WorkerErrorCode,
 		requestId?: string,
 		transfer?: Transferable[],
-		onTimeout?: (requestId: string) => void,
+		onTimeout?: (requestId: string, error: ProtocolError) => void,
 	): Promise<WorkerRequestMap[T]['result']> {
 		return new Promise((resolve, reject) => {
 			const requestIdValue = requestId ?? crypto.randomUUID();
 			const timeoutId = setTimeout(() => {
 				active.pending.delete(requestIdValue);
-				onTimeout?.(requestIdValue);
-				reject(
-					createProtocolError(
-						'REQUEST_TIMEOUT',
-						`The engine worker did not answer the ${type} request within ${timeoutMs} ms.`,
-					),
+				const error = createProtocolError(
+					'REQUEST_TIMEOUT',
+					`The engine worker did not answer the ${type} request within ${timeoutMs} ms.`,
 				);
+				onTimeout?.(requestIdValue, error);
+				reject(error);
 			}, timeoutMs);
 
 			active.pending.set(requestIdValue, {

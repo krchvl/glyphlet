@@ -1,0 +1,176 @@
+:root {
+	/* Palette primitives */
+
+	--gl-white: #ffffff;
+
+	--gl-dark-bg: #111321;
+	--gl-dark-surface: #191b2b;
+	--gl-dark-surface-secondary: #22263a;
+	--gl-dark-surface-elevated: #20243b;
+	--gl-dark-border: #30344b;
+	--gl-dark-text: #f7f8ff;
+	--gl-dark-text-secondary: #a5a9c3;
+
+	--gl-light-bg: #f4f5fb;
+	--gl-light-surface: #ffffff;
+	--gl-light-surface-secondary: #eef0fa;
+	--gl-light-surface-elevated: #ffffff;
+	--gl-light-border: #e2e4f0;
+	--gl-light-text: #151624;
+	--gl-light-text-secondary: #707286;
+
+	--gl-accent: #4d4ceb;
+	--gl-accent-hover: #3f3ed1;
+	--gl-accent-dark: #6867f4;
+	--gl-accent-hover-on-dark: #8b8af8;
+	--gl-accent-subtle: #ececff;
+	--gl-accent-subtle-dark: #28294d;
+
+	--gl-success: #21865b;
+	--gl-success-dark: #55c895;
+	--gl-warning: #a96a12;
+	--gl-warning-dark: #e7b45b;
+	--gl-error: #c33f52;
+	--gl-error-dark: #f07a89;
+	--gl-info: #376fc5;
+	--gl-info-dark: #80a9f0;
+
+	/* Popup regions */
+
+	--gl-header-bg: var(--gl-dark-bg);
+	--gl-header-text: var(--gl-dark-text);
+	--gl-header-text-secondary: var(--gl-dark-text-secondary);
+	--gl-header-icon: rgba(247, 248, 255, 0.78);
+	--gl-header-icon-hover: var(--gl-dark-text);
+	--gl-header-icon-btn-hover: rgba(247, 248, 255, 0.1);
+	--gl-header-icon-btn-active: rgba(247, 248, 255, 0.16);
+
+	--gl-header-chip-bg: rgba(247, 248, 255, 0.08);
+	--gl-header-chip-bg-hover: rgba(247, 248, 255, 0.14);
+	--gl-header-chip-border: rgba(247, 248, 255, 0.12);
+
+	--gl-header-popover-bg: var(--gl-dark-surface-elevated);
+	--gl-header-popover-border: var(--gl-dark-border);
+	--gl-header-option-bg-hover: var(--gl-dark-surface-secondary);
+	--gl-header-option-bg-selected: var(--gl-accent-subtle-dark);
+	--gl-header-search-bg: var(--gl-dark-surface);
+
+	--gl-content-bg: var(--gl-light-bg);
+	--gl-content-text: var(--gl-light-text);
+	--gl-content-text-secondary: var(--gl-light-text-secondary);
+
+	--gl-card-bg: var(--gl-light-surface);
+	--gl-card-border: var(--gl-light-border);
+	--gl-card-translated-bg: var(--gl-light-surface-secondary);
+
+	--gl-content-chip-bg: var(--gl-light-surface-secondary);
+	--gl-content-chip-bg-hover: var(--gl-light-border);
+	--gl-content-chip-border: var(--gl-light-border);
+
+	--gl-content-popover-bg: var(--gl-light-surface-elevated);
+	--gl-content-popover-border: var(--gl-light-border);
+	--gl-content-option-bg-hover: var(--gl-light-surface-secondary);
+	--gl-content-option-bg-selected: var(--gl-accent-subtle);
+	--gl-content-search-bg: var(--gl-light-bg);
+
+	/* Geometry */
+
+	--gl-radius-icon-btn: 8px;
+	--gl-radius-control: 10px;
+	--gl-radius-button: 10px;
+	--gl-radius-card: 12px;
+	--gl-radius-shell: 16px;
+	--gl-radius-full: 999px;
+
+	--gl-space-1: 4px;
+	--gl-space-2: 8px;
+	--gl-space-3: 12px;
+	--gl-space-4: 16px;
+	--gl-space-5: 20px;
+	--gl-space-6: 24px;
+	--gl-space-8: 32px;
+
+	/* Typography */
+
+	--gl-font:
+		'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+		'Helvetica Neue', Arial, sans-serif;
+
+	--gl-text-2xs: 12px;
+	--gl-text-xs: 13px;
+	--gl-text-sm: 14px;
+	--gl-text-md: 15px;
+	--gl-text-lg: 18px;
+	--gl-text-xl: 22px;
+
+	--gl-leading-tight: 1.3;
+	--gl-leading-normal: 1.45;
+
+	--gl-weight-regular: 400;
+	--gl-weight-medium: 500;
+	--gl-weight-semibold: 600;
+
+	/* Sizes */
+
+	--gl-icon-size: 18px;
+	--gl-icon-btn-size: 32px;
+	--gl-control-height: 36px;
+	--gl-popup-width: 420px;
+	--gl-popup-height: 440px;
+
+	/* Effects */
+
+	--gl-scrollbar-size: 6px;
+	--gl-scrollbar-size-thin: 4px;
+	--gl-scrollbar-thumb: var(--gl-accent);
+	--gl-scrollbar-thumb-hover: var(--gl-accent-hover);
+	--gl-shadow-card: 0 1px 2px rgba(21, 22, 36, 0.06);
+	--gl-shadow-popover: 0 8px 24px rgba(17, 19, 33, 0.2);
+	--gl-focus-ring: 0 0 0 3px rgba(77, 76, 235, 0.28);
+
+	/* Motion */
+
+	--gl-duration-fast: 120ms;
+	--gl-duration-base: 180ms;
+	--gl-duration-slow: 600ms;
+	--gl-duration-menu: 440ms;
+	--gl-duration-menu-close: 320ms;
+	--gl-ease: cubic-bezier(0.2, 0, 0, 1);
+	--gl-ease-menu: cubic-bezier(0.32, 0.72, 0, 1);
+
+	/* Z-index */
+
+	--gl-z-popover: 10;
+}
+
+/* Dark theme: the dark header region is already dark; the light content region
+ * is remapped onto the dark palette. Light stays the token default (no
+ * attribute override). */
+:root[data-theme='dark'] {
+	--gl-content-bg: var(--gl-dark-bg);
+	--gl-content-text: var(--gl-dark-text);
+	--gl-content-text-secondary: var(--gl-dark-text-secondary);
+
+	--gl-card-bg: var(--gl-dark-surface);
+	--gl-card-border: var(--gl-dark-border);
+	--gl-card-translated-bg: var(--gl-dark-surface-secondary);
+
+	--gl-content-chip-bg: var(--gl-dark-surface-secondary);
+	--gl-content-chip-bg-hover: var(--gl-dark-border);
+	--gl-content-chip-border: var(--gl-dark-border);
+
+	--gl-content-popover-bg: var(--gl-dark-surface-elevated);
+	--gl-content-popover-border: var(--gl-dark-border);
+	--gl-content-option-bg-hover: var(--gl-dark-border);
+	--gl-content-option-bg-selected: var(--gl-accent-subtle-dark);
+	--gl-content-search-bg: var(--gl-dark-surface);
+
+	--gl-success: var(--gl-success-dark);
+	--gl-warning: var(--gl-warning-dark);
+	--gl-error: var(--gl-error-dark);
+	--gl-info: var(--gl-info-dark);
+
+	--gl-accent: var(--gl-accent-dark);
+	--gl-accent-hover: var(--gl-accent-hover-on-dark);
+	--gl-focus-ring: 0 0 0 3px rgba(104, 103, 244, 0.36);
+}

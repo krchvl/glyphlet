@@ -209,18 +209,92 @@ describe('createStructuredBuilder', () => {
 		expect(anchor.childNodes).toHaveLength(2);
 	});
 
-	it('rejects an unrepresented node inside the replaced range', () => {
+	it('keeps non-token fillers in place around the applied content', () => {
 		const fixture = createStructuredFixture(
 			'First words.<!-- framework marker --> <a href="/x">link text</a> tail.',
-			'<a data-glyphlet-ref="1">enlace</a> final.',
+			'Primeras palabras. <a data-glyphlet-ref="1">enlace</a> final.',
+		);
+		const originalComment = [...fixture.block.childNodes].find(
+			(node) => node.nodeType === Node.COMMENT_NODE,
+		) as Comment | undefined;
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+
+		const comment = [...fixture.block.childNodes].find(
+			(node) => node.nodeType === Node.COMMENT_NODE,
+		) as Comment;
+		expect(comment).toBe(originalComment);
+		expect(comment.data).toBe(' framework marker ');
+
+		const anchor = fixture.block.querySelector('a');
+		const appliedText = appliedTextNode(fixture.block, 'Primeras palabras. ');
+		const childNodes = [...fixture.block.childNodes];
+
+		expect(childNodes.indexOf(appliedText)).toBeGreaterThanOrEqual(0);
+		expect(childNodes.indexOf(comment)).toBeGreaterThan(childNodes.indexOf(appliedText));
+		expect(childNodes.indexOf(anchor!)).toBeGreaterThan(childNodes.indexOf(comment));
+		expect(fixture.block.textContent).toBe('Primeras palabras. enlace final.');
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.block.textContent).toBe('First words. link text tail.');
+		expect([...fixture.block.childNodes]).toContain(originalComment);
+	});
+
+	it('reuses a page-owned contentless element instead of cloning it', () => {
+		const fixture = createStructuredFixture(
+			'Before <a href="/x" data-widget="badge"></a> <a href="/y">visible link</a> after.',
+			'Antes <a data-glyphlet-ref="1">enlace visible</a> después.',
+		);
+		const badge = [...fixture.block.querySelectorAll('a')].find(
+			(element) => element.getAttribute('data-widget') === 'badge',
+		);
+
+		if (!badge) {
+			throw new Error('Fixture is missing the contentless badge anchor.');
+		}
+
+		let clicks = 0;
+		badge.addEventListener('click', () => {
+			clicks += 1;
+		});
+
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+
+		expect(fixture.block.querySelector('[data-widget="badge"]')).toBe(badge);
+		expect(badge.getAttribute('href')).toBe('/x');
+		expect(badge.parentNode).toBe(fixture.block);
+
+		const appliedAnchor = fixture.block.querySelector('a[href="/y"]');
+		const appliedText = appliedTextNode(fixture.block, 'Antes ');
+		const childNodes = [...fixture.block.childNodes];
+
+		expect(childNodes.indexOf(appliedText)).toBeGreaterThanOrEqual(0);
+		expect(childNodes.indexOf(badge)).toBeGreaterThan(childNodes.indexOf(appliedText));
+		expect(childNodes.indexOf(appliedAnchor!)).toBeGreaterThan(childNodes.indexOf(badge));
+		expect(fixture.block.textContent).toBe('Antes  enlace visible después.');
+
+		badge.dispatchEvent(new fixture.view.Event('click'));
+		expect(clicks).toBe(1);
+	});
+
+	it('rejects a filler between two plain text nodes of the same payload run', () => {
+		const fixture = createStructuredFixture(
+			'First words.<!-- framework marker --> second words <a href="/x">link text</a> tail.',
+			'Primeras palabras. segundas palabras <a data-glyphlet-ref="1">enlace</a> final.',
 		);
 
 		expect(fixture.builder.buildPlan(fixture.fragment, fixture.segment)).toEqual({
 			ok: false,
 			outcome: {
 				status: 'rejected',
-				reason: 'noncontiguous-range',
-				detail: 'Unrepresented node inside the replaced range.',
+				reason: 'unsupported-source-shape',
+				detail: 'Keepable content sits between two plain text nodes of the same payload run.',
 			},
 		});
 	});
@@ -562,5 +636,99 @@ describe('createStructuredBuilder', () => {
 			status: 'not-applied',
 			unrestorableSegmentIds: [],
 		});
+	});
+
+	it('applies and restores whitespace-trimmed text inside an inline element', () => {
+		const fixture = createStructuredFixture(
+			'<a href="/x">\n\t\t\tSkip to content\t\t\t</a>',
+			'<a data-glyphlet-ref="1">Перейти к контенту</a>',
+		);
+		const anchor = fixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!anchor) {
+			throw new Error('Fixture is missing the anchor.');
+		}
+
+		const plan = requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment));
+
+		expect(fixture.builder.commitPlan(plan)).toEqual({ status: 'applied' });
+		expect(anchor.textContent?.trim()).toBe('Перейти к контенту');
+
+		expect(fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(fixture.textEngine.restoreAllTextSpans()).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(anchor.textContent).toBe('\n\t\t\tSkip to content\t\t\t');
+	});
+
+	it('keeps contentless and excluded children of an inline element verbatim', () => {
+		const badgeFixture = createStructuredFixture(
+			'<a href="/x">Details<span role="img" title="Deprecated"></span></a>',
+			'<a data-glyphlet-ref="1">Подробнее</a>',
+		);
+		const badgeAnchor = badgeFixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!badgeAnchor) {
+			throw new Error('Badge fixture is missing the anchor.');
+		}
+
+		const badgePlan = requirePlan(
+			badgeFixture.builder.buildPlan(badgeFixture.fragment, badgeFixture.segment),
+		);
+
+		expect(badgeFixture.builder.commitPlan(badgePlan)).toEqual({ status: 'applied' });
+		expect(badgeAnchor.textContent).toBe('Подробнее');
+		expect(badgeAnchor.querySelectorAll('span[title="Deprecated"]')).toHaveLength(1);
+
+		expect(badgeFixture.builder.restoreSegmentTransactions(badgeFixture.segment.segmentId)).toEqual(
+			{
+				status: 'restored',
+				unrestorableSegmentIds: [],
+			},
+		);
+		expect(badgeAnchor.textContent).toBe('Details');
+
+		const iconFixture = createStructuredFixture(
+			'<a href="/x"><span role="img" title="icon"></span>Details</a>',
+			'<a data-glyphlet-ref="1">Подробнее</a>',
+		);
+		const iconAnchor = iconFixture.segment.snapshot.inlineElements[0]?.element;
+
+		if (!iconAnchor) {
+			throw new Error('Icon fixture is missing the anchor.');
+		}
+
+		const iconPlan = requirePlan(
+			iconFixture.builder.buildPlan(iconFixture.fragment, iconFixture.segment),
+		);
+
+		expect(iconFixture.builder.commitPlan(iconPlan)).toEqual({ status: 'applied' });
+		expect(iconAnchor.textContent).toBe('Подробнее');
+		expect(iconAnchor.querySelectorAll('span[title="icon"]')).toHaveLength(1);
+
+		expect(iconFixture.builder.restoreSegmentTransactions(iconFixture.segment.segmentId)).toEqual({
+			status: 'restored',
+			unrestorableSegmentIds: [],
+		});
+		expect(iconAnchor.textContent).toBe('Details');
+	});
+
+	it('rejects a contentless child interleaved between segment text nodes', () => {
+		const fixture = createStructuredFixture(
+			'<a href="/x">before<span role="img" title="x"></span>after</a>',
+			'<a data-glyphlet-ref="1">до после</a>',
+		);
+
+		const result = fixture.builder.buildPlan(fixture.fragment, fixture.segment);
+
+		expect(result.ok).toBe(false);
+
+		if (!result.ok && result.outcome.status === 'rejected') {
+			expect(result.outcome.detail).toContain('untracked child nodes');
+		}
 	});
 });

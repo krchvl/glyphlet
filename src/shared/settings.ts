@@ -1,0 +1,30 @@
+export const THEME_STORAGE_KEY = 'settings:theme';
+
+export const DEFAULT_TARGET_LANGUAGE_STORAGE_KEY = 'settings:defaultTargetLanguage';
+
+export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
+
+export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+
+export type ResolvedTheme = 'light' | 'dark';
+
+export function parseThemePreference(value: unknown): ThemePreference {
+	return typeof value === 'string' && (THEME_PREFERENCES as readonly string[]).includes(value)
+		? (value as ThemePreference)
+		: 'system';
+}
+
+export function parseDefaultTargetLanguage(value: unknown): string | null {
+	return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+export function resolveThemePreference(
+	preference: ThemePreference,
+	prefersDark: boolean,
+): ResolvedTheme {
+	if (preference === 'system') {
+		return prefersDark ? 'dark' : 'light';
+	}
+
+	return preference;
+}

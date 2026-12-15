@@ -1,3 +1,4 @@
+import { isMeaningfulText } from './dom-discovery';
 import { REFERENCE_MARKER_ATTRIBUTE } from './element-policy';
 import type { InlineCloseToken, InlineOpenToken, TextRun, TextToken } from './dom-discovery';
 
@@ -29,7 +30,7 @@ export type NormalizedRun = {
 export type SerializedSegmentInput = {
 	format: 'text' | 'html';
 	payload: string;
-	inlineElements: Array<{ element: Element; tagName: string; marker: string }>;
+	inlineElements: Array<{ element: Element; tagName: string; marker: string; hasText: boolean }>;
 };
 
 type NormalizedTokenList = Array<NormalizedTextToken | InlineOpenToken | InlineCloseToken>;
@@ -375,7 +376,7 @@ export function normalizeRun(run: TextRun): NormalizedRun {
 	return { tokens: cleaned, normalizedText };
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
 	return text
 		.replace(/&/g, '&amp;')
 		.replace(/</g, '&lt;')
@@ -402,9 +403,16 @@ export function buildSegmentInput(tokens: NormalizedToken[]): SerializedSegmentI
 	const inlineElements: SerializedSegmentInput['inlineElements'] = [];
 	const parts: string[] = [];
 	let markerNumber = 0;
+	const openMarkers: Array<{ marker: string; hasText: boolean }> = [];
 
 	for (const token of tokens) {
 		if (token.kind === 'text') {
+			if (isMeaningfulText(token.text)) {
+				for (const open of openMarkers) {
+					open.hasText = true;
+				}
+			}
+
 			parts.push(escapeHtml(token.text));
 			continue;
 		}
@@ -412,9 +420,26 @@ export function buildSegmentInput(tokens: NormalizedToken[]): SerializedSegmentI
 		if (token.kind === 'inline-open') {
 			markerNumber += 1;
 			const marker = String(markerNumber);
-			inlineElements.push({ element: token.element, tagName: token.element.localName, marker });
+			const entry = {
+				element: token.element,
+				tagName: token.element.localName,
+				marker,
+				hasText: false,
+			};
+			inlineElements.push(entry);
+			openMarkers.push({ marker, hasText: false });
 			parts.push(`<${token.element.localName} ${REFERENCE_MARKER_ATTRIBUTE}="${marker}">`);
 			continue;
+		}
+
+		const closed = openMarkers.pop();
+
+		if (closed) {
+			const entry = inlineElements.find((candidate) => candidate.marker === closed.marker);
+
+			if (entry) {
+				entry.hasText = closed.hasText;
+			}
 		}
 
 		parts.push(`</${token.element.localName}>`);

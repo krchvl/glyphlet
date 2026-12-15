@@ -133,6 +133,20 @@ describe('createSegmenter', () => {
 		expect(segments).toEqual([]);
 	});
 
+	it('produces a plain segment for block content inside a block-level link', () => {
+		const doc = createTestDocument(
+			'<div id="root"><a href="/story"><div><p>Headline</p></div></a></div>',
+		);
+		const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+		expect(segments).toHaveLength(1);
+		const segment = segments[0] as TranslationSegment;
+
+		expect(segment.input).toEqual({ format: 'text', text: 'Headline' });
+		expect(segment.rootContainer.localName).toBe('p');
+		expect(segment.snapshot.inlineElements).toEqual([]);
+	});
+
 	it('rejects the pass when the signal is already aborted', () => {
 		const doc = createTestDocument('<p>A</p>');
 		const controller = new AbortController();
@@ -141,6 +155,50 @@ describe('createSegmenter', () => {
 		expect(() =>
 			buildSegmenter(2000).segmentRoot(doc.body, { signal: controller.signal }),
 		).toThrow();
+	});
+
+	it('reports hidden text-bearing elements while skipping them', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p>Visible text.</p>' +
+				'<div id="panel" style="display:none">Hidden menu item.</div>' +
+				'<span id="ghost" hidden>Hidden badge</span>' +
+				'<p><span id="invisible" style="visibility:hidden">Invisible words</span></p>' +
+				'<div id="aria" aria-hidden="true">Aria-only text</div>' +
+				'</div>',
+		);
+		const reported: string[] = [];
+		const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual(['panel', 'ghost', 'invisible', 'aria']);
+		const text = segments.map((segment) => segmentText(segment as TranslationSegment)).join(' ');
+		expect(text).toContain('Visible text.');
+		expect(text).not.toContain('Hidden');
+	});
+
+	it('reports only the topmost hidden element of a nested hidden subtree', () => {
+		const doc = createTestDocument(
+			'<div id="root"><div id="outer" style="display:none"><div id="inner" style="display:none">Deep text</div></div></div>',
+		);
+		const reported: string[] = [];
+		buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual(['outer']);
+	});
+
+	it('does not report hidden elements without meaningful text', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p>Visible text.</p><div id="empty" style="display:none">   </div><div id="spacer" hidden></div></div>',
+		);
+		const reported: string[] = [];
+		buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element, {
+			onHiddenElement: (element) => reported.push(element.id),
+		});
+
+		expect(reported).toEqual([]);
 	});
 
 	describe('oversized splitting', () => {
@@ -200,6 +258,46 @@ describe('createSegmenter', () => {
 
 			expect(segments).toHaveLength(1);
 			expect(segmentText(segments[0] as TranslationSegment)).toBe(LONG_SENTENCE);
+		});
+
+		it('splits runs over the marker budget so each chunk carries one marker', () => {
+			const doc = createTestDocument(
+				'<p id="root"><a href="/a">Update to Go 1.27 (</a><a href="/b">#63902</a><a href="/c">)</a></p>',
+			);
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments.length).toBeGreaterThan(1);
+			for (const segment of segments) {
+				expect(segment.snapshot.inlineElements).toHaveLength(1);
+			}
+
+			const joined = segments.map(segmentText).join('');
+			expect(joined).toContain('Update to Go 1.27 (');
+			expect(joined).toContain('#63902');
+		});
+
+		it('keeps an un-splittable multi-marker span whole without shedding fragments', () => {
+			const doc = createTestDocument('<p id="root">Keep <b>bold <i>nested</i> text</b> here.</p>');
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments).toHaveLength(1);
+			expect(segmentText(segments[0] as TranslationSegment)).toContain('Keep');
+		});
+
+		it('splits a marker-heavy paragraph at sentence boundaries when over the budget', () => {
+			const doc = createTestDocument(
+				'<p id="root">First <a href="/x">part here</a>. Second <a href="/y">part here</a>. Third <a href="/z">part here</a>.</p>',
+			);
+			const segments = buildSegmenter(2000).segmentRoot(doc.getElementById('root') as Element);
+
+			expect(segments.length).toBeGreaterThanOrEqual(2);
+			for (const segment of segments) {
+				expect(segment.snapshot.inlineElements).toHaveLength(1);
+			}
+
+			const joined = segments.map(segmentText).join(' ');
+			expect(joined).toContain('First');
+			expect(joined).toContain('Third');
 		});
 
 		it('splits inside a lang-container anchor into chunks sharing the container', () => {

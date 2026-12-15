@@ -1,0 +1,99 @@
+.gl-language-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	padding: var(--gl-space-2) var(--gl-space-4) var(--gl-space-4);
+	background: var(--gl-header-bg);
+}
+
+.gl-language-bar > .gl-language-chip {
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-language-bar > .gl-icon-button {
+	flex-shrink: 0;
+}
+
+.gl-language-chip {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	width: 100%;
+	height: var(--gl-control-height);
+	padding: 0 var(--gl-space-3);
+	user-select: none;
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-header-chip-bg);
+	border: 1px solid var(--gl-header-chip-border);
+	color: var(--gl-header-text);
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		border-color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-language-chip:hover {
+	background: var(--gl-header-chip-bg-hover);
+}
+
+.gl-language-chip__value {
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-language-chip__chevron {
+	flex-shrink: 0;
+	color: var(--gl-header-text-secondary);
+	transition: transform var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-language-chip--expanded .gl-language-chip__chevron {
+	transform: rotate(180deg);
+}
+
+.gl-swap-icon {
+	display: inline-flex;
+}
+
+/* The arrows travel past the 24-unit viewBox when they spread; without this
+ * the svg clips their tips mid-animation. CSS units inside the svg scale with
+ * the viewBox (16px render of a 24-unit box), hence 8 units ≈ 5px visually. */
+.gl-swap-icon svg {
+	overflow: visible;
+}
+
+.gl-swap-icon--animate svg path:nth-child(-n + 2) {
+	animation: gl-swap-arrows-out-top var(--gl-duration-slow) var(--gl-ease);
+}
+
+.gl-swap-icon--animate svg path:nth-child(n + 3) {
+	animation: gl-swap-arrows-out-bottom var(--gl-duration-slow) var(--gl-ease);
+}
+
+@keyframes gl-swap-arrows-out-top {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+
+	45% {
+		transform: translateX(8px);
+	}
+}
+
+@keyframes gl-swap-arrows-out-bottom {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+
+	45% {
+		transform: translateX(-8px);
+	}
+}

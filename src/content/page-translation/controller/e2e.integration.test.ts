@@ -18,7 +18,7 @@ import { createTransport } from '@/shared/transport';
 import type { TransportChannel, TransportChannelListener } from '@/shared/transport';
 import { createContentController } from '@/content/content-controller';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
-import type { PageTranslationController } from '@/content/page-translation/controller/page-translation-controller';
+import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { DEFAULT_URL_CHANGE_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
 
 const PAGE_BODY = `
@@ -47,10 +47,12 @@ type EngineHold = {
 };
 
 type Harness = {
-	runtime: PageTranslationController;
+	runtime: PageTranslationRuntime;
 	engineCalls: readonly RecordedEngineCall[];
 	hold: EngineHold;
 	internalClient: ReturnType<typeof createTransport>;
+	popupClient: ReturnType<typeof createTransport>;
+	setActiveTabId: (tabId: number) => void;
 	background: ReturnType<typeof createBackgroundController>;
 	doc: Document;
 };
@@ -178,6 +180,8 @@ function createHarness(): Harness {
 		},
 	};
 
+	let activeTabId = 7;
+
 	const deps: BackgroundServicesDependencies = {
 		catalogData,
 		openDatabase: () => openDatabase(databaseName, MODEL_DB_VERSION, upgradeModelDatabase),
@@ -188,6 +192,9 @@ function createHarness(): Harness {
 		createModelManager: () => createModelManagerStub(),
 		translationRestoreSendMessage: (_tabId, message) =>
 			contentChannel.deliverFromBackground(message),
+		pageTranslationSendMessage: (_tabId, message) => contentChannel.deliverFromBackground(message),
+		tabsQuery: async () => [{ id: activeTabId }],
+		contentScriptInjector: async () => {},
 	};
 
 	const services = createBackgroundServices(deps);
@@ -201,12 +208,14 @@ function createHarness(): Harness {
 
 	document.body.innerHTML = PAGE_BODY;
 
-	let runtime: PageTranslationController | null = null;
+	let runtime: PageTranslationRuntime | null = null;
 	const content = createContentController({
 		channel: contentChannel,
 		registerHandlers: (registration) => {
-			runtime = createPageTranslationRuntime(registration, (type, payload, options) =>
-				content.send(type, payload, options),
+			runtime = createPageTranslationRuntime(
+				registration,
+				(type, payload, options) => content.send(type, payload, options),
+				'session-1',
 			);
 		},
 	});
@@ -221,11 +230,26 @@ function createHarness(): Harness {
 		}),
 	);
 
+	const popupOrigin = new URL(browser.runtime.getURL('/popup.html')).origin;
+	const popupClient = createTransport(
+		bus.connect({
+			sender: {
+				extensionId: browser.runtime.id,
+				origin: popupOrigin,
+				url: `${popupOrigin}/popup.html`,
+			},
+		}),
+	);
+
 	return {
-		runtime: runtime as unknown as PageTranslationController,
+		runtime: runtime as unknown as PageTranslationRuntime,
 		engineCalls,
 		hold,
 		internalClient,
+		popupClient,
+		setActiveTabId: (tabId: number) => {
+			activeTabId = tabId;
+		},
 		background,
 		doc: document,
 	};
@@ -244,6 +268,7 @@ describe('page translation end-to-end through the background', () => {
 		for (const harness of liveHarnesses.splice(0)) {
 			harness.runtime.dispose();
 			harness.internalClient.destroy();
+			harness.popupClient.destroy();
 			await harness.background.destroy();
 		}
 	});
@@ -257,7 +282,7 @@ describe('page translation end-to-end through the background', () => {
 	it('translates text and html segments with the per-format engine flag', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		expect(harness.engineCalls).toHaveLength(2);
@@ -277,7 +302,7 @@ describe('page translation end-to-end through the background', () => {
 	it('restores through translation.restore addressed by the forwarder', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		await expect(harness.internalClient.send('translation.restore', { tabId: 7 })).resolves.toEqual(
@@ -292,7 +317,7 @@ describe('page translation end-to-end through the background', () => {
 		const harness = createTrackedHarness();
 
 		harness.hold.enable();
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		expect(harness.engineCalls.length).toBeGreaterThan(0);
@@ -314,7 +339,7 @@ describe('page translation end-to-end through the background', () => {
 	it('re-scans the page after a SPA navigation signal', async () => {
 		const harness = createTrackedHarness();
 
-		harness.runtime.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		harness.runtime.start('en', 'es');
 		await flushAsync();
 
 		const callsBeforeSpa = harness.engineCalls.length;
@@ -344,5 +369,306 @@ describe('page translation end-to-end through the background', () => {
 				text: 'Hello',
 			}),
 		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+	});
+
+	it('denies translation.start for the popup while allowing the page requests', async () => {
+		const harness = createTrackedHarness();
+
+		await expect(
+			harness.popupClient.send('translation.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				segmentId: 'seg-1',
+				format: 'text',
+				generation: 0,
+				text: 'Hello',
+			}),
+		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+
+		await expect(harness.popupClient.send('translation.page.state', {})).resolves.toMatchObject({
+			tabId: 7,
+		});
+	});
+});
+
+describe('popup-driven page translation end-to-end', () => {
+	const liveHarnesses: Harness[] = [];
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	afterEach(async () => {
+		document.documentElement.lang = '';
+
+		for (const harness of liveHarnesses.splice(0)) {
+			harness.runtime.dispose();
+			harness.internalClient.destroy();
+			harness.popupClient.destroy();
+			await harness.background.destroy();
+		}
+	});
+
+	function createTrackedHarness(): Harness {
+		const harness = createHarness();
+		liveHarnesses.push(harness);
+
+		return harness;
+	}
+
+	it('lists executable language pairs through catalog.languages', async () => {
+		const harness = createTrackedHarness();
+
+		const result = await harness.popupClient.send('catalog.languages', {});
+
+		expect(result.pairs).toContainEqual({ sourceLanguage: 'en', targetLanguage: 'es' });
+		expect(result.languages).toContain('en');
+		expect(result.languages).toContain('es');
+	});
+
+	it('prepares, starts, reports and restores a page translation', async () => {
+		document.documentElement.lang = 'en';
+		const harness = createTrackedHarness();
+
+		const prepared = await harness.popupClient.send('translation.page.prepare', {
+			sourceLanguage: 'auto',
+			targetLanguage: 'es',
+		});
+
+		expect(prepared).toEqual({ sourceLanguage: 'en', missingModels: [], tabId: 7 });
+
+		const initialState = await harness.popupClient.send('translation.page.state', {});
+		expect(initialState.state?.state).toBe('idle');
+
+		const started = await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'auto',
+			targetLanguage: 'es',
+		});
+
+		expect(started.started).toBe(true);
+		expect(started.tabId).toBe(7);
+
+		await flushAsync();
+
+		const translated = await harness.popupClient.send('translation.page.state', {});
+
+		expect(translated.state?.state).toBe('translated');
+		expect(translated.state?.counts.applied).toBe(2);
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('ES Plain text paragraph.');
+
+		const restored = await harness.popupClient.send('translation.page.restore', {});
+
+		expect(restored).toEqual({ restored: true, tabId: 7 });
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Plain text paragraph.');
+	});
+
+	it('cancels a running translation and ignores late results', async () => {
+		const harness = createTrackedHarness();
+
+		harness.hold.enable();
+
+		const started = await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(started.started).toBe(true);
+		await flushAsync();
+
+		const cancelled = await harness.popupClient.send('translation.page.cancel', {});
+
+		expect(cancelled.stopped).toBe(true);
+
+		harness.hold.releaseAll();
+		await flushAsync();
+
+		const state = await harness.popupClient.send('translation.page.state', {});
+
+		expect(state.state?.state).toBe('idle');
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('Plain text paragraph.');
+	});
+
+	it('reports a tab change instead of acting on a different tab', async () => {
+		const harness = createTrackedHarness();
+
+		harness.setActiveTabId(99);
+
+		const result = await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			expectedTabId: 7,
+		});
+
+		expect(result).toMatchObject({ started: false, reason: 'tab-changed', tabId: 99 });
+		expect(harness.engineCalls).toHaveLength(0);
+	});
+
+	it('fails with SOURCE_LANGUAGE_UNDETECTED when auto cannot resolve and no language is declared', async () => {
+		const harness = createTrackedHarness();
+
+		await expect(
+			harness.popupClient.send('translation.page.start', {
+				sourceLanguage: 'auto',
+				targetLanguage: 'es',
+			}),
+		).rejects.toMatchObject({ code: 'SOURCE_LANGUAGE_UNDETECTED' });
+	});
+
+	it('starts an explicitly chosen source without page language metadata', async () => {
+		const harness = createTrackedHarness();
+
+		const started = await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(started.started).toBe(true);
+	});
+
+	it('rejects an unsupported language pair with a protocol error', async () => {
+		const harness = createTrackedHarness();
+
+		await expect(
+			harness.popupClient.send('translation.page.start', {
+				sourceLanguage: 'en',
+				targetLanguage: 'xx',
+			}),
+		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
+	});
+
+	it('restarts with a changed pair by restoring the previous translation first', async () => {
+		const harness = createTrackedHarness();
+
+		await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		await flushAsync();
+
+		expect(harness.doc.querySelector('#plain')!.textContent).toBe('ES Plain text paragraph.');
+
+		const restarted = await harness.popupClient.send('translation.page.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+		});
+
+		expect(restarted.started).toBe(true);
+		await flushAsync();
+
+		const state = await harness.popupClient.send('translation.page.state', {});
+
+		expect(state.state?.targetLanguage).toBe('de');
+		expect(state.state?.state).toBe('translated');
+	});
+});
+
+describe('popup text translation end-to-end through the background', () => {
+	const liveHarnesses: Harness[] = [];
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	afterEach(async () => {
+		for (const harness of liveHarnesses.splice(0)) {
+			harness.runtime.dispose();
+			harness.internalClient.destroy();
+			harness.popupClient.destroy();
+			await harness.background.destroy();
+		}
+	});
+
+	function createTrackedHarness(): Harness {
+		const harness = createHarness();
+		liveHarnesses.push(harness);
+		return harness;
+	}
+
+	async function waitForEngineCall(harness: Harness): Promise<void> {
+		for (let attempt = 0; attempt < 50; attempt += 1) {
+			if (harness.engineCalls.length > 0) {
+				return;
+			}
+
+			await flushAsync();
+		}
+
+		throw new Error('The engine never received the translation request.');
+	}
+
+	it('translates typed text as plain text', async () => {
+		const harness = createTrackedHarness();
+
+		const result = await harness.popupClient.send('translation.text.start', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			text: 'Hello',
+		});
+
+		expect(result.translatedText).toBe('ES Hello');
+		expect(harness.engineCalls).toEqual([{ segments: ['Hello'], html: false }]);
+	});
+
+	it('cancels a superseded request when the replacement start arrives first', async () => {
+		const harness = createTrackedHarness();
+
+		harness.hold.enable();
+
+		const first = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'First' },
+			{ requestId: 'req-a' },
+		);
+
+		await waitForEngineCall(harness);
+
+		const second = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'Second' },
+			{ requestId: 'req-b' },
+		);
+
+		await flushAsync();
+
+		const cancelled = await harness.popupClient.send('translation.text.cancel', {
+			targetRequestId: 'req-a',
+		});
+
+		expect(cancelled.cancelled).toBe(true);
+
+		harness.hold.releaseAll();
+
+		await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		await expect(second).resolves.toMatchObject({ translatedText: 'ES Second' });
+	});
+
+	it('cancels a superseded request when the cancel arrives first', async () => {
+		const harness = createTrackedHarness();
+
+		harness.hold.enable();
+
+		const first = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'First' },
+			{ requestId: 'req-a' },
+		);
+
+		await waitForEngineCall(harness);
+
+		const cancelled = harness.popupClient.send('translation.text.cancel', {
+			targetRequestId: 'req-a',
+		});
+		const second = harness.popupClient.send(
+			'translation.text.start',
+			{ sourceLanguage: 'en', targetLanguage: 'es', text: 'Second' },
+			{ requestId: 'req-b' },
+		);
+
+		await expect(cancelled).resolves.toEqual({ cancelled: true });
+
+		harness.hold.releaseAll();
+
+		await expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		await expect(second).resolves.toMatchObject({ translatedText: 'ES Second' });
 	});
 });

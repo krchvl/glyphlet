@@ -36,7 +36,6 @@ export const INLINE_ALLOWLIST: ReadonlySet<string> = new Set([
 export const EXCLUDED_ELEMENTS: ReadonlySet<string> = new Set([
 	'applet',
 	'audio',
-	'button',
 	'canvas',
 	'code',
 	'datalist',
@@ -141,4 +140,35 @@ export function whitespaceModeFor(cssValue: string): WhitespaceMode {
 	}
 
 	return 'collapse';
+}
+
+// Structural mirror of the discovery exclusions (dom-discovery.ts) without
+// computed-style checks: the renderer must treat the same subtrees as
+// intentionally untranslated when it accounts for the live children of a
+// segment parent. Visibility-by-style can legitimately change between
+// segmentation and apply, so it is deliberately not part of this predicate.
+export function isExcludedForTranslation(element: Element): boolean {
+	if (element.namespaceURI !== XHTML_NAMESPACE) {
+		return true;
+	}
+
+	if (EXCLUDED_ELEMENTS.has(element.localName)) {
+		return true;
+	}
+
+	if (
+		element.hasAttribute(IGNORE_ATTRIBUTE) ||
+		element.hasAttribute(HIDDEN_ATTRIBUTE) ||
+		element.hasAttribute(INERT_ATTRIBUTE)
+	) {
+		return true;
+	}
+
+	const contentEditable = element.getAttribute(CONTENTEDITABLE_ATTRIBUTE);
+
+	if (contentEditable !== null && contentEditable.trim().toLowerCase() !== 'false') {
+		return true;
+	}
+
+	return (element.getAttribute(ARIA_HIDDEN_ATTRIBUTE) ?? '').trim().toLowerCase() === 'true';
 }

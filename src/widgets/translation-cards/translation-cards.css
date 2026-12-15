@@ -1,0 +1,108 @@
+.gl-translation-cards {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.gl-translation-cards .gl-translation-cards__card {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: var(--gl-space-3);
+	padding: var(--gl-space-5);
+	/* The cards hang off the dark region, so their top corners stay square; the
+	 * corners on the seam between the cards stay square so no notch forms. */
+	border-radius: 0 0 0 var(--gl-radius-card);
+	min-height: 0;
+}
+
+.gl-translation-cards .gl-translation-cards__card--translated {
+	border-radius: 0 0 var(--gl-radius-card) 0;
+	background: var(--gl-card-translated-bg);
+}
+
+.gl-translation-cards__text {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	font-size: var(--gl-text-md);
+	line-height: var(--gl-leading-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.gl-translation-cards__input {
+	flex: 1;
+	width: 100%;
+	padding: 0;
+	background: transparent;
+	border: none;
+	resize: none;
+	font-size: var(--gl-text-md);
+	line-height: var(--gl-leading-normal);
+	color: var(--gl-content-text);
+}
+
+.gl-translation-cards__input::placeholder {
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-translation-cards__input:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+
+.gl-translation-cards .gl-translation-cards__card:focus-within {
+	border-color: var(--gl-accent);
+}
+
+.gl-translation-cards__placeholder {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	font-size: var(--gl-text-md);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-translation-cards__placeholder--error {
+	color: var(--gl-error);
+}
+
+.gl-translation-cards__footer {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--gl-space-2);
+}
+
+.gl-translation-cards__counter {
+	margin-right: auto;
+	font-size: var(--gl-text-sm);
+	font-variant-numeric: tabular-nums;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-translation-cards__counter--limit {
+	color: var(--gl-error);
+	font-weight: var(--gl-weight-semibold);
+}
+
+.gl-translation-cards__retry {
+	padding: 0;
+	background: transparent;
+	border: none;
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+}
+
+.gl-translation-cards__retry:hover {
+	color: var(--gl-accent-hover);
+}
+
+.gl-translation-cards__retry:focus-visible {
+	outline: var(--gl-focus-ring);
+	outline-offset: 2px;
+}

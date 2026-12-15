@@ -114,7 +114,7 @@ Each model entry:
 }
 ```
 
-`sizeBytes` and `sha256` on the file entry describe the decompressed artifact (the bytes installed and handed to the runtime); `sizeBytes` and `sha256` on a source describe that source's downloadable artifact. `encoding` is per source so a future mirror may package the same decompressed file differently. `bergamotApiVersion` was dropped from `runtimeCompatibility`: Remote Settings records do not carry such a version, and pretending otherwise would imply a machine check that does not exist.
+`sizeBytes` and `sha256` on the file entry describe the decompressed artifact (the bytes installed and handed to the runtime); `sizeBytes` and `sha256` on a source describe that source's downloadable artifact. `encoding` is per source so a future mirror may package the same decompressed file differently; the schema admits only the encodings the downloader decodes (`zstd`, `identity`), so a schema-valid catalog cannot describe an unreadable source. `bergamotApiVersion` was dropped from `runtimeCompatibility`: Remote Settings records do not carry such a version, and pretending otherwise would imply a machine check that does not exist.
 
 ### 2.3. Model Metadata
 
@@ -430,6 +430,8 @@ Content integrity is established at install time; the read path does not re-comp
 
 EngineHost tracks loaded models per revision and reuses an identical revision without re-reading the files; a revision bump unloads the old model after the new files verify and leaves the model unloaded when the new load fails (bergamot.md §15.7).
 
+Loaded-model memory is bounded across routes: after each translation the TranslationService trims the runtime to at most four loaded models by unloading the least recently used ones. Models with an active usage lease — including the route models of the current translation — are never evicted, so the cap only reclaims memory of previously used pairs and those pairs reload the next time they are translated.
+
 The implementation must not assume that `Blob`, `ArrayBuffer`, and WASM memory share physical data or that the browser guarantees zero-copy behavior. Temporary JavaScript buffers should be released as soon as it is safe to do so.
 
 ### 7.5. Installation and Atomic Commit
@@ -460,7 +462,7 @@ Glyphlet must:
 - verify that files actually exist;
 - never assume that local storage is guaranteed to be persistent.
 
-A persistent storage request is not guaranteed to be granted. A quota estimate also does not guarantee that a subsequent write will succeed.
+The preflight sizes an update for the commit peak, not just the incoming bytes: a re-download of an installed model requires room for the staged copy and the previous revision's files, which coexist until the commit transaction swaps them. A persistent storage request is issued (best-effort) when a download starts and is not guaranteed to be granted. A quota estimate also does not guarantee that a subsequent write will succeed.
 
 ## 8. Integrity Verification
 
@@ -567,7 +569,7 @@ Resumable downloads are not included in the MVP. Future support would require HT
 The following decisions are implemented in `src/background/models/model-manager.ts` and bind the §9.1 workflow to concrete behavior:
 
 - Downloads execute in the background context. For Chrome this is the MV3 Service Worker; the MVP accepts that the browser may suspend it mid-download (§9.4, R-05). The dedicated decode worker (§7.3) keeps decompression off the background thread.
-- Files of one model are downloaded sequentially (limited concurrency of one); independent downloads of different models proceed concurrently.
+- Files of one model are downloaded sequentially (limited concurrency of one). Different models share a global two-slot download budget: further downloads stay accepted and queued and start when a slot frees, so aggregate fetch/decode/IndexedDB pressure does not scale with the number of initiated pairs. Cancelling a queued download aborts its controller and the pipeline fails fast once it starts.
 - A repeated `model.download` request for a model with an active operation attaches to it and returns the same `operationId`. A request for a model already installed at the current catalog revision fails with `MODEL_DOWNLOAD_FAILED` and `reason: "already-installed"`; consumers query `model.check` first. An installation of another (older) revision is replaced through staging-and-commit.
 - The disk-space estimate is advisory: if `navigator.storage.estimate()` fails or reports no quota, the pre-flight check is skipped and hard quota errors are handled during staging (§7.7).
 - `download` and `deleteModel` are serialized per `modelId` with a lock; deletion is refused with `RESOURCE_UNAVAILABLE` while an operation is active for the model. The §10.1 steps that unload the model through EngineHost arrive with the EngineHost model operations (issue #47) and are not part of the deletion flow yet; no model can be loaded into the engine before those exist.
@@ -611,7 +613,9 @@ Automatic LRU deletion of installed models is not included in the MVP. If storag
 
 ModelManager checks consistency between the catalog, installation records, files, and unfinished operations.
 
-If a required file is missing, the model is not considered installed. A file without a reference from an installation or active staging operation is treated as orphaned data and may be removed after confirming that no active references exist.
+If a required file is missing, the model is not considered installed: `checkModel` reports `not_installed`, and a download request for the same revision falls through the metadata gate to a fresh download instead of answering already-installed, so a lost Blob self-heals without a manual delete. A file without a reference from an installation or active staging operation is treated as orphaned data and may be removed after confirming that no active references exist.
+
+Startup recovery retries the idempotent staging cleanup for every terminal operation, so an abort whose write failed at terminal-transition time self-heals on the next start instead of persisting until the retention trim.
 
 ## 11. Disk Space and Memory Requirements
 

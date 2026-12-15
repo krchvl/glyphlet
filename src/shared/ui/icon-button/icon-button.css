@@ -1,0 +1,61 @@
+.gl-icon-button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--gl-icon-btn-size);
+	height: var(--gl-icon-btn-size);
+	border-radius: var(--gl-radius-icon-btn);
+	color: var(--gl-white);
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button--light {
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-icon-button--light:hover:not(:disabled),
+.gl-icon-button--light:focus-visible {
+	background: var(--gl-content-chip-bg-hover);
+	color: var(--gl-accent);
+}
+
+.gl-icon-button--dark:hover:not(:disabled),
+.gl-icon-button--dark:focus-visible {
+	background: var(--gl-header-icon-btn-hover);
+	color: var(--gl-accent-hover-on-dark);
+}
+
+.gl-icon-button--danger {
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-icon-button--danger:hover:not(:disabled),
+.gl-icon-button--danger:focus-visible {
+	background: color-mix(in srgb, var(--gl-error) 10%, transparent);
+	color: var(--gl-error);
+}
+
+.gl-icon-button:disabled {
+	cursor: default;
+	opacity: 0.45;
+}
+
+.gl-icon-button svg {
+	fill: transparent;
+	transition: fill var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button[data-active] svg {
+	fill: currentColor;
+}
+
+.gl-icon-button--dark[data-active] {
+	color: var(--gl-accent-hover-on-dark);
+}
+
+.gl-icon-button--light[data-active] {
+	color: var(--gl-accent);
+}

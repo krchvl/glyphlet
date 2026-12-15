@@ -1,26 +1,338 @@
-import { useState } from 'react';
-import reactLogo from '@/assets/react.svg';
-import './App.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
+import {
+	buildLanguageOptions,
+	buildSourceLanguageOptions,
+	buildTargetLanguageOptions,
+} from '@/shared/languages';
+import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
+import { resolveThemePreference } from '@/shared/settings';
+import type { ThemePreference } from '@/shared/settings';
+import { BrandMark, cx, ProgressBar } from '@/shared/ui';
+import { LanguageBar } from '@/widgets/language-bar';
+import { LanguagePicker } from '@/widgets/language-picker';
+import { PopupHeader } from '@/widgets/popup-header';
+import { PopupMenu } from '@/widgets/popup-menu';
+import { PopupSections } from '@/widgets/popup-sections';
+import type { PopupSectionId } from '@/widgets/popup-sections';
+import { TranslationCards } from '@/widgets/translation-cards';
 
-function App() {
-	const [count, setCount] = useState(0);
+import type { PopupBackend } from './lib/backend';
+import { usePopupSession } from './lib/use-popup-session';
+import { usePopupSettings } from './lib/use-popup-settings';
+import { useTextTranslation } from './lib/use-text-translation';
+
+import './app.css';
+
+export interface AppProps {
+	backend?: PopupBackend;
+}
+
+const SPLASH_FADE_MS = 180;
+
+const THEME_PROGRESS_KICK_MS = 30;
+const THEME_SPLASH_HOLD_MS = 600;
+
+type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
+
+function App({ backend }: AppProps) {
+	const session = usePopupSession(backend);
+	const settings = usePopupSettings();
+	const [splashHidden, setSplashHidden] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
+	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
+	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
+	const [themeProgress, setThemeProgress] = useState(0);
+	const themeSplashTimersRef = useRef<number[]>([]);
+	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+	const sectionOpen = activeSection !== null;
+	const splashVisible = !splashHidden;
+	const splashFading = session.hydrated && !splashHidden;
+
+	useEffect(() => {
+		if (!session.hydrated || splashHidden) {
+			return;
+		}
+
+		const timer = window.setTimeout(() => setSplashHidden(true), SPLASH_FADE_MS);
+
+		return () => window.clearTimeout(timer);
+	}, [session.hydrated, splashHidden]);
+
+	// Escape closes exactly one layer, topmost first: the default-language
+	// picker, then the section, then the menu.
+	useEffect(() => {
+		if (!menuOpen) {
+			return;
+		}
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) {
+				return;
+			}
+
+			if (defaultPickerOpen) {
+				setDefaultPickerOpen(false);
+				event.preventDefault();
+
+				return;
+			}
+
+			if (activeSection !== null) {
+				setActiveSection(null);
+				event.preventDefault();
+
+				return;
+			}
+
+			setMenuOpen(false);
+			menuButtonRef.current?.focus();
+			event.preventDefault();
+		};
+
+		document.addEventListener('keydown', handleKeyDown);
+
+		return () => document.removeEventListener('keydown', handleKeyDown);
+	}, [menuOpen, activeSection, defaultPickerOpen]);
+
+	const handleMenuButtonClick = useCallback(() => {
+		if (activeSection !== null) {
+			setActiveSection(null);
+
+			return;
+		}
+
+		setMenuOpen((open) => !open);
+	}, [activeSection]);
+
+	const clearThemeSplashTimers = useCallback(() => {
+		for (const timer of themeSplashTimersRef.current) {
+			window.clearTimeout(timer);
+		}
+
+		themeSplashTimersRef.current = [];
+	}, []);
+
+	useEffect(() => clearThemeSplashTimers, [clearThemeSplashTimers]);
+
+	// The resolved theme swaps instantly and its CSS transitions run under the
+	// splash, so the progress bar is a timed animation rather than real work.
+	const setTheme = settings.setTheme;
+	const handleThemeChange = useCallback(
+		(next: ThemePreference) => {
+			const resolved = resolveThemePreference(
+				next,
+				window.matchMedia('(prefers-color-scheme: dark)').matches,
+			);
+
+			setTheme(next);
+
+			if (resolved === document.documentElement.dataset.theme) {
+				return;
+			}
+
+			clearThemeSplashTimers();
+			setThemeProgress(0);
+			setThemeSplashPhase('visible');
+
+			themeSplashTimersRef.current = [
+				window.setTimeout(() => setThemeProgress(100), THEME_PROGRESS_KICK_MS),
+				window.setTimeout(() => setThemeSplashPhase('fading'), THEME_SPLASH_HOLD_MS),
+				window.setTimeout(
+					() => setThemeSplashPhase('hidden'),
+					THEME_SPLASH_HOLD_MS + SPLASH_FADE_MS,
+				),
+			];
+		},
+		[clearThemeSplashTimers, setTheme],
+	);
+
+	const clearBannerPreferences = useCallback(async () => {
+		await browser.storage.local.remove([
+			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
+			BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes,
+		]);
+	}, []);
+
+	const defaultTargetOptions = buildLanguageOptions(session.languages).map((option) => ({
+		...option,
+		disabled: !session.languagePairs.some((pair) => pair.targetLanguage === option.value),
+	}));
 
 	return (
 		<>
-			<div>
-				<a href="https://wxt.dev" target="_blank" rel="noreferrer"></a>
-				<a href="https://react.dev" target="_blank" rel="noreferrer">
-					<img src={reactLogo} className="logo react" alt="React logo" />
-				</a>
+			{splashVisible && (
+				<div
+					className={
+						splashFading
+							? 'popup__canvas-dimming popup__canvas-dimming--fading'
+							: 'popup__canvas-dimming'
+					}
+					aria-hidden="true"
+				/>
+			)}
+
+			{themeSplashPhase !== 'hidden' && (
+				<div
+					className={cx(
+						'popup__canvas-dimming',
+						themeSplashPhase === 'fading' && 'popup__canvas-dimming--fading',
+					)}
+					aria-hidden="true"
+				/>
+			)}
+
+			<div className="popup">
+				<PopupHeader
+					menuOpen={menuOpen}
+					sectionOpen={sectionOpen}
+					menuButtonRef={menuButtonRef}
+					onMenuButtonClick={handleMenuButtonClick}
+				/>
+
+				<div className="popup__stage">
+					<div
+						className={cx(
+							'popup__translate',
+							(menuOpen || sectionOpen) && 'popup__translate--pushed',
+						)}
+						inert={menuOpen || sectionOpen || undefined}
+					>
+						{session.hydrated && <PopupBody session={session} backend={backend} />}
+					</div>
+
+					<PopupMenu
+						open={menuOpen}
+						section={activeSection}
+						onNavigate={setActiveSection}
+						version={browser.runtime.getManifest().version}
+					/>
+
+					<PopupSections
+						section={activeSection}
+						version={browser.runtime.getManifest().version}
+						theme={settings.theme}
+						onThemeChange={handleThemeChange}
+						defaultTargetLanguage={settings.defaultTargetLanguage}
+						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
+						pairStatuses={session.pairStatuses}
+						onDeletePair={backend?.deletePair}
+						onCancelPairDownload={backend?.cancelPairDownload}
+						onClearBannerPreferences={clearBannerPreferences}
+						onClearTypedText={session.clearTypedText}
+					/>
+				</div>
+
+				<LanguagePicker
+					open={defaultPickerOpen}
+					value={settings.defaultTargetLanguage ?? ''}
+					options={defaultTargetOptions}
+					onPick={(picked) => {
+						settings.setDefaultTargetLanguage(picked);
+						setDefaultPickerOpen(false);
+					}}
+					onClose={() => setDefaultPickerOpen(false)}
+					ariaLabel="Choose default target language"
+					pairStatuses={session.pairStatuses}
+				/>
+
+				{splashVisible && (
+					<div
+						className={splashFading ? 'popup__loading popup__loading--fading' : 'popup__loading'}
+						role="status"
+						aria-busy={!session.hydrated}
+						aria-hidden={session.hydrated}
+					>
+						<BrandMark variant="light" size={56} animated={!session.hydrated} />
+
+						<ProgressBar tone="dark" />
+					</div>
+				)}
+
+				{themeSplashPhase !== 'hidden' && (
+					<div
+						className={
+							themeSplashPhase === 'fading'
+								? 'popup__loading popup__loading--fading'
+								: 'popup__loading'
+						}
+						aria-hidden="true"
+					>
+						<BrandMark variant="light" size={56} />
+
+						<ProgressBar tone="dark" value={themeProgress} />
+					</div>
+				)}
 			</div>
-			<h1>WXT + React</h1>
-			<div className="card">
-				<button onClick={() => setCount((count) => count + 1)}>count is {count}</button>
-				<p>
-					Edit <code>src/App.tsx</code> and save to test HMR
-				</p>
-			</div>
-			<p className="read-the-docs">Click on the WXT and React logos to learn more</p>
+		</>
+	);
+}
+
+function PopupBody({
+	session,
+	backend,
+}: {
+	session: ReturnType<typeof usePopupSession>;
+	backend?: PopupBackend;
+}) {
+	const pairExists = session.languagePairs.some(
+		(candidate) =>
+			candidate.sourceLanguage === session.sourceLanguage &&
+			candidate.targetLanguage === session.targetLanguage,
+	);
+	const translation = useTextTranslation(
+		{
+			sourceLanguage: session.sourceLanguage,
+			targetLanguage: session.targetLanguage,
+			text: session.sourceText,
+			enabled: pairExists && session.sourceLanguage !== session.targetLanguage,
+			onRequestSettled: session.refreshPairStatuses,
+			initialDisplayed: session.savedResult
+				? { ...session.savedResult, sourceText: session.sourceText }
+				: undefined,
+		},
+		backend,
+	);
+
+	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
+	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
+
+	return (
+		<>
+			<LanguageBar
+				sourceValue={session.sourceLanguage}
+				targetValue={session.targetLanguage}
+				sourceOptions={sourceOptions}
+				targetOptions={targetOptions}
+				onSourceChange={session.setSourceLanguage}
+				onTargetChange={session.setTargetLanguage}
+				onSwap={() => session.swapLanguages()}
+				swapDisabled={!session.canSwap}
+				pairStatuses={session.pairStatuses}
+			/>
+
+			<TranslationCards
+				sourceText={session.sourceText}
+				onSourceTextChange={session.setSourceText}
+				translatedText={translation.translatedText}
+				statusMessage={
+					session.hydrationError && translation.statusMessage === null
+						? 'Couldn’t load your saved session.'
+						: translation.statusMessage
+				}
+				statusTone={
+					session.hydrationError && translation.statusMessage === null
+						? 'error'
+						: translation.statusTone
+				}
+				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
+				onRetry={
+					session.hydrationError && translation.statusMessage === null
+						? session.retryHydration
+						: translation.retry
+				}
+			/>
 		</>
 	);
 }

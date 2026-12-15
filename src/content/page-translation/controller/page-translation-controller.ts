@@ -10,7 +10,9 @@ import type {
 } from '@/shared/messaging';
 import { isProtocolError } from '@/shared/messaging';
 
+import { resolveElementLanguage } from '../dom-discovery';
 import { isLanguageCompatible } from './language-compatibility';
+import { buildFallbackSegments } from '../fallback-split';
 import { createMutationHandler } from './mutation-handler';
 import type { MutationObserverLike } from './mutation-handler';
 import { createTranslationScheduler } from './translation-scheduler';
@@ -40,6 +42,7 @@ export type PageTranslationSnapshot = {
 	readonly counts: Readonly<Record<SegmentOutcome, number>>;
 	readonly hasAppliedContent: boolean;
 	readonly hasRestorationConflicts: boolean;
+	readonly error: { code: string; details?: unknown } | null;
 };
 
 export type PageTranslationControllerDependencies = {
@@ -77,6 +80,12 @@ const REQUEST_LEVEL_ERROR_CODES = new Set([
 	'REQUEST_CANCELLED',
 	'RESOURCE_UNAVAILABLE',
 	'INTERNAL_ERROR',
+	'ENGINE_NOT_READY',
+	'ENGINE_INITIALIZATION_FAILED',
+	'ENGINE_DISPOSED',
+	'MODEL_LOAD_FAILED',
+	'UNSUPPORTED_RUNTIME',
+	'QUEUE_FULL',
 ]);
 
 export function createPageTranslationController(
@@ -91,6 +100,7 @@ export function createPageTranslationController(
 	let documentGeneration = 0;
 	let pendingCount = 0;
 	let halted = false;
+	let lastError: { code: string; details?: unknown } | null = null;
 	let lastRestorationReport: RestorationReport | null = null;
 
 	const outcomeCounts: Record<SegmentOutcome, number> = {
@@ -104,6 +114,23 @@ export function createPageTranslationController(
 
 	const segmentsByContainer = new Map<Element, Set<string>>();
 	const segmentsByTextNode = new Map<Text, Set<string>>();
+
+	// Segments the scheduler rejected because its queue limits were reached.
+	// The scheduler never drops on overflow, so the controller retains these
+	// and re-offers them as dispatched operations settle. Entries hold the
+	// segment reference itself; the registry keeps the payload data alive.
+	const pendingPool: TranslationSegment[] = [];
+
+	// Hidden text-bearing elements reported by discovery. A navigation dropdown
+	// or a drawer is usually server-rendered hidden and revealed later through
+	// a class or aria change on an ancestor, so each tracked element is
+	// re-checked on attribute mutations and re-scanned by itself once visible.
+	// The mutation handler owns the tracking set and its cap; the controller
+	// only forwards reports so the set survives restore and retranslation
+	// cycles without stale duplicates.
+	function watchHiddenElement(element: Element): void {
+		mutationHandler.trackHiddenElements([element]);
+	}
 
 	const scheduler = createTranslationScheduler(
 		{
@@ -136,6 +163,7 @@ export function createPageTranslationController(
 			counts: { ...outcomeCounts },
 			hasAppliedContent: renderer.hasAppliedContent(),
 			hasRestorationConflicts: renderer.hasRestorationConflicts(),
+			error: lastError,
 		};
 	}
 
@@ -212,13 +240,20 @@ export function createPageTranslationController(
 		outcomeCounts.skipped = 0;
 		outcomeCounts.deferred = 0;
 		pendingCount = 0;
+		pendingPool.length = 0;
 		halted = false;
+		lastError = null;
 	}
 
 	function translate(options: TranslateOptions): void {
-		if (state === 'translating' || state === 'restoring') {
+		if (state === 'restoring') {
 			return;
 		}
+
+		if (state === 'translating' && isSameLanguagePair(options)) {
+			return;
+		}
+
 		if (
 			(state === 'translated' || state === 'partially_translated') &&
 			isSameLanguagePair(options)
@@ -229,10 +264,15 @@ export function createPageTranslationController(
 
 			return;
 		}
+
 		if (renderer.hasAppliedContent()) {
 			restore();
 		}
 
+		// The pool is cleared before the cancellation wave: dropping queued
+		// entries re-enters pumpPending through handleDropped, and pooled
+		// segments from the old run must not refill the queue.
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
 		registry.clear();
 		segmentsByContainer.clear();
@@ -242,12 +282,15 @@ export function createPageTranslationController(
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
 
-		for (const segment of segmenter.segmentRoot(root)) {
+		for (const segment of segmenter.segmentRoot(root, {
+			onConflictedRun: countConflictedRun,
+			onHiddenElement: watchHiddenElement,
+		})) {
 			trackSegment(segment);
-			dispatchOrCache(segment);
+			dispatchSegment(segment);
 		}
 
-		setState(pendingCount > 0 ? 'translating' : terminalState());
+		setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 		mutationHandler.start();
 	}
 
@@ -264,18 +307,34 @@ export function createPageTranslationController(
 		return segment.input.format === 'text' ? segment.input.text : segment.input.html;
 	}
 
-	function dispatchOrCache(segment: TranslationSegment): void {
+	function dispatchSegment(segment: TranslationSegment): void {
+		if (dispatchOrCache(segment) === 'deferred-full') {
+			pendingPool.push(segment);
+		}
+	}
+
+	// Runs excluded by discovery conflicts never produce segments, so they have
+	// no per-segment outcome; they are counted per scan. A rescanned container
+	// with conflicted runs may therefore count them more than once.
+	function countConflictedRun(): void {
+		outcomeCounts.skipped += 1;
+	}
+
+	// Offers one segment to the output cache or the scheduler. `'deferred-full'`
+	// means the scheduler queue limits were reached: nothing was stored and the
+	// caller owns the segment until it is re-offered through pumpPending.
+	function dispatchOrCache(segment: TranslationSegment): 'accepted' | 'deferred-full' {
 		if (
 			segment.lang !== null &&
 			sourceLanguage &&
 			!isLanguageCompatible(segment.lang, sourceLanguage)
 		) {
 			setOutcome(segment.segmentId, 'skipped');
-			return;
+			return 'accepted';
 		}
 
 		if (!sourceLanguage || !targetLanguage) {
-			return;
+			return 'accepted';
 		}
 
 		const cached = outputCache.get({
@@ -292,7 +351,7 @@ export function createPageTranslationController(
 				setOutcome(segment.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
 			}
 
-			return;
+			return 'accepted';
 		}
 
 		const context: DispatchContext = {
@@ -307,8 +366,37 @@ export function createPageTranslationController(
 			priority: 'document',
 		};
 
+		if (!scheduler.enqueue(context)) {
+			return 'deferred-full';
+		}
+
 		pendingCount += 1;
-		scheduler.enqueue(context);
+		return 'accepted';
+	}
+
+	// Re-offers pooled segments once the scheduler queue has room. Each entry is
+	// re-validated against the registry first: invalidation replaces the stored
+	// segment object, so a pooled reference that no longer matches identity was
+	// superseded or deleted and must not be dispatched.
+	function pumpPending(): void {
+		if (halted) {
+			return;
+		}
+
+		while (pendingPool.length > 0) {
+			const segment = pendingPool[0]!;
+
+			if (registry.get(segment.segmentId) !== segment) {
+				pendingPool.shift();
+				continue;
+			}
+
+			if (dispatchOrCache(segment) === 'deferred-full') {
+				return;
+			}
+
+			pendingPool.shift();
+		}
 	}
 
 	// Applies a result inside an owned operation and re-validates the
@@ -339,8 +427,32 @@ export function createPageTranslationController(
 				return undefined;
 			}
 
+			if (isSegmentLanguageStale(segment)) {
+				return {
+					status: 'rejected',
+					reason: 'stale-source',
+					detail: 'Segment language metadata changed since segmentation.',
+				};
+			}
+
 			return renderer.apply(current, output);
 		});
+	}
+
+	function isSegmentLanguageStale(segment: TranslationSegment): boolean {
+		const firstRange = segment.snapshot.textRanges[0];
+		const anchor = firstRange?.node.parentElement ?? segment.rootContainer;
+		const current = resolveElementLanguage(anchor);
+
+		if (current === null && segment.lang === null) {
+			return false;
+		}
+
+		if (current === null || segment.lang === null) {
+			return true;
+		}
+
+		return current.toLowerCase() !== segment.lang.toLowerCase();
 	}
 
 	function handleSettlement(settlement: {
@@ -379,6 +491,25 @@ export function createPageTranslationController(
 				continue;
 			}
 
+			if (
+				outcome.status === 'rejected' &&
+				outcome.reason === 'unstable-markers' &&
+				segment.fallback !== true
+			) {
+				const fallbackSegments = buildFallbackSegments(segment);
+
+				if (fallbackSegments.length > 0) {
+					forgetSegments([context.segmentId]);
+
+					for (const fallbackSegment of fallbackSegments) {
+						trackSegment(fallbackSegment);
+						dispatchSegment(fallbackSegment);
+					}
+
+					continue;
+				}
+			}
+
 			setOutcome(context.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
 
 			// Only applied results enter the cache: a renderer rejection must
@@ -397,6 +528,7 @@ export function createPageTranslationController(
 			}
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
@@ -409,6 +541,7 @@ export function createPageTranslationController(
 		pendingCount -= settlement.subscribers.length;
 
 		const cancelled = isErrorCode(settlement.error, 'REQUEST_CANCELLED');
+		const hasLiveSubscribers = settlement.subscribers.some((context) => !isStaleContext(context));
 
 		for (const context of settlement.subscribers) {
 			if (isStaleContext(context)) {
@@ -418,12 +551,21 @@ export function createPageTranslationController(
 			setOutcome(context.segmentId, cancelled ? 'deferred' : 'failed');
 		}
 
-		if (!halted && !cancelled && isRequestLevelError(settlement.error)) {
+		if (!halted && !cancelled && hasLiveSubscribers && isRequestLevelError(settlement.error)) {
 			halted = true;
 			setState('error');
+			lastError = isProtocolError(settlement.error)
+				? {
+						code: settlement.error.code,
+						...(settlement.error.details !== undefined
+							? { details: settlement.error.details }
+							: {}),
+					}
+				: null;
 			scheduler.cancelAll('superseded');
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
@@ -465,11 +607,12 @@ export function createPageTranslationController(
 			}
 		}
 
+		pumpPending();
 		evaluateCompletion();
 	}
 
 	function evaluateCompletion(): void {
-		if (state !== 'translating' || pendingCount > 0) {
+		if (state !== 'translating' || pendingCount > 0 || pendingPool.length > 0) {
 			return;
 		}
 
@@ -491,26 +634,35 @@ export function createPageTranslationController(
 			.map(([segmentId]) => registry.get(segmentId))
 			.filter((segment): segment is TranslationSegment => segment !== undefined);
 
-		if (retryable.length === 0) {
+		// Pooled segments carry no outcome: they were never dispatched, only
+		// held back by the queue limits. A retry must re-offer them together
+		// with the failed work instead of relying on a later settlement to
+		// pump the pool.
+		if (retryable.length === 0 && pendingPool.length === 0) {
 			return;
 		}
 
 		halted = false;
+		lastError = null;
 
 		for (const segment of retryable) {
 			resetOutcome(segment.segmentId);
 			trackSegment(segment);
-			dispatchOrCache(segment);
+			dispatchSegment(segment);
 		}
 
-		setState(pendingCount > 0 ? 'translating' : terminalState());
+		pumpPending();
+
+		setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 	}
 
 	function restore(): RestorationReport {
 		acceptanceEpoch += 1;
 
 		setState('restoring');
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
+		lastError = null;
 
 		const report = mutationHandler.runOwnedDomOperation(() => renderer.restoreAll());
 		lastRestorationReport = report;
@@ -521,19 +673,33 @@ export function createPageTranslationController(
 	}
 
 	function stop(): void {
-		if (state === 'idle' || state === 'restoring') {
+		if (state === 'restoring') {
 			return;
 		}
 
-		acceptanceEpoch += 1;
+		// Applied content is kept: the cancel is an operation-level stop, and the
+		// state must reflect that the page still holds translated segments.
+		pendingPool.length = 0;
 		scheduler.cancelAll('user');
-		mutationHandler.stop();
+		acceptanceEpoch += 1;
 		pendingCount = 0;
-		setState('idle');
+		lastError = null;
+
+		if (renderer.hasAppliedContent()) {
+			// The translation still owns the applied DOM: navigation and mutation
+			// tracking must keep running until a restore or disposal, so a later
+			// SPA transition restores the original content instead of leaking
+			// translated text into the new page state (page-translation.md §13.1).
+			setState(terminalState());
+		} else {
+			mutationHandler.stop();
+			setState('idle');
+		}
 	}
 
 	function dispose(): void {
 		stop();
+		mutationHandler.stop();
 		outputCache.clear();
 	}
 
@@ -545,6 +711,9 @@ export function createPageTranslationController(
 		changedTextNodes: readonly Text[];
 		addedNodes: readonly Node[];
 		removedNodes: readonly Node[];
+		visibilityChangedContainers: readonly Element[];
+		revealedContainers: readonly Element[];
+		languageChangedContainers: readonly Element[];
 	}): void {
 		for (const node of batch.changedTextNodes) {
 			handleTextChanged(node);
@@ -559,6 +728,30 @@ export function createPageTranslationController(
 
 		for (const node of batch.addedNodes) {
 			handleNodeAdded(node);
+		}
+
+		// A container can arrive through both channels in one batch: the reveal
+		// flips the element's own visibility and releases it from the hidden
+		// watch. The revealed rescan supersedes the plain one, because the plain
+		// rescan invalidates the region's segments before the revealed rescan
+		// could restore their applied content.
+		if (batch.visibilityChangedContainers.length > 0 || batch.revealedContainers.length > 0) {
+			const revealed = new Set(batch.revealedContainers);
+			const visibilityChanged = batch.visibilityChangedContainers.filter(
+				(container) => !revealed.has(container),
+			);
+
+			if (visibilityChanged.length > 0) {
+				rescanContainers(new Set(visibilityChanged));
+			}
+
+			if (revealed.size > 0) {
+				rescanContainers(revealed, { revealed: true });
+			}
+		}
+
+		if (batch.languageChangedContainers.length > 0) {
+			rescanContainers(new Set(batch.languageChangedContainers), { includeDescendants: true });
 		}
 	}
 
@@ -586,16 +779,42 @@ export function createPageTranslationController(
 		rescanContainers(containers);
 	}
 
-	function rescanContainers(containers: ReadonlySet<Element>): void {
+	function rescanContainers(
+		containers: ReadonlySet<Element>,
+		options: { revealed?: boolean; includeDescendants?: boolean } = {},
+	): void {
 		const staleIds = new Set<string>();
+		const targets = new Set<Element>();
 
 		for (const container of containers) {
 			if (!container.isConnected) {
 				continue;
 			}
 
-			for (const segmentId of segmentsByContainer.get(container) ?? []) {
-				staleIds.add(segmentId);
+			targets.add(container);
+
+			if (options.includeDescendants !== true) {
+				for (const segmentId of segmentsByContainer.get(container) ?? []) {
+					staleIds.add(segmentId);
+				}
+
+				continue;
+			}
+
+			// A language change on an ancestor invalidates every segment whose
+			// container lies inside the mutated element: their language metadata
+			// is stale even though the DOM itself did not change. Blocks with
+			// applied content stay blocked by the region check below.
+			for (const candidate of segmentsByContainer.keys()) {
+				if (candidate !== container && !container.contains(candidate)) {
+					continue;
+				}
+
+				targets.add(candidate);
+
+				for (const segmentId of segmentsByContainer.get(candidate) ?? []) {
+					staleIds.add(segmentId);
+				}
 			}
 		}
 
@@ -606,18 +825,44 @@ export function createPageTranslationController(
 
 		forgetSegments(staleIds);
 
-		for (const container of containers) {
-			if (!container.isConnected || renderer.isRendererManagedNode(container)) {
+		for (const container of targets) {
+			// The region check is conservative on purpose: a container holding
+			// renderer-managed content (applied chunks, rebuilt structure) must
+			// not be re-segmented, because the scan would snapshot rebuilt DOM
+			// and produce snapshots the renderer can never map back.
+			if (!container.isConnected) {
 				continue;
 			}
 
-			for (const segment of segmenter.segmentRoot(container)) {
+			if (options.revealed === true) {
+				// A revealed region may intersect the applied content of the
+				// segments that were just invalidated (a hidden inline revealed
+				// inside an already translated block). Those transactions are the
+				// only renderer records the region can own, so restoring them
+				// returns the region to its original DOM and makes a fresh
+				// segmentation valid again.
+				const restored = restoreRegionSegments(staleIds);
+
+				if (!restored || !isRevealedRegionClean(container)) {
+					continue;
+				}
+			} else if (!isRegionClean(container)) {
+				continue;
+			}
+
+			for (const segment of segmenter.segmentRoot(container, {
+				onConflictedRun: countConflictedRun,
+				onHiddenElement: watchHiddenElement,
+			})) {
 				trackSegment(segment);
-				dispatchOrCache(segment);
+				dispatchSegment(segment);
 			}
 		}
 
-		if (pendingCount > 0 && (state === 'translated' || state === 'partially_translated')) {
+		if (
+			(pendingCount > 0 || pendingPool.length > 0) &&
+			(state === 'translated' || state === 'partially_translated')
+		) {
 			setState('translating');
 		}
 	}
@@ -676,11 +921,74 @@ export function createPageTranslationController(
 		return true;
 	}
 
+	// Restores the invalidated segments inside a revealed region. A conflicting
+	// or discarded restoration leaves renderer records behind, so the region
+	// stays blocked and the caller must not re-segment it.
+	function restoreRegionSegments(staleIds: ReadonlySet<string>): boolean {
+		let clean = true;
+
+		mutationHandler.runOwnedDomOperation(() => {
+			for (const segmentId of staleIds) {
+				const report = renderer.restoreSegment(segmentId);
+
+				if (report.status !== 'restored' && report.status !== 'not-applied') {
+					clean = false;
+				}
+			}
+		});
+
+		return clean;
+	}
+
+	// A revealed tracked element was hidden during every earlier scan, so no
+	// live segment can cover its text: ancestor containers that merely enclose
+	// the region (a translated nav item enclosing its dropdown) do not overlap
+	// the revealed content and must not block the rescan. Only managed nodes
+	// and live segments actually inside the region stay blocking.
+	function isRevealedRegionClean(region: Element): boolean {
+		for (const node of iterateSubtree(region)) {
+			if (renderer.isRendererManagedNode(node)) {
+				return false;
+			}
+		}
+
+		for (const [container, segmentIds] of segmentsByContainer) {
+			if (!region.contains(container)) {
+				continue;
+			}
+
+			for (const segmentId of segmentIds) {
+				if (registry.get(segmentId) !== undefined) {
+					return false;
+				}
+			}
+		}
+
+		for (const [node, segmentIds] of segmentsByTextNode) {
+			if (!region.contains(node)) {
+				continue;
+			}
+
+			for (const segmentId of segmentIds) {
+				if (registry.get(segmentId) !== undefined) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
 	function* iterateSubtree(region: Element): Iterable<Node> {
 		yield region;
 
-		for (const child of region.children) {
-			yield* iterateSubtree(child);
+		const walker = region.ownerDocument.createTreeWalker(
+			region,
+			NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+		);
+
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			yield node;
 		}
 	}
 
@@ -728,6 +1036,7 @@ export function createPageTranslationController(
 		acceptanceEpoch += 1;
 		documentGeneration += 1;
 
+		pendingPool.length = 0;
 		scheduler.cancelAll('navigation');
 		mutationHandler.runOwnedDomOperation(() => renderer.restoreAll());
 		mutationHandler.stop();

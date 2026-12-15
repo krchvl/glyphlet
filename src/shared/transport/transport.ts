@@ -119,11 +119,34 @@ function describeTransportFailure(cause: unknown): string {
 export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } = {
 	'translation.start': 300_000,
 	'translation.cancel': 5_000,
+	'translation.text.start': 300_000,
+	'translation.text.cancel': 5_000,
 	'translation.restore': 30_000,
+	'translation.resolveSource': 5_000,
+	'translation.startPage': 10_000,
+	'translation.stateQuery': 10_000,
+	'translation.stopPage': 10_000,
+	'translation.page.start': 30_000,
+	'translation.page.prepare': 15_000,
+	'translation.page.state': 10_000,
+	'translation.page.cancel': 10_000,
+	'translation.page.cancelDownload': 10_000,
+	'translation.page.restore': 30_000,
+	'translation.page.download': 15_000,
+	'translation.page.downloadStatus': 5_000,
+	'translation.page.hello': 5_000,
+	'ui.banner.show': 10_000,
+	'ui.banner.sync': 30_000,
+	'ui.banner.reveal': 10_000,
+	'ui.banner.teardown': 10_000,
+	'catalog.languages': 5_000,
+	'catalog.pairStatuses': 10_000,
 	'model.check': 5_000,
 	'model.download': null,
 	'model.cancelDownload': 5_000,
 	'model.delete': 10_000,
+	'model.deletePair': 30_000,
+	'model.cancelPairDownload': 10_000,
 	'model.operation.status': 5_000,
 	'engine.initialize': 60_000,
 	'engine.dispose': 10_000,
@@ -195,6 +218,16 @@ export function createTransport(
 					reject(result.error);
 				}
 			};
+
+			if (pendingRequests.has(requestMessage.requestId)) {
+				reject(
+					createProtocolError(
+						'INTERNAL_ERROR',
+						`A pending request with id "${requestMessage.requestId}" already exists.`,
+					),
+				);
+				return;
+			}
 
 			registerPendingRequest(type, requestMessage.requestId, settle, options);
 
