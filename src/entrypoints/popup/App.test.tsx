@@ -366,15 +366,14 @@ describe('App menu view', () => {
 
 		fireEvent.click(menuButton);
 
-		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(7);
-		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(7);
+		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(6);
+		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(6);
 
 		for (const title of [
 			'Settings',
 			'Dictionary',
 			'Models',
 			'Privacy',
-			'Advanced',
 			'About Glyphlet',
 			'Help & Support',
 		]) {
@@ -450,10 +449,6 @@ describe('App menu sections', () => {
 		expect(within(sectionBody()).getByText('Language pair')).toBeInTheDocument();
 		await act(async () => {});
 		expect(within(sectionBody()).getByText('My phrases')).toBeInTheDocument();
-		backToMenu();
-
-		fireEvent.click(screen.getByText('Advanced'));
-		expect(within(sectionBody()).getByText('More options will appear here.')).toBeInTheDocument();
 		backToMenu();
 
 		fireEvent.click(screen.getByText('About Glyphlet'));

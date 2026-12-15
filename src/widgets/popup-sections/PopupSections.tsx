@@ -14,14 +14,13 @@ import type { ThemePreference } from '@/shared/settings';
 
 import { ModelsSection } from './ModelsSection';
 import { DictionarySection } from './DictionarySection';
-import { AboutSection, AdvancedSection, HelpSection } from './InfoSections';
+import { AboutSection, HelpSection } from './InfoSections';
 import { PrivacySection } from './PrivacySection';
 import { SettingsSection } from './SettingsSection';
 
 import './popup-sections.css';
 
-export type PopupSectionId =
-	'settings' | 'dictionary' | 'models' | 'privacy' | 'advanced' | 'about' | 'help';
+export type PopupSectionId = 'settings' | 'dictionary' | 'models' | 'privacy' | 'about' | 'help';
 
 export interface PopupSectionsProps {
 	section: PopupSectionId | null;
@@ -97,8 +96,6 @@ export function PopupSections(props: PopupSectionsProps) {
 						onClearTypedText={props.onClearTypedText}
 					/>
 				)}
-
-				{props.section === 'advanced' && <AdvancedSection />}
 
 				{props.section === 'about' && <AboutSection version={props.version} />}
 

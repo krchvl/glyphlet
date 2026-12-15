@@ -3,16 +3,6 @@ import { ExternalLink } from 'lucide-react';
 const PROJECT_PAGE_URL = 'https://github.com/krchvl/glyphlet';
 const ISSUE_TRACKER_URL = 'https://github.com/krchvl/glyphlet/issues';
 
-export function AdvancedSection() {
-	return (
-		<section className="gl-popup-section" aria-label="Advanced">
-			<h2 className="gl-popup-section__title">Advanced</h2>
-
-			<p className="gl-popup-section__empty">More options will appear here.</p>
-		</section>
-	);
-}
-
 export function AboutSection({ version }: { version: string }) {
 	return (
 		<section className="gl-popup-section" aria-label="About Glyphlet">
