@@ -135,6 +135,7 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'translation.page.download': 15_000,
 	'translation.page.downloadStatus': 5_000,
 	'translation.page.hello': 5_000,
+	'translation.page.frames.sync': 5_000,
 	'ui.banner.show': 10_000,
 	'ui.banner.sync': 30_000,
 	'ui.banner.reveal': 10_000,

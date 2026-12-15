@@ -246,3 +246,7 @@ Covered in `src/shared/transport/` and `src/shared/messaging/schemas.test.ts`:
 Content-side recovery and idempotent controller `start()` are covered in the controller test suites (`content.md`, `background.md`).
 
 Deferred to later layers (from `docs/protocol.md` §15): Worker termination during an active request (EngineHost channel), operation status reconciliation after a background restart (operation persistence layer).
+
+### 9.4. Document targeting
+
+`MessageTarget` and the tab-send adapter optionally carry `documentId` in addition to `tabId`/`frameId`. The browser integration selects document addressing only where supported (compatibility.md §13); document id remains routing metadata, not an authorization field supplied by the page. Payload/channel frame consistency validation still applies. All document commands continue through `createTabTransport`; no application module calls browser messaging directly.

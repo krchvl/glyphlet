@@ -37,6 +37,8 @@ function createRuntime(initial: PageStateSnapshot) {
 	const runtime: PageTranslationRuntime = {
 		start: vi.fn(() => snapshot),
 		stop: vi.fn(),
+		cancel: vi.fn(),
+		guardCommand: vi.fn(),
 		restore: vi.fn(() => {
 			snapshot = idleSnapshot();
 

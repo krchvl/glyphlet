@@ -1,0 +1,455 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTransport } from '@/shared/transport';
+import { createMemoryChannelPair } from '@/shared/transport/testing';
+import type { ContentController } from '@/content/content-controller';
+import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import { createDocumentSessionRegistry } from '../ui/document-session-registry';
+import { createFrameCoordinator } from './frame-coordinator';
+import type { BrowserFrame, FrameNavigation, FrameNavigationApi } from './frame-coordinator';
+import { createTranslationAdmission } from './translation-admission';
+import type { TranslationService } from './translation-service';
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+	cleanups.splice(0).forEach((cleanup) => cleanup());
+	document.body.replaceChildren();
+});
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function harness() {
+	document.body.innerHTML = '<p>Main document.</p>';
+	document.documentElement.lang = 'en';
+	let frames: BrowserFrame[] = [];
+	const endpoints = new Map<
+		number,
+		{
+			sessionId: string;
+			runtime: PageTranslationRuntime;
+			channel: ReturnType<typeof createMemoryChannelPair>[0];
+			doc: Document;
+		}
+	>();
+	const committed = new Set<(event: FrameNavigation) => void>();
+	const completed = new Set<(event: FrameNavigation) => void>();
+	const navigation: FrameNavigationApi = {
+		getAllFrames: vi.fn(async () => frames),
+		onCommitted: {
+			addListener: (listener) => {
+				committed.add(listener);
+			},
+			removeListener: (listener) => {
+				committed.delete(listener);
+			},
+		},
+		onCompleted: {
+			addListener: (listener) => {
+				completed.add(listener);
+			},
+			removeListener: (listener) => {
+				completed.delete(listener);
+			},
+		},
+	};
+	const persisted: Record<string, unknown> = {};
+	const storage = {
+		get: async (key: string) => ({ [key]: persisted[key] }),
+		set: async (items: Record<string, unknown>) => {
+			Object.assign(persisted, structuredClone(items));
+		},
+	};
+	const sessions = createDocumentSessionRegistry(null);
+	let held = false;
+	const releases: Array<() => void> = [];
+	let active = 0;
+	let peak = 0;
+	const service: TranslationService = {
+		start: vi.fn(async (payload) => {
+			active += 1;
+			peak = Math.max(peak, active);
+			if (held) await new Promise<void>((resolve) => releases.push(resolve));
+			active -= 1;
+			return {
+				translatedText: `ES ${payload.text}`,
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				route: { languages: ['en', 'es'], modelIds: ['en-es'] },
+			};
+		}),
+		cancel: vi.fn(async () => ({ cancelled: true })),
+	};
+	const admission = createTranslationAdmission(service);
+	const dependencies: Parameters<typeof createFrameCoordinator>[0] = {
+		navigation,
+		sessions,
+		storage,
+		canAddressDocument: true,
+		hasAccess: async () => true,
+		cancelDocument: admission.cancelDocument,
+		inject: vi.fn(async () => {
+			throw new Error('Host access denied.');
+		}),
+		sendMessage: async (_tabId, message, target) => {
+			const actual = frames.find((frame) => frame.frameId === target.frameId);
+			const endpoint = endpoints.get(target.frameId);
+			if (!endpoint || !actual || (target.documentId && target.documentId !== actual.documentId))
+				throw new Error('No such document.');
+			return endpoint.channel.send(message);
+		},
+	};
+	let coordinator = createFrameCoordinator(dependencies);
+	cleanups.push(() => {
+		coordinator.destroy();
+		endpoints.forEach((entry) => entry.runtime.dispose());
+	});
+
+	async function add(id: number, text: string, lang = 'en') {
+		const iframe = id === 0 ? undefined : document.createElement('iframe');
+		if (iframe) document.body.append(iframe);
+		const doc = iframe?.contentDocument ?? document;
+		const view = iframe?.contentWindow ?? window;
+		doc.body.innerHTML = `<p>${text}</p>`;
+		doc.documentElement.lang = lang;
+		const sessionId = crypto.randomUUID();
+		const frame: BrowserFrame = {
+			frameId: id,
+			parentFrameId: id === 0 ? -1 : 0,
+			url: `https://${id}.example/page`,
+			documentId: crypto.randomUUID(),
+		};
+		frames = [...frames.filter((entry) => entry.frameId !== id), frame];
+		const [channel, receiving] = createMemoryChannelPair();
+		const transport = createTransport(receiving);
+		const sender = {
+			extensionId: browser.runtime.id,
+			tabId: 7,
+			frameId: id,
+			documentId: frame.documentId,
+		};
+		const send = (async (type: string, payload: unknown, options?: { requestId?: string }) => {
+			if (type === 'translation.start') {
+				const request = payload as Parameters<TranslationService['start']>[0];
+				await coordinator.authorize(request, { sender, requestId: options!.requestId! });
+				return admission.start(
+					request,
+					options!.requestId!,
+					`tab:7:frame:${id}:document:${frame.documentId}:session:${sessionId}`,
+					() => coordinator.authorize(request, { sender, requestId: options!.requestId! }),
+				);
+			}
+			if (type === 'translation.cancel')
+				return {
+					cancelled: await admission.cancelOwned(
+						(payload as { targetRequestId: string }).targetRequestId,
+						`tab:7:frame:${id}:document:${frame.documentId}:session:${sessionId}`,
+					),
+				};
+			return { registered: true };
+		}) as ContentController['send'];
+		const runtime = createPageTranslationRuntime(
+			{ registerHandler: transport.onRequest },
+			send,
+			sessionId,
+			{ view, document: doc, MutationObserver: window.MutationObserver },
+		);
+		endpoints.set(id, { runtime, channel, doc, sessionId });
+		await sessions.register(7, { sessionId, documentId: frame.documentId }, id);
+		cleanups.push(() => {
+			runtime.dispose();
+			transport.destroy();
+			iframe?.remove();
+		});
+		return endpoints.get(id)!;
+	}
+
+	async function start() {
+		const generation = await coordinator.reserve(7);
+		return coordinator.start(
+			7,
+			{
+				tabId: 7,
+				sessionId: endpoints.get(0)?.sessionId,
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+			},
+			generation,
+		);
+	}
+
+	return {
+		add,
+		start,
+		service,
+		admission,
+		navigation,
+		sessions,
+		dependencies,
+		endpoints,
+		committed,
+		completed,
+		get coordinator() {
+			return coordinator;
+		},
+		get peak() {
+			return peak;
+		},
+		hold() {
+			held = true;
+		},
+		async release() {
+			held = false;
+			for (let i = 0; i < 12; i++) {
+				releases.splice(0).forEach((release) => release());
+				await flush();
+			}
+		},
+		remove(id: number) {
+			frames = frames.filter((frame) => frame.frameId !== id);
+		},
+		deny(id: number) {
+			frames.push({ frameId: id, parentFrameId: 0, url: 'https://denied.example' });
+		},
+		restart() {
+			coordinator.destroy();
+			coordinator = createFrameCoordinator(dependencies);
+		},
+	};
+}
+
+describe('tab translation across real document runtimes', () => {
+	it('translates both documents once and restores their original DOM', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.start();
+		await flush();
+		expect(main.doc.body.textContent).toContain('ES Main document.');
+		expect(child.doc.body.textContent).toBe('ES Child document.');
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+		await Promise.all([h.coordinator.sync(7), h.coordinator.sync(7)]);
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+		expect((await h.coordinator.state(7))?.counts.applied).toBe(2);
+		expect(await h.coordinator.finish(7, true)).toBe(true);
+		expect(child.doc.body.textContent).toBe('Child document.');
+	});
+
+	it('rejects late results across Cancel → Restore → Translate', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		h.hold();
+		await h.start();
+		await flush();
+		await h.coordinator.finish(7, false);
+		await h.coordinator.finish(7, true);
+		await h.start();
+		await h.release();
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Child document.'));
+		expect((await h.coordinator.state(7))?.state).toBe('translated');
+	});
+
+	it('adds and removes documents, isolates denied frames, and stops joining after cancel', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		const child = await h.add(1, 'Child document.');
+		h.deny(8);
+		await h.coordinator.sync(7);
+		await flush();
+		expect(child.doc.body.textContent).toBe('ES Child document.');
+		h.remove(1);
+		await h.coordinator.sync(7);
+		expect((await h.coordinator.state(7))?.counts.applied).toBe(1);
+		await h.coordinator.finish(7, false);
+		const later = await h.add(2, 'Later document.');
+		await h.coordinator.sync(7);
+		expect(later.doc.body.textContent).toBe('Later document.');
+	});
+
+	it('recovers runtime state without retranslation after background restart', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.start();
+		await flush();
+		h.restart();
+		expect((await h.coordinator.state(7))?.counts.applied).toBe(2);
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+		expect(await h.coordinator.finish(7, true)).toBe(true);
+		expect(child.doc.body.textContent).toBe('Child document.');
+	});
+
+	it('uses the document language policy and includes no phantom progress for denied frames', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.', 'en-US');
+		const child = await h.add(1, 'Bonjour.', 'fr');
+		h.deny(2);
+		await h.start();
+		await flush();
+		expect(child.doc.body.textContent).toBe('Bonjour.');
+		const state = await h.coordinator.state(7);
+		expect(state?.counts).toEqual({ applied: 1, skipped: 1, deferred: 0, failed: 0 });
+		expect(state?.progress).toEqual({ completed: 2, total: 2, percentage: 100 });
+	});
+
+	it('bounds admission with 50 documents and cancels queued work', async () => {
+		const h = harness();
+		for (let id = 0; id < 50; id++) await h.add(id, `Document ${id}.`);
+		h.hold();
+		await h.start();
+		await flush();
+		expect(h.peak).toBe(4);
+		expect(h.service.start).toHaveBeenCalledTimes(4);
+		await h.coordinator.finish(7, false);
+		await h.release();
+		expect(h.service.start).toHaveBeenCalledTimes(4);
+	});
+
+	it('does not accept an old hello after frameId has been reused', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const old = await h.add(1, 'Old document.');
+		await h.start();
+		h.committed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+		const current = await h.add(1, 'New document.');
+		await expect(h.coordinator.register(7, 1, old.sessionId)).rejects.toMatchObject({
+			code: 'STALE_DOCUMENT_SESSION',
+		});
+		await h.coordinator.sync(7);
+		await flush();
+		expect(current.doc.body.textContent).toBe('ES New document.');
+	});
+});
+
+describe('frame lifecycle races and large documents', () => {
+	it('adopts the main runtime when its initial hello races an internal start', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.sessions.clearTab(7);
+		const send = h.dependencies.sendMessage!;
+		let registered = false;
+		h.dependencies.sendMessage = async (tabId, message, target) => {
+			if (target.frameId === 1 && !registered) {
+				registered = true;
+				await h.coordinator.register(7, 0, main.sessionId);
+			}
+			return send(tabId, message, target);
+		};
+		const generation = await h.coordinator.reserve(7);
+		await h.coordinator.start(
+			7,
+			{ tabId: 7, sourceLanguage: 'en', targetLanguage: 'es' },
+			generation,
+		);
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Child document.'));
+		expect((await h.coordinator.state(7))?.counts.applied).toBe(2);
+	});
+
+	it('keeps other documents progressing when one document has thousands of segments', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		const large = await h.add(1, 'Large document.');
+		large.doc.body.replaceChildren(
+			...Array.from({ length: 1200 }, (_, index) => {
+				const p = large.doc.createElement('p');
+				p.textContent = `Paragraph ${index}.`;
+				return p;
+			}),
+		);
+		const sibling = await h.add(2, 'Small sibling.');
+		await h.start();
+		for (let turn = 0; turn < 30; turn++) {
+			await flush();
+			if (large.runtime.snapshot().state === 'translated') break;
+		}
+		expect(main.doc.body.textContent).toContain('ES Main document.');
+		expect(sibling.doc.body.textContent).toBe('ES Small sibling.');
+		expect(large.runtime.snapshot().counts.applied).toBe(1200);
+		expect(h.peak).toBeLessThanOrEqual(4);
+	});
+
+	it('uses session checks when document targeting is unavailable', async () => {
+		const h = harness();
+		h.dependencies.canAddressDocument = false;
+		h.restart();
+		await h.add(0, 'Main document.');
+		const old = await h.add(1, 'Old document.');
+		await h.start();
+		await flush();
+		h.remove(1);
+		await h.coordinator.sync(7);
+		const current = await h.add(1, 'New document.');
+		await h.coordinator.sync(7);
+		await flush();
+		await expect(h.coordinator.register(7, 1, old.sessionId)).rejects.toMatchObject({
+			code: 'STALE_DOCUMENT_SESSION',
+		});
+		expect(current.doc.body.textContent).toBe('ES New document.');
+	});
+
+	it('invalidates a tab run on main-document navigation and does not join new children', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		h.committed.forEach((listener) => listener({ tabId: 7, frameId: 0 }));
+		await flush();
+		const child = await h.add(2, 'New page child.');
+		await h.coordinator.sync(7);
+		expect(child.doc.body.textContent).toBe('New page child.');
+	});
+
+	it('allows restoration retry when one participant becomes temporarily unreachable', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.start();
+		await flush();
+		const send = h.dependencies.sendMessage!;
+		h.dependencies.sendMessage = (tabId, message, target) =>
+			target.frameId === 1
+				? Promise.reject(new Error('Frame temporarily unavailable'))
+				: send(tabId, message, target);
+		expect(await h.coordinator.finish(7, true)).toBe(false);
+		expect(child.doc.body.textContent).toBe('ES Child document.');
+		h.dependencies.sendMessage = send;
+		expect(await h.coordinator.finish(7, true)).toBe(true);
+		expect(child.doc.body.textContent).toBe('Child document.');
+	});
+
+	it('restores surviving BFCache children even when their hello precedes the main document', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.start();
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Child document.'));
+		main.runtime.cancel();
+		child.runtime.cancel();
+		h.committed.forEach((listener) => listener({ tabId: 7, frameId: 0 }));
+		await flush();
+		await h.coordinator.register(7, 1, child.sessionId);
+		await h.coordinator.register(7, 0, main.sessionId);
+		expect(await h.coordinator.finish(7, true)).toBe(true);
+		expect(child.doc.body.textContent).toBe('Child document.');
+	});
+
+	it('does not reactivate an invalidated start while its access check is pending', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		let allow!: (value: boolean) => void;
+		h.dependencies.hasAccess = () =>
+			new Promise<boolean>((resolve) => {
+				allow = resolve;
+			});
+		const starting = h.start();
+		const rejected = expect(starting).rejects.toMatchObject({ code: 'STALE_DOCUMENT_SESSION' });
+		await vi.waitFor(() => expect(allow).toBeTypeOf('function'));
+		const cancelling = h.coordinator.finish(7, false);
+		await flush();
+		allow(true);
+		await rejected;
+		await cancelling;
+		expect(h.service.start).not.toHaveBeenCalled();
+	});
+});

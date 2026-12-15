@@ -55,7 +55,7 @@ The MVP does not provide full translation support for:
 - text available only through HTML attributes;
 - complex interactive editors and applications with their own text models.
 
-Open Shadow DOM and same-origin iframes may be considered separately. Their support must not be enabled without compatibility and security review.
+Open Shadow DOM remains outside this implementation. Accessible same-origin and cross-origin iframe documents participate in the tab translation described below.
 
 ## 2. DOM Traversal and Text Discovery
 
@@ -174,7 +174,7 @@ The following elements and their subtrees are excluded from automatic translatio
 - `style`;
 - `noscript`;
 - `template`;
-- `iframe`;
+- `iframe` elements and their fallback children in the parent document; iframe documents are processed independently;
 - `canvas`;
 - `svg`;
 - `math`;
@@ -850,3 +850,21 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Stale results | Reject using DOM identity, source snapshot, and generation |
 | Cancellation | Queue removal and request cancellation |
 | Output cache | Bounded in-memory cache |
+
+## 17. Translation across iframe documents
+
+A tab has one background-owned translation run (`frame-coordinator.ts`). Each participating document has its own Content Script controller, segment registry, renderer and cache; all documents use the existing TranslationService and EngineHost. No engine, model manager or model selection is created per frame. The banner appears only in frame 0 and sends Start, Cancel, Restore and state requests through the background.
+
+The source/target pair and dictionary fingerprint are shared. Existing segment language filtering applies within each document: valid tags with a different primary language are skipped, regional variants such as `en-US`/`en` match, and missing or malformed tags are unknown rather than exclusion signals. A child document does not inherit its parent's DOM language or trigger additional model downloads.
+
+The coordinator reconciles `webNavigation.getAllFrames()` on start, navigation completion, frame-change notifications and state requests. Each active document observes iframe additions/removals and `src`, `srcdoc`, `sandbox` changes in its own DOM, coalescing notifications over 50 ms; iframe `load` is another signal. It never reads a cross-origin child's DOM. New or replaced documents join an active run; Cancel and Restore disable joining. Removed documents leave aggregation and their outstanding requests are cancelled where possible.
+
+Identity consists of tab/frame addressing, browser `documentId` when available, and the runtime's random document `sessionId`. Translation generations are separate monotonically increasing tab command versions. Start reserves its generation before model preflight; Cancel/Restore invalidate it before dispatch. Document commands reject older generations, and adopting a newer generation cancels local subscriptions, advancing the controller epoch before any later DOM write. Existing segment generation, identity and language revalidation still run immediately before rendering. Restore is synchronous within a document; tab commands are serialized and late replies cannot update another generation.
+
+Cancel preserves already applied content while preventing new requests, including after SPA/mutation signals. Restore reconciles accessible runtimes again, including surviving BFCache children whose registration preceded the main document, waits for all current participants, reports partial restoration when an existing participant is unreachable/conflicted, and permits retry. Removed participants do not hold restoration open. A late restore addressed to a previous document session/generation cannot overwrite a new translation.
+
+Progress sums existing document `progress.completed` and `progress.total`; completion includes applied, failed, skipped and deferred outcomes, not only successful translations. Percentages represent processed work, not translation quality. A document without a known progress total contributes no fabricated count. Snapshots replace previous snapshots rather than accumulating scan totals. While any participant is busy the tab is translating; failures with some applied content are partial, failures with no applied content are errors, and normal cancellation/restoration use the existing public states plus `hasAppliedContent`.
+
+`translation:tabRuns:v1` in `storage.session` stores pair, generation, joining flag and participant identity metadata only; no text, DOM, URL or engine state. Recovery queries surviving runtimes instead of replaying their start commands. A lost runtime for a known document becomes an error/partial outcome requiring Retry; it is not blindly retranslated. Session storage is not durable browser-restart recovery. BFCache suspends new translation on persisted `pagehide`, preserves already applied DOM and runtime identity, and re-registers on `pageshow`; the actual tree and current tab generation are checked again.
+
+Document translation admission is bounded to four active TranslationService calls across page documents, with at most two queued calls per owner. The existing local scheduler retains segment backpressure; the existing worker queues and Chromium pool remain unchanged. This is an admission bound, not a second engine or text translation service.

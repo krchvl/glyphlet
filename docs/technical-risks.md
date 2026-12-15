@@ -1037,3 +1037,11 @@ This document should be updated when:
 Risk status should reflect implementation evidence, not merely the existence of a proposed mitigation.
 
 A risk may be marked as mitigated only after the relevant behavior has been implemented and validated. Accepted MVP limitations must remain visible until they are resolved or explicitly carried into a later release.
+
+## R-35. Iframe document churn and background recovery
+
+Implemented mitigation (2026-12-15): one tab command generation, browser document identity where available, random runtime sessions, navigation epochs on fallback browsers, serialized tab commands and local controller epochs immediately before rendering. Document enumeration and injection are separate; failures of inaccessible frames do not stop the tab. Progress is a weighted sum of current participant snapshots, and four-call admission bounds simultaneous page translation operations before the unchanged worker queues.
+
+Remaining limits: `storage.session` recovery is best effort and does not survive all browser restarts. A lost runtime is not silently reconstructed over translated DOM; known missing state is error/partial and requires explicit retry. Restoring an existing but inaccessible participant is partial. A tab may change while enumeration/injection is running; session and generation checks reject stale commands instead of assuming an enumeration snapshot is atomic. A local cancellation cannot interrupt a synchronous Bergamot call already executing, so its late result must remain invalidated.
+
+Verified with real en→es translation on unpacked Chromium and Firefox 159: same-origin, cross-origin, `srcdoc`, `about:blank`, dynamic child joins and restoration. Automated coverage includes 50 documents, a 1200-segment child, navigation/frame-id reuse, recovery without replay and cancellation/restoration races. Manual Firefox 142, BFCache and permission-revocation matrices remain unverified. Q-07 is resolved for accessible iframe documents only; Shadow DOM remains deferred.

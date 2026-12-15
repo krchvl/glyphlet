@@ -94,6 +94,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetLanguage: 'de',
 	},
 	'translation.page.hello': { sessionId: 'session-1' },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
 	'ui.banner.show': {},
 	'ui.banner.sync': {},
 	'ui.banner.reveal': { tabId: 1, frameId: 0 },
@@ -840,6 +841,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
+	'translation.page.frames.sync': { registered: true },
 	'ui.banner.show': { shown: true, tabId: 1 },
 	'ui.banner.sync': { synced: 2 },
 	'ui.banner.reveal': { shown: true },
@@ -1220,5 +1222,36 @@ describe('validateResponseData', () => {
 		});
 
 		expect(result.success).toBe(false);
+	});
+});
+
+describe('iframe control fields', () => {
+	it.each(['translation.startPage', 'translation.stopPage', 'translation.restore'] as const)(
+		'rejects invalid translation generations for %s',
+		(type) => {
+			for (const translationGeneration of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+				expect(
+					validateRequestMessage(
+						createRequestMessage(type, {
+							...validRequestPayloads[type],
+							translationGeneration,
+						} as never),
+					).success,
+				).toBe(false);
+			}
+		},
+	);
+
+	it('retains session identity and generation in a document snapshot response', () => {
+		const state = validResponseData['translation.stateQuery'];
+		expect(
+			validateResponseData('translation.stateQuery', {
+				...state,
+				sessionId: 'child-session',
+				translationGeneration: 3,
+			}),
+		).toEqual(
+			createSuccessResult({ ...state, sessionId: 'child-session', translationGeneration: 3 }),
+		);
 	});
 });

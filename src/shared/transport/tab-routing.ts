@@ -6,6 +6,7 @@ import { createDeliveryFailureClassifier } from './channels/delivery-failures';
 export type MessageTarget = {
 	tabId: number;
 	frameId?: number;
+	documentId?: string;
 };
 
 // The delivery half of the channel. Injectable so tests can run without a
@@ -13,7 +14,7 @@ export type MessageTarget = {
 export type TabsMessageSender = (
 	tabId: number,
 	message: unknown,
-	options: { frameId: number },
+	options: { frameId: number; documentId?: string },
 ) => Promise<unknown>;
 
 export type TabRoutingOptions = {
@@ -40,6 +41,7 @@ export function createTabChannel(
 		send(message) {
 			return sendMessage(validTarget.tabId, message, {
 				frameId: validTarget.frameId ?? TOP_FRAME_ID,
+				...(target.documentId === undefined ? {} : { documentId: target.documentId }),
 			}).catch((cause) => {
 				throw new TransportDeliveryError(browserId, classifyDeliveryError(cause), cause);
 			});

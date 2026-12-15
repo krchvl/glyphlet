@@ -37,6 +37,7 @@ function createSessions(): DocumentSessionRegistry {
 		register: vi.fn(async () => undefined),
 		check: vi.fn(async () => 'ok' as const),
 		get: vi.fn(async () => undefined),
+		clearFrame: vi.fn(async () => undefined),
 		clearTab: vi.fn(async () => undefined),
 		clearAll: vi.fn(async () => undefined),
 	};

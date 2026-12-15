@@ -46,6 +46,7 @@ const CONTENT_ONLY_TYPES = [
 	'translation.start',
 	'translation.cancel',
 	'translation.page.hello',
+	'translation.page.frames.sync',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -236,6 +237,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'translation.page.hello': { sessionId: 'session-1' },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
 	'ui.banner.show': {},
 	'ui.banner.sync': {},
 	'ui.banner.reveal': { tabId: 1 },
@@ -374,6 +376,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
+	'translation.page.frames.sync': { registered: true },
 	'ui.banner.show': { shown: true, tabId: 7 },
 	'ui.banner.sync': { synced: 1 },
 	'catalog.languages': {

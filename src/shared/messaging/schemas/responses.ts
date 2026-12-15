@@ -1043,7 +1043,25 @@ function validateTranslationStateQueryResult(value: unknown): Result<Translation
 		return state;
 	}
 
-	return createSuccessResult({ state: state.data });
+	if (value.sessionId !== undefined && !isNonEmptyString(value.sessionId)) {
+		return invalidPayload('sessionId must be a non-empty string.');
+	}
+
+	if (
+		value.translationGeneration !== undefined &&
+		(!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration))
+	) {
+		return invalidPayload('translationGeneration must be a non-negative safe integer.');
+	}
+
+	return createSuccessResult({
+		state: state.data,
+		...(value.sessionId === undefined ? {} : { sessionId: value.sessionId }),
+		...(value.translationGeneration === undefined
+			? {}
+			: { translationGeneration: value.translationGeneration }),
+	});
 }
 
 function validateTranslationStopPageResult(value: unknown): Result<TranslationStopPageResult> {
@@ -1469,6 +1487,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.downloadStatus': validateTranslationPageDownloadStatusResult,
 	'translation.page.cancelDownload': validateTranslationPageCancelDownloadResult,
 	'translation.page.hello': validateTranslationPageHelloResult,
+	'translation.page.frames.sync': validateTranslationPageHelloResult,
 	'ui.banner.show': validateUiBannerShowResult,
 	'ui.banner.sync': validateUiBannerSyncResult,
 	'ui.banner.reveal': validateUiBannerRevealResult,
