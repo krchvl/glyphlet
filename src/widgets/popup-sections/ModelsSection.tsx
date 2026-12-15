@@ -236,7 +236,7 @@ function ModelRow({
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
-					<Button variant="secondary" onClick={handleDelete} disabled={busy}>
+					<Button variant="danger" onClick={handleDelete} disabled={busy}>
 						{deleteButtonLabel(phase)}
 					</Button>
 				)}

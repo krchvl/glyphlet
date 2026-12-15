@@ -150,6 +150,8 @@ Use 12–20 px for separation between major popup groups. Keep individual contro
 - Uses a subtle border when its boundary is needed.
 - Must not visually compete with the primary page-translation action.
 
+The `danger` variant is the secondary geometry for destructive row actions (the Models section's Delete): neutral at rest, and on hover the background fills with `--gl-error` at 12%, the border at 40%, and the label turns `--gl-error`. It confirms a destructive action without competing with the primary page-translation action.
+
 ### 6.3. Language selectors
 
 - Use the Secondary surface background.
