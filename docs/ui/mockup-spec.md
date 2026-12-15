@@ -54,6 +54,7 @@ Requirements:
 - Persist both languages across sessions; never write defaults while the saved values are still loading.
 - Only executable direct pairs are offered; if the saved pair is no longer executable it is clamped to an available one.
 - Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
+- Swapping exchanges the card texts together with the pair: the translation becomes the new source text and the previous source text shows as its translation, so the visible answer is not discarded. Without a translation only the pair swaps and the typed text stays.
 - Do not download a model merely because a language preference changes.
 - Auto-detect is not part of the popup text mode. The banner resolves the page's declared `documentElement.lang`; content-based detection remains deferred (technical-risks.md Q-09).
 - Languages with an installed executable pair are marked with a small success-colored check icon in the list (`catalog.pairStatuses` data).

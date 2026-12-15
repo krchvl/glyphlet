@@ -308,6 +308,25 @@ function PopupBody({
 	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
 	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
 
+	function handleSwap() {
+		const translatedText = translation.translatedText;
+		const swapped = session.swapLanguages();
+
+		if (!swapped) {
+			return;
+		}
+
+		if (translatedText !== '') {
+			translation.seedSwappedText({
+				sourceLanguage: session.targetLanguage,
+				targetLanguage: session.sourceLanguage,
+				text: translatedText,
+				translatedText: session.sourceText,
+			});
+			session.setSourceText(translatedText);
+		}
+	}
+
 	return (
 		<>
 			<LanguageBar
@@ -317,7 +336,7 @@ function PopupBody({
 				targetOptions={targetOptions}
 				onSourceChange={session.setSourceLanguage}
 				onTargetChange={session.setTargetLanguage}
-				onSwap={() => session.swapLanguages()}
+				onSwap={handleSwap}
 				swapDisabled={!session.canSwap}
 				pairStatuses={session.pairStatuses}
 			/>

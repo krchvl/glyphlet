@@ -205,6 +205,38 @@ describe('App text translation', () => {
 		expect(screen.queryByText('Translating…')).not.toBeInTheDocument();
 	});
 
+	it('swaps the languages and trades the card texts', async () => {
+		const { backend, pending } = createBackend({
+			getLanguages: vi.fn(async () => ({
+				languages: ['en', 'es'],
+				pairs: [
+					{ sourceLanguage: 'en', targetLanguage: 'es' },
+					{ sourceLanguage: 'es', targetLanguage: 'en' },
+				],
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'Swap me' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			pending[0]!.resolve(result('Cámbiame'));
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Swap languages' }));
+
+		expect(screen.getByLabelText('Text to translate')).toHaveValue('Cámbiame');
+		expect(screen.getByText('Swap me')).toBeInTheDocument();
+	});
+
 	it('shows a progress pill while a model downloads', async () => {
 		let checkCount = 0;
 		const { backend, pending } = createBackend({

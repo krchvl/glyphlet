@@ -717,4 +717,62 @@ describe('useTextTranslation', () => {
 
 		expect(calls).toHaveLength(1);
 	});
+
+	it('shows the seeded answer for the reverse pair without requesting it again', async () => {
+		const { backend, calls } = createBackend();
+		const { result, update } = renderTranslation(backend);
+
+		update({ text: 'Hello' });
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await resolveCall(calls[0]!, 'Hola');
+
+		expect(result.current.translatedText).toBe('Hola');
+
+		act(() => {
+			result.current.seedSwappedText({
+				sourceLanguage: 'es',
+				targetLanguage: 'en',
+				text: 'Hola',
+				translatedText: 'Hello',
+			});
+		});
+
+		update({ sourceLanguage: 'es', targetLanguage: 'en', text: 'Hola' });
+
+		expect(result.current.translatedText).toBe('Hello');
+		expect(calls).toHaveLength(1);
+	});
+
+	it('drops a seed that does not match the pair the languages changed to', async () => {
+		const { backend, calls } = createBackend();
+		const { result, update } = renderTranslation(backend, { text: 'Hello' });
+
+		act(() => {
+			result.current.seedSwappedText({
+				sourceLanguage: 'es',
+				targetLanguage: 'en',
+				text: 'Hola',
+				translatedText: 'Hello',
+			});
+		});
+
+		update({ sourceLanguage: 'de', targetLanguage: 'en', text: 'Hallo' });
+
+		expect(result.current.translatedText).toBe('');
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.payload).toEqual({
+			sourceLanguage: 'de',
+			targetLanguage: 'en',
+			text: 'Hallo',
+		});
+	});
 });
