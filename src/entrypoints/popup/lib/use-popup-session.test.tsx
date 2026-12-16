@@ -10,6 +10,7 @@ import {
 	SOURCE_TEXT_STORAGE_KEY,
 	TARGET_LANGUAGE_STORAGE_KEY,
 } from './preferences';
+import { createDictionaryRuleBackendStub, dictionaryState } from './testing';
 import { usePopupSession } from './use-popup-session';
 
 const PAIRS = [
@@ -37,6 +38,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 				},
 			],
 		})),
+		getDictionaryState: vi.fn(async () => dictionaryState()),
+		...createDictionaryRuleBackendStub(),
 		onModelStatusChanged: (listener) => {
 			statusListeners.add(listener);
 
@@ -50,11 +53,18 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getOperationStatus: vi.fn(),
 		startPage: vi.fn(),
 		preparePage: vi.fn(),
+		getPageControl: async () => ({ tabId: null, control: null }),
+		controlPage: async () => ({ tabId: null, control: null }),
 		getPageState: vi.fn(),
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},

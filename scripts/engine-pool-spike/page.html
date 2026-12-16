@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<title>Glyphlet engine pool spike</title>
+	</head>
+	<body>
+		<h1>Engine worker pool spike</h1>
+		<p>
+			Dev-only harness. Drives several independent Bergamot workers through the production worker
+			protocol and reports timings to the Playwright runner.
+		</p>
+		<pre id="log" role="log"></pre>
+		<script type="module" src="./runner.ts"></script>
+	</body>
+</html>

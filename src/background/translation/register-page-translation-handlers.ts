@@ -1,11 +1,15 @@
+import type { FrameCoordinator } from './frame-coordinator';
 import type { MessageRouter } from '@/background/message-router';
 import type { ModelCatalogApi } from '@/models/catalog';
+import { candidateModelIds } from '@/models/route-candidate';
+import type { RouteCandidate } from '@/models/route-candidate';
 import type { ModelManager } from '@/background/models/model-manager';
 import { resolveSupportedLanguageTag } from '@/shared/languages';
 import { createProtocolError, isProtocolError } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
 import type { RequestContext, TabsMessageSender } from '@/shared/transport';
 import type {
+	ModelCheckResult,
 	PageModelStatus,
 	PageStateSnapshot,
 	TranslationPageDownloadResult,
@@ -20,9 +24,13 @@ import type { PairModelOperations } from '@/background/models/pair-operations';
 import type { DocumentSessionRegistry } from '../ui/document-session-registry';
 
 export type PageTranslationHandlerOptions = {
+	coordinator?: FrameCoordinator;
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
 	pairOperations: PairModelOperations;
+	// Which terminology rules the translation service will run, so the page can key the outputs it
+	// already cached by them instead of replaying answers older rules produced.
+	dictionaryFingerprint: () => Promise<string>;
 	resolveActiveTab: () => Promise<{ tabId: number } | { tabId: null }>;
 	injectContentScripts: ContentScriptInjector;
 	sendMessage?: TabsMessageSender;
@@ -92,12 +100,28 @@ export function createPageTranslationHandlerRegistration(
 		router.registerHandler('translation.page.downloadStatus', (payload, context) =>
 			runPageDownloadStatus(options, payload, context),
 		);
-		router.registerHandler('translation.page.cancelDownload', (payload) =>
-			runPageCancelDownload(options, payload),
+		router.registerHandler('translation.page.cancelDownload', (payload, context) =>
+			runPageCancelDownload(options, payload, context),
 		);
 		router.registerHandler('translation.page.hello', (payload, context) =>
 			runPageHello(options, payload, context),
 		);
+		router.registerHandler('translation.page.frames.sync', async (payload, context) => {
+			const tabId = context.sender?.tabId;
+			if (
+				!isContentScriptSender(context.sender) ||
+				context.sender?.extensionId !== browser.runtime.id ||
+				tabId === undefined ||
+				(await options.sessions.check(
+					tabId,
+					{ sessionId: payload.sessionId, documentId: context.sender.documentId },
+					context.sender.frameId ?? 0,
+				)) !== 'ok'
+			)
+				throw staleDocumentSession('Unknown frame session.');
+			void options.coordinator?.sync(tabId).catch(() => undefined);
+			return { registered: true };
+		});
 	};
 }
 
@@ -107,6 +131,8 @@ async function resolvePageContext(
 	context: RequestContext,
 ): Promise<PageContext> {
 	if (isContentScriptSender(context.sender)) {
+		if (context.sender?.extensionId !== browser.runtime.id)
+			throw invalidPayload('Unknown extension sender.');
 		const tabId = context.sender?.tabId;
 
 		if (tabId === undefined) {
@@ -209,11 +235,11 @@ function unsupportedLanguagePair(
 	);
 }
 
-function resolveDirectModels(
+function resolveRouteCandidates(
 	catalog: ModelCatalogApi,
 	sourceLanguage: string,
 	targetLanguage: string,
-): string[] {
+): readonly RouteCandidate[] {
 	const resolution = catalog.resolveRouteCandidates(sourceLanguage, targetLanguage);
 
 	if (resolution.status === 'unsupported') {
@@ -224,20 +250,46 @@ function resolveDirectModels(
 		return [];
 	}
 
-	const direct = resolution.candidates.filter((candidate) => candidate.kind === 'direct');
-
-	if (direct.length === 0) {
+	if (resolution.candidates.length === 0) {
 		throw createProtocolError(
 			'UNSUPPORTED_ROUTE',
-			`The pair ${sourceLanguage} → ${targetLanguage} is only routable via pivoting, which is not supported yet.`,
+			`The pair ${sourceLanguage} → ${targetLanguage} has no executable route.`,
 			{
-				details: { reason: 'pivot', sourceLanguage, targetLanguage },
+				details: { reason: 'route', sourceLanguage, targetLanguage },
 				retryable: false,
 			},
 		);
 	}
 
-	return direct[0]!.route.modelIds;
+	return resolution.candidates;
+}
+
+function resolveRouteModelIds(
+	catalog: ModelCatalogApi,
+	sourceLanguage: string,
+	targetLanguage: string,
+): string[] {
+	return [
+		...new Set(
+			resolveRouteCandidates(catalog, sourceLanguage, targetLanguage).flatMap(candidateModelIds),
+		),
+	];
+}
+
+function selectPreflightRoute(
+	routes: readonly (readonly ModelCheckResult[])[],
+): readonly ModelCheckResult[] {
+	const ready = routes.find((checks) => checks.every((check) => check.available));
+
+	if (ready) {
+		return ready;
+	}
+
+	const downloadable = routes.find((checks) =>
+		checks.every((check) => check.available || check.status !== 'corrupted'),
+	);
+
+	return downloadable ?? routes[0]!;
 }
 
 // Resolves 'auto' through the page itself; an explicitly chosen code passes
@@ -267,7 +319,7 @@ async function resolvePageSource(
 	}
 
 	// The declared tag is resolved against the executable pairs with the same
-	// script- and region-aware policy as the banner: an explicit script must
+	// script- and region-aware policy as the popup: an explicit script must
 	// match (zh-Hant-TW → zh-hant) and an ambiguous bare language (zh against
 	// both zh-hans and zh-hant) is refused instead of guessed.
 	const resolved = resolveSupportedLanguageTag(result.sourceLanguage, [
@@ -285,18 +337,25 @@ async function resolvePageSource(
 	return resolved;
 }
 
-// Mirrors the TranslationService execution constraints: unsupported pairs and
-// pivot-only routes are rejected, and missing models are reported so the UI can
-// drive the download without starting the translation.
 async function preflightModels(
 	options: PageTranslationHandlerOptions,
 	sourceLanguage: string,
 	targetLanguage: string,
 ): Promise<PageModelStatus[]> {
-	const modelIds = resolveDirectModels(options.catalog, sourceLanguage, targetLanguage);
-	const checks = await Promise.all(
-		modelIds.map((modelId) => options.modelManager.checkModel(modelId)),
+	const candidates = resolveRouteCandidates(options.catalog, sourceLanguage, targetLanguage);
+
+	if (candidates.length === 0) {
+		return [];
+	}
+
+	const routes = await Promise.all(
+		candidates.map((candidate) =>
+			Promise.all(
+				candidateModelIds(candidate).map((modelId) => options.modelManager.checkModel(modelId)),
+			),
+		),
 	);
+	const checks = selectPreflightRoute(routes);
 
 	return checks
 		.filter((check) => !check.available)
@@ -331,6 +390,8 @@ async function runPageStart(
 	if (context.kind === 'tab-changed') {
 		return { started: false, reason: 'tab-changed', tabId: context.tabId };
 	}
+
+	const generation = await options.coordinator?.reserve(context.tabId);
 
 	// For active-tab callers the document identity is captured before the
 	// preflight and re-verified right before the start: a navigation inside
@@ -371,6 +432,21 @@ async function runPageStart(
 		verifiedSession = currentSession;
 	}
 
+	if (options.coordinator && generation !== undefined) {
+		const state = await options.coordinator.start(
+			context.tabId,
+			buildStartPagePayload({
+				tabId: context.tabId,
+				sourceLanguage,
+				targetLanguage: payload.targetLanguage,
+				sessionId: context.sessionId ?? verifiedSession?.sessionId,
+				dictionaryFingerprint: await activeDictionaryFingerprint(options),
+			}),
+			generation,
+		);
+		return { started: true, state, tabId: context.tabId };
+	}
+
 	const result = await injectAndSend<{ state: PageStateSnapshot }>(
 		options,
 		context.tabId,
@@ -383,6 +459,9 @@ async function runPageStart(
 			// later registry read could belong to a navigation that raced the
 			// recheck.
 			sessionId: context.sessionId ?? verifiedSession?.sessionId,
+			// Read last so the version describes the rules the first segment will be translated
+			// against rather than those that were active when the start arrived.
+			dictionaryFingerprint: await activeDictionaryFingerprint(options),
 		}),
 	);
 
@@ -394,6 +473,7 @@ function buildStartPagePayload(input: {
 	sourceLanguage: string;
 	targetLanguage: string;
 	sessionId?: string;
+	dictionaryFingerprint?: string;
 }): TranslationStartPagePayload {
 	const payload: TranslationStartPagePayload = {
 		tabId: input.tabId,
@@ -406,7 +486,23 @@ function buildStartPagePayload(input: {
 		payload.sessionId = input.sessionId;
 	}
 
+	if (input.dictionaryFingerprint !== undefined) {
+		payload.dictionaryFingerprint = input.dictionaryFingerprint;
+	}
+
 	return payload;
+}
+
+// The started page only needs the version for cache bookkeeping, so a dictionary layer that cannot
+// answer sends no version instead of failing the translation the user asked for.
+async function activeDictionaryFingerprint(
+	options: PageTranslationHandlerOptions,
+): Promise<string | undefined> {
+	try {
+		return await options.dictionaryFingerprint();
+	} catch {
+		return undefined;
+	}
 }
 
 async function runPagePrepare(
@@ -443,6 +539,11 @@ async function runPageState(
 
 	if (context.kind === 'tab-changed') {
 		return { state: null, tabId: context.tabId };
+	}
+
+	if (options.coordinator) {
+		const state = await options.coordinator.state(context.tabId);
+		if (state) return { state, tabId: context.tabId };
 	}
 
 	try {
@@ -484,6 +585,12 @@ async function runPageCancel(
 		return { stopped: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	if (options.coordinator)
+		return {
+			stopped: await options.coordinator.finish(context.tabId, false),
+			tabId: context.tabId,
+		};
+
 	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ stopped: boolean }>(
 		options,
@@ -509,6 +616,12 @@ async function runPageRestore(
 	if (context.kind === 'tab-changed') {
 		return { restored: false, reason: 'tab-changed', tabId: context.tabId };
 	}
+
+	if (options.coordinator)
+		return {
+			restored: await options.coordinator.finish(context.tabId, true),
+			tabId: context.tabId,
+		};
 
 	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ restored: boolean }>(
@@ -540,33 +653,44 @@ async function runPageDownload(
 	const models: TranslationPageDownloadResult['models'] = [];
 
 	for (const missing of missingModels) {
-		let operationId = missing.operationId;
+		const accepted = await options.modelManager.download(
+			missing.modelId,
+			pageDownloadConsumer(context.tabId),
+		);
 
-		if (operationId === undefined) {
-			const accepted = await options.modelManager.download(missing.modelId);
-
-			operationId = accepted.operationId;
-		}
-
-		models.push({ modelId: missing.modelId, operationId });
+		models.push({ modelId: missing.modelId, operationId: accepted.operationId });
 	}
 
 	return { models, tabId: context.tabId };
 }
 
-// Closing the banner during a model download aborts it (content.md §6.1):
-// the operation-level cancel goes through the shared pair operations so the
-// banner cannot cancel models of pairs it is not translating.
 async function runPageCancelDownload(
 	options: PageTranslationHandlerOptions,
-	payload: { sourceLanguage: string; targetLanguage: string },
+	payload: {
+		sourceLanguage: string;
+		targetLanguage: string;
+		expectedTabId?: number;
+		sessionId?: string;
+	},
+	requestContext: RequestContext,
 ): Promise<{ cancelled: boolean }> {
+	const context = await resolvePageContext(options, payload, requestContext);
+
+	if (context.kind !== 'ok') {
+		return { cancelled: false };
+	}
+
 	const result = await options.pairOperations.cancelPairDownload(
 		payload.sourceLanguage,
 		payload.targetLanguage,
+		pageDownloadConsumer(context.tabId),
 	);
 
 	return { cancelled: result.cancelledModelIds.length > 0 };
+}
+
+function pageDownloadConsumer(tabId: number): string {
+	return `page:${tabId}`;
 }
 
 async function runPageDownloadStatus(
@@ -581,7 +705,7 @@ async function runPageDownloadStatus(
 	}
 
 	const modelIds = new Set(
-		resolveDirectModels(options.catalog, payload.sourceLanguage, payload.targetLanguage),
+		resolveRouteModelIds(options.catalog, payload.sourceLanguage, payload.targetLanguage),
 	);
 	const operations: TranslationPageDownloadStatusResult['operations'] = [];
 
@@ -619,7 +743,10 @@ async function runPageHello(
 	payload: PageHelloPayload,
 	context: RequestContext,
 ): Promise<TranslationPageHelloResult> {
-	if (!isContentScriptSender(context.sender)) {
+	if (
+		!isContentScriptSender(context.sender) ||
+		context.sender?.extensionId !== browser.runtime.id
+	) {
 		throw invalidPayload('Document sessions are registered by content scripts only.');
 	}
 
@@ -629,10 +756,26 @@ async function runPageHello(
 		throw invalidPayload('The content sender does not carry a tab id.');
 	}
 
-	await options.sessions.register(tabId, {
-		sessionId: payload.sessionId,
-		...(context.sender?.documentId !== undefined ? { documentId: context.sender.documentId } : {}),
-	});
+	if (options.coordinator) {
+		await options.coordinator.register(
+			tabId,
+			context.sender?.frameId ?? 0,
+			payload.sessionId,
+			context.sender?.documentId,
+		);
+		return { registered: true };
+	}
+
+	await options.sessions.register(
+		tabId,
+		{
+			sessionId: payload.sessionId,
+			...(context.sender?.documentId !== undefined
+				? { documentId: context.sender.documentId }
+				: {}),
+		},
+		context.sender?.frameId ?? 0,
+	);
 
 	return { registered: true };
 }

@@ -7,15 +7,16 @@ Glyphlet dictionaries provide terminology control for page translation. They all
 The dictionary system is an independent layer between page segmentation and the translation engine. It does not own the translation process, model lifecycle, or DOM rendering.
 
 The MVP supports:
-- Built-in, read-only dictionaries bundled with the extension.
-- User-created and imported dictionaries stored locally.
+
+- Built-in, read-only dictionaries bundled with the extension, switched on and off as a whole.
+- User-created dictionaries stored locally that override built-in terminology for the same pair.
 - Directional dictionaries for a specific source and target language pair.
 - Exact term and phrase matching with configurable case sensitivity and boundary rules.
 - Priority-based conflict resolution.
-- Term application through source-to-target alignment.
-- JSON and CSV/TSV import and export.
+- Replacement of a matched phrase before the engine runs (whole segment) or after it runs (whole sentence), and only where the mapping is unambiguous.
+- JSON and CSV/TSV import and export (§9; not implemented yet).
 
-The MVP does not support contextual disambiguation, automatic inflection, multi-language concept entries, or arbitrary HTML replacement.
+The MVP does not support contextual disambiguation, automatic inflection, multi-language concept entries, arbitrary HTML replacement, or replacement of a term inside a longer sentence (§8, `technical-risks.md` R-33).
 
 ## 2. Architecture and components
 
@@ -23,7 +24,9 @@ The MVP does not support contextual disambiguation, automatic inflection, multi-
 
 `DictionaryMatcher` finds dictionary terms in source segments and resolves overlapping or conflicting matches.
 
-`DictionaryApplier` applies approved target terms to translated text using source-to-target alignment information.
+`DictionaryApplier` replaces the target ranges a span mapper has resolved for a matched term; it decides nothing about why a range is safe and receives only ranges that are.
+
+A span mapper is the component that turns a source-side match into a target-side range. The set of mappers is what limits application (§8): a mapper states whether it can rewrite after translation and whether it can locate a term inside a sentence, and the dictionary layer asks it rather than assuming either.
 
 `DictionaryRepository` provides access to user dictionaries in IndexedDB and bundled dictionaries in extension resources.
 
@@ -79,7 +82,15 @@ Each entry maps exactly one source term or phrase to one target term or phrase. 
 
 The `revision` field is incremented whenever a user dictionary changes. It allows translation results and caches to be associated with the dictionary version used to produce them.
 
+### Shape of the shipped layer
+
+The shipped layer keeps the built-in side of this model and simplifies the user side. A built-in dictionary is a real container: it ships as a versioned manifest with an `id`, a `name`, a `version`, one directional pair and its entries, and it is the unit the user controls — its words are never editable, and switching the dictionary is the only change it accepts (§4). A user dictionary, by contrast, is not a container the user creates: the store holds one flat rule per pair, keyed by source language, target language and normalized source, and those rules override the active built-in words. So `Dictionary` above is what a built-in set is, while a stored user row is a `DictionaryEntry` carrying its own pair.
+
+`revision` and `priority` keep the documented meaning — `revision` increments on every user write, including a dictionary switch, and feeds the fingerprint (§11), `priority` participates in conflict resolution (§6) — while user-defined dictionary containers, several named user dictionaries per pair, and dictionary-level priority remain future work.
+
 ### Example
+
+The shape below is the documented model in full. A built-in set is this shape without the fields a shipped dictionary cannot have — no `revision`, `origin`, `priority` or timestamps, since nothing about it is edited at runtime — and carries `provenance` and `license` for attribution instead. Its `id` and `name` reach the interface; its `entries` are never listed one by one (§4). `src/overlay/builtin/en-ru.ui-phrases.json` ships as such a set, and a saved user rule is one `DictionaryEntry` of it with the pair attached.
 
 ```json
 {
@@ -119,13 +130,17 @@ The `revision` field is incremented whenever a user dictionary changes. It allow
 
 ## 4. Built-in and user dictionaries
 
-Built-in dictionaries are distributed as versioned JSON resources inside the extension. They are immutable at runtime and cannot be deleted or edited by the user. Users may enable or disable them. A user who needs to customize a built-in dictionary can create a copy as a user dictionary.
+Built-in dictionaries are distributed as versioned JSON resources inside the extension. They are immutable at runtime and cannot be deleted or edited by the user. Users may enable or disable them as a whole. A user who needs different wording for a phrase a built-in dictionary ships saves that phrase as a user rule, which then outranks the shipped one; copying the dictionary is not offered, because there is nothing in it a copy would have to preserve.
 
 User dictionaries are stored in IndexedDB. They can be created, edited, enabled, disabled, imported, exported, and deleted independently of built-in dictionaries.
 
 Dictionary metadata and entries must be persisted atomically. A failed update or import must not leave a partially written dictionary.
 
 The extension must not silently modify user dictionaries when bundled built-in dictionaries are updated.
+
+In the current release a built-in dictionary is switched as a whole and nothing else. Its words reach the interface only as a count: the row shows the set's `name`, its direction and how many phrases it holds, and there is no per-word row, no edit and no delete for a shipped phrase, so a user cannot corrupt the shipped wording and the interface has no reason to list forty phrases they cannot change. Customizing a phrase a set ships means saving that phrase as a user rule, which then outranks the shipped one (§6); deleting that rule is the undo, and switching the set off is the other way out — it drops the whole set's phrases and leaves the saved rule standing on its own, which is why the "replaces a built-in phrase" indication disappears with it.
+
+The switch is the only write a built-in set ever has. It is stored as a per-set state row rather than as a copy of the set, so absence of a row means the shipped default — enabled — and an update that renames or removes a set leaves at most an unreferenced row behind. Switching a set that already has the requested position bumps no revision, so a redundant click cannot invalidate a page cache; any actual change bumps the shared user revision and therefore the fingerprint (§11), which is what reaches an open page with the next segment.
 
 ## 5. Language pair selection
 
@@ -138,6 +153,8 @@ For a direct route, dictionaries matching the requested source-to-target pair ar
 For a pivot route, dictionaries may be applied independently to each translation leg when a dictionary exists for that leg. A dictionary for the overall source-to-final-target pair must not be applied to an intermediate translation result. Reverse mappings must not be inferred.
 
 If no applicable dictionary exists, translation proceeds normally.
+
+Pivot routes are implemented (issue #60). Leg 1 matches rules against the original source text and writes into the first leg's engine output; leg 2 matches against the first leg's result after its overlay and writes into the second leg's engine output. The intermediate text is never published or rendered. A rule for the overall source-to-final-target pair is applied to the final text only when the two legs' sentence spans compose into a proven one-to-one source/target range; an overlay on either leg changes a text the spans address, so the overall rule is skipped rather than applied through a stale range. HTML segments remain excluded. The pair a rule is eligible for is the pair the model catalog resolved for the request — the same exact-tag-then-primary-subtag normalization the route uses — which is what keeps the layer from deciding on its own that `en-US`, `en-GB` and `en` are interchangeable (§3).
 
 ## 6. Priority and conflict resolution
 
@@ -155,9 +172,13 @@ Matching follows a deterministic left-to-right, longest-match-first policy:
 4. If dictionary priorities are equal, prefer the entry with the higher entry priority.
 5. Resolve any remaining tie deterministically by entry ID and report the conflict for correction.
 
+The implemented order is position ascending, then matched length descending, then user over built-in, then entry priority descending, then entry ID ascending. Candidates that lose a position stay in the match set marked as conflicting — `same_span` when the winning match covers exactly the same range, `overlapping` otherwise — so the resolution is observable instead of a silently dropped rule.
+
 After selecting a match, overlapping candidates are discarded. A shorter term must not also be applied inside an already selected longer phrase.
 
 Conflicting entries with the same normalized source term and language pair should produce a warning in dictionary management. Priority resolution remains necessary because conflicts can exist across separate dictionaries.
+
+Because a pair stores one rule per normalized source (§3), the conflict a user can create inside one pair is a built-in and a user rule for the same term, which the user rule wins by the origin step above. A rule of a dictionary that is switched off never reaches that comparison: switching the dictionary off takes its words out of the snapshot the matcher sees, exactly as a dictionary that is not shipped would.
 
 ## 7. Term matching rules
 
@@ -194,25 +215,32 @@ Glyphlet must not attempt grammatical inflection, gender agreement, declension, 
 
 ## 8. Integration with the translation pipeline
 
-The dictionary pipeline is executed around the existing translation request:
+One snapshot of the active rule set is taken per translation request, before the engine is touched, and is used for both branches below and for the fingerprint the result echoes. Rules edited while the engine is busy therefore do not change the text that request is answered with (§11).
 
-1. `TranslationService` determines the effective source and target languages and the translation route.
-2. `DictionaryManager` supplies the enabled dictionaries applicable to the current translation leg.
-3. `DictionaryMatcher` finds terms in the original source segment and resolves overlaps and conflicts.
-4. The selected source ranges are passed to the Bergamot integration as alignment markers.
-5. Bergamot translates the segment and returns the corresponding target ranges.
-6. `DictionaryApplier` replaces only the target ranges that can be mapped safely with the configured dictionary terms.
+The pipeline has two application points:
+
+1. `TranslationService` determines the effective source and target languages and the translation route, exactly as without the layer.
+2. The snapshot of the active rule set is taken.
+3. **Before the engine:** when the normalized segment is exactly one eligible rule, that rule's target is returned as the translation. No model is loaded, no lease is acquired and the worker is not called, and the result reports an empty `route.modelIds` because no model participated. Only a full-segment equality qualifies; a rule covering part of the segment still needs the translation to exist around it.
+4. Otherwise the engine translates the segment as it does without the layer.
+5. `DictionaryMatcher` finds terms in the original source segment and resolves overlaps and conflicts (§6).
+6. The active span mapper turns each match into a target range, and `DictionaryApplier` replaces only the ranges the mapper reports as exact, splicing from the highest offset downwards. The seam is explicit about its two texts: `matchText` is where matches are found, `targetText` is the engine output the replacement is written into. A direct route passes the source and the engine output; a pivot leg passes the leg's input and the leg's output.
 7. The resulting translated text is returned to the existing rendering pipeline.
+8. For a pivot route the matcher/pipeline runs once per leg with that leg's pair and texts: leg 1 searches the original source and writes into the first engine output, leg 2 searches the first leg's post-overlay text and writes into the second engine output. A rule for the overall pair runs only after both legs with ranges composed from the two sentence-span lists; when either leg's overlay changed one of those texts, the ranges are abandoned and the overall rule is not applied.
 
-The preferred implementation uses Bergamot's source-to-target tag alignment support. It allows the integration to associate marked source ranges with ranges in the translated output without inserting artificial words or relying on model-generated placeholder tokens.
+### Recorded deviation from tag alignment
 
-The exact WebAssembly/JavaScript binding must be verified against the Bergamot version bundled by Glyphlet. The dictionary layer must use a small adapter contract rather than depend on undocumented binding details.
+The earlier version of this section described passing the selected source ranges to the Bergamot integration as alignment markers and reading the corresponding target ranges back. The pinned Bergamot v0.6.0 build cannot do that: its bindings expose `getOriginalText`, `getTranslatedText` and the per-sentence source and target ranges only, with no word-level alignment getter (`src/engine/worker/bergamot-module.ts`, `bergamot.md` §16). The step was therefore replaced by the two application points above, and §8's clause about disabling term replacement for a build that cannot align applies: a rule that only partly fills a sentence is found, prioritized and shown, but is not injected into the output. Substituting inside a sentence by searching the finished translation is not a fallback — it remains prohibited, and `technical-risks.md` R-34 tracks the mechanism that would make it safe.
 
-A term replacement is applied only when the alignment result is valid, unambiguous, and does not overlap another selected replacement. If a range cannot be mapped safely, Glyphlet leaves that part of the machine translation unchanged. A failed dictionary application must not fail the entire translation request.
+### What the active mapper can map
+
+`sentence-spans` is the only active mapper. It reports that it can rewrite after translation and that it cannot map a partial match. It accepts a match when the engine's per-sentence ranges place that match inside one sentence that the match covers completely and that maps one-to-one onto a target sentence, converting the engine's byte offsets to string indices first. Anything else — a partial term, an ambiguous or gapped range list, a boundary that lands inside a character — comes back unmappable, and the machine translation stays as it is.
+
+`format: "html"` segments are not rewritten by this mapper. The engine ranges address the marker serialization rather than the visible text, so a splice driven by them could drop a reference marker and make the renderer reject the whole segment; losing the dictionary is preferable to losing the translation. The restriction is a capability of the mapper, not a branch in the applier, so a mapper that can locate a term inside the marked serialization lifts it without changing the layer above.
+
+A term replacement is applied only when the mapping is valid, unambiguous, and does not overlap another selected replacement. If a range cannot be mapped safely, Glyphlet leaves that part of the machine translation unchanged. A failed dictionary application must not fail the entire translation request: an unreadable rule set yields an empty snapshot, an exception or an unusable range inside the layer yields the engine output marked as degraded, and neither changes the reported translation state.
 
 The implementation must not use blind post-translation search-and-replace. It must not assume that the translated term appears in the same order or at the same position as the source term.
-
-If the selected Bergamot build cannot provide usable source-to-target alignment for marked ranges, term replacement must be disabled for that build. Translation must continue without dictionary enforcement rather than falling back to unreliable string substitution.
 
 ## 9. Import and export
 
@@ -230,6 +258,8 @@ Import validation is atomic:
 - Existing dictionaries remain unchanged when an import fails.
 
 Export must include only user-selected dictionaries. Built-in dictionaries may be exported only as copies, never as mutable built-in resources.
+
+Import and export are not part of the current release. The popup edits rules one at a time, and nothing in the storage layer offers a bulk path. The format and validation rules above remain the contract for that work: it must validate a whole file before writing, report row-level errors, and leave existing rules untouched on failure.
 
 TBX, XLSX, and multi-language concept-based formats are outside the MVP.
 
@@ -249,7 +279,13 @@ The following conditions are errors:
 
 Conflicts across dictionaries are warnings because they can be intentional and are resolved by priority.
 
-Storage failures, including IndexedDB errors and quota failures, must be reported without silently discarding changes. The previous valid dictionary revision must remain available when an update fails.
+Two of the conditions above are enforced by the store rather than re-checked in the caller. Rules are keyed by source language, target language and normalized source, so a duplicate normalized source inside a pair fails as a constraint error naming the term that collided, and editing a term moves the row instead of leaving the previous key behind. A built-in cannot be modified or deleted because built-in rules never reach the user store: saving the same wording stores a user override, and deleting that override is what restores the built-in term.
+
+Storage failures, including IndexedDB errors and quota failures, must be reported without silently discarding changes. The previous valid dictionary revision must remain available when an update fails: the revision bump and the rule write share one readwrite transaction over both stores. A snapshot that cannot be read is reported as an empty rule set for that request, with the reason recorded in dictionary metadata rather than in a log line, and the failed read is not cached — a storage problem that outlives one request must not disable the layer for the session.
+
+The only write a built-in dictionary has is its switch, and that write is bounded the same way: it names a set identifier rather than any of its words, it is refused for an identifier the build does not ship — with wording the interface can show, since a set id is nowhere a user can read it — and it fails as a storage failure rather than leaving the switch at a position the store does not hold. A dictionary whose state cannot be read is treated as enabled, which is the shipped default, so a storage problem cannot silently apply terminology the user turned off.
+
+The store that holds those rows arrived after the dictionary database had already shipped at its first schema version, and a browser never re-runs the upgrade block of the version it already holds. The store therefore comes in through a version of its own, created only when the connection lacks it: an install from before the switch gains the store on its next open rather than failing every switch against a database with no place to write, and an install that already has the store is left as it is.
 
 If a dictionary cannot be loaded or validated, it must be excluded from the active set. Other valid dictionaries and ordinary translation must continue to work.
 
@@ -265,38 +301,51 @@ Editing, enabling, disabling, importing, or deleting a dictionary invalidates af
 
 A translation already in progress may finish using the dictionary snapshot captured when the request started. A new request must use the latest dictionary revisions. Stale-result checks remain the responsibility of the translation pipeline.
 
+### Implemented mechanism
+
+The version that caches key on is a fingerprint rather than a revision number: the first 16 hexadecimal characters of a SHA-256 over a canonical JSON projection of the applied rule set plus its revision. The projection holds the fields that can change an outcome — pair, normalized source, source, target, case sensitivity, boundary, target case, enabled flag, priority, id — and is sorted before hashing, so the fingerprint depends on the rule set and not on the order rules were read in. Revision is inside the hash, so every user write changes the version even when the resulting text does not change. A built-in dictionary switch is one of those writes: it changes which rules are in the projection at all, and it bumps the same revision a phrase edit does, so a page that has the set's phrases cached under the old version re-derives them. A switch to the position the store already holds bumps nothing, because nothing about the active rule set moved. An empty rule set has the fixed fingerprint `none`, which is also what a build without the layer produces, so an absent dictionary and an unserved one agree in a cache key.
+
+The fingerprint travels with the translation: every result echoes the version it was produced under, and starting a page translation carries it so the run keys its outputs by the version it was started with. Two page caches include it in their key — the output cache and the scheduler's in-flight deduplication key. The popup keeps its stored answer together with the version it arrived under and confirms that version against the dictionary state before showing the stored answer again, so an edit in one screen makes a displayed result in the other stale without a shared cache to clear. A dictionary state that cannot be read leaves the stored answer alone: an unavailable dictionary layer must neither take a real result away nor spend a request guessing.
+
+There is no dedicated invalidation channel. The page controller adopts the version at start and again from each result echo; when the two differ it clears its output cache once and continues with the new version. Editing a rule in the popup therefore reaches an open page on that page's next translated segment, and deleting an override restores the built-in output the same way. Because the fingerprint covers the whole active rule set, an edit to any pair clears the cached output of a translated page, not only the cached output of the pair that changed; a page holds one pair at a time, so the cost is a re-translation of the page rather than a wrong phrase.
+
 ## 12. MVP boundaries
 
 | Capability | MVP |
 |---|---|
-| Built-in dictionaries | Yes, read-only |
-| User dictionaries | Yes |
+| Built-in dictionaries | Yes, read-only, switched as a whole (§4) |
+| User dictionaries | Yes, as phrases rather than as named containers |
 | Directional language pairs | Yes |
-| Multiple dictionaries per pair | Yes |
-| Dictionary and entry priorities | Yes |
+| Multiple dictionaries per pair | No for user rules — one flat rule set per pair (§3); a built-in set carries its own switch, and the release ships one per pair |
+| Dictionary and entry priorities | Entry priority only, as a tie-break (§6) |
 | Case-sensitive matching | Yes |
 | Whole-term and substring boundaries | Yes |
 | Target capitalization adaptation | Limited |
-| Source-to-target alignment | Required for term replacement |
+| Source-to-target alignment | Whole-phrase replacement only: the bundled bindings expose no word alignment (§8, R-33) |
 | Automatic inflection | No |
 | Context-dependent term selection | No |
 | Multi-language concept entries | No |
 | TBX and XLSX | No |
+| JSON, CSV and TSV import and export | No (§9) |
 | Blind post-translation replacement | No |
 
-## 13. Open technical verification
+## 13. Technical verification
 
-Before implementation, verify that the selected Bergamot WebAssembly build exposes source-to-target tag alignment to JavaScript with sufficient offset precision for dictionary matches.
+The question this section used to leave open — whether the bundled Bergamot build exposes source-to-target tag alignment to JavaScript — is answered: it does not. The pinned v0.6.0 bindings expose the original text, the translated text, and the per-sentence source and target byte ranges only (`src/engine/worker/bergamot-module.ts`, `bergamot.md` §16), the shipped WebAssembly exports no alignment getter, and the layer is built on that constraint instead of waiting for it to change (§8).
 
-Tests must cover:
-- Single-word and multi-word terms.
-- Overlapping terms and conflicting dictionaries.
-- Case-sensitive and case-insensitive matches.
-- Unicode text, combining marks, and non-Latin scripts.
-- Punctuation and technical identifiers.
-- Source and target strings with different word order.
-- Missing, invalid, and overlapping alignment ranges.
-- Dictionary edits while translation is in progress.
-- Direct and pivot translation routes.
+Verified against the real build (`src/overlay/bergamot.integration.test.ts`, run with the `en-ru-base` fixture from `pnpm artifacts:fetch`):
 
-The implementation should not claim reliable terminology enforcement until these integration tests pass.
+- A sentence range list from a real response tiles the segment without overlapping, and the separators between sentences belong to no range — the coverage predicate has to tolerate gaps rather than assume a partition.
+- A rule that covers one reported sentence completely is replaced in the real output, and the neighbouring sentence keeps the engine's wording.
+- A term that only partly fills a sentence is matched and counted as skipped, and does not appear in the output.
+- A response with no applicable rule is returned byte for byte as the engine produced it.
+- A marked `html` segment is never rewritten by the active mapper.
+- Pivot legs (`src/background/translation/pivot.integration.test.ts`, real `uk-en` + `en-es`): a leg-1 rule runs on the original `uk` text and rewrites the `en` intermediate, a leg-2 rule sees that rewritten intermediate, a rule for the overall `uk → es` pair is applied only through composed one-to-one sentence ranges, and an `html` segment keeps its reference marker exactly once through both legs. The service integration also covers cancellation between legs and during preload with the real worker.
+
+Covered by unit tests: single-word and multi-word terms, overlapping and same-span conflicts, user over built-in, case-sensitive and case-insensitive matching, Unicode normalization, combining marks, Cyrillic and CJK text, locale-independent folding, punctuation and technical identifiers, byte-to-string offset conversion including astral characters, splice ordering, fingerprint order-independence and revision sensitivity, manifest validation including a pair the core has never heard of, atomic storage writes with revision bump and rollback, per-set switch persistence including a switch that bumps nothing and a store that cannot be read, the schema migration that gives an install predating the switch its per-set store while leaving one that has it alone, cache keying on the fingerprint, and the editing interface — pair switching with a superseded read, one switchable row per built-in dictionary with its phrases kept inside it, adding an override for a shipped phrase, turn-off and remove with its inline confirmation, inline validation and error lines that keep the visible rows.
+
+Still open: reliable terminology inside a sentence depends on a mapping mechanism that does not exist yet (`technical-risks.md` R-34), pivot overall-pair rules require a fully one-to-one span composition and are otherwise skipped, import and export remain unimplemented (§9), and the built-in content is a pilot set whose wording is an editorial decision rather than a verified corpus. This document does not claim reliable terminology enforcement beyond whole phrases; the interface states the limit it applies (§8).
+
+Not yet exercised in a browser: the loaded-extension round trip — a page whose labels the pilot set covers, a rule edited in the popup re-translating that page through the invalidated cache, a deleted override revealing the built-in wording again, and a text request whose phrase is pinned while the pair's model is not installed. The automated suite covers each of these against fakes and against the real engine; the live check is a release step (`PROJECT_STATE.md`).
+
+The first live pass over the switch reported a failure the automated suite could not produce, because every test builds its database from the current schema. The one path in the code that matches it is an install whose dictionary database was created before the per-set store existed: its list still opens — a set whose state cannot be read is shown enabled — while every switch fails as a write against a store the connection does not have. That case is fixed by the migration above and tested against a database built in the older shape; confirming the failure the live pass saw is that case needs the database version and store list of the loaded extension, which the suite cannot read.

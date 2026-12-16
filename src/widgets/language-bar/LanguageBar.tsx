@@ -159,24 +159,39 @@ function optionLabel(options: LanguageOption[], value: string): string {
 	return options.find((option) => option.value === value)?.label ?? '';
 }
 
-interface LanguageChipProps {
+export interface LanguageChipProps {
 	label: string;
 	value: string;
 	expanded: boolean;
 	onClick: () => void;
+	disabled?: boolean;
+	tone?: 'dark' | 'light';
 	ref?: Ref<HTMLButtonElement>;
 }
 
-function LanguageChip({ label, value, expanded, onClick, ref }: LanguageChipProps) {
+export function LanguageChip({
+	label,
+	value,
+	expanded,
+	onClick,
+	disabled = false,
+	tone = 'dark',
+	ref,
+}: LanguageChipProps) {
 	return (
 		<button
 			ref={ref}
 			type="button"
-			className={cx('gl-language-chip', expanded && 'gl-language-chip--expanded')}
+			className={cx(
+				'gl-language-chip',
+				tone === 'light' && 'gl-language-chip--light',
+				expanded && 'gl-language-chip--expanded',
+			)}
 			aria-label={label}
 			aria-haspopup="dialog"
 			aria-expanded={expanded}
 			onClick={onClick}
+			disabled={disabled}
 		>
 			{renderChipContent(value)}
 		</button>

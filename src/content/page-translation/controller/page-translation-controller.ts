@@ -8,7 +8,7 @@ import type {
 	TranslationResult,
 	TranslationStartPayload,
 } from '@/shared/messaging';
-import { isProtocolError } from '@/shared/messaging';
+import { isProtocolError, NO_DICTIONARY_RULES_FINGERPRINT } from '@/shared/messaging';
 
 import { resolveElementLanguage } from '../dom-discovery';
 import { isLanguageCompatible } from './language-compatibility';
@@ -33,6 +33,9 @@ export type SegmentOutcome = 'applied' | 'failed' | 'skipped' | 'deferred';
 export type TranslateOptions = {
 	sourceLanguage: string;
 	targetLanguage: string;
+	// Which dictionary rules the background is running for this run. Absent means it does not say, and
+	// the page keeps the version its last settled result reported.
+	dictionaryFingerprint?: string;
 };
 
 export type PageTranslationSnapshot = {
@@ -40,6 +43,11 @@ export type PageTranslationSnapshot = {
 	readonly sourceLanguage: string | null;
 	readonly targetLanguage: string | null;
 	readonly counts: Readonly<Record<SegmentOutcome, number>>;
+	readonly progress: {
+		readonly completed: number;
+		readonly total: number;
+		readonly percentage: number;
+	} | null;
 	readonly hasAppliedContent: boolean;
 	readonly hasRestorationConflicts: boolean;
 	readonly error: { code: string; details?: unknown } | null;
@@ -66,6 +74,7 @@ export type PageTranslationController = {
 	retry: () => void;
 	restore: () => RestorationReport;
 	stop: () => void;
+	cancel: () => void;
 	dispose: () => void;
 	snapshot: () => PageTranslationSnapshot;
 	restorationReport: () => RestorationReport | null;
@@ -100,8 +109,15 @@ export function createPageTranslationController(
 	let documentGeneration = 0;
 	let pendingCount = 0;
 	let halted = false;
+	let translationEnabled = false;
 	let lastError: { code: string; details?: unknown } | null = null;
 	let lastRestorationReport: RestorationReport | null = null;
+
+	// The dictionary version the stored outputs belong to. It starts at the no-rules value so a page
+	// translated without an overlay keys exactly as it did before the overlay existed, and two
+	// channels correct it: the version the start of a run carries and the version each settled result
+	// echoes.
+	let dictionaryFingerprint = NO_DICTIONARY_RULES_FINGERPRINT;
 
 	const outcomeCounts: Record<SegmentOutcome, number> = {
 		applied: 0,
@@ -155,12 +171,30 @@ export function createPageTranslationController(
 		},
 	});
 
+	function progressSnapshot(): PageTranslationSnapshot['progress'] {
+		const completed =
+			outcomeCounts.applied + outcomeCounts.failed + outcomeCounts.skipped + outcomeCounts.deferred;
+		const outstanding = Math.max(0, pendingCount) + pendingPool.length;
+		const total = completed + outstanding;
+
+		if (total === 0) {
+			return null;
+		}
+
+		return {
+			completed,
+			total,
+			percentage: Math.min(100, Math.round((completed / total) * 100)),
+		};
+	}
+
 	function snapshot(): PageTranslationSnapshot {
 		return {
 			state,
 			sourceLanguage,
 			targetLanguage,
 			counts: { ...outcomeCounts },
+			progress: progressSnapshot(),
 			hasAppliedContent: renderer.hasAppliedContent(),
 			hasRestorationConflicts: renderer.hasRestorationConflicts(),
 			error: lastError,
@@ -245,7 +279,25 @@ export function createPageTranslationController(
 		lastError = null;
 	}
 
+	// Outputs stored under another version are unreachable through the current key anyway, so a
+	// change drops them instead of leaving stale text holding the cache budget.
+	function adoptDictionaryFingerprint(fingerprint: string): void {
+		if (fingerprint === dictionaryFingerprint) {
+			return;
+		}
+
+		dictionaryFingerprint = fingerprint;
+		outputCache.clear();
+	}
+
 	function translate(options: TranslateOptions): void {
+		translationEnabled = true;
+		// Taken before any early return: an already translated page still has to learn that the rules
+		// behind its cached outputs changed, so a later run re-requests instead of replaying them.
+		if (options.dictionaryFingerprint !== undefined) {
+			adoptDictionaryFingerprint(options.dictionaryFingerprint);
+		}
+
 		if (state === 'restoring') {
 			return;
 		}
@@ -278,6 +330,7 @@ export function createPageTranslationController(
 		segmentsByContainer.clear();
 		segmentsByTextNode.clear();
 		resetRunCounters();
+		translationEnabled = true;
 
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
@@ -324,6 +377,8 @@ export function createPageTranslationController(
 	// means the scheduler queue limits were reached: nothing was stored and the
 	// caller owns the segment until it is re-offered through pumpPending.
 	function dispatchOrCache(segment: TranslationSegment): 'accepted' | 'deferred-full' {
+		if (!translationEnabled) return 'accepted';
+
 		if (
 			segment.lang !== null &&
 			sourceLanguage &&
@@ -341,6 +396,7 @@ export function createPageTranslationController(
 			sourceLanguage,
 			targetLanguage,
 			format: segment.input.format,
+			dictionaryFingerprint,
 			payload: segmentPayload(segment),
 		});
 
@@ -364,6 +420,7 @@ export function createPageTranslationController(
 			format: segment.input.format,
 			text: segmentPayload(segment),
 			priority: 'document',
+			dictionaryFingerprint,
 		};
 
 		if (!scheduler.enqueue(context)) {
@@ -468,6 +525,16 @@ export function createPageTranslationController(
 
 		const result = settlement.result;
 
+		// The echoed version is the one the answer was produced under, so it is both the key the
+		// output is valid for and the version the session moves to. Adopting it before the loop keeps
+		// this settlement's own writes out of the clear a version change performs. A straggler from
+		// before a dictionary edit can therefore pull the session back to its older version and drop
+		// a few cached outputs; the queue runs one operation at a time, so that costs at most one
+		// repeated request rather than a wrong answer.
+		const resultFingerprint = result.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT;
+
+		adoptDictionaryFingerprint(resultFingerprint);
+
 		// Deducted before the loop: a subscriber's owned operation may run a
 		// navigation transition that resets the counters and starts a new run,
 		// and the remaining subscribers of the old settlement must not
@@ -521,6 +588,7 @@ export function createPageTranslationController(
 						sourceLanguage: context.sourceLanguage,
 						targetLanguage: context.targetLanguage,
 						format: context.format,
+						dictionaryFingerprint: resultFingerprint,
 						payload: context.text,
 					},
 					{ translatedText: result.translatedText, routeModelIds: result.route.modelIds },
@@ -625,6 +693,7 @@ export function createPageTranslationController(
 		return unprocessed > 0 ? 'partially_translated' : 'translated';
 	}
 	function retry(): void {
+		translationEnabled = true;
 		if (state !== 'translated' && state !== 'partially_translated' && state !== 'error') {
 			return;
 		}
@@ -657,6 +726,7 @@ export function createPageTranslationController(
 	}
 
 	function restore(): RestorationReport {
+		translationEnabled = false;
 		acceptanceEpoch += 1;
 
 		setState('restoring');
@@ -695,6 +765,11 @@ export function createPageTranslationController(
 			mutationHandler.stop();
 			setState('idle');
 		}
+	}
+
+	function cancel(): void {
+		translationEnabled = false;
+		stop();
 	}
 
 	function dispose(): void {
@@ -783,6 +858,8 @@ export function createPageTranslationController(
 		containers: ReadonlySet<Element>,
 		options: { revealed?: boolean; includeDescendants?: boolean } = {},
 	): void {
+		if (!translationEnabled) return;
+
 		const staleIds = new Set<string>();
 		const targets = new Set<Element>();
 
@@ -1030,8 +1107,7 @@ export function createPageTranslationController(
 	}
 
 	function handleUrlChange(): void {
-		const wasActive =
-			state === 'translating' || state === 'translated' || state === 'partially_translated';
+		const wasActive = translationEnabled;
 
 		acceptanceEpoch += 1;
 		documentGeneration += 1;
@@ -1057,6 +1133,7 @@ export function createPageTranslationController(
 		retry,
 		restore,
 		stop,
+		cancel,
 		dispose,
 		snapshot,
 		restorationReport,

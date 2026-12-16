@@ -6,7 +6,10 @@ export type ScriptingExecuteScript = (
 	details: Parameters<typeof browser.scripting.executeScript>[0],
 ) => Promise<unknown>;
 
-export type ContentScriptInjector = (tabId: number) => Promise<void>;
+export type ContentScriptInjector = (
+	tabId: number,
+	frame?: { frameId: number; documentId?: string },
+) => Promise<void>;
 
 export const MIN_MAIN_WORLD_FIREFOX_VERSION = 128;
 
@@ -31,17 +34,22 @@ export const defaultGetBrowserInfo: GetBrowserInfo = async () => {
 export function createContentScriptInjector(
 	deps: ContentScriptInjectionDependencies,
 ): ContentScriptInjector {
-	return async (tabId: number): Promise<void> => {
+	return async (tabId, frame): Promise<void> => {
+		const target = frame?.documentId
+			? { tabId, documentIds: [frame.documentId] }
+			: frame
+				? { tabId, frameIds: [frame.frameId] }
+				: { tabId };
 		if (await supportsMainWorldInjection(deps.getBrowserInfo)) {
 			await deps.executeScript({
-				target: { tabId },
+				target,
 				files: ['/spa-hook.js'],
 				world: 'MAIN',
 			});
 		}
 
 		await deps.executeScript({
-			target: { tabId },
+			target,
 			files: ['/content-runtime.js'],
 			world: 'ISOLATED',
 		});
@@ -62,4 +70,16 @@ async function supportsMainWorldInjection(getBrowserInfo?: GetBrowserInfo): Prom
 	const major = Number.parseInt(info.version, 10);
 
 	return Number.isNaN(major) === false && major >= MIN_MAIN_WORLD_FIREFOX_VERSION;
+}
+
+export async function supportsDocumentAddressing(
+	getBrowserInfo: GetBrowserInfo = defaultGetBrowserInfo,
+): Promise<boolean> {
+	const info = await getBrowserInfo();
+
+	if (!info || info.name !== 'Firefox') {
+		return true;
+	}
+
+	return Number.parseInt(info.version, 10) >= 153;
 }

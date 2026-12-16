@@ -6,7 +6,7 @@ This document defines the target popup design. It is not a description of a full
 
 The popup is implemented (issue #53): the header, the language bar with searchable selectors, and the two content cards live in `src/entrypoints/popup/` and `src/widgets/`, built on the design-token layer in `src/shared/styles/` and the logic-free component layer in `src/shared/ui/`. The language pair comes from executable catalog pairs; both languages persist across sessions.
 
-Direct text translation is implemented in the popup: typing in the source card translates after a 400 ms pause, the previous result is cleared while a new request runs, and the translated card shows the result, a translating/downloading status, or a readable error with a **Try again** action. The source text is capped at 5000 UTF-16 code units. Auto-detect is not offered in this mode: typed text has no page metadata to resolve, so the source language is explicit. Multiple requests are single-flight: a new text or pair cancels the superseded request. The "Translate?" page banner is product-integrated: page access is declared in the manifest and granted at install, and the banner appears automatically when the declared page language differs from the browser language. It drives page translation, model download, cancel/retry and restore. The popup keeps direct text translation and exposes no page-banner control.
+The popup supports typed-text translation and a separate current-page screen. Automatic proposals open this screen above the text translator; Hide returns to text mode. Page controls and all progress live inside the popup; no UI is injected into websites.
 
 The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
@@ -14,7 +14,7 @@ The popup should let a user translate with as few decisions as possible. It must
 
 The popup has one primary job: configure the language pair and translate the text the user asks for.
 
-Product decision (2026-11-11, amended 2026-11-13): the popup uses the following fixed structure. The page-translation action described in §2.4 moves to the page banner mode and is not shown in the popup.
+Product decision (2026-11-11, amended 2026-11-13): the popup uses the following fixed structure. The page-translation action now lives on the separate screen described in §2.4.
 
 ### 2.0. Implemented shell structure
 
@@ -34,7 +34,7 @@ The popup window keeps a constant height: the selector menu renders as an overla
 
 Contains:
 - Glyphlet app icon and wordmark.
-- Menu button (opens the menu view, §5).
+- Menu button in text mode (opens the menu view, §5); a white close icon replaces it while the current-page screen is visible (§2.4).
 
 Use the current dark brand icon. The header must remain compact; do not add a tab bar or product navigation to the popup.
 
@@ -49,32 +49,38 @@ Display two selectors:
 - **To** — the saved target language.
 
 Requirements:
-- Both selectors open a searchable language list.
+- Both selectors open a searchable language list. Any language picker, including page and Settings selectors, hides the popup header and occupies the full popup surface until closed.
 - Display readable language names; show language codes only when needed to distinguish entries.
 - Persist both languages across sessions; never write defaults while the saved values are still loading.
 - Only executable direct pairs are offered; if the saved pair is no longer executable it is clamped to an available one.
 - Show the swap control only when the reverse pair (`target → source`) is executable; otherwise disable it.
+- Swapping exchanges the card texts together with the pair: the translation becomes the new source text and the previous source text shows as its translation, so the visible answer is not discarded. Without a translation only the pair swaps and the typed text stays.
 - Do not download a model merely because a language preference changes.
-- Auto-detect is not part of the popup text mode. The banner resolves the page's declared `documentElement.lang`; content-based detection remains deferred (technical-risks.md Q-09).
+- Auto-detect is not part of the popup text mode. The page coordinator resolves the page's declared `documentElement.lang`; content-based detection remains deferred (technical-risks.md Q-09).
 - Languages with an installed executable pair are marked with a small success-colored check icon in the list (`catalog.pairStatuses` data).
 - The info pane (design-system.md §6.7) shows the highlighted language's name and native name over a label–value specification: Code, Script, and On device. The status value is a dot plus text from `catalog.pairStatuses` (protocol.md §6.5, refreshed on model status changes): **Loaded** (green dot) and **Installed** (yellow dot) with the download date and the on-device size as meta lines, **Available** (neutral dot; not installed or readiness unknown) with the expected download size, or **Downloading…** while a download runs. The pane stays inside design-system.md §6.7 and never exposes model identifiers or progress.
 
-### 2.4. Primary action
+### 2.4. Current-page screen
 
-Implemented in the page banner (2026-11-16). The action belongs to the page-translation mode: the banner appears automatically when the declared page language differs from the browser language and page access is granted. The banner keeps the documented states:
-- Original page — **Translate page**.
-- Translation in progress — no phase button: the status pill below the banner carries `Translating…` (design-system.md §6.8); **Cancel** available while starting/translating.
-- Missing models — no phase button: the pill carries `Downloading the translation model…`; the requested translation starts once the downloads finish, without another user action.
-- Translated page — **Restore original**; no status line for translated or partially translated results (restore conflicts and errors keep theirs).
-- Recoverable failure — **Try again**.
+Page translation opens as a separate screen covering the main popup interface beneath the persistent header. Automatic opening shows this screen; manual opening restores the current document's screen preference and defaults to text mode on a new document. The screen is not an accordion and never pushes the text translator down the page.
 
-The banner follows the theme preference from the popup Settings (design-system.md §8): the resolved theme is applied inside the banner's shadow root, `system` follows `prefers-color-scheme` live, and preference changes apply while the banner is visible.
+Command results, errors and busy state belong to the current tab/document and command revision. Switching documents clears the previous command's busy/error state; late completion of that command cannot affect a new document or a newer command, including after returning to the original tab.
 
-While the work runs (starting, downloading, translating) the banner stays on screen and a status pill renders below it with the phase status and a spinner (design-system.md §6.8); the banner's own status line is suppressed while the pill is shown. After the banner hides, a matching confirmation pill reports completed actions (`Never translate <language>.`, `Hidden for this site.`) for a few seconds; these confirmations have no undo, and a successful restore reports `Original page restored.` on the banner's status line.
+Opening and hiding use the same push as the menu (§5): the page screen slides in from the right edge over the text translator, which shifts left (−22 %) and dims; hiding reverses it. Both directions animate because the screen stays mounted, the island follows the translator's push, and the header button morphs in place between the menu and close icons. Opening runs 440 ms, closing 320 ms; reduced motion removes the transitions.
+
+The header replaces its menu button with a white close icon while this screen is visible; it has no text, uses the same dark IconButton hover/focus styles as the menu and hides page controls. The screen begins directly with a status heading and icon, site host with its 16 px tab favicon (a neutral globe when missing or unavailable), an independent source/target pair, Translate page and an exclusions menu; there is no separate “Page translation” caption. Hide returns to the ordinary text translator. A compact status island with the site favicon (globe fallback) and a right chevron remains above the text translator and reopens page controls at any time, including when automatic offers or site/language suggestions are disabled. The exclusions control uses a custom theme-aware menu opening above its trigger, with keyboard navigation, outside-click dismissal and Escape closing the menu before the page screen. Its opening and closing match the language picker’s opacity and 0.97→1 scale transitions (`--gl-duration-base`, `--gl-ease`); trigger colors, option hover/focus colors and chevron rotation use `--gl-duration-fast`; the trigger and options use the language selector’s `--gl-text-sm` size, with a medium-weight trigger, with reduced motion respected. The dropdown offers 1, 7 or 30 days, forever for this origin, or never for the selected source language. These choices suppress offers and never prohibit manual translation. The trigger reflects the saved site expiry or permanent site/language exclusion, including after reopening. “Allow suggestions” removes the current origin’s snooze and the selected source language’s exclusion (the language exclusion applies across sites), preserving other exclusions and the global auto-offer setting. Selecting an exclusion closes only the dropdown and keeps page controls open. Failures to save stay visible.
+
+Below the actions the screen carries a “Translate pages on this site automatically” switch. Its subtitle states the current behavior: “New pages in this language start translation on their own.” when on, “Only when you press Translate page.” when off. The entire card, including its title, subtitle and padding, activates the switch. The switch is disabled while a command runs or the document is revoked. The first manual translation turns it on with the accepted pair; turning it off stores an explicit opt-out for the origin that a later manual translation does not reverse. The switch is part of the screen, not the exclusions dropdown: exclusions suppress offers, the switch controls automatic translation itself.
+
+Preparing/downloading show progress and Cancel. Translation shows its heading, spinner and Cancel without a progress bar or percentage. Translated or partially translated content offers Restore original without a redundant Translate page action; the UI uses only translated/untranslated outcomes: an internal partial result with applied content shows “Page translated” with the same success icon and styling as a full result, while a partial result without applied content shows “Translate this page?”; there is no separate partial heading or warning; restoration conflicts keep an explicit message. Successful restoration returns to the ready screen without a separate confirmation message or status panel. Errors offer Try again. Closing the popup or hiding the screen does not stop accepted work; reopening reads the coordinator's current state. The underlying text translator stays mounted but inert and hidden from assistive technology, preserving its input, results and operations. Entry focuses Hide, dismissal restores focus to the island, and Escape hides page controls after any language picker has been closed. Hiding the screen restores the header menu button.
+
+The global Settings switch “Offer page translation automatically” defaults to on. Automatic offers compare the declared page language with the browser UI language and occur once per exact origin per browser session, only in the active tab and focused window. Background tabs wait for activation. Unknown languages and unavailable pages remain silent. Existing open popups are never interrupted and rejected opening attempts are not retried during the session. Full page access is required. Origins with automatic translation on are not offered: their pages translate on their own instead.
+
+The target priority is unchanged: last selected translation target, then default target preference, then the supported browser-UI target/fallback. A swap button between From and To reuses the text translator’s IconButton and arrows-spread animation. It exchanges only the selected page languages and starts no translation or download; it is disabled while page work or a command is running, when the document is revoked, or when the reverse pair is unavailable. Page language controls do not overwrite the text translator's pair. Their selectors reuse its LanguageChip geometry, dropdown chevrons, hover/focus behavior and searchable picker with pair status; page controls use content-surface theme colors. Page and text resource downloads start only after an explicit translation request.
 
 ### 2.5. Local-processing reassurance
 
-A quiet line in the page banner or the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
+A quiet line in the popup may state that translation happens on the device. Do not turn this into a large promotional panel or expose engine/model details.
 
 ### 2.6. Text-translation states
 
@@ -82,15 +88,17 @@ A quiet line in the page banner or the popup may state that translation happens 
 |---|---|
 | Empty source | "Translation will appear here"; copy disabled |
 | Typing or request running | Previous result cleared; "Translating…" |
-| Missing models | "Downloading the translation model…"; no percentages or model names |
+| Missing models | "Downloading the translation model…"; inline progress inside the translated-text card names the pair and shows the download progress |
 | Result | Translated text; copy enabled |
 | Error | Human-readable message in the error tone and a compact **Try again** action |
+
+While waiting for resources, download progress and the language pair appear inside the translated-text card, with determinate progress when the total is known. No floating pills remain.
 
 Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
 ## 3. Popup states
 
-The table describes the page-translation mode (see §2.4). It is implemented in the page banner; the popup itself only has the language selectors and the two text cards.
+The table describes the page-translation mode (see §2.4). It is implemented in the current-page card above the text translator.
 
 | State | Main action | Supporting UI |
 |---|---|---|
@@ -145,15 +153,26 @@ The transition is a push: the menu panel slides in from the right edge beneath t
 
 The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing chevron in the text color (black in the light theme, white in the dark theme) that turns accent-colored on hover; rows have hover and keyboard-focus states.
 - Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
-- Dictionary — translation overrides (empty-state view; the dictionary backend is specified in `docs/dictionaries.md` but not implemented).
+- Dictionary — "Translation overrides" row leading to the saved-phrase section (see below).
 - Models — management & storage (see below).
 - Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
-- Advanced — placeholder for future options.
 - About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.
 
-The Models section lists pairs whose direct-route models are installed or downloading: pair name, installed size, download date, a two-step Delete action, and Cancel for downloads. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, not deleted. The popup still does not show model names, WASM details, or numeric download progress.
+The Models section lists installed pairs with their route's installed size and download date, names the pivot intermediate when the selected route uses one, and offers a two-step Delete action; downloading pairs offer Cancel. Model management is pair-level in the background (`model.deletePair`, `model.cancelPairDownload` — see `docs/protocol.md`): models shared with other pairs are kept and reported, then a separate forced confirmation names the affected pairs. The section itself does not show model names, WASM details, or download progress; progress belongs inside the relevant translation card (§2.6).
+
+Decision (2026-11-26): the Dictionary section is implemented (`src/widgets/popup-sections/DictionarySection.tsx`) over the `dictionary.*` messages in `docs/protocol.md` §6.9. The same day it was revised to the model below: a built-in dictionary is one row with one switch, and a section of the user's own phrases; the earlier design listed a shipped phrase per row and offered a copy-to-override action, which is dropped.
+
+It opens on the pair the translation screen uses, and browsing another pair here does not change the translation direction. The pair is chosen with the translation screen's own controls: two language chips in the row rhythm of the section, each opening the same full-surface language picker with search and the info pane (§6.7 of `design-system.md`). The lists name only the pairs the catalog can translate, and neither list disables the opposite side's language — the source may take the language the target currently holds, and the pair follows to a direction the catalog offers; the list is re-read when either side changes, and a read that is superseded never paints over the pair the user reached. Escape closes the picker first, then the section, then the menu.
+
+The section is grouped by what the user owns a decision about. Under "Built-in dictionaries" each shipped dictionary is a single row: its name as the title, the direction and how many phrases it holds as the muted meta line (`EN → RU · 41 phrases`), and a switch on the right. No word inside such a dictionary is listed, edited or removed here — a phrase of a built-in dictionary has no row and no control, because the dictionary as a whole is the thing the user decides about. Under "My phrases" the saved rows carry the source phrase as the title and the saved wording below it, plus a state badge — "Replaces a built-in phrase", "Turned off" — in the same muted meta line as the Models section's size and date. A saved row offers three icon actions: `Power` to turn it off and on, `Pencil` to edit, and a trash action whose label is "Restore built-in phrase" when a switched-on dictionary ships the same phrase and "Remove phrase" otherwise; removal uses the same two-step inline confirmation as Privacy and Models. Making a phrase override a shipped one is an ordinary add: save the same wording, and it outranks the dictionary.
+
+The switch is the shared `Switch` primitive (`design-system.md` §6.9), not a checkbox or a second button style. It is the only write a built-in dictionary has, and it shows the position the background answered with rather than one guessed locally, so a slow or failed write leaves the switch where it was and puts the reason in that row's own error line. Only one write is in flight in the section at a time: while a dictionary is switching, the phrase-row actions are disabled, and vice versa, because both move the same rule-set version.
+
+Adding and editing share one inline form (Term / Use this translation) rendered in place of the "Add phrase" button; the form's pair scope is recorded so a half-written entry never appears against another pair. Empty fields are refused locally, and only a background failure that names the row (`INVALID_PAYLOAD`, `RESOURCE_UNAVAILABLE`) is shown in the form's or row's own words — anything else keeps a generic line. A failed refresh leaves the visible rows on screen with a retry, so an error never empties the list the user was working with. A dictionary that could not be read is reported as one line — "A built-in dictionary could not be read, so its phrases are not applied." — without repeating the internal reason.
+
+The one limitation the section states is phrased from the capability the background reports (`state.canMapPartial`), not from a hardcoded branch: today it reads "A saved phrase replaces a sentence that matches it completely. Inside a longer sentence the wording stays as the translation gives it." No text in the section mentions models, WASM, alignment, offsets, or a dictionary's internal identifier.
 
 A divider separates the footer: a static "Version <manifest version>" row with no icon, no chevron, and no action yet; the version is read from the runtime manifest.
 
@@ -169,7 +188,7 @@ See `design-system.md` for exact color and component tokens.
 
 - Page translation is the primary popup action.
 - Page content and selected text must remain on-device; do not introduce cloud translation.
-- Do not expose model names, WASM, engine internals, or technical download progress.
+- Do not expose model names, WASM, engine internals, or technical download progress. The one deliberate exception is inline download progress (§2.6), which shows the pair's progress without model identifiers.
 - Do not trigger model downloads when the user changes a language.
 - Avoid history, analytics, telemetry, and unnecessary navigation elements.
 - Preserve the user's original page and expose Restore original after a successful translation.
@@ -177,3 +196,7 @@ See `design-system.md` for exact color and component tokens.
 ## 8. Mockup interpretation
 
 There is no reference mockup image in the repository; the previous mockup file was removed during the 2026-11 rebranding. This specification and `design-system.md` are the authoritative visual references. If implementation constraints require a visual adjustment, update the specification and the design system together.
+
+### Page banner with iframe documents
+
+The banner appears only in the top document. Its existing translation progress, Cancel and Restore apply to every current participant in the tab, with the same language pair. Restore remains busy until acknowledgements settle and reports partial restoration if an existing document cannot restore. No per-frame controls, engine details, model progress or new visual components are introduced.

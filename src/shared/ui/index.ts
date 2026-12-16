@@ -13,4 +13,7 @@ export type { IconButtonProps } from './icon-button';
 export { ProgressBar } from './progress-bar';
 export type { ProgressBarProps } from './progress-bar';
 
+export { Switch } from './switch';
+export type { SwitchProps } from './switch';
+
 export { cx } from './utils';

@@ -469,6 +469,47 @@ describe('createModelManager', () => {
 		testDb.close();
 	});
 
+	it('keeps a shared download active until every consumer cancels', async () => {
+		const databaseName = `cancel-shared-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			downloadFile: downloadThatHangsAfterFirstFile(),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es', 'page:1');
+		await manager.download('en-es', 'page:2');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:1')).toEqual({
+			cancelled: false,
+		});
+		expect((await manager.checkModel('en-es')).status).toBe('downloading');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:2')).toEqual({
+			cancelled: true,
+		});
+
+		testDb.close();
+	});
+
+	it('does not cancel a download also requested without a consumer', async () => {
+		const databaseName = `cancel-unmanaged-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({
+			databaseName,
+			downloadFile: downloadThatHangsAfterFirstFile(),
+		});
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es', 'page:1');
+		await manager.download('en-es');
+
+		expect(await manager.cancelDownload(accepted.operationId, 'page:1')).toEqual({
+			cancelled: false,
+		});
+
+		testDb.close();
+	});
+
 	it('reports cancelled: false for a completed operation and for an unknown one', async () => {
 		const databaseName = `cancel-late-${(nextHarnessId += 1)}`;
 		const { manager } = createHarness({ databaseName });
@@ -735,6 +776,7 @@ describe('createModelManager', () => {
 			modelId: 'en-es',
 			revision: installation!.revision,
 		});
+		manager.invalidateCheck('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
@@ -750,12 +792,44 @@ describe('createModelManager', () => {
 			fileReferences: [],
 			status: 'installed',
 		});
+		manager.invalidateCheck('en-es');
 
 		expect(await manager.checkModel('en-es')).toEqual({
 			modelId: 'en-es',
 			available: false,
 			status: 'not_installed',
 			downloadBytes: 55,
+		});
+
+		testDb.close();
+	});
+
+	it('serves a repeated availability check from the cache until it is invalidated', async () => {
+		const databaseName = `check-cache-${(nextHarnessId += 1)}`;
+		const { manager } = createHarness({ databaseName });
+		const testDb = await openTestRepositories(databaseName);
+
+		const accepted = await manager.download('en-es');
+
+		await waitForTerminalOperation(testDb, accepted.operationId);
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: true,
+			status: 'installed',
+		});
+
+		await testDb.models.deleteInstallation('en-es');
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: true,
+			status: 'installed',
+		});
+
+		manager.invalidateCheck('en-es');
+
+		expect(await manager.checkModel('en-es')).toMatchObject({
+			available: false,
+			status: 'not_installed',
 		});
 
 		testDb.close();
@@ -805,13 +879,15 @@ describe('createModelManager', () => {
 		const status = await manager.getOperationStatus(accepted.operationId);
 
 		expect(status.status).toBe('failed');
-		expect(
-			events.some(
-				(event) =>
-					event.type === 'model.status.changed' &&
-					(event.payload as { status: string }).status === 'not_installed',
-			),
-		).toBe(true);
+		await vi.waitFor(() => {
+			expect(
+				events.some(
+					(event) =>
+						event.type === 'model.status.changed' &&
+						(event.payload as { status: string }).status === 'not_installed',
+				),
+			).toBe(true);
+		});
 		expect(events.some((event) => event.type === 'model.download.failed')).toBe(true);
 		expect(await testDb.listStagedChunks()).toHaveLength(0);
 

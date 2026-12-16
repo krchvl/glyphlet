@@ -3,9 +3,32 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMessageRouter } from './message-router';
 import { allowAnySender, createBackgroundSenderPolicy } from './sender-policy';
 import { createTransport } from '@/shared/transport';
+import { REQUEST_TYPES } from '@/shared/messaging';
 import type { RequestSender } from '@/shared/transport';
 import { createMemoryBus } from '@/shared/transport/testing';
 import type { RequestType } from '@/shared/messaging';
+
+const testPageControl = {
+	sessionId: 'session-1',
+	origin: 'https://example.com',
+	declaredLanguage: 'en',
+	sourceLanguage: 'en',
+	targetLanguage: 'es',
+	phase: 'ready' as const,
+	message: null,
+	autoEligible: true,
+	autoTranslate: false,
+	revoked: false,
+	snapshot: {
+		state: 'idle' as const,
+		sourceLanguage: null,
+		targetLanguage: null,
+		counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+		hasAppliedContent: false,
+		hasRestorationConflicts: false,
+		error: null,
+	},
+};
 
 const INTERNAL_ONLY_TYPES = [
 	'engine.initialize',
@@ -19,13 +42,19 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.restore',
 	'translation.text.start',
 	'translation.text.cancel',
-	'ui.banner.show',
-	'ui.banner.sync',
+	'dictionary.rule.list',
+	'dictionary.rule.save',
+	'dictionary.rule.delete',
+	'dictionary.set.toggle',
+	'translation.page.controlState',
+	'translation.page.control',
+	'ui.page.sync',
 ] as const satisfies readonly RequestType[];
 
 const EXTENSION_CONTEXT_TYPES = [
 	'catalog.languages',
 	'catalog.pairStatuses',
+	'dictionary.state',
 	'translation.page.start',
 	'translation.page.prepare',
 	'translation.page.state',
@@ -40,11 +69,31 @@ const CONTENT_ONLY_TYPES = [
 	'translation.start',
 	'translation.cancel',
 	'translation.page.hello',
+	'translation.page.frames.sync',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
 	'model.check',
 	'model.operation.status',
+] as const satisfies readonly RequestType[];
+
+// Requests the background is never on the answering side of: the ones it pushes outward, and the
+// ones only the engine runtime serves. Anything else has to appear in one of the four groups above,
+// because an omitted policy entry fails closed and would silently refuse a working screen.
+const NOT_INBOUND_AT_BACKGROUND = [
+	'translation.resolveSource',
+	'translation.startPage',
+	'translation.stateQuery',
+	'translation.stopPage',
+	'translation.page.runtimeControlState',
+	'translation.page.runtimeControl',
+	'ui.page.teardown',
+	'engine.loadModel',
+	'engine.unloadModel',
+	'engine.translate',
+	'engine.cancelTranslation',
+	'zstd.push',
+	'zstd.close',
 ] as const satisfies readonly RequestType[];
 
 function internalSender(): RequestSender {
@@ -114,11 +163,24 @@ describe('createBackgroundSenderPolicy', () => {
 		expect(entry!(undefined)).toBe(false);
 	});
 
-	it('leaves the background-to-content banner requests without an inbound policy', () => {
-		const policy = createBackgroundSenderPolicy();
+	it.each([...NOT_INBOUND_AT_BACKGROUND])('leaves %s without a background policy', (type) => {
+		expect(createBackgroundSenderPolicy()[type]).toBeUndefined();
+	});
 
-		expect(policy['ui.banner.reveal']).toBeUndefined();
-		expect(policy['ui.banner.teardown']).toBeUndefined();
+	it('classifies every request type as answered or not inbound', () => {
+		const exempt = new Set<string>(NOT_INBOUND_AT_BACKGROUND);
+		const unclassified = REQUEST_TYPES.filter(
+			(type) =>
+				!exempt.has(type) &&
+				!INTERNAL_ONLY_TYPES.includes(type as never) &&
+				!EXTENSION_CONTEXT_TYPES.includes(type as never) &&
+				!CONTENT_ONLY_TYPES.includes(type as never) &&
+				!PUBLIC_TYPES.includes(type as never),
+		);
+
+		// Each group above is asserted to hold a real policy entry, so an unclassified type is one
+		// that would reach the router and be refused by the fail-closed default unnoticed.
+		expect(unclassified).toEqual([]);
 	});
 });
 
@@ -199,14 +261,57 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'translation.page.hello': { sessionId: 'session-1' },
-	'ui.banner.show': {},
-	'ui.banner.sync': {},
-	'ui.banner.reveal': { tabId: 1 },
-	'ui.banner.teardown': { tabId: 1 },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
+	'translation.page.controlState': {},
+	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
+	'ui.page.sync': {},
+	'ui.page.teardown': { tabId: 1 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
+	'dictionary.state': {},
+	'dictionary.rule.list': { sourceLanguage: 'en', targetLanguage: 'ru' },
+	'dictionary.rule.save': {
+		sourceLanguage: 'en',
+		targetLanguage: 'ru',
+		source: 'Skip',
+		target: 'Пропустить',
+	},
+	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
+	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
+};
+
+const DICTIONARY_STATE_FIXTURE = {
+	fingerprint: '0000000000000000',
+	builtinDigest: '0000000000000000',
+	revision: 0,
+	ruleCount: 0,
+	pairCount: 0,
+	mapperId: 'sentence-spans',
+	canMapPartial: false,
+};
+
+const DICTIONARY_SET_FIXTURE = {
+	id: 'glyphlet.en-ru.ui-phrases',
+	name: 'Glyphlet Surfing',
+	version: '1',
+	sourceLanguage: 'en',
+	targetLanguage: 'ru',
+	entryCount: 41,
+	enabled: true,
+};
+
+const DICTIONARY_RULE_FIXTURE = {
+	id: 'user-1',
+	sourceLanguage: 'en',
+	targetLanguage: 'ru',
+	source: 'Skip',
+	target: 'Пропустить',
+	enabled: true,
+	overridesBuiltin: true,
 };
 
 const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
@@ -217,7 +322,12 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: true },
 	'model.delete': { modelId: 'en-es', deleted: true },
-	'model.deletePair': { deletedModelIds: ['en-es'], keptModelIds: [], failedModelIds: [] },
+	'model.deletePair': {
+		deletedModelIds: ['en-es'],
+		keptModelIds: [],
+		failedModelIds: [],
+		affectedPairs: [],
+	},
 	'model.cancelPairDownload': { cancelledModelIds: ['en-es'] },
 	'model.operation.status': {
 		operationId: 'op-1',
@@ -292,14 +402,31 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
-	'ui.banner.show': { shown: true, tabId: 7 },
-	'ui.banner.sync': { synced: 1 },
+	'translation.page.frames.sync': { registered: true },
+	'translation.page.controlState': { tabId: 1, control: null },
+	'translation.page.control': { tabId: 1, control: null },
+	'translation.page.runtimeControlState': { control: testPageControl },
+	'translation.page.runtimeControl': { control: testPageControl },
+	'ui.page.sync': { synced: 1 },
 	'catalog.languages': {
 		languages: ['en', 'es'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 	},
 	'catalog.pairStatuses': {
 		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' }],
+	},
+	'dictionary.state': DICTIONARY_STATE_FIXTURE,
+	'dictionary.rule.list': {
+		sets: [DICTIONARY_SET_FIXTURE],
+		rules: [DICTIONARY_RULE_FIXTURE],
+		diagnostics: [],
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.rule.save': { rule: DICTIONARY_RULE_FIXTURE, state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.rule.delete': { deleted: true, state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.set.toggle': {
+		sets: [{ ...DICTIONARY_SET_FIXTURE, enabled: false }],
+		state: DICTIONARY_STATE_FIXTURE,
 	},
 };
 

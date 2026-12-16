@@ -150,6 +150,8 @@ Use 12–20 px for separation between major popup groups. Keep individual contro
 - Uses a subtle border when its boundary is needed.
 - Must not visually compete with the primary page-translation action.
 
+The `danger` variant is the secondary geometry for destructive row actions (the Models section's Delete): neutral at rest, and on hover the background fills with `--gl-error` at 12%, the border at 40%, and the label turns `--gl-error`. It confirms a destructive action without competing with the primary page-translation action.
+
 ### 6.3. Language selectors
 
 - Use the Secondary surface background.
@@ -185,16 +187,38 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 - Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
 - List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).
 
-### 6.8. Page banner status pill
+### 6.8. Popup Page Controls
 
-The page banner keeps its full card at all times; notifications are status pills on the same top-center anchor (`--gl-radius-full`, `--gl-card-bg`, `--gl-shadow-popover`):
+Page translation has its own full-surface screen beneath the persistent popup header. It covers the text translator with an opaque theme surface instead of expanding an accordion or sharing a scrolling column. The screen uses the existing button, text and semantic tokens. There are no controls injected into websites or floating status pills.
 
-- Progress: while the translation work runs (`preparing`, `downloading`, `translating`), a pill renders below the banner — accent spinner icon plus the phase status text, no controls. The banner hides its disabled phase button and status line while the pill carries the message, keeping Cancel (preparation and translation) and Close; the pill's anchor follows the banner's measured height.
-- Confirmation: after the banner hides, the same look reports completed actions on the banner's anchor — a plain `--gl-info` icon for `Never translate <language>.` / `Hidden for this site.`, the `--gl-success` icon for `Original page restored.` (shown as the banner's status line when the banner is visible). Pills carry no close control and no undo; they auto-dismiss (~5 s) and leave through a short exit animation.
+While the page screen is visible, an 18 px white close icon replaces the menu button in the persistent header. The close control uses the same dark IconButton as the menu: a white icon on a transparent idle surface, shared hover/focus fill and accent color, 32 px hit area and keyboard focus indicator. Its accessible name and tooltip are “Hide page controls”. The screen itself begins with a state icon, status heading and site host with a 16 px favicon from the browser tab, followed by independent source/target language selectors, actions and automatic-suggestion exclusions. It has no separate “Page translation” caption or toolbar. Page language selectors reuse the text translator’s LanguageChip: 36 px height, left-aligned label, dropdown chevron with open-state rotation and shared hover/focus styling, using content-surface colors for the current theme. Selectors are disabled while page work is running. The same searchable language picker overlays it, including installed-language markers and pair status in the info pane. Any open language picker hides the popup header and fills the complete 420 × 440 surface; closing it restores the header and focus to the selector. Preparation and downloading use an indeterminate ProgressBar; translation uses only the status heading and spinner, without a progress bar or percentage. Cancel is explicit. Complete and partial results with applied content share the “Page translated” heading and success styling; a partial result without applied content uses the ready state. Errors and restoration conflicts appear on this screen, with Restore available whenever applied content remains. No engine identifiers or internal errors are displayed.
 
-The translated and translation-partial banner states render actions only — no status line (product decision, 2026-11-21); restore conflicts, errors, and the unsupported-pair warning keep theirs.
+“Hide” or Escape returns to text translation without cancelling page work. The text translator stays mounted, inert and hidden from assistive technology while covered, preserving its text, result and pending operations. Focus moves to Hide on entry and to the page launcher on dismissal. Hiding page controls restores the header menu button in text mode.
 
-Pills reuse the §3 tokens and never expose model identifiers or progress numbers. Reduced motion replaces the spinner and the pill enter/exit with instant swaps (§7).
+The text translator and the page screen swap with the same push used by the menu and the section views (§7, `mockup-spec.md` §5): the page screen slides in from the right edge over the text translator, which shifts left (−22 %) and dims; hiding reverses it. The screen stays mounted between swaps, so both directions animate, and the island follows the translator's push while the header button morphs in place between the menu and close icons. Opening runs `--gl-duration-menu` (440 ms), closing `--gl-duration-menu-close` (320 ms) on `--gl-ease-menu`; reduced motion removes the transitions.
+
+Text mode retains a centered 320 × 44 px island on the dark header surface, inset 12 px from the content edges. Its 24 px corners, subtle border and soft shadow separate it from the background. One line shows a 26 px state icon, the current tab’s 16 px favicon (globe fallback, with the domain as a tooltip), concise status, abbreviated language pair and a right chevron. The accessible name retains “Page translation”. Working uses a spinner, translated content (including an internal partial result) uses a check and errors use a warning icon. Activating the island opens the page screen; it is not an accordion. When page translation is unavailable for the active page, the island is omitted and occupies no space.
+
+The popup remains 420 × 440. Only the page screen scrolls if its content exceeds the available height; text mode fills the remaining area without an outer scroll. Focus indicators, live status and theme tokens follow the existing shared primitives.
+
+### 6.9. Switch
+
+`src/shared/ui/switch/Switch.tsx` is the one component for a setting with exactly two persistent positions — on and off — where the control's own state is the whole meaning. A row in the Dictionary section is its only use today (`mockup-spec.md` §5); anything with more than two positions stays a set of buttons (`§6.1`–`§6.2`), and anything that confirms an action stays an `IconButton`.
+
+- Built on `@headlessui/react` `Switch`, so the control is a real `role="switch"` button with `aria-checked`, keyboard-operable through Space and Enter, and no custom focus or click handling.
+- Geometry: a 40×24 track (`--gl-radius-full`, 1px `--gl-content-chip-border` over `--gl-content-chip-bg`) holding an 18px `--gl-white` thumb with a soft shadow, centred 2px inside the track and travelling 16px.
+- On state: the track fills `--gl-accent`; the thumb stays `--gl-white`, which is what keeps the position legible in both themes without a second token. The off state is the quiet surface — a switch never uses a semantic color, because "off" is not an error.
+- Interaction: hover pulls the border to `--gl-accent`; `:focus-visible` takes `--gl-focus-ring`, the same ring every other control uses.
+- Disabled and busy: both dim the control to `opacity: 0.55` and stop it responding — a pending write is `cursor: progress`, a control with nothing to do it is `cursor: default` — and a busy switch additionally carries `aria-busy="true"` and `data-busy`, so a write in flight reads as working rather than broken. The control keeps the position it was given: it never guesses an answer locally, and the caller paints the position the background reported.
+- Motion: track color and thumb travel run for `--gl-duration-fast` on `--gl-ease`; the global `prefers-reduced-motion` clamp in `src/shared/styles/base.css` removes them, so the component adds no motion query of its own.
+- Label: the accessible name comes from the `label` prop (`aria-label`), phrased as the thing being switched rather than as the action, and the visible row title carries the same words. The switch itself renders no text, so a row's meta line stays the place for counts and directions.
+
+
+### 6.10. Inline Download Progress
+
+Text-translation download progress is inside the translated-text card. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate. The former floating model-download pill is removed.
+
+Page resource waiting is represented inside the page card (§6.8). Neither workflow creates page notifications or floating pills.
 
 ## 7. Motion
 
@@ -218,7 +242,6 @@ System is the default. Both themes use the same component geometry, spacing, and
 
 The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, and the semantic status colors) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
 
-The page banner (the "Translate?" toast) uses the same preference: the resolved theme is applied as a `data-theme` attribute on the banner's shadow wrapper, which activates the same token-remapping block inside its shadow DOM. `system` follows `prefers-color-scheme` live, and a preference change while the banner is visible applies immediately. The banner sits fully on a theme surface, so unlike the popup it also takes the dark accent, accent hover and focus ring from the §3.1 table; the dark remap therefore points `--gl-accent`, `--gl-accent-hover` and `--gl-focus-ring` at their dark values as well. The dark chip and option hover backgrounds point at the dark border token: the dark secondary and elevated surfaces are nearly identical, so the previous mapping produced an invisible hover on the banner controls and menus.
 
 ## 9. Accessibility
 

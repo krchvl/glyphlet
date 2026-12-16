@@ -24,6 +24,12 @@ describe('Button', () => {
 		expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('gl-button--secondary');
 	});
 
+	it('applies the danger variant class', () => {
+		render(<Button variant="danger">Delete</Button>);
+
+		expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('gl-button--danger');
+	});
+
 	it('applies the full-width class', () => {
 		render(<Button fullWidth>Translate page</Button>);
 

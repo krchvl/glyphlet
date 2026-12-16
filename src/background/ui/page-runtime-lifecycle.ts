@@ -1,6 +1,6 @@
 import { isPageUrl } from '@/shared/page-access';
 import type { DocumentSessionRegistry } from './document-session-registry';
-import type { PageRuntimeInjector } from './page-runtime-injection';
+import type { ContentScriptInjector } from '../inject-content-scripts';
 
 type TabInfo = {
 	id?: number;
@@ -43,12 +43,14 @@ export type PageRuntimeLifecycle = {
 };
 
 export function createPageRuntimeLifecycle(deps: {
-	injectPageRuntime: PageRuntimeInjector;
+	injectPageRuntime: ContentScriptInjector;
 	hasPageAccess: () => Promise<boolean>;
 	sessions: DocumentSessionRegistry;
-	sendTeardown: (tabId: number) => Promise<void>;
+	sendTeardown: (tabId: number) => Promise<{ disposed: boolean } | void>;
+	onReady?: () => Promise<void>;
 	tabs?: TabsApi;
 	permissions?: PermissionsLifecycleApi;
+	onTabRemoved?: (tabId: number) => void;
 }): PageRuntimeLifecycle {
 	const tabs = deps.tabs ?? (browser.tabs as unknown as TabsApi);
 	const permissions =
@@ -83,8 +85,9 @@ export function createPageRuntimeLifecycle(deps: {
 			}
 
 			try {
-				await deps.injectPageRuntime(tab.id, 'automatic');
+				await deps.injectPageRuntime(tab.id);
 				injected += 1;
+				void deps.onReady?.();
 			} catch {
 				// Restricted or discarded tabs cannot be injected; they are skipped.
 			}
@@ -108,7 +111,10 @@ export function createPageRuntimeLifecycle(deps: {
 			}
 
 			try {
-				await deps.sendTeardown(tab.id);
+				const result = await deps.sendTeardown(tab.id);
+				if (result?.disposed === false) {
+					continue;
+				}
 			} catch {
 				// The runtime may already be gone or inaccessible.
 			}
@@ -133,11 +139,13 @@ export function createPageRuntimeLifecycle(deps: {
 				return;
 			}
 
-			await deps.injectPageRuntime(tabId, 'automatic').catch(() => undefined);
+			await deps.injectPageRuntime(tabId).catch(() => undefined);
+			await deps.onReady?.();
 		})();
 	};
 
 	const onRemoved: TabRemovedListener = (tabId) => {
+		deps.onTabRemoved?.(tabId);
 		void deps.sessions.clearTab(tabId);
 	};
 

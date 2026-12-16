@@ -34,8 +34,23 @@
 		border-color var(--gl-duration-fast) var(--gl-ease);
 }
 
-.gl-language-chip:hover {
+.gl-language-chip:hover:not(:disabled) {
 	background: var(--gl-header-chip-bg-hover);
+}
+
+.gl-language-chip--light {
+	background: var(--gl-content-chip-bg);
+	border-color: var(--gl-content-chip-border);
+	color: var(--gl-content-text);
+}
+
+.gl-language-chip--light:hover:not(:disabled) {
+	background: var(--gl-content-chip-bg-hover);
+}
+
+.gl-language-chip:disabled {
+	cursor: default;
+	opacity: 0.55;
 }
 
 .gl-language-chip__value {
@@ -51,6 +66,10 @@
 	flex-shrink: 0;
 	color: var(--gl-header-text-secondary);
 	transition: transform var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-language-chip--light .gl-language-chip__chevron {
+	color: var(--gl-content-text-secondary);
 }
 
 .gl-language-chip--expanded .gl-language-chip__chevron {

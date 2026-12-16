@@ -1,4 +1,9 @@
 import {
+	validatePageControlPayload,
+	validatePageRuntimeControlPayload,
+	validatePageRuntimeControlStatePayload,
+} from './page-control';
+import {
 	invalidMessage,
 	invalidPayload,
 	isBoolean,
@@ -14,6 +19,8 @@ import {
 import { createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { Result } from '../protocol';
 import {
+	DICTIONARY_RULE_TEXT_MAX_LENGTH,
+	DICTIONARY_SET_ID_MAX_LENGTH,
 	ENGINE_DISPOSE_REASONS,
 	REQUEST_TYPES,
 	TEXT_TRANSLATION_MAX_LENGTH,
@@ -23,6 +30,11 @@ import {
 import type {
 	CatalogLanguagesPayload,
 	CatalogPairStatusesPayload,
+	DictionaryRuleDeletePayload,
+	DictionaryRuleListPayload,
+	DictionaryRuleSavePayload,
+	DictionarySetTogglePayload,
+	DictionaryStatePayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -49,10 +61,7 @@ import type {
 	TranslationStateQueryPayload,
 	TranslationStopPagePayload,
 	TranslationTextStartPayload,
-	UiBannerRevealPayload,
-	UiBannerShowPayload,
-	UiBannerSyncPayload,
-	UiBannerTeardownPayload,
+	UiPageSyncPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -97,6 +106,25 @@ function validateModelIdPayload(value: unknown): Result<{ modelId: string }> {
 	return createSuccessResult({ modelId: value.modelId });
 }
 
+function validateModelDownloadPayload(
+	value: unknown,
+): Result<{ modelId: string; consumerId?: string }> {
+	const payload = validateModelIdPayload(value);
+	if (!payload.success) {
+		return payload;
+	}
+
+	const consumerId = (value as Record<string, unknown>)['consumerId'];
+	if (consumerId !== undefined && !isNonEmptyString(consumerId)) {
+		return invalidPayload('consumerId must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		...payload.data,
+		...(consumerId === undefined ? {} : { consumerId }),
+	});
+}
+
 function validateLanguagePairPayload(
 	value: unknown,
 ): Result<{ sourceLanguage: string; targetLanguage: string }> {
@@ -115,6 +143,44 @@ function validateLanguagePairPayload(
 	return createSuccessResult({
 		sourceLanguage: value.sourceLanguage,
 		targetLanguage: value.targetLanguage,
+	});
+}
+
+function validateDeletePairPayload(
+	value: unknown,
+): Result<{ sourceLanguage: string; targetLanguage: string; force?: boolean }> {
+	const pair = validateLanguagePairPayload(value);
+	if (!pair.success) {
+		return pair;
+	}
+
+	const force = (value as Record<string, unknown>)['force'];
+	if (force !== undefined && !isBoolean(force)) {
+		return invalidPayload('force must be a boolean.');
+	}
+
+	return createSuccessResult({
+		...pair.data,
+		...(force === undefined ? {} : { force }),
+	});
+}
+
+function validateCancelPairPayload(
+	value: unknown,
+): Result<{ sourceLanguage: string; targetLanguage: string; consumerId?: string }> {
+	const pair = validateLanguagePairPayload(value);
+	if (!pair.success) {
+		return pair;
+	}
+
+	const consumerId = (value as Record<string, unknown>)['consumerId'];
+	if (consumerId !== undefined && !isNonEmptyString(consumerId)) {
+		return invalidPayload('consumerId must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		...pair.data,
+		...(consumerId === undefined ? {} : { consumerId }),
 	});
 }
 
@@ -177,6 +243,21 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 		text: value.text,
 	};
 
+	if (value.sessionId !== undefined) {
+		if (!isNonEmptyString(value.sessionId))
+			return invalidPayload('sessionId must be a non-empty string.');
+		payload.sessionId = value.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		)
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		payload.translationGeneration = value.translationGeneration;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -229,6 +310,13 @@ function validateTranslationCancelPayload(value: unknown): Result<TranslationCan
 		payload.reason = value.reason;
 	}
 
+	if (value.sessionId !== undefined) {
+		if (!isNonEmptyString(value.sessionId))
+			return invalidPayload('sessionId must be a non-empty string.');
+
+		payload.sessionId = value.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -259,6 +347,17 @@ function validateTranslationRestorePayload(value: unknown): Result<TranslationRe
 
 	if (session.data.sessionId !== undefined) {
 		payload.sessionId = session.data.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
 	}
 
 	return createSuccessResult(payload);
@@ -351,6 +450,27 @@ function validateTranslationStartPagePayload(value: unknown): Result<Translation
 		payload.sessionId = session.data.sessionId;
 	}
 
+	// Optional because the field arrived with the dictionary layer: a start that carries no version
+	// leaves the page on the version its last settled result reported.
+	if (value.dictionaryFingerprint !== undefined) {
+		if (!isNonEmptyString(value.dictionaryFingerprint)) {
+			return invalidPayload('dictionaryFingerprint must be a non-empty string.');
+		}
+
+		payload.dictionaryFingerprint = value.dictionaryFingerprint;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -415,6 +535,17 @@ function validateTranslationStopPagePayload(value: unknown): Result<TranslationS
 
 	if (session.data.sessionId !== undefined) {
 		payload.sessionId = session.data.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
 	}
 
 	return createSuccessResult(payload);
@@ -519,7 +650,13 @@ function validateTranslationPageCancelDownloadPayload(
 		return invalidPayload('targetLanguage must be a non-empty string.');
 	}
 
+	const session = validateOptionalSessionId(value);
+	if (!session.success) {
+		return session;
+	}
+
 	return createSuccessResult({
+		...session.data,
 		sourceLanguage: value.sourceLanguage,
 		targetLanguage: value.targetLanguage,
 	});
@@ -543,18 +680,6 @@ function validateTranslationPageStatePayload(value: unknown): Result<Translation
 	}
 
 	return createSuccessResult(session.data);
-}
-
-function validateUiBannerShowPayload(value: unknown): Result<UiBannerShowPayload> {
-	if (!isRecord(value)) {
-		return invalidPayload('Payload must be an object.');
-	}
-
-	if (Object.keys(value).length > 0) {
-		return invalidPayload('Payload must be empty.');
-	}
-
-	return createSuccessResult({});
 }
 
 function validateTranslationPageCancelPayload(
@@ -710,7 +835,7 @@ function validateTranslationPageHelloPayload(value: unknown): Result<Translation
 	return createSuccessResult({ sessionId: value.sessionId });
 }
 
-function validateUiBannerSyncPayload(value: unknown): Result<UiBannerSyncPayload> {
+function validateUiPageSyncPayload(value: unknown): Result<UiPageSyncPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
 	}
@@ -720,28 +845,6 @@ function validateUiBannerSyncPayload(value: unknown): Result<UiBannerSyncPayload
 	}
 
 	return createSuccessResult({});
-}
-
-function validateUiBannerTabPayload(
-	value: unknown,
-): Result<UiBannerRevealPayload | UiBannerTeardownPayload> {
-	if (!isRecord(value)) {
-		return invalidPayload('Payload must be an object.');
-	}
-
-	const tabFrame = validateTabFrameFields(value);
-
-	if (!tabFrame.success) {
-		return tabFrame;
-	}
-
-	const payload: UiBannerRevealPayload = { tabId: tabFrame.data.tabId };
-
-	if (tabFrame.data.frameId !== undefined) {
-		payload.frameId = tabFrame.data.frameId;
-	}
-
-	return createSuccessResult(payload);
 }
 
 function validateCatalogPairStatusesPayload(value: unknown): Result<CatalogPairStatusesPayload> {
@@ -754,6 +857,161 @@ function validateCatalogPairStatusesPayload(value: unknown): Result<CatalogPairS
 	}
 
 	return createSuccessResult({});
+}
+
+function validateDictionaryStatePayload(value: unknown): Result<DictionaryStatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+// Both sides of the pair a rule set is read or written under; the runtime resolves them the way the
+// translation path does, so an editing surface cannot store a row no translation consults.
+function validateDictionaryRulePair(
+	value: Record<string, unknown>,
+): Result<{ source: string; target: string }> {
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (value.sourceLanguage === value.targetLanguage) {
+		return invalidPayload('A rule needs two different languages.');
+	}
+
+	return createSuccessResult({
+		source: value.sourceLanguage,
+		target: value.targetLanguage,
+	});
+}
+
+function validateDictionaryRuleListPayload(value: unknown): Result<DictionaryRuleListPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	return createSuccessResult({
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+	});
+}
+
+function validateDictionaryRuleSavePayload(value: unknown): Result<DictionaryRuleSavePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	if (!isNonEmptyString(value.source)) {
+		return invalidPayload('source must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.target)) {
+		return invalidPayload('target must be a non-empty string.');
+	}
+
+	if (value.source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`source must be at most ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (value.target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`target must be at most ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (value.id !== undefined && !isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	if (value.enabled !== undefined && typeof value.enabled !== 'boolean') {
+		return invalidPayload('enabled must be a boolean.');
+	}
+
+	const payload: DictionaryRuleSavePayload = {
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+		source: value.source,
+		target: value.target,
+	};
+
+	if (value.id !== undefined) {
+		payload.id = value.id;
+	}
+
+	if (value.enabled !== undefined) {
+		payload.enabled = value.enabled;
+	}
+
+	return createSuccessResult(payload);
+}
+
+function validateDictionaryRuleDeletePayload(value: unknown): Result<DictionaryRuleDeletePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	if (!isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+		id: value.id,
+	});
+}
+
+// The set is switched as a whole, so the request names it and states the position the user moved
+// the switch to; there is nothing in this payload a phrase of the set could be changed by.
+function validateDictionarySetTogglePayload(value: unknown): Result<DictionarySetTogglePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.setId)) {
+		return invalidPayload('setId must be a non-empty string.');
+	}
+
+	if (value.setId.length > DICTIONARY_SET_ID_MAX_LENGTH) {
+		return invalidPayload(
+			`setId must be at most ${DICTIONARY_SET_ID_MAX_LENGTH} UTF-16 code units.`,
+		);
+	}
+
+	if (!isBoolean(value.enabled)) {
+		return invalidPayload('enabled must be a boolean.');
+	}
+
+	return createSuccessResult({ setId: value.setId, enabled: value.enabled });
 }
 
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
@@ -1227,7 +1485,8 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
-		case 'translation.page.hello': {
+		case 'translation.page.hello':
+		case 'translation.page.frames.sync': {
 			const payload = validateTranslationPageHelloPayload(value.payload);
 
 			if (!payload.success) {
@@ -1235,63 +1494,79 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			}
 
 			return createSuccessResult({
-				type: 'translation.page.hello',
+				type: value.type,
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'ui.banner.show': {
-			const payload = validateUiBannerShowPayload(value.payload);
+		case 'translation.page.controlState': {
+			const payload = validateUiPageSyncPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.controlState',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.control': {
+			const payload = validatePageControlPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.control',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.runtimeControlState': {
+			const payload = validatePageRuntimeControlStatePayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.runtimeControlState',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.runtimeControl': {
+			const payload = validatePageRuntimeControlPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.runtimeControl',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'ui.page.sync': {
+			const payload = validateUiPageSyncPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
 			}
 
 			return createSuccessResult({
-				type: 'ui.banner.show',
+				type: 'ui.page.sync',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'ui.banner.sync': {
-			const payload = validateUiBannerSyncPayload(value.payload);
+		case 'ui.page.teardown': {
+			const payload = validateTranslationStopPagePayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
 			}
 
 			return createSuccessResult({
-				type: 'ui.banner.sync',
-				payload: payload.data,
-				requestId: value.requestId,
-			});
-		}
-
-		case 'ui.banner.reveal': {
-			const payload = validateUiBannerTabPayload(value.payload);
-
-			if (!payload.success) {
-				return payload;
-			}
-
-			return createSuccessResult({
-				type: 'ui.banner.reveal',
-				payload: payload.data,
-				requestId: value.requestId,
-			});
-		}
-
-		case 'ui.banner.teardown': {
-			const payload = validateUiBannerTabPayload(value.payload);
-
-			if (!payload.success) {
-				return payload;
-			}
-
-			return createSuccessResult({
-				type: 'ui.banner.teardown',
+				type: 'ui.page.teardown',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
@@ -1306,6 +1581,76 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'catalog.pairStatuses',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.state': {
+			const payload = validateDictionaryStatePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.state',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.list': {
+			const payload = validateDictionaryRuleListPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.list',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.save': {
+			const payload = validateDictionaryRuleSavePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.save',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.rule.delete': {
+			const payload = validateDictionaryRuleDeletePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.rule.delete',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.set.toggle': {
+			const payload = validateDictionarySetTogglePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'dictionary.set.toggle',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
@@ -1340,7 +1685,7 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 		}
 
 		case 'model.download': {
-			const payload = validateModelIdPayload(value.payload);
+			const payload = validateModelDownloadPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
@@ -1382,7 +1727,7 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 		}
 
 		case 'model.deletePair': {
-			const payload = validateLanguagePairPayload(value.payload);
+			const payload = validateDeletePairPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
@@ -1396,7 +1741,7 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 		}
 
 		case 'model.cancelPairDownload': {
-			const payload = validateLanguagePairPayload(value.payload);
+			const payload = validateCancelPairPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;

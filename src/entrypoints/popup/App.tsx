@@ -6,6 +6,7 @@ import {
 	buildTargetLanguageOptions,
 } from '@/shared/languages';
 import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
+import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
 import { resolveThemePreference } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
@@ -21,6 +22,8 @@ import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
+import { PageControls } from '@/widgets/page-controls/PageControls';
+import { usePageControls } from './lib/use-page-controls';
 
 import './app.css';
 
@@ -38,6 +41,7 @@ type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
 function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
+	const page = usePageControls(session.backend);
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
@@ -152,6 +156,7 @@ function App({ backend }: AppProps) {
 		await browser.storage.local.remove([
 			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
 			BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes,
+			SITE_AUTO_TRANSLATE_STORAGE_KEY,
 		]);
 	}, []);
 
@@ -187,8 +192,10 @@ function App({ backend }: AppProps) {
 				<PopupHeader
 					menuOpen={menuOpen}
 					sectionOpen={sectionOpen}
+					pageControlsOpen={session.hydrated && page.expanded && !menuOpen && !sectionOpen}
 					menuButtonRef={menuButtonRef}
 					onMenuButtonClick={handleMenuButtonClick}
+					onHidePageControls={() => page.toggle(false)}
 				/>
 
 				<div className="popup__stage">
@@ -199,7 +206,25 @@ function App({ backend }: AppProps) {
 						)}
 						inert={menuOpen || sectionOpen || undefined}
 					>
-						{session.hydrated && <PopupBody session={session} backend={backend} />}
+						{session.hydrated && (
+							<>
+								<PageControls
+									page={page}
+									pairs={session.languagePairs}
+									pairStatuses={session.pairStatuses}
+								/>
+								<div
+									className={cx(
+										'popup__text-content',
+										page.expanded && 'popup__text-content--pushed',
+									)}
+									inert={page.expanded || undefined}
+									aria-hidden={page.expanded || undefined}
+								>
+									<PopupBody session={session} backend={session.backend} />
+								</div>
+							</>
+						)}
 					</div>
 
 					<PopupMenu
@@ -217,8 +242,17 @@ function App({ backend }: AppProps) {
 						defaultTargetLanguage={settings.defaultTargetLanguage}
 						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
 						pairStatuses={session.pairStatuses}
-						onDeletePair={backend?.deletePair}
-						onCancelPairDownload={backend?.cancelPairDownload}
+						onDeletePair={session.backend.deletePair}
+						onCancelPairDownload={session.backend.cancelPairDownload}
+						dictionaryPair={{
+							sourceLanguage: session.sourceLanguage,
+							targetLanguage: session.targetLanguage,
+						}}
+						availablePairs={session.languagePairs}
+						getDictionaryRules={session.backend.getDictionaryRules}
+						saveDictionaryRule={session.backend.saveDictionaryRule}
+						deleteDictionaryRule={session.backend.deleteDictionaryRule}
+						toggleDictionarySet={session.backend.toggleDictionarySet}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 					/>
@@ -298,6 +332,25 @@ function PopupBody({
 	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
 	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
 
+	function handleSwap() {
+		const translatedText = translation.translatedText;
+		const swapped = session.swapLanguages();
+
+		if (!swapped) {
+			return;
+		}
+
+		if (translatedText !== '') {
+			translation.seedSwappedText({
+				sourceLanguage: session.targetLanguage,
+				targetLanguage: session.sourceLanguage,
+				text: translatedText,
+				translatedText: session.sourceText,
+			});
+			session.setSourceText(translatedText);
+		}
+	}
+
 	return (
 		<>
 			<LanguageBar
@@ -307,7 +360,7 @@ function PopupBody({
 				targetOptions={targetOptions}
 				onSourceChange={session.setSourceLanguage}
 				onTargetChange={session.setTargetLanguage}
-				onSwap={() => session.swapLanguages()}
+				onSwap={handleSwap}
 				swapDisabled={!session.canSwap}
 				pairStatuses={session.pairStatuses}
 			/>
@@ -327,6 +380,7 @@ function PopupBody({
 						: translation.statusTone
 				}
 				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
+				downloadProgress={translation.downloadProgress}
 				onRetry={
 					session.hydrationError && translation.statusMessage === null
 						? session.retryHydration

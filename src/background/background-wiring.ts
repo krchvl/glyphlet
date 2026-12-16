@@ -1,3 +1,6 @@
+import { createTranslationAdmission } from './translation/translation-admission';
+import { createFrameCoordinator } from './translation/frame-coordinator';
+import type { FrameCoordinator, FrameNavigationApi } from './translation/frame-coordinator';
 import type { MessageRouter } from './message-router';
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createEngineHandlerRegistration } from './engine/register-engine-handlers';
@@ -13,11 +16,10 @@ import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
 import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
-import type { ContentScriptInjector, ScriptingExecuteScript } from './inject-content-scripts';
-import { createContentScriptInjector } from './inject-content-scripts';
-import { createBannerHandlerRegistration } from './ui/register-banner-handlers';
-import { createPageRuntimeInjector } from './ui/page-runtime-injection';
-import type { PageRuntimeInjector } from './ui/page-runtime-injection';
+import type { ContentScriptInjector } from './inject-content-scripts';
+import { createContentScriptInjector, supportsDocumentAddressing } from './inject-content-scripts';
+import { createPageControls } from './ui/page-controls';
+import type { PageControls } from './ui/page-controls';
 import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import type { PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import { createDocumentSessionRegistry } from './ui/document-session-registry';
@@ -26,6 +28,10 @@ import { hasFullPageAccess } from './ui/page-access';
 import type { ActiveTabsQuery } from './tabs/active-tab';
 import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
+import { createOverlayLanguage } from './translation/overlay-provider';
+import { createDictionaryHandlerRegistration } from './dictionaries/register-dictionary-handlers';
+import { createDictionaryService } from './dictionaries/dictionary-service';
+import type { DictionaryService } from './dictionaries/dictionary-service';
 import type {
 	CatalogLanguagesResult,
 	CatalogPairStatus,
@@ -35,16 +41,22 @@ import type {
 import type { TabsMessageSender } from '@/shared/transport';
 import { createTabTransport } from '@/shared/transport';
 import { createModelCatalog } from '@/models/catalog';
+import { candidateModelIds } from '@/models/route-candidate';
 
 type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;
 	modelManager: ModelManager;
 	pageRuntimeLifecycle: PageRuntimeLifecycle;
+	pageControls: PageControls;
+	dictionaryService: DictionaryService;
+	frameCoordinator?: FrameCoordinator;
 };
 
 export type BackgroundServicesDependencies = {
 	catalogData: unknown;
+	frameNavigation?: FrameNavigationApi | null;
 	openDatabase: () => Promise<IDBDatabase>;
+	openDictionaryDatabase?: () => Promise<IDBDatabase>;
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
 	createEngineAdapter: () => EngineHostAdapter;
 	createModelManager: (options: ModelManagerOptions) => ModelManager;
@@ -52,13 +64,11 @@ export type BackgroundServicesDependencies = {
 	pageTranslationSendMessage?: TabsMessageSender;
 	tabsQuery?: ActiveTabsQuery;
 	contentScriptInjector?: ContentScriptInjector;
-	scriptingExecuteScript?: ScriptingExecuteScript;
-	pageRuntimeInjector?: PageRuntimeInjector;
+	pageRuntimeInjector?: ContentScriptInjector;
 	pageRuntimeLifecycle?: PageRuntimeLifecycle;
 	documentSessions?: DocumentSessionRegistry;
 	hasPageAccess?: () => Promise<boolean>;
-	bannerRevealSendMessage?: TabsMessageSender;
-	bannerTeardownSendMessage?: TabsMessageSender;
+	pageTeardownSendMessage?: TabsMessageSender;
 };
 
 export type BackgroundServices = {
@@ -73,7 +83,10 @@ function describeError(error: unknown): string {
 async function rollbackServices(
 	modelManager: ModelManager | null,
 	engineAdapter: EngineHostAdapter,
+	dictionaryService: DictionaryService | null,
 ): Promise<void> {
+	dictionaryService?.close();
+
 	if (modelManager) {
 		await modelManager.destroy().catch(() => {});
 	}
@@ -82,7 +95,7 @@ async function rollbackServices(
 }
 
 function createTabRequestSender(
-	type: 'ui.banner.reveal' | 'ui.banner.teardown',
+	type: 'ui.page.teardown',
 	sendMessage: TabsMessageSender | undefined,
 ): (tabId: number) => Promise<unknown> {
 	return async (tabId: number): Promise<unknown> => {
@@ -116,20 +129,19 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				},
 			});
 
-		const pageRuntimeInjector =
-			deps.pageRuntimeInjector ??
-			createPageRuntimeInjector({
-				injectContentScripts: contentScriptInjector,
-				executeScript:
-					deps.scriptingExecuteScript ?? ((details) => browser.scripting.executeScript(details)),
-			});
+		const pageRuntimeInjector = deps.pageRuntimeInjector ?? contentScriptInjector;
 
 		const sessions = deps.documentSessions ?? createDocumentSessionRegistry();
-		const sendReveal = createTabRequestSender('ui.banner.reveal', deps.bannerRevealSendMessage);
-		const sendTeardown = createTabRequestSender(
-			'ui.banner.teardown',
-			deps.bannerTeardownSendMessage,
-		);
+		let frameCoordinator: FrameCoordinator | undefined;
+		const pageControls = createPageControls({
+			sessions,
+			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
+			inject: pageRuntimeInjector,
+			hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
+			sendMessage: deps.pageTranslationSendMessage,
+		});
+		pageControls.register(router);
+		const sendTeardown = createTabRequestSender('ui.page.teardown', deps.pageTeardownSendMessage);
 
 		const pageRuntimeLifecycle =
 			deps.pageRuntimeLifecycle ??
@@ -137,21 +149,19 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				injectPageRuntime: pageRuntimeInjector,
 				hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
 				sessions,
+				onReady: pageControls.checkAutomatic,
+				onTabRemoved: (tabId) => {
+					void frameCoordinator?.clear(tabId).catch(() => undefined);
+				},
 				sendTeardown: async (tabId) => {
-					await sendTeardown(tabId);
+					await frameCoordinator?.teardown(tabId);
+					return (await sendTeardown(tabId)) as { disposed: boolean };
 				},
 			});
 
-		createBannerHandlerRegistration({
-			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
-			injectPageRuntime: pageRuntimeInjector,
-			sendReveal: async (tabId) => {
-				const result = (await sendReveal(tabId)) as { shown?: unknown };
-
-				return result.shown === true;
-			},
-			syncOpenTabs: () => pageRuntimeLifecycle.syncOpenTabs(),
-		})(router);
+		router.registerHandler('ui.page.sync', async () => ({
+			synced: await pageRuntimeLifecycle.syncOpenTabs(),
+		}));
 
 		const catalog = createModelCatalog(deps.catalogData);
 
@@ -161,9 +171,20 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 		const engineAdapter = deps.createEngineAdapter();
 
+		// One language rule shared by the request path and the editing surface: a phrase stored under
+		// an alias the catalog folds to another tag is the phrase a request resolves to.
+		const overlayLanguage = createOverlayLanguage(catalog.data);
+
 		let modelManager: ModelManager | null = null;
+		let dictionaryService: DictionaryService | null = null;
 
 		try {
+			// The dictionary store keeps its own connection, so a database that cannot be opened
+			// leaves the model services running and the overlay answering with no rules.
+			dictionaryService = createDictionaryService({
+				openDatabase: deps.openDictionaryDatabase,
+			});
+
 			modelManager = deps.createModelManager({
 				catalog: catalog.data,
 				openDatabase: deps.openDatabase,
@@ -179,6 +200,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// Handlers run while the services are alive; the narrowed alias lets
 			// the async callbacks below use the manager without null re-checks.
 			const activeModelManager = modelManager as ModelManager;
+			const activeDictionaryService = dictionaryService as DictionaryService;
 			const pairOperations = createPairModelOperations({
 				catalog: catalog.data,
 				manager: activeModelManager,
@@ -193,9 +215,30 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				modelManager,
 				engineAdapter,
 				usageCoordinator,
+				overlay: dictionaryService.overlay,
 			});
 
-			createTranslationHandlerRegistration(translationService)(router);
+			const admission = createTranslationAdmission(translationService);
+			const navigation =
+				deps.frameNavigation === undefined ? browser.webNavigation : deps.frameNavigation;
+			frameCoordinator = navigation
+				? createFrameCoordinator({
+						navigation: navigation as FrameNavigationApi,
+						sessions,
+						inject: contentScriptInjector,
+						sendMessage: deps.pageTranslationSendMessage,
+						storage: browser.storage?.session,
+						canAddressDocument: supportsDocumentAddressing(),
+						cancelDocument: admission.cancelDocument,
+						hasAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
+					})
+				: undefined;
+			createDictionaryHandlerRegistration(dictionaryService, overlayLanguage)(router);
+
+			createTranslationHandlerRegistration(
+				translationService,
+				frameCoordinator ? { admission, authorize: frameCoordinator.authorize } : undefined,
+			)(router);
 			createTranslationRestoreForwarder({
 				sendMessage: deps.translationRestoreSendMessage,
 			})(router);
@@ -258,17 +301,20 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 						continue;
 					}
 
-					const directRoutes = resolution.candidates.filter(
-						(candidate) => candidate.kind === 'direct',
-					);
 					const routes = await Promise.all(
-						directRoutes.map((candidate) => Promise.all(candidate.route.modelIds.map(modelCheck))),
+						resolution.candidates.map((candidate) =>
+							Promise.all(candidateModelIds(candidate).map(modelCheck)),
+						),
 					);
 
 					// The route the pair will actually run through: the first fully
 					// installed one, or the first candidate while nothing is installed.
-					const models =
-						routes.find((route) => route.every((model) => model.available)) ?? routes[0]!;
+					const installedIndex = routes.findIndex((route) =>
+						route.every((model) => model.available),
+					);
+					const routeIndex = installedIndex >= 0 ? installedIndex : 0;
+					const models = routes[routeIndex]!;
+					const candidate = resolution.candidates[routeIndex]!;
 
 					const downloading = models.some((model) => model.status === 'downloading');
 					const allAvailable = models.every((model) => model.available);
@@ -292,6 +338,9 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 						targetLanguage: pair.targetLanguage,
 						ready: routes.some((candidates) => candidates.every((model) => model.available)),
 						status: pairStatus,
+						...(candidate.kind === 'pivot'
+							? { viaLanguage: candidate.legs[0]!.targetLanguage }
+							: {}),
 						installedAt: models.reduce<number | undefined>(
 							(latest, model) =>
 								model.installedAt !== undefined &&
@@ -309,9 +358,14 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			});
 
 			createPageTranslationHandlerRegistration({
+				coordinator: frameCoordinator,
 				catalog: catalog.data,
 				modelManager,
 				pairOperations,
+				// The dictionary service turns every storage fault into an empty snapshot, and the
+				// page-start handler treats a rejection as no version reported.
+				dictionaryFingerprint: () =>
+					activeDictionaryService.state().then((state) => state.fingerprint),
 				resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
 				injectContentScripts: contentScriptInjector,
 				sendMessage: deps.pageTranslationSendMessage,
@@ -320,14 +374,24 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// Inside the same guarded section as the registrations: a synchronous
 			// failure while wiring the tab listeners must tear down the whole
 			// unpublished service generation, not leak the router's dependencies.
+			pageControls.start();
 			pageRuntimeLifecycle.start();
 		} catch (error) {
 			pageRuntimeLifecycle.stop();
-			void rollbackServices(modelManager, engineAdapter);
+			pageControls.stop();
+			frameCoordinator?.destroy();
+			void rollbackServices(modelManager, engineAdapter, dictionaryService);
 			throw error;
 		}
 
-		activeServices = { engineAdapter, modelManager, pageRuntimeLifecycle };
+		activeServices = {
+			engineAdapter,
+			modelManager,
+			pageRuntimeLifecycle,
+			pageControls,
+			dictionaryService,
+			frameCoordinator,
+		};
 	};
 
 	const onDestroy = async (): Promise<void> => {
@@ -339,8 +403,16 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		}
 
 		current.pageRuntimeLifecycle.stop();
+		current.pageControls.stop();
+		current.frameCoordinator?.destroy();
 
 		const failures: unknown[] = [];
+
+		try {
+			current.dictionaryService.close();
+		} catch (error) {
+			failures.push(error);
+		}
 
 		try {
 			await current.modelManager.destroy();

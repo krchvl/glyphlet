@@ -24,6 +24,9 @@ export type DispatchContext = {
 	readonly format: TranslationInputFormat;
 	readonly text: string;
 	readonly priority: TranslationPriority;
+	// The dictionary version the page will read the answer under: identical text translated against
+	// another rule set is different work and must not be merged into one operation.
+	readonly dictionaryFingerprint: string;
 };
 
 export type SchedulerCallbacks = {
@@ -54,6 +57,7 @@ export type SchedulerOptions = {
 	maxQueuedSegments?: number;
 	maxQueuedChars?: number;
 	maxSubscribersPerOperation?: number;
+	maxConcurrentOperations?: number;
 };
 
 export type Scheduler = {
@@ -83,11 +87,16 @@ type InFlightOperation = {
 const DEFAULT_MAX_QUEUED_SEGMENTS = 500;
 const DEFAULT_MAX_QUEUED_CHARS = 200_000;
 const DEFAULT_MAX_SUBSCRIBERS_PER_OPERATION = 200;
+const DEFAULT_MAX_CONCURRENT_OPERATIONS = 1;
 
 function dedupKeyOf(context: DispatchContext): string {
-	return [context.sourceLanguage, context.targetLanguage, context.format, context.text].join(
-		'\u0000',
-	);
+	return [
+		context.sourceLanguage,
+		context.targetLanguage,
+		context.format,
+		context.dictionaryFingerprint,
+		context.text,
+	].join('\u0000');
 }
 
 function priorityRank(priority: TranslationPriority): number {
@@ -103,6 +112,10 @@ export function createTranslationScheduler(
 	const maxQueuedChars = options.maxQueuedChars ?? DEFAULT_MAX_QUEUED_CHARS;
 	const maxSubscribersPerOperation =
 		options.maxSubscribersPerOperation ?? DEFAULT_MAX_SUBSCRIBERS_PER_OPERATION;
+	const maxConcurrentOperations = Math.max(
+		1,
+		options.maxConcurrentOperations ?? DEFAULT_MAX_CONCURRENT_OPERATIONS,
+	);
 
 	const queue: QueuedEntry[] = [];
 	const inFlight = new Map<string, InFlightOperation>();
@@ -172,9 +185,7 @@ export function createTranslationScheduler(
 		pumping = true;
 
 		try {
-			// One dispatched request at a time, including operations that are
-			// already being cancelled but have not settled yet.
-			while (queue.length > 0 && activeOperationCount() < 1) {
+			while (queue.length > 0 && activeOperationCount() < maxConcurrentOperations) {
 				const entry = takeHighestPriorityEntry();
 				const operation: InFlightOperation = {
 					requestId: generateIdentifier(),

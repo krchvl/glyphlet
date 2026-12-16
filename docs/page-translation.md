@@ -55,7 +55,7 @@ The MVP does not provide full translation support for:
 - text available only through HTML attributes;
 - complex interactive editors and applications with their own text models.
 
-Open Shadow DOM and same-origin iframes may be considered separately. Their support must not be enabled without compatibility and security review.
+Open Shadow DOM remains outside this implementation. Accessible same-origin and cross-origin iframe documents participate in the tab translation described below.
 
 ## 2. DOM Traversal and Text Discovery
 
@@ -131,7 +131,9 @@ Text collection preserves source order and meaningful whitespace. The serializer
 
 Some elements remain segment boundaries regardless of CSS display, including `<br>`, nested block containers, and elements whose contents are excluded from translation. A block-level descendant of an inline element (for example a whole-card link such as `<a><div><p>…</p></div></a>`) is such a boundary: the block becomes the segment container, the inline wrapper is not serialized, and the wrapper node itself stays untouched in the DOM. This applies to block-styled elements on the serializer allowlist as well (for example a `display: block` label `<span>` inside a tab or navigation link): the span acts as the run container and its text is translated as the span's own segment, so such labels translate even though the wrapper anchor cannot be serialized. Empty and non-text inline elements are excluded unless a dedicated, tested representation is defined for them.
 
-Inline-display elements that are not on the serializer allowlist (for example `<cite>`, `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
+Inline-display elements that are not on the serializer allowlist (for example `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
+
+Metadata elements — `TRANSPARENT_ELEMENTS` in `element-policy.ts`, currently `<base>`, `<link>`, and `<meta>` — are a separate category. They carry information only in attributes and render no text, so they must neither join the token stream nor interrupt the sentence they sit in. Discovery skips them before classification. They are not put on the exclusion list because excluded elements are run boundaries, which would split every paragraph that contains one of the Parsoid annotations measured on `en.wikipedia.org/wiki/Cat` (`<link rel="mw-deduplicated-inline-style">` inside paragraphs, 263 of them, and `<link rel="mw:PageProp/Category">`) into several shorter segments.
 
 ### 2.4. Text Node References
 
@@ -172,7 +174,7 @@ The following elements and their subtrees are excluded from automatic translatio
 - `style`;
 - `noscript`;
 - `template`;
-- `iframe`;
+- `iframe` elements and their fallback children in the parent document; iframe documents are processed independently;
 - `canvas`;
 - `svg`;
 - `math`;
@@ -379,11 +381,13 @@ Grouping must not merge different DOM segments into a single string: results mus
 
 ### 6.3. Concurrency
 
-The MVP uses a sequential translation queue on the Bergamot Worker side, as specified in `bergamot.md` and `models.md`.
+The MVP uses a sequential translation queue per Bergamot Worker, as specified in `bergamot.md` and `models.md`.
 
 The Scheduler may prepare the next batch in advance but must not create an unbounded number of concurrently executing tasks.
 
-Concurrency can be increased after profiling and confirmation of thread safety in the selected WASM build.
+The page runtime dispatches up to two scheduler operations at once. In Chromium the offscreen host composes those operations over a pool of at most two engine workers, so two translations can execute in parallel; the per-worker queue stays sequential, and a single in-flight request still runs on one worker with no second worker created (`bergamot.md` §15.8). In Firefox the host keeps one worker, so the second operation only overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one. Settlements may arrive out of order either way; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
+
+Concurrency can be increased further only after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure
 
@@ -806,7 +810,7 @@ Page state does not replace individual segment statuses or long-running model do
 
 ### 13.1. Operation Trigger and Control
 
-The user-facing trigger asks the background to start, cancel, or restore the translation of a page tab (`protocol.md` §6.5), and the background forwards the command to the tab's content script. The content controller is the single authority on the page's translation state; the trigger holds a read model that it refreshes through state requests, including after reopening and when the addressed tab changes. The popup implemented this trigger in issue #53, then returned to its bilingual shell on 2026-11-13; on 2026-11-16 the trigger moved into the "Translate?" page banner. The banner is part of the page runtime (`content.md` §6.1), runs automatically after the user grants page access, starts translation through `translation.page.start`, and keeps Restore available after success. The request flow and semantics below are unchanged.
+The user-facing trigger is the popup current-page screen. The nonvisual content coordinator owns preparation, resource waiting and pending intent, while the existing page controller remains authoritative for translated DOM and restoration. Popup closure does not cancel accepted work; see `content.md` §6.1 and `protocol.md` §6.8.
 
 Operation-level semantics:
 
@@ -829,7 +833,7 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Language grouping | Separate source/target language groups |
 | Segmentation | Sentence-aware splitting for oversized blocks |
 | Batching | Same language pair and compatible route |
-| Worker concurrency | Sequential translation queue |
+| Worker concurrency | Sequential translation queue per worker; up to two engine workers in the Chromium offscreen pool |
 | Visibility | IntersectionObserver-based prioritization |
 | User-facing page mode | One Translated mode |
 | Plain-text rendering | Replace text through Text nodes with conditional restoration |
@@ -846,3 +850,21 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Stale results | Reject using DOM identity, source snapshot, and generation |
 | Cancellation | Queue removal and request cancellation |
 | Output cache | Bounded in-memory cache |
+
+## 17. Translation across iframe documents
+
+A tab has one background-owned translation run (`frame-coordinator.ts`). Each participating document has its own Content Script controller, segment registry, renderer and cache; all documents use the existing TranslationService and EngineHost. No engine, model manager or model selection is created per frame. The popup controls send commands through the nonvisual coordinator in frame 0; it sends Start, Cancel, Restore and aggregate state requests through the background.
+
+The source/target pair and dictionary fingerprint are shared. Existing segment language filtering applies within each document: valid tags with a different primary language are skipped, regional variants such as `en-US`/`en` match, and missing or malformed tags are unknown rather than exclusion signals. A child document does not inherit its parent's DOM language or trigger additional model downloads.
+
+The coordinator reconciles `webNavigation.getAllFrames()` on start, navigation completion, frame-change notifications and state requests. Each active document observes iframe additions/removals and `src`, `srcdoc`, `sandbox` changes in its own DOM, coalescing notifications over 50 ms; iframe `load` is another signal. Notifications received during an active reconciliation set a pending flag and trigger another frame snapshot. A sync task runs at most two passes; remaining notifications are deferred by 50 ms, yielding the tab queue between passes. Cancellation, tab removal and coordinator destruction prevent stale follow-up work. It never reads a cross-origin child's DOM. New or replaced documents join an active run; Cancel and Restore disable joining. Removed documents leave aggregation and their outstanding requests are cancelled where possible.
+
+Identity consists of tab/frame addressing, browser `documentId` when available, and the runtime's random document `sessionId`. Translation generations are separate monotonically increasing tab command versions. Start reserves its generation before model preflight; Cancel/Restore invalidate it before dispatch. Document commands reject older generations, and adopting a newer generation cancels local subscriptions, advancing the controller epoch before any later DOM write. Existing segment generation, identity and language revalidation still run immediately before rendering. Restore is synchronous within a document; tab commands are serialized and late replies cannot update another generation.
+
+Cancel preserves already applied content while preventing new requests, including after SPA/mutation signals. Restore reconciles accessible runtimes again, including surviving BFCache children whose registration preceded the main document, waits for all current participants, reports partial restoration when an existing participant is unreachable/conflicted, and permits retry. Removed participants do not hold restoration open. A late restore addressed to a previous document session/generation cannot overwrite a new translation.
+
+Progress sums existing document `progress.completed` and `progress.total`; completion includes applied, failed, skipped and deferred outcomes, not only successful translations. Percentages represent processed work, not translation quality. A document without a known progress total contributes no fabricated count. Snapshots replace previous snapshots rather than accumulating scan totals. While any participant is busy the tab is translating; failures with some applied content are partial, failures with no applied content are errors, and normal cancellation/restoration use the existing public states plus `hasAppliedContent`.
+
+`translation:tabRuns:v1` in `storage.session` stores pair, generation, joining flag and participant identity metadata only; no text, DOM, URL or engine state. Recovery queries surviving runtimes instead of replaying their start commands. A lost runtime for a known document becomes an error/partial outcome requiring Retry; it is not blindly retranslated. Child navigation removes the previous participant from session storage before cancellation/registry cleanup, so recovery can join the new document even without browser document IDs. An unexplained runtime-session replacement remains retry-required without being marked as started; an explicit user Start permits retry. Session storage is not durable browser-restart recovery. BFCache suspends new translation on persisted `pagehide`, preserves already applied DOM and runtime identity, and re-registers on `pageshow`; the actual tree and current tab generation are checked again. Incomplete work and iframe observation remain stopped until an explicit Start; BFCache registration alone does not resume translation. Start reattaches the iframe observer.
+
+Document translation admission is bounded to four active TranslationService calls across page documents, with at most two queued calls per owner. The existing local scheduler retains segment backpressure; the existing worker queues and Chromium pool remain unchanged. This is an admission bound, not a second engine or text translation service.

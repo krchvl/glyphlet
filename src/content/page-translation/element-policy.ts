@@ -18,6 +18,7 @@ export const INLINE_ALLOWLIST: ReadonlySet<string> = new Set([
 	'a',
 	'abbr',
 	'b',
+	'cite',
 	'del',
 	'em',
 	'i',
@@ -64,6 +65,12 @@ export const EXCLUDED_ELEMENTS: ReadonlySet<string> = new Set([
 	'track',
 	'video',
 ]);
+
+// Metadata elements carry information in attributes and render nothing, so they
+// must neither join the token stream nor break the sentence they sit in. The
+// exclusion set is a run boundary, which would cut paragraph text apart at
+// every annotation.
+export const TRANSPARENT_ELEMENTS: ReadonlySet<string> = new Set(['base', 'link', 'meta']);
 
 export const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
 	'address',

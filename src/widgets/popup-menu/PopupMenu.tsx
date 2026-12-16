@@ -7,7 +7,6 @@ import {
 	Info,
 	Settings,
 	ShieldCheck,
-	SlidersHorizontal,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -63,12 +62,6 @@ const MENU_SECTIONS: MenuSection[] = [
 				title: 'Privacy',
 				description: 'Data, permissions, security',
 				Icon: ShieldCheck,
-			},
-			{
-				id: 'advanced',
-				title: 'Advanced',
-				description: 'Advanced settings',
-				Icon: SlidersHorizontal,
 			},
 		],
 	},

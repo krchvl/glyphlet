@@ -4,6 +4,8 @@ import { createProtocolError } from './protocol';
 import { EVENT_TYPES, type EventPayload, type EventType } from './messages';
 import {
 	REQUEST_TYPES,
+	type DictionaryBuiltinSetEntry,
+	type DictionaryRuleEntry,
 	type RequestPayload,
 	type RequestType,
 	type ResponseData,
@@ -22,6 +24,28 @@ import {
 	validateResponseData,
 	validateResponseMessage,
 } from './schemas';
+
+const testPageControl = {
+	sessionId: 'session-1',
+	origin: 'https://example.com',
+	declaredLanguage: 'en',
+	sourceLanguage: 'en',
+	targetLanguage: 'es',
+	phase: 'ready' as const,
+	message: null,
+	autoEligible: true,
+	autoTranslate: false,
+	revoked: false,
+	snapshot: {
+		state: 'idle' as const,
+		sourceLanguage: null,
+		targetLanguage: null,
+		counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+		hasAppliedContent: false,
+		hasRestorationConflicts: false,
+		error: null,
+	},
+};
 
 const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.start': {
@@ -92,17 +116,33 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetLanguage: 'de',
 	},
 	'translation.page.hello': { sessionId: 'session-1' },
-	'ui.banner.show': {},
-	'ui.banner.sync': {},
-	'ui.banner.reveal': { tabId: 1, frameId: 0 },
-	'ui.banner.teardown': { tabId: 1, frameId: 0 },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
+	'translation.page.controlState': {},
+	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
+	'ui.page.sync': {},
+	'ui.page.teardown': { tabId: 1, frameId: 0 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
+	'dictionary.state': {},
+	'dictionary.rule.list': { sourceLanguage: 'en', targetLanguage: 'ru' },
+	'dictionary.rule.save': {
+		id: 'user-1',
+		sourceLanguage: 'en',
+		targetLanguage: 'ru',
+		source: 'Skip',
+		target: 'Пропустить',
+		enabled: true,
+	},
+	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
+	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
 	'model.check': {
 		modelId: 'deen',
 	},
 	'model.download': {
 		modelId: 'deen',
+		consumerId: 'page:1',
 	},
 	'model.cancelDownload': {
 		operationId: 'op-1',
@@ -113,6 +153,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'model.deletePair': {
 		sourceLanguage: 'de',
 		targetLanguage: 'en',
+		force: true,
 	},
 	'model.cancelPairDownload': {
 		sourceLanguage: 'de',
@@ -719,6 +760,37 @@ describe('validateProtocolError', () => {
 	});
 });
 
+// Every editing answer echoes the version it produced, so the three rule fixtures share one state.
+const dictionaryStateFixture: ResponseData<'dictionary.state'> = {
+	fingerprint: 'a1b2c3d4e5f60718',
+	builtinDigest: '0718091a0b0c0d0e',
+	revision: 3,
+	ruleCount: 12,
+	pairCount: 1,
+	mapperId: 'sentence-spans',
+	canMapPartial: false,
+};
+
+const dictionaryBuiltinSetFixture: DictionaryBuiltinSetEntry = {
+	id: 'glyphlet.en-ru.ui-phrases',
+	name: 'Glyphlet Surfing',
+	version: '1',
+	sourceLanguage: 'en',
+	targetLanguage: 'ru',
+	entryCount: 41,
+	enabled: true,
+};
+
+const dictionaryRuleFixture: DictionaryRuleEntry = {
+	id: 'user-1',
+	sourceLanguage: 'en',
+	targetLanguage: 'ru',
+	source: 'Skip',
+	target: 'Пропустить',
+	enabled: true,
+	overridesBuiltin: true,
+};
+
 const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'translation.start': {
 		translatedText: 'Hallo',
@@ -742,6 +814,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
 			counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+			progress: { completed: 0, total: 2, percentage: 0 },
 			hasAppliedContent: false,
 			hasRestorationConflicts: false,
 			error: null,
@@ -792,10 +865,13 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
-	'ui.banner.show': { shown: true, tabId: 1 },
-	'ui.banner.sync': { synced: 2 },
-	'ui.banner.reveal': { shown: true },
-	'ui.banner.teardown': { disposed: true, restoration: 'restored' },
+	'translation.page.frames.sync': { registered: true },
+	'translation.page.controlState': { tabId: 1, control: null },
+	'translation.page.control': { tabId: 1, control: null },
+	'translation.page.runtimeControlState': { control: testPageControl },
+	'translation.page.runtimeControl': { control: testPageControl },
+	'ui.page.sync': { synced: 2 },
+	'ui.page.teardown': { disposed: true, restoration: 'restored' },
 	'catalog.languages': {
 		languages: ['en', 'de'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],
@@ -816,10 +892,24 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 				targetLanguage: 'de',
 				ready: false,
 				status: 'loaded',
+				viaLanguage: 'en',
 			},
 		],
 	},
 	'model.check': { modelId: 'deen', available: true, status: 'installed' },
+	'dictionary.state': dictionaryStateFixture,
+	'dictionary.rule.list': {
+		sets: [dictionaryBuiltinSetFixture],
+		rules: [dictionaryRuleFixture],
+		diagnostics: ['The built-in set fr → ru is not available.'],
+		state: dictionaryStateFixture,
+	},
+	'dictionary.rule.save': { rule: dictionaryRuleFixture, state: dictionaryStateFixture },
+	'dictionary.rule.delete': { deleted: true, state: dictionaryStateFixture },
+	'dictionary.set.toggle': {
+		sets: [{ ...dictionaryBuiltinSetFixture, enabled: false }],
+		state: dictionaryStateFixture,
+	},
 	'model.download': { operationId: 'op-1', status: 'accepted' },
 	'model.cancelDownload': { cancelled: false },
 	'model.delete': { modelId: 'deen', deleted: true },
@@ -827,6 +917,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		deletedModelIds: ['deen-en'],
 		keptModelIds: ['shared'],
 		failedModelIds: [],
+		affectedPairs: [{ sourceLanguage: 'de', targetLanguage: 'fr', modelIds: ['shared'] }],
 	},
 	'model.cancelPairDownload': { cancelledModelIds: ['deen-en'] },
 	'model.operation.status': {
@@ -890,6 +981,172 @@ describe('validateResponseData', () => {
 		});
 
 		expect(result.success).toBe(true);
+	});
+
+	it('keeps the optional overlay fields on a translation result', () => {
+		const result = validateResponseData('translation.text.start', {
+			translatedText: 'Überspringen',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			route: { languages: ['en', 'de'], modelIds: [] },
+			dictionaryFingerprint: 'a1b2c3d4e5f60718',
+			overlayAppliedCount: 1,
+			overlaySource: 'rule',
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(result.data).toEqual({
+				translatedText: 'Überspringen',
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+				route: { languages: ['en', 'de'], modelIds: [] },
+				dictionaryFingerprint: 'a1b2c3d4e5f60718',
+				overlayAppliedCount: 1,
+				overlaySource: 'rule',
+			});
+		}
+	});
+
+	it('omits absent overlay fields so an overlay-less result keeps its old shape', () => {
+		const result = validateResponseData('translation.text.start', {
+			translatedText: 'Hallo',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			route: { languages: ['en', 'de'], modelIds: ['deen'] },
+		});
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(Object.keys(result.data).sort()).toEqual([
+				'route',
+				'sourceLanguage',
+				'targetLanguage',
+				'translatedText',
+			]);
+		}
+	});
+
+	it('rejects an unknown overlay source, a fractional applied count and an empty fingerprint', () => {
+		const base = {
+			translatedText: 'Hallo',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			route: { languages: ['en', 'de'], modelIds: ['deen'] },
+		};
+
+		expect(
+			validateResponseData('translation.start', { ...base, overlaySource: 'guessed' }).success,
+		).toBe(false);
+		expect(
+			validateResponseData('translation.start', { ...base, overlayAppliedCount: 1.5 }).success,
+		).toBe(false);
+		expect(
+			validateResponseData('translation.start', { ...base, dictionaryFingerprint: '' }).success,
+		).toBe(false);
+	});
+
+	it('rejects a dictionary state without mapper identity or with negative counts', () => {
+		expect(
+			validateResponseData('dictionary.state', {
+				fingerprint: 'a1b2c3d4e5f60718',
+				builtinDigest: '0718091a0b0c0d0e',
+				revision: 0,
+				ruleCount: 0,
+				pairCount: 0,
+				canMapPartial: false,
+			}).success,
+		).toBe(false);
+
+		expect(
+			validateResponseData('dictionary.state', {
+				fingerprint: 'a1b2c3d4e5f60718',
+				builtinDigest: '0718091a0b0c0d0e',
+				revision: -1,
+				ruleCount: 0,
+				pairCount: 0,
+				mapperId: 'sentence-spans',
+				canMapPartial: false,
+			}).success,
+		).toBe(false);
+	});
+
+	it('rejects a dictionary state request that carries a payload', () => {
+		expect(
+			validateRequestMessage(createRequestMessage('dictionary.state', { pair: 'en-de' } as never))
+				.success,
+		).toBe(false);
+	});
+
+	it('accepts a set switch that names the dictionary and the position it was moved to', () => {
+		const message = createRequestMessage('dictionary.set.toggle', {
+			setId: 'glyphlet.en-ru.ui-phrases',
+			enabled: false,
+		});
+
+		const result = validateRequestMessage(message);
+
+		expect(result.success).toBe(true);
+
+		if (result.success) {
+			expect(Object.keys(result.data.payload).sort()).toEqual(['enabled', 'setId']);
+		}
+	});
+
+	it('rejects a set switch without a dictionary to switch, with an oversized id, or with a non-boolean position', () => {
+		const base = { setId: 'glyphlet.en-ru.ui-phrases', enabled: true };
+
+		for (const payload of [
+			{ ...base, setId: '' },
+			{ ...base, setId: 'x'.repeat(121) },
+			{ setId: base.setId },
+			{ ...base, enabled: 'off' },
+			{ ...base, enabled: 0 },
+		]) {
+			expect(
+				validateRequestMessage(createRequestMessage('dictionary.set.toggle', payload as never))
+					.success,
+				JSON.stringify(payload),
+			).toBe(false);
+		}
+	});
+
+	it('rejects a set answer whose dictionary has no name, no count or an unknown switch', () => {
+		const answer = (set: unknown): boolean =>
+			validateResponseData('dictionary.set.toggle', {
+				sets: [set],
+				state: dictionaryStateFixture,
+			}).success;
+
+		expect(answer(dictionaryBuiltinSetFixture)).toBe(true);
+		expect(answer({ ...dictionaryBuiltinSetFixture, name: '' })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinSetFixture, entryCount: -1 })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinSetFixture, enabled: 'yes' })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinSetFixture, id: '' })).toBe(false);
+	});
+
+	it('keeps a phrase out of a set answer even if a runtime tried to send one', () => {
+		const result = validateResponseData('dictionary.set.toggle', {
+			sets: [{ ...dictionaryBuiltinSetFixture, source: 'Skip', target: 'Пропустить' }],
+			state: dictionaryStateFixture,
+		});
+
+		// A shipped phrase is not writable, so the answer carries the switch and nothing else.
+		if (!result.success) {
+			throw new Error(result.error.message);
+		}
+
+		expect(Object.keys(result.data.sets[0] ?? {}).sort()).toEqual([
+			'enabled',
+			'entryCount',
+			'id',
+			'name',
+			'sourceLanguage',
+			'targetLanguage',
+			'version',
+		]);
 	});
 
 	it('rejects an oversized page segment and an oversized operation-id batch', () => {
@@ -991,5 +1248,47 @@ describe('validateResponseData', () => {
 		});
 
 		expect(result.success).toBe(false);
+	});
+});
+
+describe('iframe control fields', () => {
+	it.each([
+		'translation.startPage',
+		'translation.stopPage',
+		'translation.restore',
+		'ui.page.teardown',
+	] as const)('rejects invalid translation generations for %s', (type) => {
+		for (const translationGeneration of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+			expect(
+				validateRequestMessage(
+					createRequestMessage(type, {
+						...validRequestPayloads[type],
+						translationGeneration,
+					} as never),
+				).success,
+			).toBe(false);
+		}
+	});
+
+	it('retains the child session and generation in a teardown request', () => {
+		const payload = { tabId: 1, frameId: 2, sessionId: 'child', translationGeneration: 3 };
+		const request = createRequestMessage('ui.page.teardown', payload);
+
+		expect(validateRequestMessage(request)).toEqual(
+			createSuccessResult({ type: request.type, payload, requestId: request.requestId }),
+		);
+	});
+
+	it('retains session identity and generation in a document snapshot response', () => {
+		const state = validResponseData['translation.stateQuery'];
+		expect(
+			validateResponseData('translation.stateQuery', {
+				...state,
+				sessionId: 'child-session',
+				translationGeneration: 3,
+			}),
+		).toEqual(
+			createSuccessResult({ ...state, sessionId: 'child-session', translationGeneration: 3 }),
+		);
 	});
 });

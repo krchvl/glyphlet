@@ -25,6 +25,10 @@ body {
 	overflow: hidden;
 }
 
+.popup:has(.gl-language-picker--open) > .gl-popup-header {
+	display: none;
+}
+
 .popup__loading {
 	position: absolute;
 	inset: 0;
@@ -83,6 +87,7 @@ body {
 }
 
 .popup__translate {
+	position: relative;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
@@ -103,6 +108,30 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
 	.popup__translate {
+		transition: none;
+	}
+}
+
+.popup__text-content {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu-close) var(--gl-ease-menu);
+}
+
+.popup__text-content--pushed {
+	transform: translateX(-22%);
+	opacity: 0.45;
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu) var(--gl-ease-menu);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.popup__text-content {
 		transition: none;
 	}
 }

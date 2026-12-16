@@ -6,7 +6,9 @@ export function createModelHandlerRegistration(
 ): (router: MessageRouter) => void {
 	return (router: MessageRouter): void => {
 		router.registerHandler('model.check', (payload) => manager.checkModel(payload.modelId));
-		router.registerHandler('model.download', (payload) => manager.download(payload.modelId));
+		router.registerHandler('model.download', (payload) =>
+			manager.download(payload.modelId, payload.consumerId),
+		);
 		router.registerHandler('model.cancelDownload', (payload) =>
 			manager.cancelDownload(payload.operationId),
 		);

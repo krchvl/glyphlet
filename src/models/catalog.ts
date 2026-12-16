@@ -68,73 +68,60 @@ export function createModelCatalog(
 	const findModel = (modelId: string): ModelCatalogEntry | undefined =>
 		catalog.models.find((model) => model.id === modelId);
 
+	// Route resolution walks the whole catalog, and the page path asks for the same pair once per
+	// segment. The catalog is frozen and does not change while it is loaded, so one answer per
+	// pair is enough and is kept for the lifetime of the catalog.
+	const routeResolutions = new Map<string, RouteResolution>();
+
+	function resolveCached(sourceTag: string, targetTag: string): RouteResolution {
+		const key = JSON.stringify([sourceTag, targetTag]);
+		const cached = routeResolutions.get(key);
+
+		if (cached !== undefined) {
+			return cached;
+		}
+
+		// The answer is shared by every caller, so it is frozen like the catalog itself.
+		const resolution = Object.freeze(
+			resolveRouteCandidates(catalog.models, sourceTag, targetTag, {
+				supportedModelFormatVersions,
+			}),
+		);
+
+		routeResolutions.set(key, resolution);
+
+		return resolution;
+	}
+
+	const listSupportedPairs = (): readonly LanguagePair[] => {
+		const pairs: LanguagePair[] = [];
+
+		for (const sourceLanguage of catalogLanguages) {
+			for (const targetLanguage of catalogLanguages) {
+				if (sourceLanguage === targetLanguage) {
+					continue;
+				}
+
+				const resolution = resolveCached(sourceLanguage, targetLanguage);
+
+				if (resolution.status === 'supported') {
+					pairs.push({ sourceLanguage, targetLanguage });
+				}
+			}
+		}
+
+		return deepFreeze(pairs);
+	};
+
 	return createSuccessResult({
 		catalogVersion: catalog.catalogVersion,
 		catalogPolicyVersion: catalog.catalogPolicyVersion,
 		listModels: () => catalog.models,
 		findModel,
 		listCatalogPairs: () => catalogPairs,
-		listSupportedPairs: () => {
-			const pairs: LanguagePair[] = [];
-
-			// Every ordered pair of catalog languages is resolved, not just the direct
-			// entries, so pivot-supported pairs are listed consistently with the
-			// resolver's 'supported' status.
-			for (const sourceLanguage of catalogLanguages) {
-				for (const targetLanguage of catalogLanguages) {
-					if (sourceLanguage === targetLanguage) {
-						continue;
-					}
-
-					const resolution = resolveRouteCandidates(
-						catalog.models,
-						sourceLanguage,
-						targetLanguage,
-						{ supportedModelFormatVersions },
-					);
-
-					if (resolution.status === 'supported') {
-						pairs.push({ sourceLanguage, targetLanguage });
-					}
-				}
-			}
-
-			return deepFreeze(pairs);
-		},
-		listExecutablePairs: () => {
-			const pairs: LanguagePair[] = [];
-
-			// Mirrors the TranslationService's direct-route execution: pivot-only
-			// pairs are catalog-supported but not executable until the worker
-			// accepts multi-model routes (issue #60).
-			for (const sourceLanguage of catalogLanguages) {
-				for (const targetLanguage of catalogLanguages) {
-					if (sourceLanguage === targetLanguage) {
-						continue;
-					}
-
-					const resolution = resolveRouteCandidates(
-						catalog.models,
-						sourceLanguage,
-						targetLanguage,
-						{ supportedModelFormatVersions },
-					);
-
-					if (
-						resolution.status === 'supported' &&
-						resolution.candidates.some((candidate) => candidate.kind === 'direct')
-					) {
-						pairs.push({ sourceLanguage, targetLanguage });
-					}
-				}
-			}
-
-			return deepFreeze(pairs);
-		},
-		resolveRouteCandidates: (sourceTag, targetTag) =>
-			resolveRouteCandidates(catalog.models, sourceTag, targetTag, {
-				supportedModelFormatVersions,
-			}),
+		listSupportedPairs,
+		listExecutablePairs: listSupportedPairs,
+		resolveRouteCandidates: (sourceTag, targetTag) => resolveCached(sourceTag, targetTag),
 		selectInstalledRoute,
 		resolveFileSources: (modelId, fileId) => {
 			const model = findModel(modelId);

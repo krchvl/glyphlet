@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
 import type { PopupBackend } from './backend';
+import { createDictionaryRuleBackendStub, dictionaryState } from './testing';
 import { usePageTranslation } from './use-page-translation';
 
 import type { PageStateSnapshot, PageTranslationState, PageModelStatus } from '@/shared/messaging';
@@ -38,6 +39,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 		})),
 		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		getDictionaryState: vi.fn(async () => dictionaryState()),
+		...createDictionaryRuleBackendStub(),
 		onModelStatusChanged: () => () => {},
 
 		translateText: vi.fn(async () => ({
@@ -64,6 +67,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			tabId: 7,
 		})),
 		preparePage: vi.fn(async () => ({ sourceLanguage: 'en', tabId: 7 })),
+		getPageControl: async () => ({ tabId: null, control: null }),
+		controlPage: async () => ({ tabId: null, control: null }),
 		getPageState: vi.fn(async () => ({ state: createSnapshot('idle'), tabId: 7 })),
 		cancelPage: vi.fn(async () => ({ stopped: true, tabId: 7 })),
 		restorePage: vi.fn(async () => ({ restored: true, tabId: 7 })),
@@ -71,7 +76,12 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			operationId: `op-${modelId}`,
 			status: 'accepted' as const,
 		})),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: (listener) => {
 			completedListeners.add(listener);

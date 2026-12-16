@@ -68,6 +68,7 @@ describe('typed-text persistence', () => {
 				targetLanguage: 'es',
 				sourceText: 'Hello.',
 				translatedText: 'Hola.',
+				dictionaryFingerprint: 'none',
 			},
 			requestEpoch,
 		);

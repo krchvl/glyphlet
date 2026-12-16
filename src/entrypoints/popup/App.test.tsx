@@ -6,9 +6,16 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 
 import App from './App';
 import type { PopupBackend } from './lib/backend';
+import {
+	createDictionaryRuleBackendStub,
+	dictionaryBuiltinSetEntry,
+	dictionaryRuleEntry,
+	dictionaryState,
+} from './lib/testing';
 import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
 
 import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
+import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
 
 type Deferred<T> = {
 	promise: Promise<T>;
@@ -54,6 +61,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelText: vi.fn(async () => ({ cancelled: true })),
 		checkModel: vi.fn(),
 		getPairStatuses: vi.fn(async () => ({ statuses: [] })),
+		getDictionaryState: vi.fn(async () => dictionaryState()),
+		...createDictionaryRuleBackendStub(),
 		onModelStatusChanged: (listener) => {
 			statusListeners.add(listener);
 
@@ -65,11 +74,18 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getOperationStatus: vi.fn(),
 		startPage: vi.fn(),
 		preparePage: vi.fn(),
+		getPageControl: async () => ({ tabId: null, control: null }),
+		controlPage: async () => ({ tabId: null, control: null }),
 		getPageState: vi.fn(),
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
-		deletePair: vi.fn(async () => ({ deletedModelIds: [], keptModelIds: [], failedModelIds: [] })),
+		deletePair: vi.fn(async () => ({
+			deletedModelIds: [],
+			keptModelIds: [],
+			failedModelIds: [],
+			affectedPairs: [],
+		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},
@@ -142,6 +158,68 @@ async function renderHydratedApp() {
 }
 
 describe('App text translation', () => {
+	it('covers the text translator with page controls and preserves its input when hidden and reopened', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
+		const { backend } = createBackend({
+			getPageControl: async () => ({
+				tabId: 7,
+				control: {
+					sessionId: 'document',
+					origin: 'https://example.com',
+					declaredLanguage: 'en',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					phase: 'ready',
+					message: null,
+					autoEligible: true,
+					autoTranslate: false,
+					revoked: false,
+					snapshot: {
+						state: 'idle',
+						sourceLanguage: null,
+						targetLanguage: null,
+						counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+						hasAppliedContent: false,
+						hasRestorationConflicts: false,
+						error: null,
+					},
+				},
+			}),
+			controlPage: vi.fn(),
+		});
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		const textInput = screen.getByLabelText('Text to translate');
+		const textView = textInput.closest('.popup__text-content');
+		const header = screen.getByRole('banner');
+		expect(within(header).getByRole('button', { name: 'Hide page controls' })).toHaveFocus();
+		expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+		expect(screen.queryByText('Page translation')).toBeNull();
+		expect(textView).toHaveAttribute('inert');
+		expect(textView).toHaveAttribute('aria-hidden', 'true');
+		expect(screen.queryByRole('textbox', { name: 'Text to translate' })).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Hide page controls' }));
+		expect(textView).not.toHaveAttribute('inert');
+		expect(textView).not.toHaveAttribute('aria-hidden');
+		fireEvent.change(textInput, { target: { value: 'Keep this text' } });
+		fireEvent.click(screen.getByRole('button', { name: /Page translation/ }));
+
+		expect(screen.getByLabelText('Text to translate')).toBe(textInput);
+		expect(textInput).toHaveValue('Keep this text');
+		expect(textView).toHaveAttribute('inert');
+		expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+		fireEvent.click(within(header).getByRole('button', { name: 'Hide page controls' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		expect(textInput).toHaveValue('Keep this text');
+		expect(backend.controlPage).not.toHaveBeenCalled();
+
+		await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + '7:document');
+	});
+
 	it('keeps the menu action and no longer renders the pin control', async () => {
 		const { backend } = createBackend();
 
@@ -190,6 +268,101 @@ describe('App text translation', () => {
 
 		expect(screen.getByText('Hola')).toBeInTheDocument();
 		expect(screen.queryByText('Translating…')).not.toBeInTheDocument();
+	});
+
+	it('swaps the languages and trades the card texts', async () => {
+		const { backend, pending } = createBackend({
+			getLanguages: vi.fn(async () => ({
+				languages: ['en', 'es'],
+				pairs: [
+					{ sourceLanguage: 'en', targetLanguage: 'es' },
+					{ sourceLanguage: 'es', targetLanguage: 'en' },
+				],
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'Swap me' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			pending[0]!.resolve(result('Cámbiame'));
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Swap languages' }));
+
+		expect(screen.getByLabelText('Text to translate')).toHaveValue('Cámbiame');
+		expect(screen.getByText('Swap me')).toBeInTheDocument();
+	});
+
+	it('shows a progress pill while a model downloads', async () => {
+		let checkCount = 0;
+		const { backend, pending } = createBackend({
+			checkModel: vi.fn(async (modelId: string) => {
+				checkCount += 1;
+
+				return checkCount === 1
+					? { modelId, available: false, status: 'downloading' as const, operationId: 'op-en-es' }
+					: { modelId, available: true, status: 'installed' as const };
+			}),
+			getOperationStatus: vi.fn(async (operationId: string) => ({
+				operationId,
+				modelId: 'en-es',
+				status: 'downloading' as const,
+				downloadedBytes: 40,
+				totalBytes: 100,
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'Download me' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		await act(async () => {
+			pending[0]!.reject(
+				Object.assign(new Error('MODEL_NOT_FOUND'), {
+					code: 'MODEL_NOT_FOUND',
+					message: 'Missing models.',
+					retryable: false,
+					details: {
+						models: [{ modelId: 'en-es', status: 'downloading', operationId: 'op-en-es' }],
+					},
+				}),
+			);
+		});
+
+		expect(screen.getByText('Downloading English → Spanish…')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(0);
+		});
+
+		expect(screen.getByText('40%')).toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(600);
+		});
+
+		expect(screen.queryByText('Downloading English → Spanish…')).not.toBeInTheDocument();
+		expect(pending).toHaveLength(2);
+
+		await act(async () => {
+			pending[1]!.resolve(result('Hola'));
+		});
 	});
 
 	it('shows a human-readable error without leaking the source text and retries', async () => {
@@ -290,15 +463,14 @@ describe('App menu view', () => {
 
 		fireEvent.click(menuButton);
 
-		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(7);
-		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(7);
+		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(6);
+		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(6);
 
 		for (const title of [
 			'Settings',
 			'Dictionary',
 			'Models',
 			'Privacy',
-			'Advanced',
 			'About Glyphlet',
 			'Help & Support',
 		]) {
@@ -371,11 +543,9 @@ describe('App menu sections', () => {
 
 		fireEvent.click(menuButton);
 		fireEvent.click(screen.getByText('Dictionary'));
-		expect(within(sectionBody()).getByText('No dictionaries yet.')).toBeInTheDocument();
-		backToMenu();
-
-		fireEvent.click(screen.getByText('Advanced'));
-		expect(within(sectionBody()).getByText('More options will appear here.')).toBeInTheDocument();
+		expect(within(sectionBody()).getByText('Language pair')).toBeInTheDocument();
+		await act(async () => {});
+		expect(within(sectionBody()).getByText('My phrases')).toBeInTheDocument();
 		backToMenu();
 
 		fireEvent.click(screen.getByText('About Glyphlet'));
@@ -387,6 +557,63 @@ describe('App menu sections', () => {
 
 		fireEvent.click(screen.getByText('Help & Support'));
 		expect(within(sectionBody()).getByText('How does translation work?')).toBeInTheDocument();
+	});
+
+	it('edits the phrases of the pair the popup translates with through its own backend', async () => {
+		const esRuSet = dictionaryBuiltinSetEntry({
+			id: 'glyphlet.en-es.ui-phrases',
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const { backend } = createBackend({
+			...createDictionaryRuleBackendStub({ sets: [esRuSet] }),
+			getDictionaryRules: vi.fn(async () => ({
+				sets: [esRuSet],
+				rules: [
+					dictionaryRuleEntry({
+						id: 'user-1',
+						sourceLanguage: 'en',
+						targetLanguage: 'es',
+						source: 'Destinations',
+						target: 'Destinos',
+					}),
+				],
+				diagnostics: [],
+				state: dictionaryState(),
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Dictionary'));
+		await act(async () => {});
+
+		expect(backend.getDictionaryRules).toHaveBeenCalledWith('en', 'es');
+		expect(screen.getByText('Destinations')).toBeInTheDocument();
+
+		// The shipped dictionary reaches the popup as one switch, and its write goes to the same
+		// backend the phrase rows use.
+		fireEvent.click(screen.getByRole('switch', { name: 'Glyphlet Surfing built-in dictionary' }));
+		await act(async () => {});
+
+		expect(backend.toggleDictionarySet).toHaveBeenCalledWith(esRuSet.id, false);
+
+		fireEvent.click(screen.getByRole('button', { name: 'Add phrase' }));
+		fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Skip' } });
+		fireEvent.change(screen.getByLabelText('Use this translation'), {
+			target: { value: 'Saltar' },
+		});
+		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		await act(async () => {});
+
+		expect(backend.saveDictionaryRule).toHaveBeenCalledWith({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			source: 'Skip',
+			target: 'Saltar',
+		});
 	});
 
 	it('switches the theme and persists the choice', async () => {
@@ -525,7 +752,7 @@ describe('App menu sections', () => {
 
 		await act(async () => {});
 
-		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es');
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
 
 		vi.mocked(backend.getPairStatuses).mockResolvedValue({ statuses: [] });
 		act(() => {
@@ -580,6 +807,7 @@ describe('App menu sections', () => {
 				deletedModelIds: [],
 				keptModelIds: [],
 				failedModelIds: ['m-en-es'],
+				affectedPairs: [],
 			})),
 		});
 
@@ -600,6 +828,86 @@ describe('App menu sections', () => {
 
 		expect(models.getByText("Couldn't remove all files.")).toBeInTheDocument();
 		expect(models.getByText('Retry')).toBeInTheDocument();
+	});
+
+	it('shows the pivot intermediate of a pair status', async () => {
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({
+				statuses: [
+					{
+						sourceLanguage: 'uk',
+						targetLanguage: 'es',
+						ready: true,
+						status: 'installed' as const,
+						viaLanguage: 'en',
+					},
+				],
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		expect(within(sectionBody()).getByText('via English')).toBeInTheDocument();
+	});
+
+	it('offers a second confirmation before deleting shared files', async () => {
+		const installedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed' as const,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
+			deletePair: vi
+				.fn()
+				.mockResolvedValueOnce({
+					deletedModelIds: ['m-en-es'],
+					keptModelIds: ['m-shared'],
+					failedModelIds: [],
+					affectedPairs: [{ sourceLanguage: 'de', targetLanguage: 'ru', modelIds: ['m-shared'] }],
+				})
+				.mockResolvedValueOnce({
+					deletedModelIds: ['m-shared'],
+					keptModelIds: [],
+					failedModelIds: [],
+					affectedPairs: [],
+				}),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const models = within(sectionBody());
+		fireEvent.click(models.getByText('Delete'));
+		fireEvent.click(models.getByText('Confirm delete'));
+
+		await act(async () => {});
+
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
+		expect(
+			models.getByText(/Delete the shared files anyway\? These pairs will need them again:/),
+		).toBeInTheDocument();
+		expect(models.getByText(/German → Russian/)).toBeInTheDocument();
+
+		fireEvent.click(models.getByText('Delete shared files'));
+
+		await act(async () => {});
+
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', true);
 	});
 
 	it('closes exactly one layer per Escape press', async () => {
