@@ -190,3 +190,7 @@ See `design-system.md` for exact color and component tokens.
 ## 8. Mockup interpretation
 
 There is no reference mockup image in the repository; the previous mockup file was removed during the 2026-11 rebranding. This specification and `design-system.md` are the authoritative visual references. If implementation constraints require a visual adjustment, update the specification and the design system together.
+
+### Page banner with iframe documents
+
+The banner appears only in the top document. Its existing translation progress, Cancel and Restore apply to every current participant in the tab, with the same language pair. Restore remains busy until acknowledgements settle and reports partial restoration if an existing document cannot restore. No per-frame controls, engine details, model progress or new visual components are introduced.

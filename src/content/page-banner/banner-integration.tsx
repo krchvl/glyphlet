@@ -1,5 +1,5 @@
 import type { ContentController } from '@/content/content-controller';
-import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import type { PageStateSnapshot } from '@/shared/messaging';
 import {
 	buildSourceLanguageOptions,
 	buildTargetLanguageOptions,
@@ -106,7 +106,13 @@ function hasPair(pairs: readonly LanguagePair[], source: string, target: string)
 
 export function createBannerIntegration(deps: {
 	send: ContentController['send'];
-	runtime: PageTranslationRuntime;
+	runtime: {
+		snapshot: () => PageStateSnapshot;
+		refresh?: () => Promise<void>;
+		stop: () => void | Promise<void>;
+		restore: () => { restored: boolean } | Promise<{ restored: boolean }>;
+		dispose: () => void;
+	};
 	preferences: BannerPreferencesStore;
 	sessionId: string;
 	mode: BannerStartMode;
@@ -135,6 +141,7 @@ export function createBannerIntegration(deps: {
 	let downloadTimer: number | null = null;
 	let downloadPollBusy = false;
 	let stateTimer: number | null = null;
+	let statePolling = false;
 	let pill: BannerPillState | null = null;
 	let pillTimer: number | null = null;
 	let pillCloseTimer: number | null = null;
@@ -327,24 +334,34 @@ export function createBannerIntegration(deps: {
 		}
 
 		stateTimer = window.setInterval(() => {
-			const snapshot = deps.runtime.snapshot();
-			const signature = [
-				snapshot.state,
-				snapshot.counts.applied,
-				snapshot.counts.failed,
-				snapshot.counts.skipped,
-				snapshot.counts.deferred,
-				snapshot.progress?.percentage ?? -1,
-				snapshot.error?.code ?? '',
-				String(snapshot.hasAppliedContent),
-			].join('|');
+			if (statePolling) return;
+			statePolling = true;
+			void Promise.resolve(deps.runtime.refresh?.())
+				.then(() => {
+					if (disposed) return;
+					const snapshot = deps.runtime.snapshot();
+					const signature = [
+						snapshot.state,
+						snapshot.counts.applied,
+						snapshot.counts.failed,
+						snapshot.counts.skipped,
+						snapshot.counts.deferred,
+						snapshot.progress?.percentage ?? -1,
+						snapshot.error?.code ?? '',
+						String(snapshot.hasAppliedContent),
+					].join('|');
 
-			if (signature === lastSnapshotSignature) {
-				return;
-			}
+					if (signature === lastSnapshotSignature) {
+						return;
+					}
 
-			lastSnapshotSignature = signature;
-			syncView();
+					lastSnapshotSignature = signature;
+					syncView();
+				})
+				.catch(() => undefined)
+				.finally(() => {
+					statePolling = false;
+				});
 		}, STATE_POLL_INTERVAL_MS);
 	};
 
@@ -626,6 +643,7 @@ export function createBannerIntegration(deps: {
 			}
 
 			if (result.started) {
+				await deps.runtime.refresh?.();
 				startInFlight = false;
 				localPhase = 'none';
 				overrideMessage = null;
@@ -839,24 +857,34 @@ export function createBannerIntegration(deps: {
 		}
 	};
 
-	function cancelTranslation(): void {
+	async function cancelTranslation(): Promise<void> {
 		cancelIntentDownload();
 		deactivateIntent();
 		localPhase = 'none';
 		forcedPhase = null;
 		overrideMessage = null;
 		overrideTone = 'normal';
-		deps.runtime.stop();
+		try {
+			await deps.runtime.stop();
+		} catch (error) {
+			forcedPhase = 'error';
+			overrideMessage = describeTranslationError(error);
+			overrideTone = 'error';
+		}
 		syncView();
 	}
 
-	function restorePage(): void {
+	async function restorePage(): Promise<void> {
 		if (startInFlight || localPhase !== 'none') {
 			return;
 		}
 
+		startInFlight = true;
+		forcedPhase = 'restoring';
+		syncView();
+
 		try {
-			const result = deps.runtime.restore();
+			const result = await deps.runtime.restore();
 
 			forcedPhase = null;
 			overrideMessage = result.restored ? null : 'Some parts of the page could not be restored.';
@@ -875,6 +903,8 @@ export function createBannerIntegration(deps: {
 			overrideMessage = describeTranslationError(error);
 			overrideTone = 'error';
 			syncView();
+		} finally {
+			startInFlight = false;
 		}
 	}
 
@@ -1063,7 +1093,7 @@ export function createBannerIntegration(deps: {
 		forcedPhase = null;
 
 		try {
-			deps.runtime.stop();
+			await deps.runtime.stop();
 		} catch {
 			// Stopping is best effort; restore still runs.
 		}
@@ -1071,7 +1101,7 @@ export function createBannerIntegration(deps: {
 		let restoration: 'restored' | 'partial' | 'failed';
 
 		try {
-			const result = deps.runtime.restore();
+			const result = await deps.runtime.restore();
 
 			if (result.restored) {
 				restoration = 'restored';

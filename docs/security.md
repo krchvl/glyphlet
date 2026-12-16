@@ -171,7 +171,7 @@ Glyphlet must follow least privilege.
 
 Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience; the documented page-translation requirement below is the only exception.
 
-Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The runtime is injected only into http/https top frames, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
+Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The automatic banner runtime is injected into http/https top frames, and active translation additionally injects accessible iframe documents under existing host access, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
 
 Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins.
 
@@ -303,7 +303,7 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 | Page banner trust boundary | Closed shadow root (`attachShadow({ mode: 'closed' })`): page JavaScript cannot reach the shadow tree and cannot deliver any event into it, so banner controls cannot be activated programmatically. The page can still remove or hide the host element, which only suppresses the offer and grants no privileges. The shadow root reference exists only in the content-script world; composed real-user clicks remain observable to the page as retargeted host events (observation, not activation). A page-dispatched hook-teardown event can only disable the MAIN-world hook (self-degrade, same as the page overwriting `history.pushState` itself). |
 | Page banner privileged effects | `Translate page` (translation and model downloads), `Never translate`, and `Don't show for site` are the only page-reachable surfaces with background effects or persisted preferences, and none of them is reachable from page JavaScript through the closed shadow root. Moving these controls into an extension-origin surface (side panel) is the considered next step if the boundary needs to move off the page entirely. |
 | `translation.*` sender policy | Segment `start`/`cancel` content scripts only; `restore` internal contexts only. Page-level `translation.page.*` accepts internal pages and content scripts; content senders act on their own top-frame tab and must present the registered document session. |
-| Document sessions | Content runtime registers a per-document `sessionId`; the background rejects stale sessions and the content runtime re-validates every forwarded page request. The registry lives in `storage.session`; trusted `sender.documentId` is stored when available. |
+| Document sessions | Content runtime registers a per-document `sessionId`; the background rejects stale sessions and the content runtime re-validates every forwarded page request. The registry lives in `storage.session`, is keyed by tab/frame, and preserves trusted `sender.documentId` when available; random runtime sessions and command generations additionally guard document replacement and stale results. |
 | Dynamic code execution | Prohibited |
 | External transmission of page text | Not part of MVP |
 
@@ -315,3 +315,11 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 - DOMPurify — Security goals and threat model: https://github.com/cure53/DOMPurify/wiki/Security-Goals-%26-Threat-Model
 - MDN — `Element.innerHTML`: https://developer.mozilla.org/en-US/docs/Web/API/Element/innerHTML
 - OWASP — Cross Site Scripting Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+
+### Iframe command authorization
+
+All frame identities originate in browser sender metadata or `webNavigation`, never a caller-provided tab/frame/document id. `translation.page.hello` verifies the extension id and confirms the session against the currently addressed runtime. Child frames may register themselves and send `translation.page.frames.sync` only for a matching registered session. They cannot start/cancel/restore a tab or read its aggregate state; those page operations require frame 0 or an internal extension page.
+
+Segment admission checks the sender's extension/tab/frame/document, runtime session and active tab generation. Cancellation ownership includes the browser document id where present and the runtime session, so reuse of a frame id does not grant cancellation of its old document's request. A queued entry revalidates authorization before entering TranslationService. Main/child navigation removes old participants; already running engine work is cancelled where possible, and the local epoch rejects late DOM writes.
+
+Permission revocation disables joining and initiates best-effort stop/restore/teardown across known documents. No page text or translation output is stored in coordinator recovery metadata, logged, sent through page `postMessage`, or transmitted to a translation service. Existing sanitization and original-DOM preservation apply independently in every frame.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createContentScriptInjector } from './inject-content-scripts';
+import { createContentScriptInjector, supportsDocumentAddressing } from './inject-content-scripts';
 import type { ScriptingExecuteScript } from './inject-content-scripts';
 
 type ExecuteCall = Parameters<ScriptingExecuteScript>[0];
@@ -76,5 +76,41 @@ describe('createContentScriptInjector', () => {
 		const inject = createContentScriptInjector({ executeScript });
 
 		await expect(inject(7)).rejects.toThrow('Cannot access the page.');
+	});
+});
+
+describe('document targeting', () => {
+	it('targets the captured Chromium document rather than a reused frameId', async () => {
+		const recorder = createExecuteRecorder();
+		await createContentScriptInjector({ executeScript: recorder.executeScript })(7, {
+			frameId: 2,
+			documentId: 'document-1',
+		});
+		expect(recorder.calls.map((call) => call.target)).toEqual([
+			{ tabId: 7, documentIds: ['document-1'] },
+			{ tabId: 7, documentIds: ['document-1'] },
+		]);
+	});
+
+	it('uses a single frame target when document addressing is unavailable', async () => {
+		const recorder = createExecuteRecorder();
+		await createContentScriptInjector({ executeScript: recorder.executeScript })(7, { frameId: 2 });
+		expect(recorder.calls.map((call) => call.target)).toEqual([
+			{ tabId: 7, frameIds: [2] },
+			{ tabId: 7, frameIds: [2] },
+		]);
+	});
+});
+
+describe('document targeting compatibility', () => {
+	it.each([
+		[142, false],
+		[152, false],
+		[153, true],
+		[159, true],
+	])('selects Firefox %s document addressing as %s', async (version, expected) => {
+		expect(
+			await supportsDocumentAddressing(async () => ({ name: 'Firefox', version: String(version) })),
+		).toBe(expected);
 	});
 });

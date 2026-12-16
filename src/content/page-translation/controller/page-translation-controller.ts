@@ -74,6 +74,7 @@ export type PageTranslationController = {
 	retry: () => void;
 	restore: () => RestorationReport;
 	stop: () => void;
+	cancel: () => void;
 	dispose: () => void;
 	snapshot: () => PageTranslationSnapshot;
 	restorationReport: () => RestorationReport | null;
@@ -108,6 +109,7 @@ export function createPageTranslationController(
 	let documentGeneration = 0;
 	let pendingCount = 0;
 	let halted = false;
+	let translationEnabled = false;
 	let lastError: { code: string; details?: unknown } | null = null;
 	let lastRestorationReport: RestorationReport | null = null;
 
@@ -289,6 +291,7 @@ export function createPageTranslationController(
 	}
 
 	function translate(options: TranslateOptions): void {
+		translationEnabled = true;
 		// Taken before any early return: an already translated page still has to learn that the rules
 		// behind its cached outputs changed, so a later run re-requests instead of replaying them.
 		if (options.dictionaryFingerprint !== undefined) {
@@ -327,6 +330,7 @@ export function createPageTranslationController(
 		segmentsByContainer.clear();
 		segmentsByTextNode.clear();
 		resetRunCounters();
+		translationEnabled = true;
 
 		sourceLanguage = options.sourceLanguage;
 		targetLanguage = options.targetLanguage;
@@ -373,6 +377,8 @@ export function createPageTranslationController(
 	// means the scheduler queue limits were reached: nothing was stored and the
 	// caller owns the segment until it is re-offered through pumpPending.
 	function dispatchOrCache(segment: TranslationSegment): 'accepted' | 'deferred-full' {
+		if (!translationEnabled) return 'accepted';
+
 		if (
 			segment.lang !== null &&
 			sourceLanguage &&
@@ -687,6 +693,7 @@ export function createPageTranslationController(
 		return unprocessed > 0 ? 'partially_translated' : 'translated';
 	}
 	function retry(): void {
+		translationEnabled = true;
 		if (state !== 'translated' && state !== 'partially_translated' && state !== 'error') {
 			return;
 		}
@@ -719,6 +726,7 @@ export function createPageTranslationController(
 	}
 
 	function restore(): RestorationReport {
+		translationEnabled = false;
 		acceptanceEpoch += 1;
 
 		setState('restoring');
@@ -757,6 +765,11 @@ export function createPageTranslationController(
 			mutationHandler.stop();
 			setState('idle');
 		}
+	}
+
+	function cancel(): void {
+		translationEnabled = false;
+		stop();
 	}
 
 	function dispose(): void {
@@ -845,6 +858,8 @@ export function createPageTranslationController(
 		containers: ReadonlySet<Element>,
 		options: { revealed?: boolean; includeDescendants?: boolean } = {},
 	): void {
+		if (!translationEnabled) return;
+
 		const staleIds = new Set<string>();
 		const targets = new Set<Element>();
 
@@ -1092,8 +1107,7 @@ export function createPageTranslationController(
 	}
 
 	function handleUrlChange(): void {
-		const wasActive =
-			state === 'translating' || state === 'translated' || state === 'partially_translated';
+		const wasActive = translationEnabled;
 
 		acceptanceEpoch += 1;
 		documentGeneration += 1;
@@ -1119,6 +1133,7 @@ export function createPageTranslationController(
 		retry,
 		restore,
 		stop,
+		cancel,
 		dispose,
 		snapshot,
 		restorationReport,

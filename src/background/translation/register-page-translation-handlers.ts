@@ -1,3 +1,4 @@
+import type { FrameCoordinator } from './frame-coordinator';
 import type { MessageRouter } from '@/background/message-router';
 import type { ModelCatalogApi } from '@/models/catalog';
 import { candidateModelIds } from '@/models/route-candidate';
@@ -23,6 +24,7 @@ import type { PairModelOperations } from '@/background/models/pair-operations';
 import type { DocumentSessionRegistry } from '../ui/document-session-registry';
 
 export type PageTranslationHandlerOptions = {
+	coordinator?: FrameCoordinator;
 	catalog: ModelCatalogApi;
 	modelManager: ModelManager;
 	pairOperations: PairModelOperations;
@@ -104,6 +106,22 @@ export function createPageTranslationHandlerRegistration(
 		router.registerHandler('translation.page.hello', (payload, context) =>
 			runPageHello(options, payload, context),
 		);
+		router.registerHandler('translation.page.frames.sync', async (payload, context) => {
+			const tabId = context.sender?.tabId;
+			if (
+				!isContentScriptSender(context.sender) ||
+				context.sender?.extensionId !== browser.runtime.id ||
+				tabId === undefined ||
+				(await options.sessions.check(
+					tabId,
+					{ sessionId: payload.sessionId, documentId: context.sender.documentId },
+					context.sender.frameId ?? 0,
+				)) !== 'ok'
+			)
+				throw staleDocumentSession('Unknown frame session.');
+			void options.coordinator?.sync(tabId).catch(() => undefined);
+			return { registered: true };
+		});
 	};
 }
 
@@ -113,6 +131,8 @@ async function resolvePageContext(
 	context: RequestContext,
 ): Promise<PageContext> {
 	if (isContentScriptSender(context.sender)) {
+		if (context.sender?.extensionId !== browser.runtime.id)
+			throw invalidPayload('Unknown extension sender.');
 		const tabId = context.sender?.tabId;
 
 		if (tabId === undefined) {
@@ -371,6 +391,8 @@ async function runPageStart(
 		return { started: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	const generation = await options.coordinator?.reserve(context.tabId);
+
 	// For active-tab callers the document identity is captured before the
 	// preflight and re-verified right before the start: a navigation inside
 	// the same tab would otherwise leave the translation running on the new
@@ -408,6 +430,21 @@ async function runPageStart(
 		}
 
 		verifiedSession = currentSession;
+	}
+
+	if (options.coordinator && generation !== undefined) {
+		const state = await options.coordinator.start(
+			context.tabId,
+			buildStartPagePayload({
+				tabId: context.tabId,
+				sourceLanguage,
+				targetLanguage: payload.targetLanguage,
+				sessionId: context.sessionId ?? verifiedSession?.sessionId,
+				dictionaryFingerprint: await activeDictionaryFingerprint(options),
+			}),
+			generation,
+		);
+		return { started: true, state, tabId: context.tabId };
 	}
 
 	const result = await injectAndSend<{ state: PageStateSnapshot }>(
@@ -504,6 +541,11 @@ async function runPageState(
 		return { state: null, tabId: context.tabId };
 	}
 
+	if (options.coordinator) {
+		const state = await options.coordinator.state(context.tabId);
+		if (state) return { state, tabId: context.tabId };
+	}
+
 	try {
 		const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 		const result = await injectAndSend<{ state: PageStateSnapshot }>(
@@ -543,6 +585,12 @@ async function runPageCancel(
 		return { stopped: false, reason: 'tab-changed', tabId: context.tabId };
 	}
 
+	if (options.coordinator)
+		return {
+			stopped: await options.coordinator.finish(context.tabId, false),
+			tabId: context.tabId,
+		};
+
 	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ stopped: boolean }>(
 		options,
@@ -568,6 +616,12 @@ async function runPageRestore(
 	if (context.kind === 'tab-changed') {
 		return { restored: false, reason: 'tab-changed', tabId: context.tabId };
 	}
+
+	if (options.coordinator)
+		return {
+			restored: await options.coordinator.finish(context.tabId, true),
+			tabId: context.tabId,
+		};
 
 	const sessionId = context.sessionId ?? (await options.sessions.get(context.tabId))?.sessionId;
 	const result = await injectAndSend<{ restored: boolean }>(
@@ -698,7 +752,10 @@ async function runPageHello(
 	payload: PageHelloPayload,
 	context: RequestContext,
 ): Promise<TranslationPageHelloResult> {
-	if (!isContentScriptSender(context.sender)) {
+	if (
+		!isContentScriptSender(context.sender) ||
+		context.sender?.extensionId !== browser.runtime.id
+	) {
 		throw invalidPayload('Document sessions are registered by content scripts only.');
 	}
 
@@ -708,10 +765,26 @@ async function runPageHello(
 		throw invalidPayload('The content sender does not carry a tab id.');
 	}
 
-	await options.sessions.register(tabId, {
-		sessionId: payload.sessionId,
-		...(context.sender?.documentId !== undefined ? { documentId: context.sender.documentId } : {}),
-	});
+	if (options.coordinator) {
+		await options.coordinator.register(
+			tabId,
+			context.sender?.frameId ?? 0,
+			payload.sessionId,
+			context.sender?.documentId,
+		);
+		return { registered: true };
+	}
+
+	await options.sessions.register(
+		tabId,
+		{
+			sessionId: payload.sessionId,
+			...(context.sender?.documentId !== undefined
+				? { documentId: context.sender.documentId }
+				: {}),
+		},
+		context.sender?.frameId ?? 0,
+	);
 
 	return { registered: true };
 }

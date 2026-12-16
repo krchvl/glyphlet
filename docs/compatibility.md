@@ -302,11 +302,11 @@ The `activeTab` permission generally provides access to:
 - The top-level page.
 - Same-origin frames within that page.
 
-Cross-origin frames require additional host permissions.
+Cross-origin frames require host access to their own origin; the existing required http/https patterns cover ordinary web frames when granted.
 
 Using `allFrames: true` does not bypass browser permission restrictions.
 
-If cross-origin iframe translation is supported, the extension must request the necessary host access explicitly. Optional host permissions are preferable when access can be requested only for the relevant user action.
+Iframe support uses only already granted host access. It does not automatically request additional host permissions and introduces no optional-host-permission flow.
 
 Firefox introduced `optional_host_permissions` in version 128. The implementation must account for this when selecting the minimum Firefox version.
 
@@ -336,6 +336,7 @@ The extension must request only permissions required by shipped functionality.
 |---|---|---|
 | `scripting` | Programmatic injection of Content Scripts and styles | Chrome and Firefox |
 | `storage` | Access to extension storage APIs | Chrome and Firefox |
+| `webNavigation` | Enumerate iframe documents and observe their navigations | Chrome and Firefox |
 | `offscreen` | Create and manage the Offscreen Document | Chrome only |
 | `contextMenus` | Provide context menu translation actions | Only if the feature is enabled |
 | Host permissions | Page translation and model catalog/download | `http://*/*` and `https://*/*` for page translation; the model CDN origin |
@@ -576,3 +577,13 @@ Additional browsers may be supported after a dedicated compatibility review.
 - [MDN — Content Security Policy](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_Security_Policy)
 - [Emscripten — Using SIMD with WebAssembly](https://emscripten.org/docs/porting/simd)
 - [Glossa repository](https://github.com/SysAdminDoc/Glossa)
+
+## 13. Iframe addressing and injection
+
+The background uses `webNavigation` to discover documents; this permission grants no host access. Script injection targets each accessible document separately, so a denied iframe cannot fail the main document's injection as an `allFrames` batch can in Chromium. `getAllFrames()` is a discovery result, not proof of injectability.
+
+Chromium uses `scripting.executeScript({target: {tabId, documentIds}})` and `tabs.sendMessage(..., {frameId, documentId})`. These APIs support document addressing from Chrome 106, below the project's current minimum. Firefox 153+ uses the same document targeting; Firefox 142–152 uses frame targeting, runtime session checks and navigation epochs. `supportsDocumentAddressing()` probes Firefox's version without raising its minimum. No shared messaging contract imports browser APIs.
+
+`about:blank` and `about:srcdoc` are attempted through targeted dynamic injection under the browser's inherited-origin/access rules. No static script registration or `matchOriginAsFallback` is used. Browser-internal documents and denied/sandboxed contexts are skipped rather than bypassed. An injectable sandboxed document may participate; sandbox alone is not treated as proof of denial.
+
+Validation on 2026-12-15: installed unpacked Chromium and temporary Firefox 159 extensions translated and restored ordinary same-origin, cross-origin, `srcdoc`, `about:blank` and dynamically inserted cross-origin frames through the real en→es Bergamot engine. Child frames had no banner in Firefox. Firefox 142 was not manually tested; the fallback targeting/session path is unit/integration tested. BFCache lifecycle is covered by automated tests, not a complete manual browser matrix.

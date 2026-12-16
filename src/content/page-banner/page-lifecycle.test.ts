@@ -11,9 +11,11 @@ describe('installPageLifecycle', () => {
 	it('re-registers the document session after a BFCache restore', async () => {
 		const sendHello = vi.fn(async () => undefined);
 		const dispose = vi.fn();
-		const remove = installPageLifecycle({ view: window, sendHello, dispose });
+		const suspend = vi.fn();
+		const remove = installPageLifecycle({ view: window, sendHello, dispose, suspend });
 
 		window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+		expect(suspend).toHaveBeenCalledTimes(1);
 		expect(dispose).not.toHaveBeenCalled();
 
 		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
