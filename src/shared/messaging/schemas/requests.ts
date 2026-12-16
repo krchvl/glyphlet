@@ -1,4 +1,9 @@
 import {
+	validatePageControlPayload,
+	validatePageRuntimeControlPayload,
+	validatePageRuntimeControlStatePayload,
+} from './page-control';
+import {
 	invalidMessage,
 	invalidPayload,
 	isBoolean,
@@ -56,10 +61,8 @@ import type {
 	TranslationStateQueryPayload,
 	TranslationStopPagePayload,
 	TranslationTextStartPayload,
-	UiBannerRevealPayload,
-	UiBannerShowPayload,
-	UiBannerSyncPayload,
-	UiBannerTeardownPayload,
+	UiPageSyncPayload,
+	UiPageTeardownPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -593,7 +596,13 @@ function validateTranslationPageCancelDownloadPayload(
 		return invalidPayload('targetLanguage must be a non-empty string.');
 	}
 
+	const session = validateOptionalSessionId(value);
+	if (!session.success) {
+		return session;
+	}
+
 	return createSuccessResult({
+		...session.data,
 		sourceLanguage: value.sourceLanguage,
 		targetLanguage: value.targetLanguage,
 	});
@@ -617,18 +626,6 @@ function validateTranslationPageStatePayload(value: unknown): Result<Translation
 	}
 
 	return createSuccessResult(session.data);
-}
-
-function validateUiBannerShowPayload(value: unknown): Result<UiBannerShowPayload> {
-	if (!isRecord(value)) {
-		return invalidPayload('Payload must be an object.');
-	}
-
-	if (Object.keys(value).length > 0) {
-		return invalidPayload('Payload must be empty.');
-	}
-
-	return createSuccessResult({});
 }
 
 function validateTranslationPageCancelPayload(
@@ -784,7 +781,7 @@ function validateTranslationPageHelloPayload(value: unknown): Result<Translation
 	return createSuccessResult({ sessionId: value.sessionId });
 }
 
-function validateUiBannerSyncPayload(value: unknown): Result<UiBannerSyncPayload> {
+function validateUiPageSyncPayload(value: unknown): Result<UiPageSyncPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
 	}
@@ -796,9 +793,7 @@ function validateUiBannerSyncPayload(value: unknown): Result<UiBannerSyncPayload
 	return createSuccessResult({});
 }
 
-function validateUiBannerTabPayload(
-	value: unknown,
-): Result<UiBannerRevealPayload | UiBannerTeardownPayload> {
+function validateUiPageTabPayload(value: unknown): Result<UiPageTeardownPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
 	}
@@ -809,7 +804,7 @@ function validateUiBannerTabPayload(
 		return tabFrame;
 	}
 
-	const payload: UiBannerRevealPayload = { tabId: tabFrame.data.tabId };
+	const payload: UiPageTeardownPayload = { tabId: tabFrame.data.tabId };
 
 	if (tabFrame.data.frameId !== undefined) {
 		payload.frameId = tabFrame.data.frameId;
@@ -1470,57 +1465,73 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
-		case 'ui.banner.show': {
-			const payload = validateUiBannerShowPayload(value.payload);
+		case 'translation.page.controlState': {
+			const payload = validateUiPageSyncPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.controlState',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.control': {
+			const payload = validatePageControlPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.control',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.runtimeControlState': {
+			const payload = validatePageRuntimeControlStatePayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.runtimeControlState',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'translation.page.runtimeControl': {
+			const payload = validatePageRuntimeControlPayload(value.payload);
+			if (!payload.success) {
+				return payload;
+			}
+			return createSuccessResult({
+				type: 'translation.page.runtimeControl',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+		case 'ui.page.sync': {
+			const payload = validateUiPageSyncPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
 			}
 
 			return createSuccessResult({
-				type: 'ui.banner.show',
+				type: 'ui.page.sync',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'ui.banner.sync': {
-			const payload = validateUiBannerSyncPayload(value.payload);
+		case 'ui.page.teardown': {
+			const payload = validateUiPageTabPayload(value.payload);
 
 			if (!payload.success) {
 				return payload;
 			}
 
 			return createSuccessResult({
-				type: 'ui.banner.sync',
-				payload: payload.data,
-				requestId: value.requestId,
-			});
-		}
-
-		case 'ui.banner.reveal': {
-			const payload = validateUiBannerTabPayload(value.payload);
-
-			if (!payload.success) {
-				return payload;
-			}
-
-			return createSuccessResult({
-				type: 'ui.banner.reveal',
-				payload: payload.data,
-				requestId: value.requestId,
-			});
-		}
-
-		case 'ui.banner.teardown': {
-			const payload = validateUiBannerTabPayload(value.payload);
-
-			if (!payload.success) {
-				return payload;
-			}
-
-			return createSuccessResult({
-				type: 'ui.banner.teardown',
+				type: 'ui.page.teardown',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

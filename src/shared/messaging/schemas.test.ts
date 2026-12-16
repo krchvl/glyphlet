@@ -25,6 +25,28 @@ import {
 	validateResponseMessage,
 } from './schemas';
 
+const testPageControl = {
+	sessionId: 'session-1',
+	origin: 'https://example.com',
+	declaredLanguage: 'en',
+	sourceLanguage: 'en',
+	targetLanguage: 'es',
+	phase: 'ready' as const,
+	message: null,
+	autoEligible: true,
+	autoTranslate: false,
+	revoked: false,
+	snapshot: {
+		state: 'idle' as const,
+		sourceLanguage: null,
+		targetLanguage: null,
+		counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+		hasAppliedContent: false,
+		hasRestorationConflicts: false,
+		error: null,
+	},
+};
+
 const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.start': {
 		sourceLanguage: 'en',
@@ -94,10 +116,12 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetLanguage: 'de',
 	},
 	'translation.page.hello': { sessionId: 'session-1' },
-	'ui.banner.show': {},
-	'ui.banner.sync': {},
-	'ui.banner.reveal': { tabId: 1, frameId: 0 },
-	'ui.banner.teardown': { tabId: 1, frameId: 0 },
+	'translation.page.controlState': {},
+	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
+	'ui.page.sync': {},
+	'ui.page.teardown': { tabId: 1, frameId: 0 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'dictionary.state': {},
@@ -840,10 +864,12 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
-	'ui.banner.show': { shown: true, tabId: 1 },
-	'ui.banner.sync': { synced: 2 },
-	'ui.banner.reveal': { shown: true },
-	'ui.banner.teardown': { disposed: true, restoration: 'restored' },
+	'translation.page.controlState': { tabId: 1, control: null },
+	'translation.page.control': { tabId: 1, control: null },
+	'translation.page.runtimeControlState': { control: testPageControl },
+	'translation.page.runtimeControl': { control: testPageControl },
+	'ui.page.sync': { synced: 2 },
+	'ui.page.teardown': { disposed: true, restoration: 'restored' },
 	'catalog.languages': {
 		languages: ['en', 'de'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],

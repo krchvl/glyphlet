@@ -688,7 +688,7 @@ The receiver keeps one decoder per `decoderId`: the first push creates it, the `
 
 ### 6.5. Page-Translation Messages
 
-The extension's page-translation surface controls a page tab. The popup used it in issue #53; since the 2026-11-16 product integration the "Translate?" page banner is the primary caller. Internal extension pages act on the **active tab** (`tabs.query` with `active: true, currentWindow: true`); content-script senders act on **their own tab** (`sender.tabId`) and must originate in the top frame (`frameId === 0`). The payloads carry no caller-chosen tab id, so a caller can neither choose nor forge another tab. Internal callers may echo the resolved id back as `expectedTabId`; the background verifies it and answers `reason: "tab-changed"` without acting when it disagrees, and `tabId: null` when no active tab exists.
+The extension's page-translation surface controls a page tab. The popup controls it through the nonvisual document coordinator (§6.8). Internal extension pages act on the **active tab** (`tabs.query` with `active: true, currentWindow: true`); content-script senders act on **their own tab** (`sender.tabId`) and must originate in the top frame (`frameId === 0`). The payloads carry no caller-chosen tab id, so a caller can neither choose nor forge another tab. Internal callers may echo the resolved id back as `expectedTabId`; the background verifies it and answers `reason: "tab-changed"` without acting when it disagrees, and `tabId: null` when no active tab exists.
 
 Content-script callers also carry a `sessionId` for the document that sent the request. `translation.page.hello` registers it for the tab; the background rejects a different registered session with `STALE_DOCUMENT_SESSION`, and the content runtime validates the id again on every forwarded page request so a request from a previous document cannot start translation in the new one. The registry is kept in `storage.session` and survives a background restart; a missing entry is adopted again by the live document, while a BFCache restore re-sends `hello` with the same id.
 
@@ -706,7 +706,7 @@ type CatalogLanguagesResult = {
 
 #### `catalog.pairStatuses`
 
-Reports per executable pair whether its direct-route models are installed or currently loaded into the translation engine, and summarizes what user-facing language pickers (the popup and the page banner) may show in the info pane. No model identifiers or engine details are exposed: the loaded state only reflects whether the pair's route models are resident in engine memory. The background answers `model.check` per required model and deduplicates shared models across pairs.
+Reports per executable pair whether its direct-route models are installed or currently loaded into the translation engine, and summarizes what user-facing language pickers (the popup text and page controls) may show in the info pane. No model identifiers or engine details are exposed: the loaded state only reflects whether the pair's route models are resident in engine memory. The background answers `model.check` per required model and deduplicates shared models across pairs.
 
 ```ts
 type CatalogPairStatusesPayload = Record<string, never>;
@@ -783,7 +783,7 @@ type PageStateSnapshot = {
 };
 ```
 
-`progress` is omitted while no work is known. It counts settled segments (applied, failed, skipped or deferred) against settled plus queued and pooled work, so the page banner can fill its translating pill without a separate progress event.
+`progress` is omitted while no work is known. It counts settled segments (applied, failed, skipped or deferred) against settled plus queued and pooled work, so the popup page screen can show inline translation progress without a separate progress event.
 
 #### `translation.page.cancel` / `translation.page.restore`
 
@@ -837,7 +837,7 @@ type TranslationPageDownloadStatusResult = {
 
 #### `translation.page.cancelDownload`
 
-Cancels the active download operations of the requested pair's route models on behalf of the sending tab. The banner sends it when the banner is closed or the user cancels during the downloading phase (`content.md` §6.1). The request runs the same pair-level consumer cancel as `model.cancelPairDownload` but is accepted from page senders and uses the sender tab as the consumer, so the banner can only remove its own subscription and a download another consumer still needs keeps running; the response reports whether anything was cancelled.
+Cancels the active download operations of the requested pair's route models on behalf of the sending tab. The nonvisual coordinator sends it when the user explicitly cancels during the downloading phase (`content.md` §6.1). The request runs the same pair-level consumer cancel as `model.cancelPairDownload` but is accepted from page senders and uses the sender tab as the consumer, so the page can only remove its own subscription and a download another consumer still needs keeps running; the response reports whether anything was cancelled.
 
 ```ts
 type TranslationPageCancelDownloadPayload = {
@@ -894,53 +894,39 @@ type TranslationTextStartPayload = {
 - Missing models are never downloaded implicitly: the request fails with `MODEL_NOT_FOUND` and `details.models` entries `{ modelId, status, operationId? }`. `operationId` is present while a download is active so a reopened popup can track it through `model.operation.status`; terminal download states are `failed`, `cancelled`, `interrupted`.
 - Both request types are restricted to extension-internal senders (`docs/background.md` §3). Debounce and superseded-request cancellation are client behavior, not protocol guarantees.
 
-### 6.8. Page-Banner UI Requests
+### 6.8. Popup Page Controls
 
-The banner is part of the page-translation content runtime; these UI requests only inject, reveal, synchronize or tear down that runtime. They never start a translation, download a model or bypass `translation.page.*`.
-
-#### `ui.banner.show`
-
-Internal-only manual reveal. The background injects the page runtime in `manual` mode (the shared `/spa-hook.js` plus `/content-runtime.js` injector), then sends `ui.banner.reveal` to the top frame and waits for its acknowledgement.
+The popup owns the visible controls; the document's nonvisual coordinator owns preparation, resource waiting and pending translation intent. These requests use the existing envelopes and transport. Read requests are side-effect-free with respect to translation and downloads; the background may inject the page runtime to discover state.
 
 ```ts
-type UiBannerShowPayload = Record<string, never>;
-
-type UiBannerShowResult =
-  | { shown: true; tabId: number }
-  | { shown: false; tabId: null; reason: "no-tab" }
-  | { shown: false; tabId: number; reason: "injection-failed" };
-```
-
-- The payload carries no tab addressing. The background resolves the active tab and reports it back.
-- `shown: true` now means the content runtime acknowledged the reveal, not merely that a script was injected.
-- `no-tab` means no active tab was resolved. `injection-failed` covers injection and reveal failures, including restricted pages such as `chrome://`, `about:`, the Chrome Web Store, and PDF viewers. No raw browser error text is returned.
-- Manual injection takes priority over automatic display: the injected runtime skips auto-show and waits for `ui.banner.reveal`.
-
-#### `ui.banner.sync`
-
-Internal-only. Injects the automatic runtime into every open completed http/https tab when full page access is granted. Returns the number of successfully injected tabs; restricted, discarded or still-loading tabs are skipped. The background start and `permissions.onAdded` perform the same synchronization; the request remains available to extension-internal callers so already-open tabs do not need a reload.
-
-```ts
-type UiBannerSyncPayload = Record<string, never>;
-type UiBannerSyncResult = { synced: number };
-```
-
-#### Background → Content
-
-`ui.banner.reveal` and `ui.banner.teardown` are delivered with `tabs.sendMessage` to the top frame and have no inbound sender-policy entries.
-
-```ts
-type UiBannerRevealPayload = { tabId: number; frameId?: number };
-type UiBannerRevealResult = { shown: boolean };
-
-type UiBannerTeardownPayload = { tabId: number; frameId?: number };
-type UiBannerTeardownResult = {
-  disposed: boolean;
-  restoration: "restored" | "partial" | "failed";
+type PageControlCommand =
+  | { action: "translate"; sourceLanguage: string; targetLanguage: string }
+  | {
+      action: "setAutoTranslate";
+      enabled: boolean;
+      sourceLanguage: string;
+      targetLanguage: string;
+    }
+  | { action: "cancel" | "restore" };
+type PageControlPayload = PageControlCommand & {
+  expectedTabId: number;
+  sessionId: string;
+};
+type PageControlStateResult = {
+  tabId: number | null;
+  control: PageControlState | null;
 };
 ```
 
-Teardown runs after page access is revoked: the runtime invalidates the pending intent, stops translation, restores the original DOM and disposes itself. A partial restoration keeps the renderer state and the banner available for another Restore instead of discarding it.
+`translation.page.controlState` accepts `{}` and returns `PageControlStateResult`. `null` means no accessible runtime. `translation.page.control` accepts the payload above and returns the current control state after accepting the command. Both are extension-internal only. Commands verify the active tab and document session and reject stale identities with `STALE_DOCUMENT_SESSION`.
+
+`PageControlState` contains the document `sessionId`, `origin`, nullable `declaredLanguage`, selected `sourceLanguage`/`targetLanguage`, `phase` (`ready`, `preparing`, `downloading`, `translating`, `translated`, `partial`, `restoring`, `error`), nullable user-readable `message`, controller `snapshot`, `autoEligible`, `autoTranslate` and `revoked`. `autoTranslate` reflects whether subsequent pages of the same site start translation on their own with the remembered pair (persisted in `storage.local` under `page:autoTranslateSites`; see `docs/content.md` §6.1). A successful manual `translate` turns it on unless the user explicitly switched it off for the site; `autoEligible` is false while `autoTranslate` is true. `setAutoTranslate` stores or removes the pair, validates the pair when enabling and rejects an unavailable pair with `UNSUPPORTED_LANGUAGE_PAIR`. The coordinator phase does not change the controller state machine. Downloads retain their existing persistent operation ids and status recovery; command acceptance never implies completed translation.
+
+Background forwards `translation.page.runtimeControlState` with `{ tabId, sessionId }` and `translation.page.runtimeControl` with `PageControlCommand & { tabId, sessionId }` to frame 0. Both return `{ control: PageControlState }` and validate the current document session. They are not inbound background requests. Popup closure does not invalidate accepted work.
+
+`ui.page.sync` accepts `{}` and returns `{ synced: number }`; it replaces `ui.banner.sync`. `ui.page.teardown` is background → content, accepts `{ tabId, frameId? }` and returns `{ disposed: boolean, restoration: "restored" | "partial" | "failed" }`. Partial restoration preserves the coordinator for another Restore.
+
+The obsolete `ui.banner.show` and `ui.banner.reveal` requests were removed. No page UI is mounted. `translation.page.cancelDownload` now preserves its optional `sessionId` through runtime validation; the page coordinator always supplies it.
 
 ### 6.9. Dictionary Messages
 

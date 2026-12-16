@@ -316,6 +316,7 @@ export type TranslationPagePrepareResult = {
 };
 
 export type TranslationPageCancelDownloadPayload = {
+	sessionId?: string;
 	sourceLanguage: string;
 	targetLanguage: string;
 };
@@ -398,38 +399,56 @@ export type TranslationPageHelloResult = {
 	registered: boolean;
 };
 
-export type UiBannerShowPayload = Record<string, never>;
+export const PAGE_CONTROL_PHASES = [
+	'ready',
+	'preparing',
+	'downloading',
+	'translating',
+	'translated',
+	'partial',
+	'restoring',
+	'error',
+] as const;
+export type PageControlPhase = (typeof PAGE_CONTROL_PHASES)[number];
+export type PageControlState = {
+	sessionId: string;
+	origin: string;
+	declaredLanguage: string | null;
+	sourceLanguage: string;
+	targetLanguage: string;
+	phase: PageControlPhase;
+	message: string | null;
+	snapshot: PageStateSnapshot;
+	autoEligible: boolean;
+	autoTranslate: boolean;
+	revoked: boolean;
+};
+export type PageControlCommand =
+	| { action: 'translate'; sourceLanguage: string; targetLanguage: string }
+	| { action: 'setAutoTranslate'; enabled: boolean; sourceLanguage: string; targetLanguage: string }
+	| { action: 'cancel' | 'restore' };
+export type PageControlPayload = PageControlCommand & { expectedTabId: number; sessionId: string };
+export type PageRuntimeControlPayload = PageControlCommand & { tabId: number; sessionId: string };
+export type PageControlStateResult = { tabId: number | null; control: PageControlState | null };
+export type PageRuntimeControlStatePayload = { tabId: number; sessionId: string };
+export type PageRuntimeControlStateResult = { control: PageControlState };
 
-export type UiBannerShowResult =
-	| { shown: true; tabId: number }
-	| { shown: false; tabId: null; reason: 'no-tab' }
-	| { shown: false; tabId: number; reason: 'injection-failed' };
+export type UiPageSyncPayload = Record<string, never>;
 
-export type UiBannerSyncPayload = Record<string, never>;
-
-export type UiBannerSyncResult = {
+export type UiPageSyncResult = {
 	synced: number;
 };
 
-export type UiBannerRevealPayload = {
+export type UiPageTeardownRestoration = 'restored' | 'partial' | 'failed';
+
+export type UiPageTeardownPayload = {
 	tabId: number;
 	frameId?: number;
 };
 
-export type UiBannerRevealResult = {
-	shown: boolean;
-};
-
-export type UiBannerTeardownRestoration = 'restored' | 'partial' | 'failed';
-
-export type UiBannerTeardownPayload = {
-	tabId: number;
-	frameId?: number;
-};
-
-export type UiBannerTeardownResult = {
+export type UiPageTeardownResult = {
 	disposed: boolean;
-	restoration: UiBannerTeardownRestoration;
+	restoration: UiPageTeardownRestoration;
 };
 
 export type TranslationResolveSourcePayload = {
@@ -648,10 +667,12 @@ export const REQUEST_TYPES = [
 	'translation.page.downloadStatus',
 	'translation.page.cancelDownload',
 	'translation.page.hello',
-	'ui.banner.show',
-	'ui.banner.sync',
-	'ui.banner.reveal',
-	'ui.banner.teardown',
+	'translation.page.controlState',
+	'translation.page.control',
+	'translation.page.runtimeControlState',
+	'translation.page.runtimeControl',
+	'ui.page.sync',
+	'ui.page.teardown',
 	'catalog.languages',
 	'model.check',
 	'model.download',
@@ -768,24 +789,27 @@ export type RequestMap = {
 		response: TranslationPageHelloResult;
 	};
 
-	'ui.banner.show': {
-		request: UiBannerShowPayload;
-		response: UiBannerShowResult;
+	'translation.page.controlState': {
+		request: Record<string, never>;
+		response: PageControlStateResult;
+	};
+	'translation.page.control': { request: PageControlPayload; response: PageControlStateResult };
+	'translation.page.runtimeControlState': {
+		request: PageRuntimeControlStatePayload;
+		response: PageRuntimeControlStateResult;
+	};
+	'translation.page.runtimeControl': {
+		request: PageRuntimeControlPayload;
+		response: PageRuntimeControlStateResult;
+	};
+	'ui.page.sync': {
+		request: UiPageSyncPayload;
+		response: UiPageSyncResult;
 	};
 
-	'ui.banner.sync': {
-		request: UiBannerSyncPayload;
-		response: UiBannerSyncResult;
-	};
-
-	'ui.banner.reveal': {
-		request: UiBannerRevealPayload;
-		response: UiBannerRevealResult;
-	};
-
-	'ui.banner.teardown': {
-		request: UiBannerTeardownPayload;
-		response: UiBannerTeardownResult;
+	'ui.page.teardown': {
+		request: UiPageTeardownPayload;
+		response: UiPageTeardownResult;
 	};
 
 	'catalog.languages': {
