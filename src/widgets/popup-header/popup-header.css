@@ -30,6 +30,42 @@
 	right: -7px;
 }
 
+/* Both header controls stay mounted and share one slot, so switching from
+ * text mode to the page screen is a morph in place instead of an instant swap. */
+.gl-icon-button.gl-popup-header__hide {
+	position: absolute;
+	top: 0;
+	right: 0;
+	opacity: 0;
+	transform: scale(0.6) rotate(-90deg);
+	pointer-events: none;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease),
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button.gl-popup-header__hide--visible {
+	opacity: 1;
+	transform: scale(1) rotate(0deg);
+	pointer-events: auto;
+}
+
+.gl-icon-button.gl-popup-header__menu-toggle {
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease),
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-icon-button.gl-popup-header__menu-toggle--hidden {
+	opacity: 0;
+	transform: scale(0.6) rotate(90deg);
+	pointer-events: none;
+}
+
 .gl-popup-header__toggle-icons {
 	position: relative;
 	display: block;

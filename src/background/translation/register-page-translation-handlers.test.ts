@@ -39,7 +39,7 @@ function snapshot() {
 function createHarness(
 	overrides: {
 		tabIds?: Array<number | null>;
-		modelStatus?: Record<string, { available: boolean; status: string }>;
+		modelStatus?: Record<string, { available: boolean; status: string; operationId?: string }>;
 		responses?: Record<string, unknown>;
 		failInjection?: boolean;
 		errorResponses?: Record<string, { code: string; message: string; retryable?: boolean }>;
@@ -689,6 +689,21 @@ describe('createPageTranslationHandlerRegistration', () => {
 			],
 			tabId: 7,
 		});
+	});
+
+	it('registers the page consumer even when another consumer already downloads the model', async () => {
+		const harness = createHarness({
+			modelStatus: {
+				'en-es': { available: false, status: 'downloading', operationId: 'op-en-es' },
+			},
+		});
+
+		await harness.client.send('translation.page.download', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+
+		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es', 'page:7');
 	});
 
 	it('accepts download status for a model of any route candidate', async () => {

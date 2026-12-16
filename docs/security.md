@@ -173,7 +173,7 @@ Permissions should be requested only when required by an enabled feature. Broad 
 
 Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The automatic banner runtime is injected into http/https top frames, and active translation additionally injects accessible iframe documents under existing host access, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
 
-Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins.
+Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins, plus displaying the current tab’s favicon in the popup. The favicon URL comes from `tabs.get().favIconUrl`, is limited to HTTP/HTTPS or inline image data, and is rendered only as an image with `referrerPolicy="no-referrer"`. Loading a remote favicon may request its URL from the site or its icon host; no page text or translation output is included, and no third-party favicon lookup service is used. Missing, inaccessible or invalid icons fall back to a packaged UI globe.
 
 The download layer must:
 - Accept URLs only from the trusted model catalog.

@@ -1,4 +1,8 @@
 import {
+	validatePageControlStateResult,
+	validatePageRuntimeControlStateResult,
+} from './page-control';
+import {
 	invalidMessage,
 	invalidPayload,
 	isBoolean,
@@ -71,10 +75,8 @@ import type {
 	TranslationStartPageResult,
 	TranslationStateQueryResult,
 	TranslationStopPageResult,
-	UiBannerRevealResult,
-	UiBannerShowResult,
-	UiBannerSyncResult,
-	UiBannerTeardownResult,
+	UiPageSyncResult,
+	UiPageTeardownResult,
 	ZstdCloseResult,
 	ZstdPushResult,
 } from '../messages';
@@ -212,7 +214,7 @@ function validateMissingModels(value: unknown): Result<PageModelStatus[] | undef
 	return createSuccessResult(models);
 }
 
-function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
+export function validatePageStateSnapshot(value: unknown): Result<PageStateSnapshot> {
 	if (!isRecord(value)) {
 		return invalidPayload('Page state must be an object.');
 	}
@@ -815,48 +817,6 @@ function validateTranslationPageRestoreResult(
 	return createSuccessResult(result);
 }
 
-function validateUiBannerShowResult(value: unknown): Result<UiBannerShowResult> {
-	if (!isRecord(value)) {
-		return invalidPayload('Result data must be an object.');
-	}
-
-	if (!isBoolean(value.shown)) {
-		return invalidPayload('shown must be a boolean.');
-	}
-
-	if (value.shown) {
-		if (!isNonNegativeInteger(value.tabId)) {
-			return invalidPayload('tabId must be a non-negative integer when shown is true.');
-		}
-
-		return createSuccessResult({ shown: true, tabId: value.tabId });
-	}
-
-	if (value.reason === 'no-tab') {
-		if (value.tabId !== null) {
-			return invalidPayload('tabId must be null when reason is no-tab.');
-		}
-
-		return createSuccessResult({ shown: false, tabId: null, reason: 'no-tab' });
-	}
-
-	if (value.reason === 'injection-failed') {
-		if (!isNonNegativeInteger(value.tabId)) {
-			return invalidPayload(
-				'tabId must be a non-negative integer when reason is injection-failed.',
-			);
-		}
-
-		return createSuccessResult({
-			shown: false,
-			tabId: value.tabId,
-			reason: 'injection-failed',
-		});
-	}
-
-	return invalidPayload('reason must be no-tab or injection-failed when shown is false.');
-}
-
 function validateTranslationPageCancelDownloadResult(
 	value: unknown,
 ): Result<TranslationPageCancelDownloadResult> {
@@ -960,7 +920,7 @@ function validateTranslationPageHelloResult(value: unknown): Result<TranslationP
 	return createSuccessResult({ registered: value.registered });
 }
 
-function validateUiBannerSyncResult(value: unknown): Result<UiBannerSyncResult> {
+function validateUiPageSyncResult(value: unknown): Result<UiPageSyncResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
 	}
@@ -972,19 +932,7 @@ function validateUiBannerSyncResult(value: unknown): Result<UiBannerSyncResult> 
 	return createSuccessResult({ synced: value.synced });
 }
 
-function validateUiBannerRevealResult(value: unknown): Result<UiBannerRevealResult> {
-	if (!isRecord(value)) {
-		return invalidPayload('Result data must be an object.');
-	}
-
-	if (!isBoolean(value.shown)) {
-		return invalidPayload('shown must be a boolean.');
-	}
-
-	return createSuccessResult({ shown: value.shown });
-}
-
-function validateUiBannerTeardownResult(value: unknown): Result<UiBannerTeardownResult> {
+function validateUiPageTeardownResult(value: unknown): Result<UiPageTeardownResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
 	}
@@ -1488,10 +1436,12 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.cancelDownload': validateTranslationPageCancelDownloadResult,
 	'translation.page.hello': validateTranslationPageHelloResult,
 	'translation.page.frames.sync': validateTranslationPageHelloResult,
-	'ui.banner.show': validateUiBannerShowResult,
-	'ui.banner.sync': validateUiBannerSyncResult,
-	'ui.banner.reveal': validateUiBannerRevealResult,
-	'ui.banner.teardown': validateUiBannerTeardownResult,
+	'translation.page.controlState': validatePageControlStateResult,
+	'translation.page.control': validatePageControlStateResult,
+	'translation.page.runtimeControlState': validatePageRuntimeControlStateResult,
+	'translation.page.runtimeControl': validatePageRuntimeControlStateResult,
+	'ui.page.sync': validateUiPageSyncResult,
+	'ui.page.teardown': validateUiPageTeardownResult,
 	'catalog.languages': validateCatalogLanguagesResult,
 	'catalog.pairStatuses': validateCatalogPairStatusesResult,
 	'dictionary.state': validateDictionaryStateResult,

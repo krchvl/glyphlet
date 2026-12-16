@@ -29,7 +29,7 @@ export function PrivacySection({
 
 			<ConfirmActionRow
 				title="Clear page-translation preferences"
-				description="Resets Never translate and don't-show-for-site choices."
+				description="Resets automatic translation, Never translate and don't-show-for-site choices."
 				actionLabel="Clear"
 				pendingLabel="Clearing…"
 				onConfirm={onClearBannerPreferences}

@@ -688,7 +688,7 @@ Accepted for the MVP under the mutation-handler invariant: own operations never 
 
 **Description**
 
-Page translation previously used the activeTab model for a manual banner reveal (issue #53). Automatic display needs access without a popup gesture, so the 2026-11-16 integration declares `http://*/*` + `https://*/*` as required host permissions; Chrome grants them at install. When both schemes are granted, the background injects the content runtime on completed http/https navigations and synchronizes already-open tabs; a partial or revoked grant keeps automatic mode off. Revocation is handled by a best-effort `ui.banner.teardown`, and the runtime is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar targets).
+Page translation previously used the activeTab model for a manual banner reveal (issue #53). Automatic display needs access without a popup gesture, so the 2026-11-16 integration declares `http://*/*` + `https://*/*` as required host permissions; Chrome grants them at install. When both schemes are granted, the background injects the content runtime on completed http/https navigations and synchronizes already-open tabs; a partial or revoked grant keeps automatic mode off. Revocation is handled by a best-effort `ui.page.teardown`, and the runtime is never injected into restricted pages (`chrome://`, the Web Store, PDF viewers and similar targets).
 
 **Impact**
 
@@ -696,7 +696,7 @@ The install-time grant is broad and increases the impact of a content-script vul
 
 **Mitigation**
 
-The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. The manual reveal path remains internal-only; the popup no longer exposes it. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
+The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. Manual page controls are always available in the popup. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
 
 ### R-23: Content Inside Non-Serializable Inline Elements Stays Untranslated
 
@@ -1038,6 +1038,24 @@ Risk status should reflect implementation evidence, not merely the existence of 
 
 A risk may be marked as mitigated only after the relevant behavior has been implemented and validated. Accepted MVP limitations must remain visible until they are resolved or explicitly carried into a later release.
 
+
+### Automatic popup proposals and coordinator lifetime (2026-12-16)
+
+Automatic offers now require Chrome 127+ or Firefox Desktop 149+. Opening can still be rejected by the browser (focus changes or other browser panels). An attempted offer is recorded once per origin in `storage.session`, so rejection never produces a retry loop; manual translation remains available. No window is focused or tab activated by the extension. Existing popups are not interrupted.
+
+The nonvisual page coordinator keeps translation intent across popup closure and queries persistent download operations after background restarts. Real unload or a SPA navigation invalidates pending starts; page translation's established identity and generation checks remain mandatory. A revoked-permission teardown that cannot restore everything retains the document session and runtime so another Restore can be attempted. Language detection remains declared-metadata-only. The existing delayed-hello race R-27 remains unresolved.
+
+Validation (2026-12-16): live Chromium passed automatic popup opening without a click, real `en→ru` resource download, closing the popup while downloading, translated DOM, reopened actual popup controls and restoring original text. Firefox Desktop 159 passed automatic popup opening and real `en→ru` translation/restoration through the same controls protocol from a temporary extension tab; Firefox popup-card click interaction and Chrome 127/Firefox 149 specifically remain unverified.
+
+
+### Automatic page translation across a site (2026-12-16)
+
+A manual translation stores the accepted pair per exact origin in `storage.local` (`page:autoTranslateSites`), and later documents of that origin auto-start when their declared `lang` resolves to the remembered source. The trigger reads only declared metadata and the runtime starts after the coordinator's transport is up; a wrong or ambiguous declaration leaves the page original rather than translating with a mismatched pair. Opting out stores a `null` entry that a later manual translate deliberately does not clear. Hidden tabs defer their start to the first activation, so a session restore with many tabs does not queue translations at once. Concurrent background and content writes to the same key remain last-writer-wins across contexts (`page-preferences-store.ts`); the shared serialized chain covers only one context.
+
+Validation: unit coverage for parser, pair resolution, preference store, wire schema, coordinator auto-start/opt-out/visibility deferral and the switch; live browser smoke pending.
+
+Review follow-up: coordinator revisions prevent older preference completions and failure rollbacks from overriding newer user intent. A pending opt-out blocks new manual preference saves, and successful enabling synchronizes the selected runtime pair. Regression tests cover delayed manual saves, competing enables, pending opt-out and storage failure; cross-context writes retain the limitation above.
+
 ## R-35. Iframe document churn and background recovery
 
 Implemented mitigation (2026-12-15): one tab command generation, browser document identity where available, random runtime sessions, navigation epochs on fallback browsers, serialized tab commands and local controller epochs immediately before rendering. Document enumeration and injection are separate; failures of inaccessible frames do not stop the tab. Progress is a weighted sum of current participant snapshots, and four-call admission bounds simultaneous page translation operations before the unchanged worker queues.
@@ -1047,3 +1065,5 @@ Review follow-up (2026-12-16): child-navigation removal is persisted before asyn
 Remaining limits: `storage.session` recovery is best effort and does not survive all browser restarts. A lost runtime is not silently reconstructed over translated DOM; known missing state is error/partial and requires explicit retry. Restoring an existing but inaccessible participant is partial. A tab may change while enumeration/injection is running; session and generation checks reject stale commands instead of assuming an enumeration snapshot is atomic. A local cancellation cannot interrupt a synchronous Bergamot call already executing, so its late result must remain invalidated.
 
 Verified with real en→es translation on unpacked Chromium and Firefox 159: same-origin, cross-origin, `srcdoc`, `about:blank`, dynamic child joins and restoration. Automated coverage includes 50 documents, a 1200-segment child, navigation/frame-id reuse, recovery without replay and cancellation/restoration races. Manual Firefox 142, BFCache and permission-revocation matrices remain unverified. Q-07 is resolved for accessible iframe documents only; Shadow DOM remains deferred.
+
+Popup integration (2026-12-16): the top-frame coordinator reads aggregate tab state and awaits tab-wide cancellation/restoration. Child teardown retains session/generation checks. Combined popup/iframe behavior is covered by automated checks; a live browser smoke of the combined flow remains pending.

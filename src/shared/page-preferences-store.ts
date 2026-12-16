@@ -2,12 +2,21 @@ import {
 	BANNER_PREFERENCES_STORAGE_KEYS,
 	addNeverTranslateLanguage,
 	parseBannerPreferences,
+	normalizeLanguageKey,
 	pruneSiteSnoozes,
 	setSiteSnooze,
 	snoozeExpiry,
 } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import { DEFAULT_TARGET_LANGUAGE_STORAGE_KEY, parseDefaultTargetLanguage } from '@/shared/settings';
+import {
+	SITE_AUTO_TRANSLATE_STORAGE_KEY,
+	parseSiteAutoTranslateSites,
+} from '@/shared/site-auto-translate';
+import type {
+	SiteAutoTranslatePreference,
+	SiteAutoTranslateSites,
+} from '@/shared/site-auto-translate';
 
 type StorageArea = {
 	get: (keys: string[]) => Promise<Record<string, unknown>>;
@@ -20,8 +29,12 @@ export type BannerPreferencesStore = {
 	load: () => Promise<BannerPreferences>;
 	readStoredTargetLanguage: () => Promise<string | null>;
 	readStoredDefaultTargetLanguage: () => Promise<string | null>;
+	readSiteAutoTranslateSites: () => Promise<SiteAutoTranslateSites>;
+	clearSuggestionExclusions: (origin: string, language: string) => Promise<void>;
 	saveNeverTranslateLanguage: (language: string) => Promise<void>;
 	saveSiteSnooze: (origin: string, duration: SiteBannerSnoozeDuration) => Promise<void>;
+	saveSiteAutoTranslate: (origin: string, preference: SiteAutoTranslatePreference) => Promise<void>;
+	disableSiteAutoTranslate: (origin: string) => Promise<void>;
 };
 
 function defaultStorageArea(): StorageArea {
@@ -73,6 +86,35 @@ export function createBannerPreferencesStore(
 		return parseDefaultTargetLanguage(stored[DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
 	};
 
+	const readSiteAutoTranslateSites = async (): Promise<SiteAutoTranslateSites> => {
+		const stored = await area.get([SITE_AUTO_TRANSLATE_STORAGE_KEY]);
+
+		return parseSiteAutoTranslateSites(stored[SITE_AUTO_TRANSLATE_STORAGE_KEY]);
+	};
+
+	const writeSiteAutoTranslate = (
+		origin: string,
+		update: (sites: SiteAutoTranslateSites) => SiteAutoTranslateSites,
+	): Promise<void> =>
+		serializeWrite(async () => {
+			const sites = await readSiteAutoTranslateSites();
+
+			await area.set({ [SITE_AUTO_TRANSLATE_STORAGE_KEY]: update(sites) });
+		});
+
+	const clearSuggestionExclusions = (origin: string, language: string): Promise<void> =>
+		serializeWrite(async () => {
+			const current = await load();
+			const siteSnoozes = { ...current.siteSnoozes };
+			delete siteSnoozes[origin];
+
+			await area.set({
+				[BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes]: siteSnoozes,
+				[BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages]:
+					current.neverTranslateLanguages.filter((key) => key !== normalizeLanguageKey(language)),
+			});
+		});
+
 	const saveNeverTranslateLanguage = (language: string): Promise<void> =>
 		serializeWrite(async () => {
 			const current = await load();
@@ -93,11 +135,30 @@ export function createBannerPreferencesStore(
 			});
 		});
 
+	const saveSiteAutoTranslate = (
+		origin: string,
+		preference: SiteAutoTranslatePreference,
+	): Promise<void> =>
+		writeSiteAutoTranslate(origin, (sites) => ({
+			...sites,
+			[origin]: {
+				sourceLanguage: preference.sourceLanguage,
+				targetLanguage: preference.targetLanguage,
+			},
+		}));
+
+	const disableSiteAutoTranslate = (origin: string): Promise<void> =>
+		writeSiteAutoTranslate(origin, (sites) => ({ ...sites, [origin]: null }));
+
 	return {
 		load,
 		readStoredTargetLanguage,
 		readStoredDefaultTargetLanguage,
+		readSiteAutoTranslateSites,
+		clearSuggestionExclusions,
 		saveNeverTranslateLanguage,
 		saveSiteSnooze,
+		saveSiteAutoTranslate,
+		disableSiteAutoTranslate,
 	};
 }

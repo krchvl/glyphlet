@@ -58,6 +58,14 @@ export type UseTextTranslationResult = {
 	statusTone: 'neutral' | 'error';
 	downloadProgress: ModelDownloadProgress | null;
 	retry: () => void;
+	seedSwappedText: (seed: SwappedTextSeed) => void;
+};
+
+export type SwappedTextSeed = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	text: string;
+	translatedText: string;
 };
 
 type TranslationTuple = {
@@ -281,6 +289,7 @@ export function useTextTranslation(
 	const deadlineRef = useRef(0);
 	const scheduleDispatchRef = useRef<(delayMs: number) => void>(() => {});
 	const restoredVersionRef = useRef(false);
+	const swapSeedRef = useRef<DisplayedResult | null>(null);
 
 	const clearDebounceTimer = useCallback(() => {
 		if (debounceTimerRef.current !== null) {
@@ -714,6 +723,14 @@ export function useTextTranslation(
 		[confirmDisplayedVersion, runRequest],
 	);
 
+	const seedSwappedText = useCallback((next: SwappedTextSeed) => {
+		swapSeedRef.current = {
+			...next,
+			dictionaryFingerprint:
+				displayedRef.current?.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT,
+		};
+	}, []);
+
 	const dispatchNow = useCallback(() => {
 		debounceTimerRef.current = null;
 
@@ -828,12 +845,26 @@ export function useTextTranslation(
 		}
 
 		invalidateActiveRequest();
-		setTranslatedText('');
 		setErrorMessage(null);
-		displayedRef.current = null;
+
+		const swapSeed = swapSeedRef.current;
+
+		swapSeedRef.current = null;
 
 		desiredRef.current = inputsTuple;
 		enabledRef.current = options.enabled;
+
+		if (swapSeed !== null && options.enabled && tuplesEqual(swapSeed, inputsTuple)) {
+			displayedRef.current = swapSeed;
+			clearDebounceTimer();
+			stopWaiter();
+			reuseDisplayed(swapSeed);
+
+			return;
+		}
+
+		setTranslatedText('');
+		displayedRef.current = null;
 
 		if (!options.enabled || inputsTuple.text.trim() === '') {
 			stopWaiter();
@@ -874,6 +905,7 @@ export function useTextTranslation(
 		options.sourceLanguage,
 		options.targetLanguage,
 		options.text,
+		reuseDisplayed,
 		scheduleDispatch,
 		stopWaiter,
 	]);
@@ -933,5 +965,6 @@ export function useTextTranslation(
 		statusTone,
 		downloadProgress,
 		retry,
+		seedSwappedText,
 	};
 }

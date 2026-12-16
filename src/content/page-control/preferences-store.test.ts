@@ -6,7 +6,8 @@ import {
 	parseBannerPreferences,
 } from '@/shared/banner-preferences';
 
-import { createBannerPreferencesStore } from './preferences-store';
+import { createBannerPreferencesStore } from '@/shared/page-preferences-store';
+import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
 
 type StorageAreaStub = {
 	get: (keys: string[]) => Promise<Record<string, unknown>>;
@@ -71,6 +72,30 @@ describe('createBannerPreferencesStore', () => {
 
 		expect(parsed.neverTranslateLanguages).toEqual(expect.arrayContaining(['ru', 'en']));
 		expect(addNeverTranslateLanguage(parsed, 'ru').neverTranslateLanguages).toHaveLength(2);
+	});
+
+	it('stores site auto-translate pairs and explicit opt-outs', async () => {
+		const { area, data } = createStorageStub();
+		const store = createBannerPreferencesStore(area);
+
+		await store.saveSiteAutoTranslate('https://example.com', {
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+		await store.saveSiteAutoTranslate('https://news.example.com', {
+			sourceLanguage: 'de',
+			targetLanguage: 'ru',
+		});
+		await store.disableSiteAutoTranslate('https://news.example.com');
+
+		expect(await store.readSiteAutoTranslateSites()).toEqual({
+			'https://example.com': { sourceLanguage: 'en', targetLanguage: 'ru' },
+			'https://news.example.com': null,
+		});
+		expect(data[SITE_AUTO_TRANSLATE_STORAGE_KEY]).toEqual({
+			'https://example.com': { sourceLanguage: 'en', targetLanguage: 'ru' },
+			'https://news.example.com': null,
+		});
 	});
 
 	it('serializes a save issued after another save so both writes land', async () => {

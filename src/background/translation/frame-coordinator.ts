@@ -643,7 +643,7 @@ export function createFrameCoordinator(deps: {
 							});
 							try {
 								if (generation !== run.generation) return;
-								await transport.send('ui.banner.teardown', {
+								await transport.send('ui.page.teardown', {
 									tabId,
 									frameId: frame.frameId,
 									sessionId: frame.sessionId,

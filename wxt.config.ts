@@ -59,7 +59,7 @@ export default defineConfig({
 						'offscreen',
 						'declarativeNetRequest',
 					],
-					minimum_chrome_version: '109',
+					minimum_chrome_version: '127',
 					declarative_net_request: {
 						rule_resources: [
 							{
@@ -76,7 +76,7 @@ export default defineConfig({
 					browser_specific_settings: {
 						gecko: {
 							id: 'glyphlet@vladislav.dev',
-							strict_min_version: '142.0',
+							strict_min_version: '149.0',
 							// The extension processes everything locally and sends no
 							// data anywhere; AMO requires the declaration for new listings.
 							data_collection_permissions: {

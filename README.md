@@ -4,7 +4,7 @@ A lightweight browser extension for private, local webpage translation, built on
 Bergamot translation engine. Page content never leaves the device: text is translated in a
 local Web Worker with models downloaded once from Mozilla's official sources.
 
-Supported browsers: Chromium (Chrome 109+, MV3) and Firefox (142+, MV3).
+Supported browsers: Chromium (Chrome 127+, MV3) and Firefox Desktop (149+, MV3).
 
 ## Requirements
 
@@ -47,11 +47,11 @@ weekly schedule.
   offscreen host, popup).
 - `src/background/` — coordination: message routing, sender policy, translation service,
   engine adapters, model manager.
-- `src/content/` — page side: document session, page-translation pipeline, page banner.
+- `src/content/` — page side: document session, page-translation pipeline, nonvisual page coordinator.
 - `src/engine/` — Bergamot worker, EngineHost, model registry.
 - `src/models/` — bundled model catalog and route planning.
 - `src/shared/` — messaging contracts, transport, UI primitives, design tokens.
-- `src/widgets/` — popup and banner widgets.
+- `src/widgets/` — popup widgets and the current-page screen.
 - `docs/` — architecture, protocol, security, license, and UI specifications;
   `AGENTS.md` describes the development rules.
 

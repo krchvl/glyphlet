@@ -8,6 +8,28 @@ import type { RequestSender } from '@/shared/transport';
 import { createMemoryBus } from '@/shared/transport/testing';
 import type { RequestType } from '@/shared/messaging';
 
+const testPageControl = {
+	sessionId: 'session-1',
+	origin: 'https://example.com',
+	declaredLanguage: 'en',
+	sourceLanguage: 'en',
+	targetLanguage: 'es',
+	phase: 'ready' as const,
+	message: null,
+	autoEligible: true,
+	autoTranslate: false,
+	revoked: false,
+	snapshot: {
+		state: 'idle' as const,
+		sourceLanguage: null,
+		targetLanguage: null,
+		counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+		hasAppliedContent: false,
+		hasRestorationConflicts: false,
+		error: null,
+	},
+};
+
 const INTERNAL_ONLY_TYPES = [
 	'engine.initialize',
 	'engine.dispose',
@@ -24,8 +46,9 @@ const INTERNAL_ONLY_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
-	'ui.banner.show',
-	'ui.banner.sync',
+	'translation.page.controlState',
+	'translation.page.control',
+	'ui.page.sync',
 ] as const satisfies readonly RequestType[];
 
 const EXTENSION_CONTEXT_TYPES = [
@@ -62,8 +85,9 @@ const NOT_INBOUND_AT_BACKGROUND = [
 	'translation.startPage',
 	'translation.stateQuery',
 	'translation.stopPage',
-	'ui.banner.reveal',
-	'ui.banner.teardown',
+	'translation.page.runtimeControlState',
+	'translation.page.runtimeControl',
+	'ui.page.teardown',
 	'engine.loadModel',
 	'engine.unloadModel',
 	'engine.translate',
@@ -238,10 +262,12 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'translation.page.hello': { sessionId: 'session-1' },
 	'translation.page.frames.sync': { sessionId: 'session-1' },
-	'ui.banner.show': {},
-	'ui.banner.sync': {},
-	'ui.banner.reveal': { tabId: 1 },
-	'ui.banner.teardown': { tabId: 1 },
+	'translation.page.controlState': {},
+	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
+	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
+	'ui.page.sync': {},
+	'ui.page.teardown': { tabId: 1 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'dictionary.state': {},
@@ -377,8 +403,11 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
 	'translation.page.frames.sync': { registered: true },
-	'ui.banner.show': { shown: true, tabId: 7 },
-	'ui.banner.sync': { synced: 1 },
+	'translation.page.controlState': { tabId: 1, control: null },
+	'translation.page.control': { tabId: 1, control: null },
+	'translation.page.runtimeControlState': { control: testPageControl },
+	'translation.page.runtimeControl': { control: testPageControl },
+	'ui.page.sync': { synced: 1 },
 	'catalog.languages': {
 		languages: ['en', 'es'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],

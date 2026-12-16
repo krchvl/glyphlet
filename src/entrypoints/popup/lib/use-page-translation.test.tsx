@@ -67,6 +67,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			tabId: 7,
 		})),
 		preparePage: vi.fn(async () => ({ sourceLanguage: 'en', tabId: 7 })),
+		getPageControl: async () => ({ tabId: null, control: null }),
+		controlPage: async () => ({ tabId: null, control: null }),
 		getPageState: vi.fn(async () => ({ state: createSnapshot('idle'), tabId: 7 })),
 		cancelPage: vi.fn(async () => ({ stopped: true, tabId: 7 })),
 		restorePage: vi.fn(async () => ({ restored: true, tabId: 7 })),

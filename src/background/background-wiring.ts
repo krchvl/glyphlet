@@ -16,11 +16,10 @@ import type { ZstdDecoder } from './models/download/zstd/zstd-decoder';
 import { createTranslationHandlerRegistration } from './translation/register-translation-handlers';
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
 import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
-import type { ContentScriptInjector, ScriptingExecuteScript } from './inject-content-scripts';
+import type { ContentScriptInjector } from './inject-content-scripts';
 import { createContentScriptInjector, supportsDocumentAddressing } from './inject-content-scripts';
-import { createBannerHandlerRegistration } from './ui/register-banner-handlers';
-import { createPageRuntimeInjector } from './ui/page-runtime-injection';
-import type { PageRuntimeInjector } from './ui/page-runtime-injection';
+import { createPageControls } from './ui/page-controls';
+import type { PageControls } from './ui/page-controls';
 import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import type { PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import { createDocumentSessionRegistry } from './ui/document-session-registry';
@@ -48,6 +47,7 @@ type ActiveBackgroundServices = {
 	engineAdapter: EngineHostAdapter;
 	modelManager: ModelManager;
 	pageRuntimeLifecycle: PageRuntimeLifecycle;
+	pageControls: PageControls;
 	dictionaryService: DictionaryService;
 	frameCoordinator?: FrameCoordinator;
 };
@@ -64,13 +64,11 @@ export type BackgroundServicesDependencies = {
 	pageTranslationSendMessage?: TabsMessageSender;
 	tabsQuery?: ActiveTabsQuery;
 	contentScriptInjector?: ContentScriptInjector;
-	scriptingExecuteScript?: ScriptingExecuteScript;
-	pageRuntimeInjector?: PageRuntimeInjector;
+	pageRuntimeInjector?: ContentScriptInjector;
 	pageRuntimeLifecycle?: PageRuntimeLifecycle;
 	documentSessions?: DocumentSessionRegistry;
 	hasPageAccess?: () => Promise<boolean>;
-	bannerRevealSendMessage?: TabsMessageSender;
-	bannerTeardownSendMessage?: TabsMessageSender;
+	pageTeardownSendMessage?: TabsMessageSender;
 };
 
 export type BackgroundServices = {
@@ -97,7 +95,7 @@ async function rollbackServices(
 }
 
 function createTabRequestSender(
-	type: 'ui.banner.reveal' | 'ui.banner.teardown',
+	type: 'ui.page.teardown',
 	sendMessage: TabsMessageSender | undefined,
 ): (tabId: number) => Promise<unknown> {
 	return async (tabId: number): Promise<unknown> => {
@@ -131,21 +129,19 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				},
 			});
 
-		const pageRuntimeInjector =
-			deps.pageRuntimeInjector ??
-			createPageRuntimeInjector({
-				injectContentScripts: contentScriptInjector,
-				executeScript:
-					deps.scriptingExecuteScript ?? ((details) => browser.scripting.executeScript(details)),
-			});
+		const pageRuntimeInjector = deps.pageRuntimeInjector ?? contentScriptInjector;
 
 		const sessions = deps.documentSessions ?? createDocumentSessionRegistry();
 		let frameCoordinator: FrameCoordinator | undefined;
-		const sendReveal = createTabRequestSender('ui.banner.reveal', deps.bannerRevealSendMessage);
-		const sendTeardown = createTabRequestSender(
-			'ui.banner.teardown',
-			deps.bannerTeardownSendMessage,
-		);
+		const pageControls = createPageControls({
+			sessions,
+			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
+			inject: pageRuntimeInjector,
+			hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
+			sendMessage: deps.pageTranslationSendMessage,
+		});
+		pageControls.register(router);
+		const sendTeardown = createTabRequestSender('ui.page.teardown', deps.pageTeardownSendMessage);
 
 		const pageRuntimeLifecycle =
 			deps.pageRuntimeLifecycle ??
@@ -153,25 +149,19 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				injectPageRuntime: pageRuntimeInjector,
 				hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
 				sessions,
+				onReady: pageControls.checkAutomatic,
 				onTabRemoved: (tabId) => {
 					void frameCoordinator?.clear(tabId).catch(() => undefined);
 				},
 				sendTeardown: async (tabId) => {
 					await frameCoordinator?.teardown(tabId);
-					await sendTeardown(tabId);
+					return (await sendTeardown(tabId)) as { disposed: boolean };
 				},
 			});
 
-		createBannerHandlerRegistration({
-			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
-			injectPageRuntime: pageRuntimeInjector,
-			sendReveal: async (tabId) => {
-				const result = (await sendReveal(tabId)) as { shown?: unknown };
-
-				return result.shown === true;
-			},
-			syncOpenTabs: () => pageRuntimeLifecycle.syncOpenTabs(),
-		})(router);
+		router.registerHandler('ui.page.sync', async () => ({
+			synced: await pageRuntimeLifecycle.syncOpenTabs(),
+		}));
 
 		const catalog = createModelCatalog(deps.catalogData);
 
@@ -384,9 +374,11 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// Inside the same guarded section as the registrations: a synchronous
 			// failure while wiring the tab listeners must tear down the whole
 			// unpublished service generation, not leak the router's dependencies.
+			pageControls.start();
 			pageRuntimeLifecycle.start();
 		} catch (error) {
 			pageRuntimeLifecycle.stop();
+			pageControls.stop();
 			frameCoordinator?.destroy();
 			void rollbackServices(modelManager, engineAdapter, dictionaryService);
 			throw error;
@@ -396,6 +388,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			engineAdapter,
 			modelManager,
 			pageRuntimeLifecycle,
+			pageControls,
 			dictionaryService,
 			frameCoordinator,
 		};
@@ -410,6 +403,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		}
 
 		current.pageRuntimeLifecycle.stop();
+		current.pageControls.stop();
 		current.frameCoordinator?.destroy();
 
 		const failures: unknown[] = [];

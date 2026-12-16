@@ -1,17 +1,17 @@
-import { createTabTranslationControls } from '@/content/page-banner/tab-translation-controls';
+import { createTabTranslationControls } from '@/content/page-control/tab-translation-controls';
 import { createContentController } from '@/content/content-controller';
 import type { ContentController } from '@/content/content-controller';
 import { DEFAULT_HOOK_TEARDOWN_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
 import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
-import { createBannerIntegration } from '@/content/page-banner/banner-integration';
-import type { BannerIntegration, BannerStartMode } from '@/content/page-banner/banner-integration';
-import { createBannerPreferencesStore } from '@/content/page-banner/preferences-store';
-import { installPageLifecycle } from '@/content/page-banner/page-lifecycle';
+import { createPageCoordinator } from '@/content/page-control/page-coordinator';
+import type { PageCoordinator } from '@/content/page-control/page-coordinator';
+import { createProtocolError } from '@/shared/messaging';
+import { createBannerPreferencesStore } from '@/shared/page-preferences-store';
+import { installPageLifecycle } from '@/content/page-control/page-lifecycle';
 
 type GuardedWindow = Window & {
 	__glyphletRuntimeInstalled?: boolean;
-	__glyphletBannerMode?: string;
 };
 
 // The isolated-world runtime for page translation. The background injects it
@@ -26,18 +26,12 @@ export default defineUnlistedScript(() => {
 
 	guarded.__glyphletRuntimeInstalled = true;
 
-	const mode: BannerStartMode = guarded.__glyphletBannerMode === 'manual' ? 'manual' : 'automatic';
-
-	delete guarded.__glyphletBannerMode;
-
 	const sessionId = crypto.randomUUID();
 	let content: ContentController | null = null;
 	let documentRuntime: PageTranslationRuntime | null = null;
-	let integration: BannerIntegration | null = null;
+	let integration: PageCoordinator | null = null;
 	let removePageLifecycle: (() => void) | null = null;
 	let destroyed = false;
-
-	const getIntegration = (): BannerIntegration | null => integration;
 
 	const destroyRuntime = () => {
 		if (destroyed) {
@@ -78,7 +72,7 @@ export default defineUnlistedScript(() => {
 				documentRuntime = runtime;
 
 				if (window !== window.top) {
-					registration.registerHandler('ui.banner.teardown', (payload) => {
+					registration.registerHandler('ui.page.teardown', (payload) => {
 						runtime.guardCommand(payload.sessionId, payload.translationGeneration);
 						runtime.cancel();
 						const result = runtime.restore();
@@ -100,20 +94,30 @@ export default defineUnlistedScript(() => {
 					return;
 				}
 
-				integration = createBannerIntegration({
+				integration = createPageCoordinator({
 					send,
 					runtime: createTabTranslationControls(runtime, send, sessionId),
 					preferences: createBannerPreferencesStore(),
 					sessionId,
-					mode,
 					onDisposed: scheduleDestruction,
 				});
 
-				registration.registerHandler('ui.banner.reveal', async () => ({
-					shown: (await integration?.reveal()) ?? false,
-				}));
+				const assertSession = (expected: string) => {
+					if (expected !== sessionId) {
+						throw createProtocolError('STALE_DOCUMENT_SESSION', 'The page document changed.');
+					}
+				};
+
+				registration.registerHandler('translation.page.runtimeControlState', async (payload) => {
+					assertSession(payload.sessionId);
+					return { control: await integration!.state() };
+				});
+				registration.registerHandler('translation.page.runtimeControl', async (payload) => {
+					assertSession(payload.sessionId);
+					return { control: await integration!.command(payload) };
+				});
 				registration.registerHandler(
-					'ui.banner.teardown',
+					'ui.page.teardown',
 					async () =>
 						(await integration?.teardown()) ?? {
 							disposed: true,
@@ -123,6 +127,7 @@ export default defineUnlistedScript(() => {
 			},
 		});
 		content.start();
+		if (window === window.top) integration!.start();
 	} catch (error) {
 		destroyRuntime();
 		throw error;
@@ -138,10 +143,4 @@ export default defineUnlistedScript(() => {
 	});
 
 	void content.send('translation.page.hello', { sessionId }).catch(() => undefined);
-
-	if (mode === 'automatic') {
-		void getIntegration()
-			?.initializeAutoShow()
-			.catch(() => undefined);
-	}
 });
