@@ -1,3 +1,6 @@
+import { createTranslationAdmission } from './translation/translation-admission';
+import { createFrameCoordinator } from './translation/frame-coordinator';
+import type { FrameCoordinator, FrameNavigationApi } from './translation/frame-coordinator';
 import type { MessageRouter } from './message-router';
 import type { EngineHostAdapter } from './engine/engine-host-adapter';
 import { createEngineHandlerRegistration } from './engine/register-engine-handlers';
@@ -14,7 +17,7 @@ import { createTranslationHandlerRegistration } from './translation/register-tra
 import { createTranslationRestoreForwarder } from './translation/register-translation-restore-forwarder';
 import { createPageTranslationHandlerRegistration } from './translation/register-page-translation-handlers';
 import type { ContentScriptInjector } from './inject-content-scripts';
-import { createContentScriptInjector } from './inject-content-scripts';
+import { createContentScriptInjector, supportsDocumentAddressing } from './inject-content-scripts';
 import { createPageControls } from './ui/page-controls';
 import type { PageControls } from './ui/page-controls';
 import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
@@ -46,10 +49,12 @@ type ActiveBackgroundServices = {
 	pageRuntimeLifecycle: PageRuntimeLifecycle;
 	pageControls: PageControls;
 	dictionaryService: DictionaryService;
+	frameCoordinator?: FrameCoordinator;
 };
 
 export type BackgroundServicesDependencies = {
 	catalogData: unknown;
+	frameNavigation?: FrameNavigationApi | null;
 	openDatabase: () => Promise<IDBDatabase>;
 	openDictionaryDatabase?: () => Promise<IDBDatabase>;
 	createZstdDecoder: (maxOutputBytes: number) => ZstdDecoder;
@@ -127,6 +132,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		const pageRuntimeInjector = deps.pageRuntimeInjector ?? contentScriptInjector;
 
 		const sessions = deps.documentSessions ?? createDocumentSessionRegistry();
+		let frameCoordinator: FrameCoordinator | undefined;
 		const pageControls = createPageControls({
 			sessions,
 			resolveActiveTab: () => resolveActiveTab(deps.tabsQuery),
@@ -144,7 +150,11 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
 				sessions,
 				onReady: pageControls.checkAutomatic,
+				onTabRemoved: (tabId) => {
+					void frameCoordinator?.clear(tabId).catch(() => undefined);
+				},
 				sendTeardown: async (tabId) => {
+					await frameCoordinator?.teardown(tabId);
 					return (await sendTeardown(tabId)) as { disposed: boolean };
 				},
 			});
@@ -208,9 +218,27 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				overlay: dictionaryService.overlay,
 			});
 
+			const admission = createTranslationAdmission(translationService);
+			const navigation =
+				deps.frameNavigation === undefined ? browser.webNavigation : deps.frameNavigation;
+			frameCoordinator = navigation
+				? createFrameCoordinator({
+						navigation: navigation as FrameNavigationApi,
+						sessions,
+						inject: contentScriptInjector,
+						sendMessage: deps.pageTranslationSendMessage,
+						storage: browser.storage?.session,
+						canAddressDocument: supportsDocumentAddressing(),
+						cancelDocument: admission.cancelDocument,
+						hasAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
+					})
+				: undefined;
 			createDictionaryHandlerRegistration(dictionaryService, overlayLanguage)(router);
 
-			createTranslationHandlerRegistration(translationService)(router);
+			createTranslationHandlerRegistration(
+				translationService,
+				frameCoordinator ? { admission, authorize: frameCoordinator.authorize } : undefined,
+			)(router);
 			createTranslationRestoreForwarder({
 				sendMessage: deps.translationRestoreSendMessage,
 			})(router);
@@ -330,6 +358,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			});
 
 			createPageTranslationHandlerRegistration({
+				coordinator: frameCoordinator,
 				catalog: catalog.data,
 				modelManager,
 				pairOperations,
@@ -350,6 +379,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		} catch (error) {
 			pageRuntimeLifecycle.stop();
 			pageControls.stop();
+			frameCoordinator?.destroy();
 			void rollbackServices(modelManager, engineAdapter, dictionaryService);
 			throw error;
 		}
@@ -360,6 +390,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			pageRuntimeLifecycle,
 			pageControls,
 			dictionaryService,
+			frameCoordinator,
 		};
 	};
 
@@ -373,6 +404,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 
 		current.pageRuntimeLifecycle.stop();
 		current.pageControls.stop();
+		current.frameCoordinator?.destroy();
 
 		const failures: unknown[] = [];
 

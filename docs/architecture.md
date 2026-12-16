@@ -497,7 +497,7 @@ Potential responsibilities include:
 
 Cross-origin frames must not be assumed to be accessible through direct DOM access.
 
-The initial MVP scope should explicitly state whether iframe translation is supported. If it is supported, frame-level failures should not prevent the main document from being translated.
+Accessible iframe documents participate in one background-owned tab translation session. Each owns its local DOM controller; frame-level failures do not prevent other documents from translating. The frame coordinator handles discovery, command generations, lifecycle and aggregation; TranslationService retains translation/model/overlay logic and the EngineHost/Worker boundary is unchanged (page-translation.md §17).
 
 ## 8. Language Detection and Routing
 

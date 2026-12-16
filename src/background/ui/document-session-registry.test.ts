@@ -109,3 +109,24 @@ describe('createDocumentSessionRegistry', () => {
 		expect(await registry.get(Number.NaN)).toBeUndefined();
 	});
 });
+
+describe('frame session migration', () => {
+	it('reads old tab records as frame zero and persists independent frame sessions', async () => {
+		const { area } = createStorage({
+			'banner:documentSessions': { '7': { sessionId: 'main', documentId: 'top-document' } },
+		});
+		const registry = createDocumentSessionRegistry(area);
+		await registry.register(7, { sessionId: 'child', documentId: 'child-document' }, 3);
+		const recovered = createDocumentSessionRegistry(area);
+		expect(await recovered.get(7)).toEqual({ sessionId: 'main', documentId: 'top-document' });
+		expect(await recovered.check(7, { sessionId: 'main' }, 3)).toBe('stale');
+		expect(await recovered.get(7, 3)).toEqual({ sessionId: 'child', documentId: 'child-document' });
+		await recovered.clearFrame(7, 3);
+		expect(await recovered.get(7)).toBeDefined();
+		expect(await recovered.get(7, 3)).toBeUndefined();
+		await recovered.register(7, { sessionId: 'another' }, 4);
+		await recovered.clearTab(7);
+		expect(await recovered.get(7)).toBeUndefined();
+		expect(await recovered.get(7, 4)).toBeUndefined();
+	});
+});

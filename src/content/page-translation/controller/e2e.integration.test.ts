@@ -226,6 +226,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
 	let activeTabId = 7;
 
 	const deps: BackgroundServicesDependencies = {
+		frameNavigation: null,
 		catalogData,
 		openDatabase: () => openDatabase(databaseName, MODEL_DB_VERSION, upgradeModelDatabase),
 		createZstdDecoder: () => {

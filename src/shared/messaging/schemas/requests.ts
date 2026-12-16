@@ -62,7 +62,6 @@ import type {
 	TranslationStopPagePayload,
 	TranslationTextStartPayload,
 	UiPageSyncPayload,
-	UiPageTeardownPayload,
 	ZstdClosePayload,
 	ZstdPushPayload,
 } from '../messages';
@@ -244,6 +243,21 @@ function validateTranslationStartPayload(value: unknown): Result<TranslationStar
 		text: value.text,
 	};
 
+	if (value.sessionId !== undefined) {
+		if (!isNonEmptyString(value.sessionId))
+			return invalidPayload('sessionId must be a non-empty string.');
+		payload.sessionId = value.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		)
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		payload.translationGeneration = value.translationGeneration;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -296,6 +310,13 @@ function validateTranslationCancelPayload(value: unknown): Result<TranslationCan
 		payload.reason = value.reason;
 	}
 
+	if (value.sessionId !== undefined) {
+		if (!isNonEmptyString(value.sessionId))
+			return invalidPayload('sessionId must be a non-empty string.');
+
+		payload.sessionId = value.sessionId;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -326,6 +347,17 @@ function validateTranslationRestorePayload(value: unknown): Result<TranslationRe
 
 	if (session.data.sessionId !== undefined) {
 		payload.sessionId = session.data.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
 	}
 
 	return createSuccessResult(payload);
@@ -428,6 +460,17 @@ function validateTranslationStartPagePayload(value: unknown): Result<Translation
 		payload.dictionaryFingerprint = value.dictionaryFingerprint;
 	}
 
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
+	}
+
 	return createSuccessResult(payload);
 }
 
@@ -492,6 +535,17 @@ function validateTranslationStopPagePayload(value: unknown): Result<TranslationS
 
 	if (session.data.sessionId !== undefined) {
 		payload.sessionId = session.data.sessionId;
+	}
+
+	if (value.translationGeneration !== undefined) {
+		if (
+			!Number.isSafeInteger(value.translationGeneration) ||
+			!isNonNegativeInteger(value.translationGeneration)
+		) {
+			return invalidPayload('translationGeneration must be a non-negative safe integer.');
+		}
+
+		payload.translationGeneration = value.translationGeneration;
 	}
 
 	return createSuccessResult(payload);
@@ -791,26 +845,6 @@ function validateUiPageSyncPayload(value: unknown): Result<UiPageSyncPayload> {
 	}
 
 	return createSuccessResult({});
-}
-
-function validateUiPageTabPayload(value: unknown): Result<UiPageTeardownPayload> {
-	if (!isRecord(value)) {
-		return invalidPayload('Payload must be an object.');
-	}
-
-	const tabFrame = validateTabFrameFields(value);
-
-	if (!tabFrame.success) {
-		return tabFrame;
-	}
-
-	const payload: UiPageTeardownPayload = { tabId: tabFrame.data.tabId };
-
-	if (tabFrame.data.frameId !== undefined) {
-		payload.frameId = tabFrame.data.frameId;
-	}
-
-	return createSuccessResult(payload);
 }
 
 function validateCatalogPairStatusesPayload(value: unknown): Result<CatalogPairStatusesPayload> {
@@ -1451,7 +1485,8 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
-		case 'translation.page.hello': {
+		case 'translation.page.hello':
+		case 'translation.page.frames.sync': {
 			const payload = validateTranslationPageHelloPayload(value.payload);
 
 			if (!payload.success) {
@@ -1459,7 +1494,7 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			}
 
 			return createSuccessResult({
-				type: 'translation.page.hello',
+				type: value.type,
 				payload: payload.data,
 				requestId: value.requestId,
 			});
@@ -1524,7 +1559,7 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 		}
 
 		case 'ui.page.teardown': {
-			const payload = validateUiPageTabPayload(value.payload);
+			const payload = validateTranslationStopPagePayload(value.payload);
 
 			if (!payload.success) {
 				return payload;

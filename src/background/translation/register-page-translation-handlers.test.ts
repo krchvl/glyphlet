@@ -18,6 +18,7 @@ function createSessionRegistry(status: 'ok' | 'unknown' | 'stale' = 'ok'): Docum
 		register: vi.fn(async () => undefined),
 		check: vi.fn(async () => status),
 		get: vi.fn(async () => undefined),
+		clearFrame: vi.fn(async () => undefined),
 		clearTab: vi.fn(async () => undefined),
 		clearAll: vi.fn(async () => undefined),
 	};
@@ -626,13 +627,34 @@ describe('createPageTranslationHandlerRegistration', () => {
 		await expect(
 			content.client.send('translation.page.hello', { sessionId: 'session-1' }),
 		).resolves.toEqual({ registered: true });
-		expect(content.sessions.register).toHaveBeenCalledWith(7, { sessionId: 'session-1' });
+		expect(content.sessions.register).toHaveBeenCalledWith(7, { sessionId: 'session-1' }, 0);
 
 		const internal = createHarness();
 
 		await expect(
 			internal.client.send('translation.page.hello', { sessionId: 'session-1' }),
 		).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+	});
+
+	it('registers children independently and rejects stale frame synchronization', async () => {
+		const child = createHarness({ senderKind: 'content', senderFrameId: 3 });
+		await expect(
+			child.client.send('translation.page.hello', { sessionId: 'child' }),
+		).resolves.toEqual({ registered: true });
+		expect(child.sessions.register).toHaveBeenCalledWith(7, { sessionId: 'child' }, 3);
+		vi.mocked(child.sessions.check).mockResolvedValue('stale');
+		await expect(
+			child.client.send('translation.page.frames.sync', { sessionId: 'old-child' }),
+		).rejects.toMatchObject({ code: 'STALE_DOCUMENT_SESSION' });
+		await expect(
+			child.client.send('translation.page.state', { sessionId: 'child' }),
+		).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
+		await expect(
+			child.client.send('translation.page.restore', { sessionId: 'child' }),
+		).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
+		await expect(
+			child.client.send('translation.page.cancel', { sessionId: 'child' }),
+		).rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
 	});
 
 	it('starts downloads for the requested pair and reports their status', async () => {

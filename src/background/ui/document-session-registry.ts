@@ -7,9 +7,14 @@ export type DocumentSessionStatus = 'ok' | 'unknown' | 'stale';
 
 export type DocumentSessionRegistry = {
 	ready: () => Promise<void>;
-	register: (tabId: number, session: DocumentSession) => Promise<void>;
-	check: (tabId: number, session: DocumentSession) => Promise<DocumentSessionStatus>;
-	get: (tabId: number) => Promise<DocumentSession | undefined>;
+	register: (tabId: number, session: DocumentSession, frameId?: number) => Promise<void>;
+	check: (
+		tabId: number,
+		session: DocumentSession,
+		frameId?: number,
+	) => Promise<DocumentSessionStatus>;
+	get: (tabId: number, frameId?: number) => Promise<DocumentSession | undefined>;
+	clearFrame: (tabId: number, frameId: number) => Promise<void>;
 	clearTab: (tabId: number) => Promise<void>;
 	clearAll: () => Promise<void>;
 };
@@ -31,17 +36,23 @@ function defaultSessionStorage(): SessionStorageArea | null {
 	}
 }
 
-function parseSessions(value: unknown): Map<number, DocumentSession> {
-	const sessions = new Map<number, DocumentSession>();
+function parseSessions(value: unknown): Map<string, DocumentSession> {
+	const sessions = new Map<string, DocumentSession>();
 
 	if (typeof value !== 'object' || value === null) {
 		return sessions;
 	}
 
 	for (const [rawTabId, rawSession] of Object.entries(value)) {
-		const tabId = Number.parseInt(rawTabId, 10);
+		if (!/^\d+(?::\d+)?$/.test(rawTabId)) continue;
+
+		const [tabKey, frameKey = '0'] = rawTabId.split(':');
+		const tabId = Number(tabKey);
+		const frameId = Number(frameKey);
 
 		if (
+			!Number.isInteger(frameId) ||
+			frameId < 0 ||
 			!Number.isInteger(tabId) ||
 			tabId < 0 ||
 			typeof rawSession !== 'object' ||
@@ -57,7 +68,7 @@ function parseSessions(value: unknown): Map<number, DocumentSession> {
 			continue;
 		}
 
-		sessions.set(tabId, {
+		sessions.set(`${tabId}:${frameId}`, {
 			sessionId,
 			...(typeof documentId === 'string' && documentId !== '' ? { documentId } : {}),
 		});
@@ -69,7 +80,7 @@ function parseSessions(value: unknown): Map<number, DocumentSession> {
 export function createDocumentSessionRegistry(
 	storage: SessionStorageArea | null = defaultSessionStorage(),
 ): DocumentSessionRegistry {
-	let sessions = new Map<number, DocumentSession>();
+	let sessions = new Map<string, DocumentSession>();
 	let loadPromise: Promise<void> | null = null;
 	let writeChain: Promise<void> = Promise.resolve();
 
@@ -86,7 +97,7 @@ export function createDocumentSessionRegistry(
 		const stored: StoredSessions = {};
 
 		for (const [tabId, session] of sessions) {
-			stored[String(tabId)] = session;
+			stored[tabId.endsWith(':0') ? tabId.slice(0, -2) : tabId] = session;
 		}
 
 		writeChain = writeChain
@@ -116,17 +127,21 @@ export function createDocumentSessionRegistry(
 		await loadPromise;
 	};
 
-	const register = async (tabId: number, session: DocumentSession): Promise<void> => {
+	const register = async (tabId: number, session: DocumentSession, frameId = 0): Promise<void> => {
 		await ensureLoaded();
 
-		sessions.set(tabId, session);
+		sessions.set(`${tabId}:${frameId}`, session);
 		await persist();
 	};
 
-	const check = async (tabId: number, session: DocumentSession): Promise<DocumentSessionStatus> => {
+	const check = async (
+		tabId: number,
+		session: DocumentSession,
+		frameId = 0,
+	): Promise<DocumentSessionStatus> => {
 		await ensureLoaded();
 
-		const current = sessions.get(tabId);
+		const current = sessions.get(`${tabId}:${frameId}`);
 
 		if (!current) {
 			return 'unknown';
@@ -147,17 +162,27 @@ export function createDocumentSessionRegistry(
 		return 'ok';
 	};
 
-	const get = async (tabId: number): Promise<DocumentSession | undefined> => {
+	const get = async (tabId: number, frameId = 0): Promise<DocumentSession | undefined> => {
 		await ensureLoaded();
 
-		return sessions.get(tabId);
+		return sessions.get(`${tabId}:${frameId}`);
+	};
+
+	const clearFrame = async (tabId: number, frameId: number): Promise<void> => {
+		await ensureLoaded();
+
+		if (sessions.delete(`${tabId}:${frameId}`)) {
+			await persist();
+		}
 	};
 
 	const clearTab = async (tabId: number): Promise<void> => {
 		await ensureLoaded();
 
-		if (!sessions.delete(tabId)) {
-			return;
+		for (const key of sessions.keys()) {
+			if (key.startsWith(`${tabId}:`)) {
+				sessions.delete(key);
+			}
 		}
 
 		await persist();
@@ -179,6 +204,7 @@ export function createDocumentSessionRegistry(
 		register,
 		check,
 		get,
+		clearFrame,
 		clearTab,
 		clearAll,
 	};

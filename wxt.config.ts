@@ -17,7 +17,7 @@ export default defineConfig({
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
 		},
-		permissions: ['storage', 'scripting'],
+		permissions: ['storage', 'scripting', 'webNavigation'],
 		host_permissions: [
 			'http://*/*',
 			'https://*/*',
@@ -52,7 +52,13 @@ export default defineConfig({
 		},
 		...(browser === 'chrome'
 			? {
-					permissions: ['storage', 'scripting', 'offscreen', 'declarativeNetRequest'],
+					permissions: [
+						'storage',
+						'scripting',
+						'webNavigation',
+						'offscreen',
+						'declarativeNetRequest',
+					],
 					minimum_chrome_version: '127',
 					declarative_net_request: {
 						rule_resources: [

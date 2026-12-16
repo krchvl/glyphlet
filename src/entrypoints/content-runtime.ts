@@ -1,6 +1,8 @@
+import { createTabTranslationControls } from '@/content/page-control/tab-translation-controls';
 import { createContentController } from '@/content/content-controller';
 import type { ContentController } from '@/content/content-controller';
 import { DEFAULT_HOOK_TEARDOWN_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
+import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { createPageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
 import { createPageCoordinator } from '@/content/page-control/page-coordinator';
 import type { PageCoordinator } from '@/content/page-control/page-coordinator';
@@ -26,6 +28,7 @@ export default defineUnlistedScript(() => {
 
 	const sessionId = crypto.randomUUID();
 	let content: ContentController | null = null;
+	let documentRuntime: PageTranslationRuntime | null = null;
 	let integration: PageCoordinator | null = null;
 	let removePageLifecycle: (() => void) | null = null;
 	let destroyed = false;
@@ -42,6 +45,8 @@ export default defineUnlistedScript(() => {
 
 		integration?.dispose();
 		integration = null;
+		documentRuntime?.dispose();
+		documentRuntime = null;
 		content?.destroy();
 		content = null;
 
@@ -64,10 +69,34 @@ export default defineUnlistedScript(() => {
 				const send: ContentController['send'] = (type, payload, options) =>
 					content!.send(type, payload, options);
 				const runtime = createPageTranslationRuntime(registration, send, sessionId);
+				documentRuntime = runtime;
+
+				if (window !== window.top) {
+					registration.registerHandler('ui.page.teardown', (payload) => {
+						runtime.guardCommand(payload.sessionId, payload.translationGeneration);
+						runtime.cancel();
+						const result = runtime.restore();
+						if (result.restored) {
+							window.setTimeout(() => {
+								try {
+									runtime.guardCommand(payload.sessionId, payload.translationGeneration);
+									destroyRuntime();
+								} catch {
+									return;
+								}
+							}, 0);
+						}
+						return {
+							disposed: result.restored,
+							restoration: result.restored ? ('restored' as const) : ('partial' as const),
+						};
+					});
+					return;
+				}
 
 				integration = createPageCoordinator({
 					send,
-					runtime,
+					runtime: createTabTranslationControls(runtime, send, sessionId),
 					preferences: createBannerPreferencesStore(),
 					sessionId,
 					onDisposed: scheduleDestruction,
@@ -98,7 +127,7 @@ export default defineUnlistedScript(() => {
 			},
 		});
 		content.start();
-		integration!.start();
+		if (window === window.top) integration!.start();
 	} catch (error) {
 		destroyRuntime();
 		throw error;
@@ -110,6 +139,7 @@ export default defineUnlistedScript(() => {
 			content?.send('translation.page.hello', { sessionId }).catch(() => undefined) ??
 			Promise.resolve(),
 		dispose: destroyRuntime,
+		suspend: () => documentRuntime?.cancel(),
 	});
 
 	void content.send('translation.page.hello', { sessionId }).catch(() => undefined);

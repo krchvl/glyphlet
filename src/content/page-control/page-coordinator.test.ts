@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentController } from '@/content/content-controller';
-import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import type { TabTranslationControls } from './tab-translation-controls';
 import type { PageStateSnapshot } from '@/shared/messaging';
 import type { SiteAutoTranslateSites } from '@/shared/site-auto-translate';
 import { createPageCoordinator } from './page-coordinator';
@@ -20,18 +20,16 @@ function harness(options: { sites?: SiteAutoTranslateSites; hidden?: boolean } =
 	};
 	let installed = false;
 	let outcome = 'downloading';
-	const runtime: PageTranslationRuntime = {
+	const runtime: TabTranslationControls = {
 		snapshot: () => snapshot,
-		start: vi.fn(() => snapshot),
-		stop: vi.fn(() => {
+		refresh: vi.fn(async () => {}),
+		stop: vi.fn(async () => {
 			snapshot = { ...snapshot, state: 'idle' };
 		}),
-		restore: vi.fn(() => {
+		restore: vi.fn(async () => {
 			snapshot = { ...snapshot, state: 'idle', hasAppliedContent: false };
 			return {
 				restored: true,
-				snapshot,
-				report: { status: 'restored' as const, segments: [], unrestorableSegmentIds: [] },
 			};
 		}),
 		dispose: vi.fn(),
@@ -213,11 +211,7 @@ describe('page coordinator', () => {
 	it('retains a partially restored runtime on permission revocation', async () => {
 		const { coordinator, applied, runtime } = harness();
 		applied();
-		vi.mocked(runtime.restore).mockReturnValue({
-			restored: false,
-			snapshot: runtime.snapshot(),
-			report: { status: 'conflicted', segments: [], unrestorableSegmentIds: ['segment'] },
-		});
+		vi.mocked(runtime.restore).mockResolvedValue({ restored: false });
 
 		expect(await coordinator.teardown()).toEqual({ disposed: false, restoration: 'partial' });
 		expect(runtime.dispose).not.toHaveBeenCalled();

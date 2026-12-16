@@ -2,11 +2,13 @@ export type PageLifecycleOptions = {
 	view: Window;
 	sendHello: () => Promise<unknown>;
 	dispose: () => void;
+	suspend?: () => void;
 };
 
 export function installPageLifecycle(options: PageLifecycleOptions): () => void {
 	const onPageHide = (event: PageTransitionEvent) => {
 		if (event.persisted) {
+			options.suspend?.();
 			return;
 		}
 
@@ -18,7 +20,7 @@ export function installPageLifecycle(options: PageLifecycleOptions): () => void 
 			return;
 		}
 
-		void options.sendHello();
+		void options.sendHello().catch(() => undefined);
 	};
 
 	options.view.addEventListener('pagehide', onPageHide);

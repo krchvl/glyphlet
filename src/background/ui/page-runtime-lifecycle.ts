@@ -50,6 +50,7 @@ export function createPageRuntimeLifecycle(deps: {
 	onReady?: () => Promise<void>;
 	tabs?: TabsApi;
 	permissions?: PermissionsLifecycleApi;
+	onTabRemoved?: (tabId: number) => void;
 }): PageRuntimeLifecycle {
 	const tabs = deps.tabs ?? (browser.tabs as unknown as TabsApi);
 	const permissions =
@@ -144,6 +145,7 @@ export function createPageRuntimeLifecycle(deps: {
 	};
 
 	const onRemoved: TabRemovedListener = (tabId) => {
+		deps.onTabRemoved?.(tabId);
 		void deps.sessions.clearTab(tabId);
 	};
 

@@ -359,7 +359,7 @@ type TranslationRestoreResult = {
 };
 ```
 
-Restoration is handled by the Content Script. Background routes the request to the corresponding tab and frame; an omitted `frameId` addresses the top frame (frameId 0, transport.md §9). Page translation runs in the top frame only (content.md §9), so the current content script answers for its own document. `restored` is `false` when any segment could not be restored (page-translation.md §10.4); the background relays the content-side verdict unchanged, and a delivery failure propagates to the caller rather than being masked as a successful restore.
+Restoration is handled by the Content Script. Background routes the request to the corresponding tab and frame; an omitted `frameId` addresses the top frame (frameId 0, transport.md §9). Each content runtime answers for its own document. The tab-level `translation.page.restore` coordinates all participating documents. `restored` is `false` when any segment could not be restored (page-translation.md §10.4); the background relays the content-side verdict unchanged, and a delivery failure propagates to the caller rather than being masked as a successful restore.
 
 ### 6.2. Model Management Messages
 
@@ -690,7 +690,7 @@ The receiver keeps one decoder per `decoderId`: the first push creates it, the `
 
 The extension's page-translation surface controls a page tab. The popup controls it through the nonvisual document coordinator (§6.8). Internal extension pages act on the **active tab** (`tabs.query` with `active: true, currentWindow: true`); content-script senders act on **their own tab** (`sender.tabId`) and must originate in the top frame (`frameId === 0`). The payloads carry no caller-chosen tab id, so a caller can neither choose nor forge another tab. Internal callers may echo the resolved id back as `expectedTabId`; the background verifies it and answers `reason: "tab-changed"` without acting when it disagrees, and `tabId: null` when no active tab exists.
 
-Content-script callers also carry a `sessionId` for the document that sent the request. `translation.page.hello` registers it for the tab; the background rejects a different registered session with `STALE_DOCUMENT_SESSION`, and the content runtime validates the id again on every forwarded page request so a request from a previous document cannot start translation in the new one. The registry is kept in `storage.session` and survives a background restart; a missing entry is adopted again by the live document, while a BFCache restore re-sends `hello` with the same id.
+Content-script callers also carry a `sessionId` for the document that sent the request. `translation.page.hello` registers it for the sender tab/frame; the background rejects a different registered session with `STALE_DOCUMENT_SESSION`, and the content runtime validates the id again on every forwarded page request so a request from a previous document cannot start translation in the new one. The registry is kept in `storage.session` and survives a background restart; a missing entry is adopted again by the live document, while a BFCache restore re-sends `hello` with the same id.
 
 #### `catalog.languages`
 
@@ -787,7 +787,7 @@ type PageStateSnapshot = {
 
 #### `translation.page.cancel` / `translation.page.restore`
 
-Forward the operation to the addressed tab: `cancel` stops the run through the controller's `stop()` (already applied segments stay on the page and the snapshot state reflects that), `restore` reuses the `translation.restore` path and reports `restored` (`false` when the restoration was partial).
+Coordinate the operation across the addressed tab's current document participants: `cancel` invalidates the generation and disables further translation while retaining applied segments; `restore` restores all current participants and reports `restored` only when all acknowledge success. A removed document no longer participates; an existing unreachable or conflicted participant prevents a full restoration verdict.
 
 ```ts
 type TranslationPageCancelPayload = { expectedTabId?: number; sessionId?: string };
@@ -849,7 +849,7 @@ type TranslationPageCancelDownloadResult = { cancelled: boolean };
 
 #### `translation.page.hello`
 
-Registers the sender's document session for its tab. It is accepted only from content-script senders; the trusted `sender.documentId`, when the browser provides one, is stored alongside the session. The request is re-sent unchanged after a BFCache restore.
+Registers the sender's document session for its tab/frame, checking the live document before adopting it. It is accepted only from content-script senders; the trusted `sender.documentId`, when the browser provides one, is stored alongside the session. The request is re-sent unchanged after a BFCache restore.
 
 ```ts
 type TranslationPageHelloPayload = { sessionId: string };
@@ -924,7 +924,7 @@ type PageControlStateResult = {
 
 Background forwards `translation.page.runtimeControlState` with `{ tabId, sessionId }` and `translation.page.runtimeControl` with `PageControlCommand & { tabId, sessionId }` to frame 0. Both return `{ control: PageControlState }` and validate the current document session. They are not inbound background requests. Popup closure does not invalidate accepted work.
 
-`ui.page.sync` accepts `{}` and returns `{ synced: number }`; it replaces `ui.banner.sync`. `ui.page.teardown` is background → content, accepts `{ tabId, frameId? }` and returns `{ disposed: boolean, restoration: "restored" | "partial" | "failed" }`. Partial restoration preserves the coordinator for another Restore.
+`ui.page.sync` accepts `{}` and returns `{ synced: number }`; it replaces `ui.banner.sync`. `ui.page.teardown` is background → content, accepts `{ tabId, frameId?, sessionId?, translationGeneration? }` and returns `{ disposed: boolean, restoration: "restored" | "partial" | "failed" }`. Partial restoration preserves the coordinator for another Restore.
 
 The obsolete `ui.banner.show` and `ui.banner.reveal` requests were removed. No page UI is mounted. `translation.page.cancelDownload` now preserves its optional `sessionId` through runtime validation; the page coordinator always supplies it.
 
@@ -1652,3 +1652,13 @@ These concerns are documented separately.
 | How are messages validated? | Runtime validation is performed at every transport boundary. |
 
 These decisions define the baseline constraints for the initial protocol version. Any changes must be reflected in this document and the corresponding tests.
+
+### 16. Iframe protocol additions (2026-12-15)
+
+- `translation.page.frames.sync`: request `{sessionId: string}`, response `{registered: boolean}`. Content-only, own-session validated; coalesces a background tree reconciliation and exposes no tab-state data to the child.
+- `translation.start`: optional additive `sessionId` and `translationGeneration` fields. The production tab coordinator requires them for segment admission; `generation` remains the segment generation and is not repurposed.
+- `translation.cancel`: optional additive `sessionId` binds request ownership to the document runtime.
+- `translation.startPage`, `translation.stopPage`, `translation.restore`: optional additive non-negative safe-integer `translationGeneration`. Runtime rejects commands older than the adopted tab generation. Once a coordinated generation has been adopted, an unversioned mutation command is refused as stale.
+- `translation.stateQuery`: response additionally permits `sessionId` and `translationGeneration` so recovery can identify the actual runtime. A query does not change generation.
+
+Existing envelopes, `requestId`/`operationId`/`eventId` meanings, public page snapshot counters and protocol version stay unchanged. Legacy schema fixtures remain readable; production document operations use session-bound commands. Old `banner:documentSessions` entries keyed by a tab id are read as frame 0; new child records use `tabId:frameId`, without rewriting old main-frame keys unnecessarily.

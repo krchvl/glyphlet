@@ -1,5 +1,5 @@
 import type { ContentController } from '@/content/content-controller';
-import type { PageTranslationRuntime } from '@/content/page-translation/controller/content-wiring';
+import type { TabTranslationControls } from './tab-translation-controls';
 import type { LanguagePair } from '@/shared/languages';
 import type {
 	PageControlCommand,
@@ -24,7 +24,7 @@ export type PageCoordinator = {
 
 export function createPageCoordinator(deps: {
 	send: ContentController['send'];
-	runtime: PageTranslationRuntime;
+	runtime: TabTranslationControls;
 	preferences: BannerPreferencesStore;
 	sessionId: string;
 	onDisposed: () => void;
@@ -110,6 +110,7 @@ export function createPageCoordinator(deps: {
 
 	const state = async (): Promise<PageControlState> => {
 		await initialize();
+		await deps.runtime.refresh();
 		const snapshot = deps.runtime.snapshot();
 		const preferences = await deps.preferences.load();
 		const automaticPair = resolveAutoShowPair({
@@ -183,7 +184,7 @@ export function createPageCoordinator(deps: {
 
 				if (!current(token)) {
 					if (result.started && !disposed) {
-						deps.runtime.stop();
+						await deps.runtime.stop();
 					}
 					return;
 				}
@@ -410,7 +411,7 @@ export function createPageCoordinator(deps: {
 		} else {
 			generation += 1;
 			phase = 'preparing';
-			deps.runtime.stop();
+			await deps.runtime.stop();
 
 			try {
 				await cancelDownload();
@@ -424,7 +425,7 @@ export function createPageCoordinator(deps: {
 			message = null;
 
 			if (input.action === 'restore') {
-				const result = deps.runtime.restore();
+				const result = await deps.runtime.restore();
 				message = result.restored ? null : 'Some parts of the page could not be restored.';
 
 				if (result.restored && revoked) {
@@ -457,10 +458,10 @@ export function createPageCoordinator(deps: {
 		generation += 1;
 		await cancelDownload().catch(() => undefined);
 		phase = null;
-		deps.runtime.stop();
+		await deps.runtime.stop();
 
 		try {
-			const result = deps.runtime.restore();
+			const result = await deps.runtime.restore();
 
 			if (result.restored) {
 				dispose();

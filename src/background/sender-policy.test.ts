@@ -69,6 +69,7 @@ const CONTENT_ONLY_TYPES = [
 	'translation.start',
 	'translation.cancel',
 	'translation.page.hello',
+	'translation.page.frames.sync',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -260,6 +261,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'translation.page.cancelDownload': { sourceLanguage: 'en', targetLanguage: 'es' },
 	'translation.page.hello': { sessionId: 'session-1' },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
 	'translation.page.controlState': {},
 	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
 	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
@@ -400,6 +402,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
+	'translation.page.frames.sync': { registered: true },
 	'translation.page.controlState': { tabId: 1, control: null },
 	'translation.page.control': { tabId: 1, control: null },
 	'translation.page.runtimeControlState': { control: testPageControl },

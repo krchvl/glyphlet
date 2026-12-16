@@ -116,6 +116,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 		targetLanguage: 'de',
 	},
 	'translation.page.hello': { sessionId: 'session-1' },
+	'translation.page.frames.sync': { sessionId: 'session-1' },
 	'translation.page.controlState': {},
 	'translation.page.control': { action: 'cancel', expectedTabId: 1, sessionId: 'session-1' },
 	'translation.page.runtimeControlState': { tabId: 1, sessionId: 'session-1' },
@@ -864,6 +865,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	},
 	'translation.page.cancelDownload': { cancelled: true },
 	'translation.page.hello': { registered: true },
+	'translation.page.frames.sync': { registered: true },
 	'translation.page.controlState': { tabId: 1, control: null },
 	'translation.page.control': { tabId: 1, control: null },
 	'translation.page.runtimeControlState': { control: testPageControl },
@@ -1246,5 +1248,47 @@ describe('validateResponseData', () => {
 		});
 
 		expect(result.success).toBe(false);
+	});
+});
+
+describe('iframe control fields', () => {
+	it.each([
+		'translation.startPage',
+		'translation.stopPage',
+		'translation.restore',
+		'ui.page.teardown',
+	] as const)('rejects invalid translation generations for %s', (type) => {
+		for (const translationGeneration of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+			expect(
+				validateRequestMessage(
+					createRequestMessage(type, {
+						...validRequestPayloads[type],
+						translationGeneration,
+					} as never),
+				).success,
+			).toBe(false);
+		}
+	});
+
+	it('retains the child session and generation in a teardown request', () => {
+		const payload = { tabId: 1, frameId: 2, sessionId: 'child', translationGeneration: 3 };
+		const request = createRequestMessage('ui.page.teardown', payload);
+
+		expect(validateRequestMessage(request)).toEqual(
+			createSuccessResult({ type: request.type, payload, requestId: request.requestId }),
+		);
+	});
+
+	it('retains session identity and generation in a document snapshot response', () => {
+		const state = validResponseData['translation.stateQuery'];
+		expect(
+			validateResponseData('translation.stateQuery', {
+				...state,
+				sessionId: 'child-session',
+				translationGeneration: 3,
+			}),
+		).toEqual(
+			createSuccessResult({ ...state, sessionId: 'child-session', translationGeneration: 3 }),
+		);
 	});
 });

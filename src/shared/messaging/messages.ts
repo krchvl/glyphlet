@@ -69,6 +69,8 @@ export type TranslationStartPayload = {
 	format: TranslationInputFormat;
 	generation: number;
 	text: string;
+	sessionId?: string;
+	translationGeneration?: number;
 };
 
 export const OVERLAY_SOURCES = ['rule', 'engine', 'engine+overlay'] as const;
@@ -93,6 +95,7 @@ export type TranslationResult = {
 };
 
 export type TranslationCancelPayload = {
+	sessionId?: string;
 	targetRequestId: string;
 	reason?: TranslationCancelReason;
 };
@@ -105,6 +108,7 @@ export type TranslationRestorePayload = {
 	tabId: number;
 	frameId?: number;
 	sessionId?: string;
+	translationGeneration?: number;
 };
 
 export type TranslationRestoreResult = {
@@ -442,6 +446,8 @@ export type UiPageSyncResult = {
 export type UiPageTeardownRestoration = 'restored' | 'partial' | 'failed';
 
 export type UiPageTeardownPayload = {
+	sessionId?: string;
+	translationGeneration?: number;
 	tabId: number;
 	frameId?: number;
 };
@@ -469,6 +475,7 @@ export type TranslationStartPagePayload = {
 	// The dictionary version the started run must key its cached outputs by. It travels with the start
 	// because a page can be re-translated against edited rules long after the first run of its cache.
 	dictionaryFingerprint?: string;
+	translationGeneration?: number;
 };
 
 export type TranslationStartPageResult = {
@@ -483,12 +490,15 @@ export type TranslationStateQueryPayload = {
 
 export type TranslationStateQueryResult = {
 	state: PageStateSnapshot;
+	sessionId?: string;
+	translationGeneration?: number;
 };
 
 export type TranslationStopPagePayload = {
 	tabId: number;
 	frameId?: number;
 	sessionId?: string;
+	translationGeneration?: number;
 };
 
 export type TranslationStopPageResult = {
@@ -667,6 +677,7 @@ export const REQUEST_TYPES = [
 	'translation.page.downloadStatus',
 	'translation.page.cancelDownload',
 	'translation.page.hello',
+	'translation.page.frames.sync',
 	'translation.page.controlState',
 	'translation.page.control',
 	'translation.page.runtimeControlState',
@@ -785,6 +796,11 @@ export type RequestMap = {
 	};
 
 	'translation.page.hello': {
+		request: TranslationPageHelloPayload;
+		response: TranslationPageHelloResult;
+	};
+
+	'translation.page.frames.sync': {
 		request: TranslationPageHelloPayload;
 		response: TranslationPageHelloResult;
 	};
