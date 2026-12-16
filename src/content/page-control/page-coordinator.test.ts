@@ -4,9 +4,12 @@ import type { ContentController } from '@/content/content-controller';
 import type { TabTranslationControls } from './tab-translation-controls';
 import type { PageStateSnapshot } from '@/shared/messaging';
 import type { SiteAutoTranslateSites } from '@/shared/site-auto-translate';
+import type { LanguagePair } from '@/shared/languages';
 import { createPageCoordinator } from './page-coordinator';
 
-function harness(options: { sites?: SiteAutoTranslateSites; hidden?: boolean } = {}) {
+function harness(
+	options: { sites?: SiteAutoTranslateSites; hidden?: boolean; pairs?: LanguagePair[] } = {},
+) {
 	document.documentElement.lang = 'en';
 	vi.spyOn(browser.i18n, 'getUILanguage').mockReturnValue('es');
 	let snapshot: PageStateSnapshot = {
@@ -37,7 +40,10 @@ function harness(options: { sites?: SiteAutoTranslateSites; hidden?: boolean } =
 	const send = vi.fn(async (type: string) => {
 		switch (type) {
 			case 'catalog.languages':
-				return { languages: ['en', 'es'], pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }] };
+				return {
+					languages: ['en', 'es', 'de'],
+					pairs: options.pairs ?? [{ sourceLanguage: 'en', targetLanguage: 'es' }],
+				};
 			case 'translation.page.start':
 				if (!installed) {
 					return {
@@ -304,19 +310,145 @@ describe('page coordinator', () => {
 	});
 
 	it('turns the site preference on with the selected pair', async () => {
-		const { coordinator, saveSiteAutoTranslate } = harness();
+		const { coordinator, saveSiteAutoTranslate, sites } = harness({
+			pairs: [
+				{ sourceLanguage: 'en', targetLanguage: 'es' },
+				{ sourceLanguage: 'en', targetLanguage: 'de' },
+			],
+		});
+		expect((await coordinator.state()).targetLanguage).toBe('es');
+
 		const on = await coordinator.command({
 			action: 'setAutoTranslate',
 			enabled: true,
 			sourceLanguage: 'en',
-			targetLanguage: 'es',
+			targetLanguage: 'de',
 		});
 
 		expect(saveSiteAutoTranslate).toHaveBeenCalledWith('http://localhost:3000', {
 			sourceLanguage: 'en',
+			targetLanguage: 'de',
+		});
+		expect(on).toMatchObject({
+			autoTranslate: true,
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+		});
+		expect(await coordinator.state()).toMatchObject({
+			autoTranslate: true,
+			...sites()['http://localhost:3000'],
+		});
+		coordinator.dispose();
+	});
+
+	it('keeps an explicit opt-out after an older manual save completes', async () => {
+		const { coordinator, saveSiteAutoTranslate, sites } = harness();
+		const saved = Promise.withResolvers<void>();
+		const save = saveSiteAutoTranslate.getMockImplementation()!;
+		saveSiteAutoTranslate.mockImplementationOnce(async (origin, pair) => {
+			await save(origin, pair);
+			await saved.promise;
+		});
+		await coordinator.command({ action: 'translate', sourceLanguage: 'en', targetLanguage: 'es' });
+		await coordinator.command({
+			action: 'setAutoTranslate',
+			enabled: false,
+			sourceLanguage: 'en',
 			targetLanguage: 'es',
 		});
-		expect(on.autoTranslate).toBe(true);
+		saved.resolve();
+
+		expect((await coordinator.state()).autoTranslate).toBe(false);
+		expect(sites()['http://localhost:3000']).toBeNull();
+		coordinator.dispose();
+	});
+
+	it.each(['resolve', 'reject'] as const)(
+		'keeps the latest enabled pair when an older enable operation %ss',
+		async (outcome) => {
+			const { coordinator, saveSiteAutoTranslate } = harness({
+				pairs: [
+					{ sourceLanguage: 'en', targetLanguage: 'es' },
+					{ sourceLanguage: 'en', targetLanguage: 'de' },
+				],
+			});
+			const saved = Promise.withResolvers<void>();
+			saveSiteAutoTranslate.mockImplementationOnce(() => saved.promise);
+			const older = coordinator
+				.command({
+					action: 'setAutoTranslate',
+					enabled: true,
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+				})
+				.catch(() => undefined);
+			await vi.waitFor(() => expect(saveSiteAutoTranslate).toHaveBeenCalledOnce());
+			await coordinator.command({
+				action: 'setAutoTranslate',
+				enabled: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+			});
+
+			if (outcome === 'resolve') saved.resolve();
+			else saved.reject(new Error('Older save failed'));
+			await older;
+
+			expect(await coordinator.state()).toMatchObject({
+				autoTranslate: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+			});
+			coordinator.dispose();
+		},
+	);
+
+	it('blocks manual preference saves while an explicit opt-out is pending', async () => {
+		const { coordinator, disableSiteAutoTranslate, saveSiteAutoTranslate, sites } = harness();
+		const saved = Promise.withResolvers<void>();
+		const disable = disableSiteAutoTranslate.getMockImplementation()!;
+		disableSiteAutoTranslate.mockImplementationOnce(async (origin) => {
+			await saved.promise;
+			await disable(origin);
+		});
+		const disabling = coordinator.command({
+			action: 'setAutoTranslate',
+			enabled: false,
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		await vi.waitFor(() => expect(disableSiteAutoTranslate).toHaveBeenCalledOnce());
+		await coordinator.command({ action: 'translate', sourceLanguage: 'en', targetLanguage: 'es' });
+		saved.resolve();
+		await disabling;
+
+		expect(saveSiteAutoTranslate).not.toHaveBeenCalled();
+		expect((await coordinator.state()).autoTranslate).toBe(false);
+		expect(sites()['http://localhost:3000']).toBeNull();
+		coordinator.dispose();
+	});
+
+	it('keeps the old pair and opt-out when enabling fails', async () => {
+		const { coordinator, saveSiteAutoTranslate } = harness({
+			sites: { 'http://localhost:3000': null },
+			pairs: [
+				{ sourceLanguage: 'en', targetLanguage: 'es' },
+				{ sourceLanguage: 'en', targetLanguage: 'de' },
+			],
+		});
+		saveSiteAutoTranslate.mockRejectedValueOnce(new Error('Storage failed'));
+		await expect(
+			coordinator.command({
+				action: 'setAutoTranslate',
+				enabled: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+			}),
+		).rejects.toThrow('Storage failed');
+
+		expect(await coordinator.state()).toMatchObject({ autoTranslate: false, targetLanguage: 'es' });
+		await coordinator.command({ action: 'translate', sourceLanguage: 'en', targetLanguage: 'es' });
+		expect(saveSiteAutoTranslate).toHaveBeenCalledOnce();
 		coordinator.dispose();
 	});
 

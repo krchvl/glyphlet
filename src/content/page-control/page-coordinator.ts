@@ -40,6 +40,7 @@ export function createPageCoordinator(deps: {
 	let pairs: LanguagePair[] = [];
 	let autoTranslate = false;
 	let siteAutoTranslateDisabled = false;
+	let sitePreferenceRevision = 0;
 	let initialization: Promise<void> | null = null;
 	let running: Promise<void> | null = null;
 	let started = false;
@@ -365,13 +366,17 @@ export function createPageCoordinator(deps: {
 			// the site start on its own; the write must not delay the start.
 			// A site the user turned off stays off even after a manual start.
 			if (!siteAutoTranslateDisabled) {
+				const revision = ++sitePreferenceRevision;
+
 				void deps.preferences
 					.saveSiteAutoTranslate(origin, {
 						sourceLanguage: input.sourceLanguage,
 						targetLanguage: input.targetLanguage,
 					})
 					.then(() => {
-						autoTranslate = true;
+						if (!disposed && !revoked && revision === sitePreferenceRevision) {
+							autoTranslate = true;
+						}
 					})
 					.catch(() => undefined);
 			}
@@ -390,8 +395,10 @@ export function createPageCoordinator(deps: {
 				);
 			}
 
-			const previous = autoTranslate;
+			const revision = ++sitePreferenceRevision;
+			const previous = { autoTranslate, siteAutoTranslateDisabled };
 			autoTranslate = input.enabled;
+			siteAutoTranslateDisabled = !input.enabled;
 
 			try {
 				if (input.enabled) {
@@ -399,13 +406,20 @@ export function createPageCoordinator(deps: {
 						sourceLanguage: input.sourceLanguage,
 						targetLanguage: input.targetLanguage,
 					});
-					siteAutoTranslateDisabled = false;
 				} else {
 					await deps.preferences.disableSiteAutoTranslate(origin);
-					siteAutoTranslateDisabled = true;
+				}
+
+				if (!disposed && !revoked && revision === sitePreferenceRevision && input.enabled) {
+					sourceLanguage = input.sourceLanguage;
+					targetLanguage = input.targetLanguage;
 				}
 			} catch (error) {
-				autoTranslate = previous;
+				if (!disposed && !revoked && revision === sitePreferenceRevision) {
+					autoTranslate = previous.autoTranslate;
+					siteAutoTranslateDisabled = previous.siteAutoTranslateDisabled;
+				}
+
 				throw error;
 			}
 		} else {

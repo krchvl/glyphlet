@@ -1054,6 +1054,8 @@ A manual translation stores the accepted pair per exact origin in `storage.local
 
 Validation: unit coverage for parser, pair resolution, preference store, wire schema, coordinator auto-start/opt-out/visibility deferral and the switch; live browser smoke pending.
 
+Review follow-up: coordinator revisions prevent older preference completions and failure rollbacks from overriding newer user intent. A pending opt-out blocks new manual preference saves, and successful enabling synchronizes the selected runtime pair. Regression tests cover delayed manual saves, competing enables, pending opt-out and storage failure; cross-context writes retain the limitation above.
+
 ## R-35. Iframe document churn and background recovery
 
 Implemented mitigation (2026-12-15): one tab command generation, browser document identity where available, random runtime sessions, navigation epochs on fallback browsers, serialized tab commands and local controller epochs immediately before rendering. Document enumeration and injection are separate; failures of inaccessible frames do not stop the tab. Progress is a weighted sum of current participant snapshots, and four-call admission bounds simultaneous page translation operations before the unchanged worker queues.
