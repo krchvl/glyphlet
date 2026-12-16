@@ -18,7 +18,7 @@ afterEach(() => {
 });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function harness() {
+function harness(options: { documentIds?: boolean } = {}) {
 	document.body.innerHTML = '<p>Main document.</p>';
 	document.documentElement.lang = 'en';
 	let frames: BrowserFrame[] = [];
@@ -59,7 +59,7 @@ function harness() {
 			Object.assign(persisted, structuredClone(items));
 		},
 	};
-	const sessions = createDocumentSessionRegistry(null);
+	let sessions = createDocumentSessionRegistry(storage);
 	let held = false;
 	const releases: Array<() => void> = [];
 	let active = 0;
@@ -84,7 +84,7 @@ function harness() {
 		navigation,
 		sessions,
 		storage,
-		canAddressDocument: true,
+		canAddressDocument: options.documentIds !== false,
 		hasAccess: async () => true,
 		cancelDocument: admission.cancelDocument,
 		inject: vi.fn(async () => {
@@ -116,7 +116,7 @@ function harness() {
 			frameId: id,
 			parentFrameId: id === 0 ? -1 : 0,
 			url: `https://${id}.example/page`,
-			documentId: crypto.randomUUID(),
+			...(options.documentIds === false ? {} : { documentId: crypto.randomUUID() }),
 		};
 		frames = [...frames.filter((entry) => entry.frameId !== id), frame];
 		const [channel, receiving] = createMemoryChannelPair();
@@ -183,11 +183,14 @@ function harness() {
 		service,
 		admission,
 		navigation,
-		sessions,
+		get sessions() {
+			return sessions;
+		},
 		dependencies,
 		endpoints,
 		committed,
 		completed,
+		persisted,
 		get coordinator() {
 			return coordinator;
 		},
@@ -212,6 +215,8 @@ function harness() {
 		},
 		restart() {
 			coordinator.destroy();
+			sessions = createDocumentSessionRegistry(storage);
+			dependencies.sessions = sessions;
 			coordinator = createFrameCoordinator(dependencies);
 		},
 	};
@@ -323,6 +328,51 @@ describe('tab translation across real document runtimes', () => {
 });
 
 describe('frame lifecycle races and large documents', () => {
+	it.each([true, false])(
+		'persists child navigation before restart and translates its replacement (documentIds=%s)',
+		async (documentIds) => {
+			const h = harness({ documentIds });
+			await h.add(0, 'Main document.');
+			const old = await h.add(1, 'Old document.');
+			await h.start();
+			await vi.waitFor(() => expect(old.doc.body.textContent).toBe('ES Old document.'));
+			old.runtime.dispose();
+			h.committed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+			await vi.waitFor(() => {
+				const stored = h.persisted['translation:tabRuns:v1'] as Record<
+					string,
+					{ participants: { frameId: number }[] }
+				>;
+				expect(stored['7']!.participants.map((frame) => frame.frameId)).toEqual([0]);
+			});
+			await vi.waitFor(async () => expect(await h.sessions.get(7, 1)).toBeUndefined());
+			h.restart();
+			const current = await h.add(1, 'New document.');
+			await h.coordinator.register(7, 1, current.sessionId);
+			await h.coordinator.sync(7);
+			await vi.waitFor(() => expect(current.doc.body.textContent).toBe('ES New document.'));
+			await h.coordinator.sync(7);
+			expect(h.service.start).toHaveBeenCalledTimes(3);
+		},
+	);
+
+	it('requires explicit retry for an unproven runtime replacement without document identity', async () => {
+		const h = harness({ documentIds: false });
+		await h.add(0, 'Main document.');
+		const old = await h.add(1, 'Old document.');
+		await h.start();
+		await vi.waitFor(() => expect(old.doc.body.textContent).toBe('ES Old document.'));
+		old.runtime.dispose();
+		const current = await h.add(1, 'Unknown runtime.');
+		h.restart();
+		await h.coordinator.register(7, 1, current.sessionId);
+		expect((await h.coordinator.state(7))?.state).toBe('partially_translated');
+		expect(current.doc.body.textContent).toBe('Unknown runtime.');
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+		await h.start();
+		await vi.waitFor(() => expect(current.doc.body.textContent).toBe('ES Unknown runtime.'));
+	});
+
 	it('adopts the main runtime when its initial hello races an internal start', async () => {
 		const h = harness();
 		const main = await h.add(0, 'Main document.');

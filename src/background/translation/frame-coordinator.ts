@@ -284,6 +284,7 @@ export function createFrameCoordinator(deps: {
 		run: TabRun,
 		generation: number,
 		discover: boolean,
+		retry: boolean = false,
 	): Promise<void> {
 		const frames = await deps.navigation.getAllFrames({ tabId });
 
@@ -371,8 +372,8 @@ export function createFrameCoordinator(deps: {
 						? existing
 						: { ...frame, sessionId, startedGeneration: result.translationGeneration ?? 0 };
 				participant.snapshot = result.state;
-				if (existing && existing.sessionId !== sessionId) {
-					participant.startedGeneration = generation;
+				if (retry) participant.requiresRetry = false;
+				if (!retry && existing && existing.sessionId !== sessionId) {
 					participant.requiresRetry = true;
 				}
 
@@ -383,6 +384,7 @@ export function createFrameCoordinator(deps: {
 				if (
 					run.active &&
 					discover &&
+					!participant.requiresRetry &&
 					participant.startedGeneration !== generation &&
 					run.sourceLanguage &&
 					run.targetLanguage
@@ -437,7 +439,7 @@ export function createFrameCoordinator(deps: {
 			run.topSessionId = payload.sessionId ?? (await deps.sessions.get(tabId))?.sessionId;
 			run.active = true;
 			await persist();
-			await reconcile(tabId, run, generation, true);
+			await reconcile(tabId, run, generation, true, true);
 
 			if (generation !== run.generation) throw stale();
 
@@ -532,6 +534,7 @@ export function createFrameCoordinator(deps: {
 					await persist();
 				} else {
 					run.frames.delete(event.frameId);
+					await persist();
 					await deps.cancelDocument?.(`tab:${event.tabId}:frame:${event.frameId}:`);
 					await deps.sessions.clearFrame(event.tabId, event.frameId);
 				}

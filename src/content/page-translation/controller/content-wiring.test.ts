@@ -196,6 +196,13 @@ describe('document command generations', () => {
 		expect(
 			send.mock.calls.filter(([type]) => type === 'translation.page.frames.sync'),
 		).toHaveLength(1);
+		runtime.start('en', 'es');
+		frame.srcdoc = '<p>After explicit restart.</p>';
+		await vi.waitFor(() => {
+			expect(
+				send.mock.calls.filter(([type]) => type === 'translation.page.frames.sync'),
+			).toHaveLength(2);
+		});
 		runtime.restore();
 		runtime.dispose();
 	});
