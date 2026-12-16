@@ -83,7 +83,17 @@ function validateMessageTarget(target: MessageTarget): MessageTarget {
 		throw new Error(validated.error.message);
 	}
 
-	return validated.data;
+	if (
+		target.documentId !== undefined &&
+		(typeof target.documentId !== 'string' || target.documentId.trim() === '')
+	) {
+		throw new Error('documentId must be a non-empty string.');
+	}
+
+	return {
+		...validated.data,
+		...(target.documentId === undefined ? {} : { documentId: target.documentId }),
+	};
 }
 
 // Addressable payloads carry their own tab/frame addressing (protocol.md §6.1,

@@ -84,7 +84,8 @@ export function createFrameCoordinator(deps: {
 	const runs = new Map<number, TabRun>();
 	let writes: Promise<unknown> = Promise.resolve();
 	let destroyed = false;
-	const syncing = new Map<number, Promise<void>>();
+	const syncing = new Map<number, { pending: boolean; task: Promise<void> }>();
+	const scheduledSyncs = new Map<number, ReturnType<typeof setTimeout>>();
 	const documentEpochs = new Map<string, number>();
 	let canAddressDocument = false;
 
@@ -450,18 +451,47 @@ export function createFrameCoordinator(deps: {
 	async function sync(tabId: number): Promise<void> {
 		await ready;
 
-		if (syncing.has(tabId)) return syncing.get(tabId);
+		const current = syncing.get(tabId);
+		if (current) {
+			current.pending = true;
+			return current.task;
+		}
+
+		clearTimeout(scheduledSyncs.get(tabId));
+		scheduledSyncs.delete(tabId);
 
 		const run = runs.get(tabId);
 
-		if (!run?.active || destroyed || !(await deps.hasAccess())) return;
+		if (!run?.active || destroyed) return;
 
-		const generation = run.generation;
-		const task = serialize(run, () => reconcile(tabId, run, generation, true)).finally(() =>
-			syncing.delete(tabId),
-		);
-		syncing.set(tabId, task);
-		return task;
+		const entry = { pending: false, task: Promise.resolve() };
+		entry.task = (async () => {
+			for (let pass = 0; pass < 2; pass += 1) {
+				entry.pending = false;
+				await serialize(run, async () => {
+					const generation = run.generation;
+					if (!run.active || destroyed || runs.get(tabId) !== run || !(await deps.hasAccess()))
+						return;
+					if (generation !== run.generation) return;
+
+					await reconcile(tabId, run, generation, true);
+				});
+				if (!entry.pending || !run.active || destroyed || runs.get(tabId) !== run) break;
+			}
+		})().finally(() => {
+			syncing.delete(tabId);
+			if (entry.pending && run.active && !destroyed && runs.get(tabId) === run) {
+				scheduledSyncs.set(
+					tabId,
+					setTimeout(() => {
+						scheduledSyncs.delete(tabId);
+						void sync(tabId).catch(() => undefined);
+					}, 50),
+				);
+			}
+		});
+		syncing.set(tabId, entry);
+		return entry.task;
 	}
 
 	async function state(tabId: number): Promise<PageStateSnapshot | null> {
@@ -651,6 +681,8 @@ export function createFrameCoordinator(deps: {
 		finish,
 		async clear(tabId: number) {
 			await ready;
+			clearTimeout(scheduledSyncs.get(tabId));
+			scheduledSyncs.delete(tabId);
 			const run = runs.get(tabId);
 			await deps.cancelDocument?.(`tab:${tabId}:`);
 			if (run) {
@@ -665,6 +697,8 @@ export function createFrameCoordinator(deps: {
 		},
 		destroy() {
 			destroyed = true;
+			for (const timer of scheduledSyncs.values()) clearTimeout(timer);
+			scheduledSyncs.clear();
 			deps.navigation.onCommitted.removeListener(committed);
 			deps.navigation.onCompleted.removeListener(completed);
 		},

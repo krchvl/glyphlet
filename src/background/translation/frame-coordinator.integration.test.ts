@@ -328,6 +328,107 @@ describe('tab translation across real document runtimes', () => {
 });
 
 describe('frame lifecycle races and large documents', () => {
+	it('reconciles again when a sync arrives after the frame snapshot was taken', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		const getAllFrames = h.navigation.getAllFrames;
+		let release!: () => void;
+		vi.mocked(h.navigation.getAllFrames).mockImplementationOnce(async (details) => {
+			const snapshot = await getAllFrames(details);
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			return snapshot;
+		});
+		const first = h.coordinator.sync(7);
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		const child = await h.add(1, 'Late child.');
+		const second = h.coordinator.sync(7);
+		release();
+		await Promise.all([first, second]);
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Late child.'));
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+	});
+
+	it('bounds each sync batch and schedules remaining notifications for later', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		const readFrames = vi.mocked(h.navigation.getAllFrames).getMockImplementation()!;
+		let reads = 0;
+		let child: Awaited<ReturnType<typeof h.add>>;
+		vi.mocked(h.navigation.getAllFrames).mockImplementation(async (details) => {
+			const snapshot = await readFrames(details);
+			reads += 1;
+			if (reads === 2) child = await h.add(1, 'Delayed child.');
+			if (reads <= 2) void h.coordinator.sync(7);
+			return snapshot;
+		});
+		await h.coordinator.sync(7);
+		expect(reads).toBe(2);
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Delayed child.'));
+		expect(reads).toBe(3);
+		expect(h.service.start).toHaveBeenCalledTimes(2);
+	});
+
+	it('discards pending sync work when cancel supersedes an in-flight snapshot', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		const readFrames = vi.mocked(h.navigation.getAllFrames).getMockImplementation()!;
+		let release!: () => void;
+		vi.mocked(h.navigation.getAllFrames).mockImplementationOnce(async (details) => {
+			const snapshot = await readFrames(details);
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			return snapshot;
+		});
+		const first = h.coordinator.sync(7);
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		const child = await h.add(1, 'Cancelled child.');
+		const second = h.coordinator.sync(7);
+		const cancel = h.coordinator.finish(7, false);
+		await flush();
+		release();
+		await Promise.all([first, second, cancel]);
+		expect(child.doc.body.textContent).toBe('Cancelled child.');
+		expect(h.service.start).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([true, false])(
+		'keeps registration and navigation notifications during sync (documentIds=%s)',
+		async (documentIds) => {
+			const h = harness({ documentIds });
+			await h.add(0, 'Main document.');
+			const old = await h.add(1, 'Old child.');
+			await h.start();
+			await vi.waitFor(() => expect(old.doc.body.textContent).toBe('ES Old child.'));
+			const readFrames = vi.mocked(h.navigation.getAllFrames).getMockImplementation()!;
+			let release!: () => void;
+			vi.mocked(h.navigation.getAllFrames).mockImplementationOnce(async (details) => {
+				const snapshot = await readFrames(details);
+				await new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				return snapshot;
+			});
+			const syncing = h.coordinator.sync(7);
+			await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+			old.runtime.dispose();
+			h.committed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+			await vi.waitFor(async () => expect(await h.sessions.get(7, 1)).toBeUndefined());
+			const child = await h.add(1, 'Replacement child.');
+			await h.coordinator.register(7, 1, child.sessionId);
+			h.completed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+			release();
+			await syncing;
+			await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Replacement child.'));
+			expect(h.service.start).toHaveBeenCalledTimes(3);
+		},
+	);
+
 	it.each([true, false])(
 		'persists child navigation before restart and translates its replacement (documentIds=%s)',
 		async (documentIds) => {

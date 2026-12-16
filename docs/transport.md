@@ -250,3 +250,5 @@ Deferred to later layers (from `docs/protocol.md` §15): Worker termination duri
 ### 9.4. Document targeting
 
 `MessageTarget` and the tab-send adapter optionally carry `documentId` in addition to `tabId`/`frameId`. The browser integration selects document addressing only where supported (compatibility.md §13); document id remains routing metadata, not an authorization field supplied by the page. Payload/channel frame consistency validation still applies. All document commands continue through `createTabTransport`; no application module calls browser messaging directly.
+
+Document addressing is preserved through both tab-transport and channel target validation; `documentId`, when present, must be a non-empty string. Frame/document targets are not reduced to frame-only addressing during validation.

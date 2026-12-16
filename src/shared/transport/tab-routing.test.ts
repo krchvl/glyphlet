@@ -78,6 +78,27 @@ describe('createTabChannel', () => {
 });
 
 describe('createTabTransport', () => {
+	it('retains document addressing through transport and channel validation', async () => {
+		const sendMessage = createRespondingSender({ restored: true });
+		const transport = createTabTransport(
+			{ tabId: 42, frameId: 3, documentId: 'current-document' },
+			{ sendMessage },
+		);
+		await transport.send('translation.restore', { tabId: 42, frameId: 3 });
+		expect(sendMessage).toHaveBeenCalledWith(
+			42,
+			expect.objectContaining({ type: 'translation.restore' }),
+			{ frameId: 3, documentId: 'current-document' },
+		);
+		transport.destroy();
+	});
+
+	it.each(['', '   ', 42])('rejects an invalid document target %j', (documentId) => {
+		expect(() => createTabTransport({ tabId: 42, documentId } as MessageTarget)).toThrow(
+			'documentId must be a non-empty string',
+		);
+	});
+
 	it('completes a typed request-response roundtrip', async () => {
 		const sendMessage = createRespondingSender({ restored: true });
 		const transport = createTabTransport({ tabId: 42 }, { sendMessage });
