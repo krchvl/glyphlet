@@ -14,6 +14,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 	const expansionRevision = useRef(0);
 	const alive = useRef(true);
 	const revision = useRef(0);
+	const commandRevision = useRef(0);
 	const current = useRef(result);
 
 	const apply = useCallback(async (next: PageControlStateResult) => {
@@ -28,6 +29,8 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 
 		if (key !== identity.current) {
 			identity.current = key;
+			commandRevision.current += 1;
+			setBusy(false);
 			setExpanded(false);
 			setError(null);
 			const token = ++expansionRevision.current;
@@ -91,6 +94,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		return () => {
 			alive.current = false;
 			revision.current += 1;
+			commandRevision.current += 1;
 			window.clearInterval(timer);
 			browser.tabs.onActivated.removeListener(onTabChanged);
 			browser.tabs.onUpdated.removeListener(onTabChanged);
@@ -125,6 +129,11 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			}
 
 			revision.current += 1;
+			const token = ++commandRevision.current;
+			const key = `${page.tabId}:${page.control.sessionId}`;
+			const isCurrent = () =>
+				alive.current && commandRevision.current === token && identity.current === key;
+
 			setBusy(true);
 			setError(null);
 
@@ -135,15 +144,15 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 					sessionId: page.control.sessionId,
 				});
 
-				if (identity.current === `${page.tabId}:${page.control.sessionId}`) {
+				if (isCurrent()) {
 					await apply(next);
 				}
 			} catch (error) {
-				if (alive.current) {
+				if (isCurrent()) {
 					setError(describeTranslationError(error));
 				}
 			} finally {
-				if (alive.current) {
+				if (isCurrent()) {
 					setBusy(false);
 				}
 			}
