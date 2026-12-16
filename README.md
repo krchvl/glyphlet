@@ -23,6 +23,13 @@ The pinned Bergamot JS/WASM artifacts are fetched and hash-verified automaticall
 every `build`/`zip` script; development sessions fetch them once per checkout. The artifacts
 are not committed and land in `public/engine/`.
 
+Type checking uses TypeScript 7 through the `@typescript/native` npm alias (`tsc`). Tools
+that need the compiler API, including `typescript-eslint`, resolve `typescript` to
+`@typescript/typescript6`, following Microsoft's
+[side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
+ESLint and `@eslint/js` remain on version 9 because `eslint-plugin-react` 7.37.5 does not
+support ESLint 10's removed rule-context APIs.
+
 ## Scripts
 
 | Command | Purpose |

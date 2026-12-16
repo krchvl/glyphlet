@@ -1067,3 +1067,11 @@ Remaining limits: `storage.session` recovery is best effort and does not survive
 Verified with real en→es translation on unpacked Chromium and Firefox 159: same-origin, cross-origin, `srcdoc`, `about:blank`, dynamic child joins and restoration. Automated coverage includes 50 documents, a 1200-segment child, navigation/frame-id reuse, recovery without replay and cancellation/restoration races. Manual Firefox 142, BFCache and permission-revocation matrices remain unverified. Q-07 is resolved for accessible iframe documents only; Shadow DOM remains deferred.
 
 Popup integration (2026-12-16): the top-frame coordinator reads aggregate tab state and awaits tab-wide cancellation/restoration. Child teardown retains session/generation checks. Combined popup/iframe behavior is covered by automated checks; a live browser smoke of the combined flow remains pending.
+
+### Development tooling compatibility (2026-12-16)
+
+TypeScript 7.0 provides the `tsc` executable but not the compiler API required by `typescript-eslint` 8.72.2. The supported side-by-side arrangement uses `@typescript/native` as an alias for `typescript` 7.0.2 and `typescript` as an alias for `@typescript/typescript6` 6.0.2. The latter re-exports the TypeScript 6 compiler API; it does not replace the native type checker. See Microsoft's [migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0).
+
+ESLint 10 is deferred: `eslint-plugin-react` 7.37.5 declares support through ESLint 9 and crashes in `react/display-name` on the removed `context.getFilename()` API. Keep ESLint and `@eslint/js` on major 9 until the React plugin supports the new rule APIs. Do not suppress React lint rules to force the upgrade.
+
+Validation: frozen-lockfile installation, peer dependency checks, native TypeScript 7 compilation, lint, all 138 test files (2064 tests) including real Bergamot integration, and Chrome/Firefox MV3 production builds passed. Lint retains one existing hook-cleanup warning in `LanguagePicker.tsx`. These toolchain checks do not establish live browser behavior.
