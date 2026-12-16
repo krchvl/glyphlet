@@ -1,3 +1,4 @@
+import { AutomaticPageSetting } from './AutomaticPageSetting';
 import { Check, ChevronRight } from 'lucide-react';
 
 import { cx } from '@/shared/ui';
@@ -83,6 +84,8 @@ export function SettingsSection({
 
 				<ChevronRight size={16} aria-hidden="true" className="gl-popup-section__row-chevron" />
 			</button>
+			<div className="gl-popup-section__divider" role="separator" />
+			<AutomaticPageSetting />
 		</section>
 	);
 }

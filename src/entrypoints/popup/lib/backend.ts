@@ -1,3 +1,4 @@
+import type { PageControlPayload, PageControlStateResult } from '@/shared/messaging';
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
 	CatalogPairStatusesResult,
@@ -28,6 +29,8 @@ import type {
 const POPUP_CONSUMER_ID = 'popup';
 
 export type PopupBackend = {
+	getPageControl: () => Promise<PageControlStateResult>;
+	controlPage: (payload: PageControlPayload) => Promise<PageControlStateResult>;
 	getLanguages: () => Promise<{
 		languages: string[];
 		pairs: { sourceLanguage: string; targetLanguage: string }[];
@@ -87,6 +90,8 @@ export function createPopupBackend(): PopupBackend {
 	const transport = createTransport(createRuntimeChannel());
 
 	return {
+		getPageControl: () => transport.send('translation.page.controlState', {}),
+		controlPage: (payload) => transport.send('translation.page.control', payload),
 		getLanguages: () => transport.send('catalog.languages', {}),
 		getPairStatuses: () => transport.send('catalog.pairStatuses', {}),
 		getDictionaryState: () => transport.send('dictionary.state', {}),

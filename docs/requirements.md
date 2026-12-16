@@ -239,3 +239,10 @@ The following features are outside the initial MVP scope:
 - A built-in translation model training pipeline.
 
 These features may be reconsidered after the MVP is validated.
+
+
+### Page-translation interaction (2026-12-16)
+
+Page translation is controlled by a separate current-page screen covering the text translator in the popup, with an explicit Hide button and a compact island to reopen controls. Websites contain no injected translation controls or floating notifications. Offers open the popup once per origin per browser session when the declared language differs from the browser UI language. Automatic offers are globally switchable and suppressible by language or by origin for 1/7/30 days or forever. Manual controls remain available. Closing the popup does not cancel accepted page work. Progress, errors and restoration controls are inline.
+
+A manual translation is remembered for its origin: later pages of that site whose declared language matches the remembered source start translation on their own, without opening the popup. The page screen shows the state as a per-site switch. Turning it off stores an explicit opt-out that a later manual translation does not reverse. Pages in another language on the same site remain original. Automatic translation still requires prior user configuration, so the non-goal above remains valid.

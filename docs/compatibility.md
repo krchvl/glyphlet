@@ -70,14 +70,14 @@ WXT generates the manifest from its configuration, entrypoints and build setting
 
 ### 3.1. Chrome
 
-**Minimum version: Chrome 109.**
+**Minimum version: Chrome 127.**
 
 Chrome 109 introduced the Offscreen API, which Glyphlet uses to host the translation engine outside the extension service worker.
 
 The implementation must account for the availability of `runtime.getContexts()`:
 
 - Chrome 116 and later: use `runtime.getContexts()` to detect an existing Offscreen Document.
-- Chrome 109–115: use `clients.matchAll()` as a fallback.
+- Chrome 109–115 (historical support): use `clients.matchAll()` as a fallback.
 
 The fallback follows the approach documented in the official Chrome Offscreen API documentation.
 
@@ -89,15 +89,15 @@ The release manifest must declare the selected minimum version using `minimum_ch
 
 ```json
 {
-  "minimum_chrome_version": "109"
+  "minimum_chrome_version": "127"
 }
 ```
 
 ### 3.2. Firefox
 
-**Minimum version: Firefox 142.**
+**Minimum version: Firefox 149.**
 
-The minimum version follows the compatibility target documented by Glossa, which uses the same Mozilla Bergamot translation engine and a comparable WebExtension architecture.
+The minimum versions also support automatic action-popup opening without a user gesture: Chrome 127 and Firefox Desktop 149. Background calls the action API only for the focused window; an API rejection is handled silently and manual controls remain available. Firefox Android automatic-popup behavior is outside this desktop compatibility target.
 
 WebAssembly SIMD is supported in earlier Firefox versions, starting with Firefox 89. However, SIMD support alone does not determine the minimum browser version for Glyphlet.
 
@@ -113,7 +113,7 @@ The compatibility baseline must also account for:
 
 Firefox does not provide the Chrome Offscreen API. The Firefox implementation must therefore use a browser-specific engine hosting strategy.
 
-The Firefox minimum version is an initial compatibility target, not a claim that the complete Glyphlet production build has already been verified on Firefox 142.
+The Firefox minimum version is an initial compatibility target, not a claim that the complete Glyphlet production build has already been verified on Firefox 149.
 
 The selected version should be declared using `browser_specific_settings.gecko.strict_min_version`:
 
@@ -121,7 +121,7 @@ The selected version should be declared using `browser_specific_settings.gecko.s
 {
   "browser_specific_settings": {
     "gecko": {
-      "strict_min_version": "142.0"
+      "strict_min_version": "149.0"
     }
   }
 }
@@ -164,7 +164,7 @@ Offscreen Documents have access to the `chrome.runtime` API, but not to the full
 
 The Offscreen Document must not be treated as permanently available. The Service Worker should verify that it exists before sending requests and recreate it when necessary.
 
-The `runtime.getContexts()` API is available from Chrome 116. If used for Offscreen Document detection without a fallback, this determines the minimum Chrome version. Glyphlet uses `clients.matchAll()` as a fallback to retain Chrome 109 compatibility.
+The `runtime.getContexts()` API is available from Chrome 116. If used for Offscreen Document detection without a fallback, this determines the minimum Chrome version. Glyphlet retains its tested `clients.matchAll()` fallback for discovery, but the current minimum is Chrome 127 because automatic popup proposals use `action.openPopup()`.
 
 ### 4.2. Firefox Manifest V3
 
@@ -289,9 +289,9 @@ Content Scripts are responsible for DOM interaction and must communicate with ba
 
 ### 6.2. Programmatic Injection
 
-Page translation uses on-demand programmatic injection through the `scripting` permission. The manifest declares required `http://*/*` + `https://*/*` host permissions because automatic page translation must observe navigations without a user gesture; Chrome grants them at install, while Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI.
+Page translation uses on-demand programmatic injection through the `scripting` permission. The manifest declares required `http://*/*` + `https://*/*` host permissions because automatic translation proposals must observe navigations without a user gesture; Chrome grants them at install, while Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI.
 
-Issue #53 adopted the on-demand model for page translation: no static `content_scripts` entries. The 2026-11-16 banner integration injects `content-runtime.js` (isolated) and, where supported, `spa-hook.js` (`world: "MAIN"`) on completed http/https navigations through the shared injector while both patterns are granted; the background start synchronizes already-open completed tabs, and grant/revoke events synchronize already-open tabs or tear their runtimes down. Every injection is gated on `permissions.contains`.
+Issue #53 adopted the on-demand model for page translation: no static `content_scripts` entries. The page-control integration injects `content-runtime.js` (isolated) and, where supported, `spa-hook.js` (`world: "MAIN"`) on completed http/https navigations through the shared injector while both patterns are granted; the background start synchronizes already-open completed tabs, and grant/revoke events synchronize already-open tabs or tear their runtimes down. Every injection is gated on `permissions.contains`.
 
 ### 6.3. Cross-Origin Frames
 
@@ -367,7 +367,7 @@ In Chrome, `storage.local` has a default quota of 10 MB in modern versions, with
 
 The implementation must not depend on identical quotas across browsers.
 
-The banner stores its suppression preferences (`banner:neverTranslateLanguages`, `banner:siteSnoozes`) in `storage.local`. The document-session registry uses `storage.session` so it survives MV3 background restarts but clears at browser restart (Chrome 102+, Firefox 115+); when that area is unavailable the registry stays in memory and the final protection is the content-side session check.
+The popup preserves its automatic-suggestion preferences (`banner:neverTranslateLanguages`, `banner:siteSnoozes`) in `storage.local`. The document-session registry uses `storage.session` so it survives MV3 background restarts but clears at browser restart (Chrome 102+, Firefox 115+); when that area is unavailable the registry stays in memory and the final protection is the content-side session check.
 
 ### 8.2. IndexedDB and Cache Storage
 
@@ -443,6 +443,10 @@ Executable resources, including the Bergamot WASM runtime, must be distributed w
 
 Remote servers may provide model binaries and metadata, subject to integrity and source validation.
 
+### 9.4. Popup Site Identity
+
+The popup reads the current tab’s `favIconUrl` through `tabs.get`, using the existing HTTP/HTTPS host access, without a new `tabs` or Chrome-only `favicon` permission. The site identity row uses an inline image or loads the supplied HTTP/HTTPS image URL; an unavailable icon or revoked tab access falls back to a globe. Actual favicon rendering in Chrome and Firefox still needs live verification.
+
 ## 10. Browser-Specific Implementation Matrix
 
 | Capability | Chrome MV3 | Firefox MV3 | Implementation requirement |
@@ -483,9 +487,9 @@ At minimum, test:
 - Selection translation.
 - Restricted-page handling.
 - Runtime recovery after an interrupted operation.
-- Chrome 109 or later.
+- Chrome 127 or later.
 - The `runtime.getContexts()` path on Chrome 116+.
-- The `clients.matchAll()` fallback on Chrome 109–115.
+- The retained `clients.matchAll()` discovery fallback through automated tests.
 - Offscreen Document creation and lifecycle behavior.
 
 ### 11.2. Firefox Test Cases
@@ -503,7 +507,7 @@ At minimum, test:
 - Selection translation.
 - Cross-origin permission behavior.
 - Runtime recovery after background context termination.
-- Firefox 142 or later.
+- Firefox 149 or later.
 - The Firefox-specific background execution model.
 - Engine host initialization without the Chrome Offscreen API.
 - Web Worker and WebAssembly execution.

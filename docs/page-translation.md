@@ -810,7 +810,7 @@ Page state does not replace individual segment statuses or long-running model do
 
 ### 13.1. Operation Trigger and Control
 
-The user-facing trigger asks the background to start, cancel, or restore the translation of a page tab (`protocol.md` §6.5), and the background forwards the command to the tab's content script. The content controller is the single authority on the page's translation state; the trigger holds a read model that it refreshes through state requests, including after reopening and when the addressed tab changes. The popup implemented this trigger in issue #53, then returned to its bilingual shell on 2026-11-13; on 2026-11-16 the trigger moved into the "Translate?" page banner. The banner is part of the page runtime (`content.md` §6.1), runs automatically after the user grants page access, starts translation through `translation.page.start`, and keeps Restore available after success. The request flow and semantics below are unchanged.
+The user-facing trigger is the popup current-page screen. The nonvisual content coordinator owns preparation, resource waiting and pending intent, while the existing page controller remains authoritative for translated DOM and restoration. Popup closure does not cancel accepted work; see `content.md` §6.1 and `protocol.md` §6.8.
 
 Operation-level semantics:
 

@@ -52,7 +52,8 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.page.cancelDownload': isPageTranslationSender,
 		'translation.page.hello': isContentScriptSender,
 
-		'ui.banner.show': isInternalExtensionSender,
-		'ui.banner.sync': isInternalExtensionSender,
+		'translation.page.controlState': isInternalExtensionSender,
+		'translation.page.control': isInternalExtensionSender,
+		'ui.page.sync': isInternalExtensionSender,
 	};
 }

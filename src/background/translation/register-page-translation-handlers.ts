@@ -299,7 +299,7 @@ async function resolvePageSource(
 	}
 
 	// The declared tag is resolved against the executable pairs with the same
-	// script- and region-aware policy as the banner: an explicit script must
+	// script- and region-aware policy as the popup: an explicit script must
 	// match (zh-Hant-TW → zh-hant) and an ambiguous bare language (zh against
 	// both zh-hans and zh-hant) is refused instead of guessed.
 	const resolved = resolveSupportedLanguageTag(result.sourceLanguage, [
@@ -599,26 +599,17 @@ async function runPageDownload(
 	const models: TranslationPageDownloadResult['models'] = [];
 
 	for (const missing of missingModels) {
-		let operationId = missing.operationId;
+		const accepted = await options.modelManager.download(
+			missing.modelId,
+			pageDownloadConsumer(context.tabId),
+		);
 
-		if (operationId === undefined) {
-			const accepted = await options.modelManager.download(
-				missing.modelId,
-				pageDownloadConsumer(context.tabId),
-			);
-
-			operationId = accepted.operationId;
-		}
-
-		models.push({ modelId: missing.modelId, operationId });
+		models.push({ modelId: missing.modelId, operationId: accepted.operationId });
 	}
 
 	return { models, tabId: context.tabId };
 }
 
-// Closing the banner during a model download aborts it (content.md §6.1):
-// the operation-level cancel goes through the shared pair operations so the
-// banner cannot cancel models of pairs it is not translating.
 async function runPageCancelDownload(
 	options: PageTranslationHandlerOptions,
 	payload: {

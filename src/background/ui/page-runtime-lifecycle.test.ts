@@ -65,7 +65,7 @@ function createHarness(options: {
 }
 
 describe('createPageRuntimeLifecycle', () => {
-	it('injects the automatic runtime on completed page navigations', async () => {
+	it('injects the nonvisual runtime on completed page navigations', async () => {
 		const { lifecycle, tabs, injectPageRuntime } = createHarness({
 			pageAccess: true,
 			tabs: [],
@@ -81,7 +81,7 @@ describe('createPageRuntimeLifecycle', () => {
 		listener(7, { status: 'complete' }, { url: 'https://example.com/article' });
 
 		await vi.waitFor(() => {
-			expect(injectPageRuntime).toHaveBeenCalledWith(7, 'automatic');
+			expect(injectPageRuntime).toHaveBeenCalledWith(7);
 		});
 	});
 
@@ -144,10 +144,7 @@ describe('createPageRuntimeLifecycle', () => {
 
 		// The startup synchronization already injected the open page tabs.
 		await vi.waitFor(() => {
-			expect(injectPageRuntime.mock.calls).toEqual([
-				[1, 'automatic'],
-				[3, 'automatic'],
-			]);
+			expect(injectPageRuntime.mock.calls).toEqual([[1], [3]]);
 		});
 
 		injectPageRuntime.mockClear();
@@ -183,10 +180,7 @@ describe('createPageRuntimeLifecycle', () => {
 		lifecycle.start();
 
 		await vi.waitFor(() => {
-			expect(injectPageRuntime.mock.calls).toEqual([
-				[1, 'automatic'],
-				[4, 'automatic'],
-			]);
+			expect(injectPageRuntime.mock.calls).toEqual([[1], [4]]);
 		});
 	});
 

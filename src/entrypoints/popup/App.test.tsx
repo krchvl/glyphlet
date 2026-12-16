@@ -15,6 +15,7 @@ import {
 import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
 
 import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
+import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
 
 type Deferred<T> = {
 	promise: Promise<T>;
@@ -73,6 +74,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getOperationStatus: vi.fn(),
 		startPage: vi.fn(),
 		preparePage: vi.fn(),
+		getPageControl: async () => ({ tabId: null, control: null }),
+		controlPage: async () => ({ tabId: null, control: null }),
 		getPageState: vi.fn(),
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
@@ -155,6 +158,68 @@ async function renderHydratedApp() {
 }
 
 describe('App text translation', () => {
+	it('covers the text translator with page controls and preserves its input when hidden and reopened', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
+		const { backend } = createBackend({
+			getPageControl: async () => ({
+				tabId: 7,
+				control: {
+					sessionId: 'document',
+					origin: 'https://example.com',
+					declaredLanguage: 'en',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					phase: 'ready',
+					message: null,
+					autoEligible: true,
+					autoTranslate: false,
+					revoked: false,
+					snapshot: {
+						state: 'idle',
+						sourceLanguage: null,
+						targetLanguage: null,
+						counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+						hasAppliedContent: false,
+						hasRestorationConflicts: false,
+						error: null,
+					},
+				},
+			}),
+			controlPage: vi.fn(),
+		});
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		const textInput = screen.getByLabelText('Text to translate');
+		const textView = textInput.closest('.popup__text-content');
+		const header = screen.getByRole('banner');
+		expect(within(header).getByRole('button', { name: 'Hide page controls' })).toHaveFocus();
+		expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+		expect(screen.queryByText('Page translation')).toBeNull();
+		expect(textView).toHaveAttribute('inert');
+		expect(textView).toHaveAttribute('aria-hidden', 'true');
+		expect(screen.queryByRole('textbox', { name: 'Text to translate' })).toBeNull();
+		fireEvent.click(screen.getByRole('button', { name: 'Hide page controls' }));
+		expect(textView).not.toHaveAttribute('inert');
+		expect(textView).not.toHaveAttribute('aria-hidden');
+		fireEvent.change(textInput, { target: { value: 'Keep this text' } });
+		fireEvent.click(screen.getByRole('button', { name: /Page translation/ }));
+
+		expect(screen.getByLabelText('Text to translate')).toBe(textInput);
+		expect(textInput).toHaveValue('Keep this text');
+		expect(textView).toHaveAttribute('inert');
+		expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+		fireEvent.click(within(header).getByRole('button', { name: 'Hide page controls' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		expect(textInput).toHaveValue('Keep this text');
+		expect(backend.controlPage).not.toHaveBeenCalled();
+
+		await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + '7:document');
+	});
+
 	it('keeps the menu action and no longer renders the pin control', async () => {
 		const { backend } = createBackend();
 

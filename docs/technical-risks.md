@@ -696,7 +696,7 @@ The install-time grant is broad and increases the impact of a content-script vul
 
 **Mitigation**
 
-The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. The manual reveal path remains internal-only; the popup no longer exposes it. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
+The manifest declares no `<all_urls>` and no static content scripts; both schemes are required, every injection is gated on `permissions.contains`, and revocation disables further injection and requests a teardown. The content runtime validates document sessions and sender identity at every boundary. Auto-show is silent when language metadata is absent or ambiguous. Manual page controls are always available in the popup. Pages that cannot be injected are reported as unavailable rather than as engine failures (content.md §6.1, `compatibility.md` §6.2/§7).
 
 ### R-23: Content Inside Non-Serializable Inline Elements Stays Untranslated
 
@@ -1037,3 +1037,19 @@ This document should be updated when:
 Risk status should reflect implementation evidence, not merely the existence of a proposed mitigation.
 
 A risk may be marked as mitigated only after the relevant behavior has been implemented and validated. Accepted MVP limitations must remain visible until they are resolved or explicitly carried into a later release.
+
+
+### Automatic popup proposals and coordinator lifetime (2026-12-16)
+
+Automatic offers now require Chrome 127+ or Firefox Desktop 149+. Opening can still be rejected by the browser (focus changes or other browser panels). An attempted offer is recorded once per origin in `storage.session`, so rejection never produces a retry loop; manual translation remains available. No window is focused or tab activated by the extension. Existing popups are not interrupted.
+
+The nonvisual page coordinator keeps translation intent across popup closure and queries persistent download operations after background restarts. Real unload or a SPA navigation invalidates pending starts; page translation's established identity and generation checks remain mandatory. A revoked-permission teardown that cannot restore everything retains the document session and runtime so another Restore can be attempted. Language detection remains declared-metadata-only. The existing delayed-hello race R-27 remains unresolved.
+
+Validation (2026-12-16): live Chromium passed automatic popup opening without a click, real `en→ru` resource download, closing the popup while downloading, translated DOM, reopened actual popup controls and restoring original text. Firefox Desktop 159 passed automatic popup opening and real `en→ru` translation/restoration through the same controls protocol from a temporary extension tab; Firefox popup-card click interaction and Chrome 127/Firefox 149 specifically remain unverified.
+
+
+### Automatic page translation across a site (2026-12-16)
+
+A manual translation stores the accepted pair per exact origin in `storage.local` (`page:autoTranslateSites`), and later documents of that origin auto-start when their declared `lang` resolves to the remembered source. The trigger reads only declared metadata and the runtime starts after the coordinator's transport is up; a wrong or ambiguous declaration leaves the page original rather than translating with a mismatched pair. Opting out stores a `null` entry that a later manual translate deliberately does not clear. Hidden tabs defer their start to the first activation, so a session restore with many tabs does not queue translations at once. Concurrent background and content writes to the same key remain last-writer-wins across contexts (`page-preferences-store.ts`); the shared serialized chain covers only one context.
+
+Validation: unit coverage for parser, pair resolution, preference store, wire schema, coordinator auto-start/opt-out/visibility deferral and the switch; live browser smoke pending.

@@ -8,7 +8,7 @@ The architecture separates browser integration, webpage processing, translation 
 
 The system is organized into five logical layers:
 
-1. **UI Layer** — popup, options page, and in-page translation controls.
+1. **UI Layer** — popup with text translation, current-page controls and settings.
 2. **Content Layer** — webpage analysis, text segmentation, DOM updates, and restoration.
 3. **Background Layer** — message routing, application services, settings, and request coordination.
 4. **Engine Layer** — translation orchestration, language routing, model management, and engine lifecycle.
@@ -131,7 +131,7 @@ Responsible for:
 - Translating typed text directly (`translation.text.start`/`cancel`, debounced, single-flight).
 - Providing quick access to language settings.
 - Displaying relevant errors and model availability information.
-- Leaving page actions and page-translation state to the page banner.
+- Keeping page actions in the popup page screen and page state in the content controller.
 
 ### 3.4. Options Entrypoint
 
@@ -327,7 +327,7 @@ This is particularly important for model downloads and long-running page transla
 
 The general translation flow is:
 
-1. The user requests translation through the popup or an in-page control.
+1. The user requests translation through the popup current-page screen.
 2. The Background Layer sends a translation command to the Content Layer.
 3. PageTranslator checks the current page state.
 4. The Segmenter identifies translatable content.
@@ -863,3 +863,10 @@ Layout rules:
 - The only permitted import cycle is the type-only `protocol.ts` ⇄ `messages.ts` pair in `shared/messaging` (both edges are `import type` and erased at compile time); runtime (value) cycles are not allowed.
 - Test-support modules (`testing.ts`) are never exported from production barrels.
 - Worker entrypoints (`engine/worker/bergamot-worker.ts`, `background/models/download/zstd/zstd-decode-worker.ts`) are standalone files instantiated through `?worker` imports and stay separate from the testable implementations they wire.
+
+
+### Popup page-control ownership (2026-12-16)
+
+The popup is the only visible page-translation control. The document owns a nonvisual coordinator (`src/content/page-control/`) above the existing page controller: preparation, pending intent, resource waiting and cancellation survive popup closure. The background gates automatic action-popup opening, stores per-session origin suppression and forwards document-pinned commands. Engine, model and DOM ownership boundaries are unchanged. The UI never starts translation solely because an offer was displayed.
+
+Per-site automatic translation (2026-12-16): the coordinator also owns the automatic start for a site the user previously translated. The preference is a per-origin pair in `storage.local` (`page:autoTranslateSites`), read at document initialization; the start still goes through the same coordinator intent, download polling and controller pipeline, and it is gated on the document's declared language matching the remembered source. No new execution context, message type family or engine surface is introduced: `setAutoTranslate` extends the existing popup control command, and `autoTranslate` extends `PageControlState`.
