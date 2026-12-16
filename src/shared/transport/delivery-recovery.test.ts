@@ -126,21 +126,38 @@ describe('createDeliveryRecovery', () => {
 			expect(attempts).toBe(1);
 		});
 
-		it('passes the full budget as the first attempt timeout', async () => {
-			const recovery = createRecovery();
-			const attemptTimeouts: Array<number | null> = [];
+		it.each([
+			{ elapsedMs: 0, expectedTimeoutMs: 5_000 },
+			{ elapsedMs: 1, expectedTimeoutMs: 4_999 },
+		])(
+			'passes the remaining budget to the first attempt after $elapsedMs ms',
+			async ({ elapsedMs, expectedTimeoutMs }) => {
+				let nowMs = 0;
+				const recovery = createRecovery(
+					{},
+					{
+						now: () => {
+							const captured = nowMs;
+							nowMs += elapsedMs;
 
-			await recovery.run(
-				(timeoutMs) => {
-					attemptTimeouts.push(timeoutMs);
+							return captured;
+						},
+					},
+				);
+				const attemptTimeouts: Array<number | null> = [];
 
-					return Promise.resolve('ok');
-				},
-				{ timeoutMs: 5_000 },
-			);
+				await recovery.run(
+					(timeoutMs) => {
+						attemptTimeouts.push(timeoutMs);
 
-			expect(attemptTimeouts).toEqual([5_000]);
-		});
+						return Promise.resolve('ok');
+					},
+					{ timeoutMs: 5_000 },
+				);
+
+				expect(attemptTimeouts).toEqual([expectedTimeoutMs]);
+			},
+		);
 
 		it('passes the remaining budget to later attempts', async () => {
 			let nowMs = 0;
