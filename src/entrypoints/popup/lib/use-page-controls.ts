@@ -63,7 +63,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 					await apply(next);
 				}
 			} catch {
-				if (alive.current) {
+				if (alive.current && token === revision.current) {
 					setLoaded(true);
 					setError('Couldn’t read the current page. Try again.');
 				}
