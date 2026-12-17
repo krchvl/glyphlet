@@ -706,6 +706,32 @@ describe('createPageTranslationHandlerRegistration', () => {
 		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es', 'page:7');
 	});
 
+	it('registers a page as a consumer when it joins an active download', async () => {
+		const harness = createHarness({ senderKind: 'content' });
+		vi.mocked(harness.modelManager.checkModel).mockResolvedValue({
+			modelId: 'en-es',
+			available: false,
+			status: 'downloading',
+			operationId: 'existing-operation',
+		});
+		vi.mocked(harness.modelManager.download).mockResolvedValue({
+			operationId: 'existing-operation',
+			status: 'accepted',
+		});
+
+		await expect(
+			harness.client.send('translation.page.download', {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sessionId: 'session-7',
+			}),
+		).resolves.toEqual({
+			models: [{ modelId: 'en-es', operationId: 'existing-operation' }],
+			tabId: 7,
+		});
+		expect(harness.modelManager.download).toHaveBeenCalledWith('en-es', 'page:7');
+	});
+
 	it('accepts download status for a model of any route candidate', async () => {
 		const harness = createHarness({
 			models: [
