@@ -144,6 +144,53 @@ describe('automatic page popup', () => {
 		expect(open).not.toHaveBeenCalled();
 	});
 
+	it('ignores an automatic check stopped while page state is pending', async () => {
+		const { controls, open } = await harness();
+		let release: () => void = () => undefined;
+		const waiting = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		send.mockImplementationOnce(async () => {
+			await waiting;
+			return { control: control() };
+		});
+
+		const check = controls.checkAutomatic();
+		await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+		controls.stop();
+		controls.start();
+		release();
+		await check;
+
+		expect(open).not.toHaveBeenCalled();
+		expect(await browser.storage.session.get(PAGE_PROMPTED_STORAGE_KEY)).toEqual({});
+		controls.stop();
+	});
+
+	it('does not open after stop while persisting the expansion marker', async () => {
+		const { controls, open } = await harness();
+		const originalSet = browser.storage.session.set.bind(browser.storage.session);
+		let release: () => void = () => undefined;
+		const waiting = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const set = vi.spyOn(browser.storage.session, 'set').mockImplementation(async (items) => {
+			await originalSet(items);
+			if (PAGE_CARD_STORAGE_KEY + '1:document' in items) {
+				await waiting;
+			}
+		});
+
+		const check = controls.checkAutomatic();
+		await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+		controls.stop();
+		release();
+		await check;
+
+		expect(open).not.toHaveBeenCalled();
+		expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '1:document')).toEqual({});
+	});
+
 	it('serializes concurrent auto checks', async () => {
 		const { controls, open } = await harness();
 		await Promise.all([
