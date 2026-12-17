@@ -150,7 +150,7 @@ The practical requirements for Glyphlet are:
 
 The source offer for a bundled WASM runtime must point to the source revision corresponding to that exact binary. A link to the current upstream branch is insufficient if the binary was built from another commit or includes local patches.
 
-Glyphlet's own license must be selected separately. The project must not claim that the complete application is MIT or another permissive license until its own license and all included third-party components have been reviewed.
+Glyphlet's own application code is licensed under the MIT License in the root `LICENSE`, except where a file states otherwise. `package.json` declares `MIT`. This grant does not relicense third-party software, model artifacts, or separately licensed assets. Their original licenses, notices, and source-availability obligations remain applicable. Both browser packages include the application `LICENSE` alongside the third-party notices.
 
 ## 8. JavaScript and TypeScript dependency review
 
@@ -196,6 +196,7 @@ A dependency must not be added solely because it is popular or already included 
 Every release must include a third-party notices section.
 
 The package should contain:
+- `LICENSE` — the MIT license for Glyphlet’s own application code.
 - `THIRD_PARTY_NOTICES.md` — component names, versions, licenses, attribution, and source links.
 - `LICENSES/` — applicable license texts and required notice files.
 - A source reference for MPL-covered runtime files, including the exact revision and any Glyphlet patches.
@@ -226,9 +227,9 @@ Every release containing third-party software or models must pass the following 
 5. Verify that the JS glue and WASM binary belong to the same runtime release.
 6. Verify model catalog revisions, file sizes, and SHA-256 digests.
 7. Confirm that model files and runtime artifacts retain the required attribution and license references.
-8. Generate or update `THIRD_PARTY_NOTICES.md` and the `LICENSES/` directory. The build does this automatically: the `build:done` hook runs `scripts/generate-third-party-notices.mjs`, which writes the root notices plus the generated production-dependency inventory and copies every bundled package's verbatim license text into `LICENSES/` inside each shipped target.
+8. Generate or update `THIRD_PARTY_NOTICES.md` and the `LICENSES/` directory. The build does this automatically: the `build:done` hook runs `scripts/generate-third-party-notices.mjs`, which copies the application `LICENSE`, writes the root notices plus the generated production-dependency inventory and copies every bundled package's verbatim license text into `LICENSES/` inside each shipped target.
 9. Verify that the source archive contains the source form and build information required for covered MPL artifacts.
-10. Run release checks on both Chrome and Firefox packages. `pnpm verify:package` fails the release when a target or ZIP lacks `THIRD_PARTY_NOTICES.md`, the `LICENSES/` entries, or the pinned engine files.
+10. Run release checks on both Chrome and Firefox packages. `pnpm verify:package` fails the release when a target or ZIP lacks `LICENSE`, `THIRD_PARTY_NOTICES.md`, the `LICENSES/` entries, or the pinned engine files.
 
 Any change to the runtime, model generation, model catalog, or a dependency with a different license must trigger a review before release.
 
@@ -254,6 +255,7 @@ A legal review is recommended before a public commercial release, particularly f
 
 | Area | Decision |
 |---|---|
+| Application license | MIT for Glyphlet’s own code, except separately licensed files |
 | Bergamot runtime | Mozilla-compatible, pinned release |
 | Runtime delivery | Bundled JS/WASM with notices and source reference |
 | Model delivery | Download on explicit user action or first translation request |

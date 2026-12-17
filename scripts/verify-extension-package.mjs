@@ -103,10 +103,23 @@ async function verifyBuiltTarget(engineArtifacts, target) {
 	await verifyLicenseFiles(target);
 }
 
+const APPLICATION_LICENSE_FILE = 'LICENSE';
+const applicationLicense = await readFile(join(repoRoot, APPLICATION_LICENSE_FILE), 'utf8');
+
 const REQUIRED_NOTICE_FILE = 'THIRD_PARTY_NOTICES.md';
 const REQUIRED_LICENSE_DIRECTORY = 'LICENSES';
 
 async function verifyLicenseFiles(target) {
+	try {
+		const license = await readFile(join(outputRoot, target, APPLICATION_LICENSE_FILE), 'utf8');
+
+		if (license !== applicationLicense) {
+			fail(`${target}/${APPLICATION_LICENSE_FILE}: does not match the application license`);
+		}
+	} catch {
+		fail(`${target}: missing required ${APPLICATION_LICENSE_FILE}`);
+	}
+
 	const noticePath = join(outputRoot, target, REQUIRED_NOTICE_FILE);
 
 	try {
@@ -154,6 +167,10 @@ async function verifyZip(zipPath, engineArtifacts) {
 		if (!entryNames.includes(artifact.relativePath)) {
 			fail(`${zipPath}: missing required engine file ${artifact.relativePath}`);
 		}
+	}
+
+	if (!entryNames.includes(APPLICATION_LICENSE_FILE)) {
+		fail(`${zipPath}: missing required ${APPLICATION_LICENSE_FILE}`);
 	}
 
 	if (!entryNames.includes(REQUIRED_NOTICE_FILE)) {

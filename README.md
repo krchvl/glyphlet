@@ -227,6 +227,6 @@ Before contributing, read [AGENTS.md](AGENTS.md) and the relevant documentation.
 
 ## Licensing and Attribution
 
-Glyphlet's own application license has not yet been selected. Third-party components retain their respective licenses: Bergamot and the downloaded Mozilla translation models are covered by MPL-2.0; bundled dependencies include MIT, Apache-2.0, and OFL-licensed components.
+Glyphlet's own application code is licensed under the [MIT License](LICENSE), except where a file states otherwise. Third-party components retain their respective licenses: Bergamot and the downloaded Mozilla translation models are covered by MPL-2.0; bundled dependencies include MIT, Apache-2.0, and OFL-licensed components.
 
 See [third-party notices](THIRD_PARTY_NOTICES.md), [license texts](LICENSES/), and [licensing requirements](docs/license.md). Builds embed a generated dependency inventory and the verbatim license texts of bundled dependencies. Glyphlet is not affiliated with or endorsed by Mozilla.
