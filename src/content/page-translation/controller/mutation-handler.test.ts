@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDocumentEvent, createTestDocument } from '../testing';
 import { createMutationHandler } from './mutation-handler';
@@ -234,6 +234,96 @@ it('stops tracking an element after reporting its reveal', async () => {
 });
 
 describe('createMutationHandler', () => {
+	it('checks visibility once per element for a burst of attribute changes', async () => {
+		const { handler, root, view, batches } = createHarness(
+			'<div id="mutation-root"><p id="target">Visible text.</p><div id="hidden" hidden>Hidden text.</div></div>',
+		);
+		const target = root.querySelector('#target')!;
+		const hidden = root.querySelector('#hidden')!;
+		const styles = vi.spyOn(view, 'getComputedStyle');
+		handler.start();
+		handler.trackHiddenElements([hidden]);
+
+		for (let index = 0; index < 100; index += 1) {
+			target.setAttribute('class', `state-${index}`);
+		}
+
+		await flushMicrotasks();
+
+		expect(batches).toHaveLength(1);
+		expect(batches[0]!.visibilityChangedContainers).toEqual([target]);
+		expect(styles.mock.calls.filter(([element]) => element === target)).toHaveLength(1);
+		handler.stop();
+	});
+
+	it('reclaims detached hidden elements before tracking replacement panels', async () => {
+		const { handler, root, doc, batches } = createHarness('<div id="mutation-root"></div>');
+		handler.start();
+		const oldPanels: Element[] = [];
+
+		for (let index = 0; index < 256; index += 1) {
+			const panel = doc.createElement('div');
+			panel.hidden = true;
+			panel.textContent = `Hidden panel ${index}`;
+			root.appendChild(panel);
+			oldPanels.push(panel);
+		}
+
+		handler.trackHiddenElements(oldPanels);
+		await flushMicrotasks();
+		for (const panel of oldPanels) {
+			panel.remove();
+		}
+
+		const replacement = doc.createElement('div');
+		replacement.hidden = true;
+		replacement.textContent = 'Replacement panel';
+		root.appendChild(replacement);
+		handler.trackHiddenElements([replacement]);
+		await flushMicrotasks();
+		batches.length = 0;
+
+		replacement.hidden = false;
+		await flushMicrotasks();
+
+		expect(batches.flatMap((batch) => batch.revealedContainers)).toContain(replacement);
+		handler.stop();
+	});
+
+	it('reports a visible panel even when it remains aria-hidden', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><div id="panel" aria-hidden="true" style="display: none">Panel text.</div></div>',
+		);
+		const panel = root.querySelector('#panel') as HTMLElement;
+		handler.start();
+		handler.trackHiddenElements([panel]);
+
+		panel.style.display = 'block';
+		await flushMicrotasks();
+
+		expect(batches.flatMap((batch) => batch.revealedContainers)).toEqual([panel]);
+		handler.stop();
+	});
+
+	it('keeps tracking a hidden descendant while an ancestor remains hidden', async () => {
+		const { handler, root, batches } = createHarness(
+			'<div id="mutation-root"><div id="menu" style="display: none"><div id="panel">Hidden text.</div></div></div>',
+		);
+		const menu = root.querySelector('#menu') as HTMLElement;
+		const panel = root.querySelector('#panel')!;
+		handler.start();
+		handler.trackHiddenElements([panel]);
+
+		menu.classList.add('still-closed');
+		await flushMicrotasks();
+		expect(batches.flatMap((batch) => batch.revealedContainers)).toEqual([]);
+
+		menu.style.display = 'block';
+		await flushMicrotasks();
+		expect(batches.flatMap((batch) => batch.revealedContainers)).toEqual([panel]);
+		handler.stop();
+	});
+
 	it('reports external text changes on unmanaged nodes', async () => {
 		const { handler, root, batches } = createHarness(
 			'<div id="mutation-root"><p id="a">Source text</p></div>',

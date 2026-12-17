@@ -579,7 +579,7 @@ MutationObserver must not simply be disconnected for the entire rendering period
 
 ### 9.5. Mutation Batching
 
-DOM changes are grouped and processed after the current mutation cycle.
+DOM changes are grouped and processed after the current mutation cycle. Visibility-affecting attribute changes on the same element are coalesced within the batch, and computed styles are read at most once per element in that batch. Hidden-element tracking releases disconnected elements and elements moved outside the observed root, including before accepting replacements at the tracking limit. A tracked panel remains pending while any ancestor is hidden or has `display: none`; `aria-hidden` alone does not prevent a visually revealed panel from being rescanned.
 
 Repeated changes to the same segment are coalesced: only the latest version is processed.
 
