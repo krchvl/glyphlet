@@ -1,5 +1,4 @@
 import {
-	ARIA_HIDDEN_ATTRIBUTE,
 	BLOCK_ELEMENTS,
 	BLOCK_LEVEL_DISPLAYS,
 	CONTENTEDITABLE_ATTRIBUTE,
@@ -170,11 +169,6 @@ function isActiveContentEditable(element: Element): boolean {
 	return value !== 'false';
 }
 
-function isAriaHidden(element: Element): boolean {
-	const value = (element.getAttribute(ARIA_HIDDEN_ATTRIBUTE) ?? '').trim().toLowerCase();
-	return value === 'true';
-}
-
 function isExcludedElement(element: Element): boolean {
 	if (EXCLUDED_ELEMENTS.has(element.localName)) {
 		return true;
@@ -184,7 +178,7 @@ function isExcludedElement(element: Element): boolean {
 		return true;
 	}
 
-	return isActiveContentEditable(element) || isAriaHidden(element);
+	return isActiveContentEditable(element);
 }
 
 function isHiddenSubtree(element: Element, styles: StyleCache): boolean {
@@ -277,11 +271,6 @@ function createBoundaryScanFrame(
 	};
 }
 
-// An allowlisted inline element that contains an excluded descendant (for
-// example <a><code>…</code></a>) cannot be serialized: the serializer has no
-// representation for the excluded child, and the excluded boundary would
-// conflict the entire run. Such an element is treated as a run boundary: its
-// subtree is skipped and the surrounding text translates on its own.
 function collectInlineBoundaryElements(root: Element, styles: StyleCache): Set<Element> {
 	const boundaries = new Set<Element>();
 	const stack: BoundaryScanFrame[] = [
@@ -388,21 +377,12 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 				}
 
 				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
-					if (isAriaHidden(element)) {
-						reportHiddenElement(element);
-					}
-
 					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
 				if (isHiddenSubtree(element, styles)) {
 					reportHiddenElement(element);
-					return NodeFilter.FILTER_REJECT;
-				}
-
-				if (inlineBoundaries.has(element)) {
-					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}
 
@@ -742,7 +722,8 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		const block =
 			BLOCK_ELEMENTS.has(tagName) ||
 			BLOCK_LEVEL_DISPLAYS.has(style.display) ||
-			tagName === 'button';
+			tagName === 'button' ||
+			inlineBoundaries.has(element);
 
 		if (block && style.display !== 'contents' && inlineStack.length > 0) {
 			abandonSerializedInlineScopes();

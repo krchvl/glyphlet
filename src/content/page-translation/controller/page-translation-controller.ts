@@ -590,13 +590,18 @@ export function createPageTranslationController(
 	}
 
 	function retryWithFallback(segment: TranslationSegment): boolean {
-		if (segment.fallback === true || isSegmentLanguageStale(segment)) {
+		if (isSegmentLanguageStale(segment)) {
 			return false;
 		}
 
 		const fallbackSegments = buildFallbackSegments(segment);
 
-		if (fallbackSegments.length === 0) {
+		if (
+			fallbackSegments.length === 0 ||
+			fallbackSegments.some(
+				(child) => child.snapshot.inlineElements.length >= segment.snapshot.inlineElements.length,
+			)
+		) {
 			return false;
 		}
 

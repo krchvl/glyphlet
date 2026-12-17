@@ -99,7 +99,7 @@ export type StructuredBuilderOptions = {
 
 // Children of a segment parent that discovery and the serializer deliberately
 // leave out of the token stream: whitespace-only text, comments, excluded
-// subtrees (icons, svg, aria-hidden) and contentless inline pairs dropped by
+// subtrees (icons, svg) and contentless inline pairs dropped by
 // the serializer. They must survive apply verbatim instead of failing the
 // segment as untracked.
 export function isKeepableNonTokenChild(child: ChildNode): boolean {

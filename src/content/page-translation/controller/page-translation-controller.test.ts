@@ -206,6 +206,43 @@ describe('createPageTranslationController', () => {
 		expect(harness.root.querySelector('#second')!.textContent).toBe('Traducido.');
 	});
 
+	it.each([
+		'<button aria-label="Save"><span><svg><path /></svg></span><span aria-hidden="true">Save</span></button>',
+		'<p><a href="/security"><svg><path /></svg><span>Security policy</span></a></p>',
+		'<p><span class="reference-text"><style>.citation { color: blue; }</style><cite><a href="/source">What are extensions?</a></cite></span></p>',
+	])(
+		'translates labels around excluded children and restores their original nodes: %s',
+		async (markup) => {
+			const harness = createHarness(`<div id="page-root">${markup}</div>`);
+			const original = harness.root.innerHTML;
+			const elements = [...harness.root.querySelectorAll('*')];
+			const anchor = harness.root.querySelector('a');
+			const listener = vi.fn();
+			anchor?.addEventListener('click', listener);
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.settleAll(translateRunOrText);
+
+			expect(harness.snapshot().state).toBe('translated');
+			expect(harness.root.textContent).toContain('Traducido.');
+			expect(harness.root.querySelector('style')?.textContent ?? '').not.toContain('Traducido.');
+			expect(harness.sends.every((send) => !send.payload.text.includes('color: blue'))).toBe(true);
+			for (const element of elements) {
+				expect(harness.root.contains(element)).toBe(true);
+			}
+			const event = harness.root.ownerDocument.createEvent('Event');
+			event.initEvent('click', true, true);
+			anchor?.dispatchEvent(event);
+			expect(listener).toHaveBeenCalledTimes(anchor ? 1 : 0);
+
+			harness.controller.restore();
+			expect(harness.root.innerHTML).toBe(original);
+			for (const element of elements) {
+				expect(harness.root.contains(element)).toBe(true);
+			}
+		},
+	);
+
 	it('maps the segment format into each request', async () => {
 		const harness = createHarness(`
 <div id="page-root">
@@ -1838,7 +1875,7 @@ describe('rescan region guard', () => {
 			expect(harness.snapshot().state).toBe('translated');
 		});
 
-		it('does not recurse when the background rejects a fallback child', async () => {
+		it('splits a nested fallback child again after a background structure rejection', async () => {
 			const harness = createHarness(
 				'<div id="page-root"><p>Keep <b>bold <i>nested</i> text</b> here.</p></div>',
 			);
@@ -1858,10 +1895,10 @@ describe('rescan region guard', () => {
 			harness.sends[2]!.fail(error);
 			await harness.settleAll(translateText);
 
-			expect(harness.sends).toHaveLength(4);
-			expect(harness.snapshot().state).toBe('partially_translated');
-			expect(harness.snapshot().counts.failed).toBe(1);
-			expect(harness.snapshot().counts.applied).toBe(2);
+			expect(harness.sends).toHaveLength(7);
+			expect(harness.snapshot().state).toBe('translated');
+			expect(harness.snapshot().counts.failed).toBe(0);
+			expect(harness.snapshot().counts.applied).toBe(5);
 		});
 
 		it('does not start fallback for a background error delivered after stop', async () => {
@@ -1899,7 +1936,7 @@ describe('rescan region guard', () => {
 			expect(harness.snapshot().state).toBe('partially_translated');
 		});
 
-		it('does not recurse when a structured fallback child corrupts again', async () => {
+		it('splits a nested fallback child again after renderer marker rejection', async () => {
 			const harness = createHarness(
 				'<div id="page-root"><p>Keep <b>bold <i>nested</i> text</b> here.</p></div>',
 			);
@@ -1916,10 +1953,35 @@ describe('rescan region guard', () => {
 			);
 
 			const snapshot = harness.snapshot();
-			expect(snapshot.counts.failed).toBe(1);
-			expect(snapshot.counts.applied).toBe(2);
-			expect(snapshot.state).toBe('partially_translated');
-			expect(harness.sends).toHaveLength(4);
+			expect(snapshot.counts.failed).toBe(0);
+			expect(snapshot.counts.applied).toBe(5);
+			expect(snapshot.state).toBe('translated');
+			expect(harness.sends).toHaveLength(7);
+
+			harness.controller.restore();
+			expect(harness.root.innerHTML).toBe('<p>Keep <b>bold <i>nested</i> text</b> here.</p>');
+		});
+
+		it('finishes deeply nested citations with plain text when every structured result is rejected', async () => {
+			const markup =
+				'<p><span><cite><a href="/source"><i>Reference title</i></a>. Retrieved <span><span>5 August</span> 2019</span>.</cite></span></p>';
+			const harness = createHarness(`<div id="page-root">${markup}</div>`);
+			const original = harness.root.innerHTML;
+			const anchor = harness.root.querySelector('a');
+
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			await harness.settleAll((payload) =>
+				payload.format === 'html' ? payload.text + payload.text : `ES ${payload.text}`,
+			);
+
+			expect(harness.snapshot().state).toBe('translated');
+			expect(harness.snapshot().counts.failed).toBe(0);
+			expect(harness.sends.length).toBeLessThan(20);
+			expect(harness.root.querySelector('a')).toBe(anchor);
+			expect(anchor?.textContent).toBe('ES Reference title');
+
+			harness.controller.restore();
+			expect(harness.root.innerHTML).toBe(original);
 		});
 
 		it('cancels unapplied fallback children when the source changes', async () => {

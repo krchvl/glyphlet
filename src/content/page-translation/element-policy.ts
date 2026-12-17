@@ -177,5 +177,5 @@ export function isExcludedForTranslation(element: Element): boolean {
 		return true;
 	}
 
-	return (element.getAttribute(ARIA_HIDDEN_ATTRIBUTE) ?? '').trim().toLowerCase() === 'true';
+	return false;
 }
