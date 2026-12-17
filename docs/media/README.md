@@ -22,7 +22,7 @@ The current popup demonstration translates `Good ideas bring people together.` i
 2. Request translations in both English-to-Spanish and Spanish-to-English directions to install the required language resources.
 3. Open an original local HTML article, record **Translate page**, and wait for the translated state. Record **Restore original** and verify that the original article is restored.
 4. At a popup viewport of 420 x 440 and device scale factor 2, start with a completed English-to-Spanish result, clear the text, and record typing a new sentence. Hold the real result for 4 seconds. Swap the languages, type a new Spanish sentence, and hold its English result for 4 seconds.
-5. Capture the same English-to-Spanish text view in Light and Dark themes through the popup's appearance settings. Click the header wordmark before the still capture to leave the text editor unfocused.
+5. Select Light or Dark through the popup's appearance settings, then reload the popup to capture the saved theme without a closing-menu transition. Wait for finite animations to finish, click the header wordmark to leave the text editor unfocused, and move the pointer outside the controls. Verify that two consecutive screenshots match before saving the still capture.
 6. Preserve the framing above, encode the GIFs with readable holds, and update the application commit in this document.
 
 These captures verify the displayed Chromium workflows. They do not establish Firefox or minimum-version browser coverage; consult [compatibility](../compatibility.md) and [project state](../../PROJECT_STATE.md) for those checks.
