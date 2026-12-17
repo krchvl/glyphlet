@@ -96,6 +96,8 @@ While waiting for resources, download progress and the language pair appear insi
 
 Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
+Restored translations retain the dictionary fingerprint that produced them. A dictionary-version check may refresh a restored or swapped result only while that result still matches the current text and pair and text translation is enabled. Late page-state read failures are discarded after a newer page command or tab change, just like late successful responses.
+
 ## 3. Popup states
 
 The table describes the page-translation mode (see §2.4). It is implemented in the current-page card above the text translator.

@@ -165,6 +165,7 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 		const accumulator = new StagingAccumulator(stagingChunkSize, input.onDecodedChunk);
 		let wireBytes = 0;
 		let decodedBytes = 0;
+		let responseReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 		// Created only for compressed sources: identity files need no decoder, and
 		// the (per-attempt) decode worker must not be spawned for them.
 		const decoder = source.encoding === 'zstd' ? options.createZstdDecoder(file.sizeBytes) : null;
@@ -178,6 +179,8 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 			}
 
 			const response = await fetchImpl(source.url, { redirect: 'error', signal });
+			const reader = response.body?.getReader() ?? null;
+			responseReader = reader;
 
 			if (!response.ok) {
 				throw createDownloadAttemptFailure(
@@ -193,11 +196,9 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 				);
 			}
 
-			if (!response.body) {
+			if (!reader) {
 				throw createDownloadAttemptFailure('network', `Download from "${source.url}" has no body.`);
 			}
-
-			const reader = response.body.getReader();
 
 			// Fails the attempt and releases the connection as soon as the stream
 			// overshoots the trusted catalog sizes: nothing oversized is ever staged.
@@ -313,6 +314,11 @@ export function createDownloadManager(options: DownloadManagerOptions): Download
 			await accumulator.flush();
 		} finally {
 			decoder?.destroy();
+
+			if (responseReader) {
+				await responseReader.cancel().catch(() => undefined);
+				responseReader.releaseLock();
+			}
 		}
 
 		if (wireBytes !== source.sizeBytes || wireHasher.digestHex() !== source.sha256) {

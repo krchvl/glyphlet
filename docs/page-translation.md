@@ -133,6 +133,8 @@ Some elements remain segment boundaries regardless of CSS display, including `<b
 
 Inline-display elements that are not on the serializer allowlist (for example `<var>`, `<dfn>`, or custom elements) are treated as transparent: their text joins the surrounding run, but they are not serialized. A run that crosses such an element is structurally conflicted and excluded from translation at discovery: the renderer's ancestor-chain validation could never map its segments back, because the real DOM path between the container and the text contains an element the token stream does not represent. The same applies to text left inside an inline subtree whose serialization was dropped at a block boundary. Conflicted runs are counted in the run statistics (`counts.skipped`) and reported through the partial-translation status instead of producing segments that always fail to apply.
 
+An inline element on the serializer allowlist whose subtree contains an excluded descendant (for example a link wrapping inline code, `<a><code>…</code></a>`) cannot be serialized either: the serializer has no representation for the excluded child. Such an element is treated as a run boundary instead of conflicting the enclosing run: it becomes its own run container rather than being serialized into the surrounding run. Discovery still visits its eligible descendants; only the excluded children stay untouched. Text before and after the container forms separate runs. This preserves SVG icons, inline code and citation styles while translating neighboring labels and citation prose.
+
 Metadata elements — `TRANSPARENT_ELEMENTS` in `element-policy.ts`, currently `<base>`, `<link>`, and `<meta>` — are a separate category. They carry information only in attributes and render no text, so they must neither join the token stream nor interrupt the sentence they sit in. Discovery skips them before classification. They are not put on the exclusion list because excluded elements are run boundaries, which would split every paragraph that contains one of the Parsoid annotations measured on `en.wikipedia.org/wiki/Cat` (`<link rel="mw-deduplicated-inline-style">` inside paragraphs, 263 of them, and `<link rel="mw:PageProp/Category">`) into several shorter segments.
 
 ### 2.4. Text Node References
@@ -147,7 +149,7 @@ Each segment retains references to:
 
 These references are used only inside the Content Script. They are not sent through extension messaging.
 
-The renderer uses element references to rebuild the translated inline structure, not to distribute translated words across source Text nodes. A stored text snapshot alone is insufficient because the DOM may change before translation completes.
+The renderer uses element references to rebuild the translated inline structure, not to distribute translated words across source Text nodes. A stored text snapshot alone is insufficient because the DOM may change before translation completes. Renderer is bound to the document captured when it is created: a segment whose container has been adopted by another document is stale, including before its first application.
 
 ### 2.5. Text Normalization
 
@@ -188,7 +190,7 @@ The following elements and their subtrees are excluded from automatic translatio
 - form elements that accept user input or selection;
 - elements with `contenteditable`;
 - elements with `inert`;
-- elements with `aria-hidden="true"` when they are not intended as user-facing content.
+- `aria-hidden="true"` alone is not an exclusion: it controls accessibility exposure, not visual visibility. Visible label text inside such elements is translated; CSS visibility, `hidden`, `inert` and hard exclusions still apply. Accessible names stored in attributes remain unchanged.
 
 The following are also excluded:
 
@@ -323,7 +325,9 @@ Splitting must not arbitrarily divide words.
 
 The maximum segment size depends on Bergamot limitations and performance measurements for the selected models. A single global limit may not be suitable for all models.
 
-In addition to the size limit, every structured segment carries at most one reference marker (the marker budget). The pinned engine duplicates or empties markers on multi-marker inputs when alignment is discontinuous (bergamot.md §6.5), so after the size pass, a chunk holding more than one marker is re-split at sentence boundaries and at depth-0 boundaries directly before an inline element. A span that cannot be split further (nested inline markup inside one sentence) ships as is; when the engine mis-reconstructs such a segment's markers, the controller retries once with fallback resplitting: every top-level inline element becomes its own segment (the element stays in place, preserving links and emphasis) and every group of adjacent container text nodes becomes a plain-text segment; every meaningful source range must be covered exactly once or the fallback is abandoned and the original segment stays failed. The fallback sub-segments are the accounting unit for that region — the rejected parent is not counted. Fallback segments that fail again stay failed; there is no second retry.
+In addition to the size limit, every structured segment carries at most one reference marker (the marker budget). The pinned engine duplicates or empties markers on multi-marker inputs when alignment is discontinuous (bergamot.md §6.5), so after the size pass, a chunk holding more than one marker is re-split at sentence boundaries and at depth-0 boundaries directly before an inline element. A span that cannot be split further (nested inline markup inside one sentence) ships as is; when the engine mis-reconstructs such a segment's markers, the controller retries with progressively smaller fallback segments: every top-level inline element becomes its own segment (the element stays in place, preserving links and emphasis) and every group of adjacent container text nodes becomes a plain-text segment; every meaningful source range must be covered exactly once or the fallback is abandoned and the original segment stays failed. The fallback sub-segments are the accounting unit for that region — the rejected parent is not counted. A fallback child rejected for marker corruption may be split again only when every resulting child has strictly fewer inline markers than its parent. This makes retry depth finite; plain-text failures and splits that make no structural progress stay failed.
+
+The same decreasing-marker fallback applies when Background rejects the engine output with `TRANSLATION_FAILED` and `details.reason: 'html-structure'`, including a missing or duplicated marker on either translation leg. The rejected output is never rendered. Only a current segment and generation may create fallback children; cancelled or superseded work cannot restart translation, and stale fallback children remain ineligible for further splitting.
 
 ### 5.3. Translation Context
 
@@ -387,6 +391,8 @@ The Scheduler may prepare the next batch in advance but must not create an unbou
 
 The page runtime dispatches up to two scheduler operations at once. In Chromium the offscreen host composes those operations over a pool of at most two engine workers, so two translations can execute in parallel; the per-worker queue stays sequential, and a single in-flight request still runs on one worker with no second worker created (`bergamot.md` §15.8). In Firefox the host keeps one worker, so the second operation only overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one. Settlements may arrive out of order either way; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
 
+Cancelling operations retain their own request identity and occupy a concurrency slot until settlement, even when the same payload is queued again. A replacement cannot overwrite an older pending cancellation or hide it from later cancellation commands.
+
 Concurrency can be increased further only after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure
@@ -401,7 +407,7 @@ When text discovery is faster than translation:
 
 The only condition that discards a dispatched segment is cancellation (stop, restore, navigation, superseding rescan); overflow must not lose work.
 
-The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Repeated rescans of the same content are served from the output cache and do not accumulate.
+The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Superseded and removed pooled segments are released when they leave the registry, without waiting for an engine request to settle. Repeated rescans of the same content are served from the output cache and do not accumulate.
 
 ## 7. Visibility-Based Prioritization
 
@@ -429,7 +435,7 @@ Recommended priority levels:
 | `near_viewport` | Segment is close to the viewport and may be needed soon |
 | `document` | Other meaningful page text |
 
-Segments currently visible to the user are translated first.
+Segments currently visible to the user are translated first. A queued operation shared by several segments uses the highest priority of its remaining subscribers; cancelling the visible subscriber recalculates that priority.
 
 `rootMargin` is selected based on measurements. It should allow translation to start before a block enters the viewport without causing the entire page to be translated in advance.
 
@@ -521,11 +527,13 @@ The MVP observes:
 - `childList`;
 - `characterData`;
 - `subtree`;
-- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`).
+- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`, `lang`).
 
 Broad observation of all attributes is disabled by default because it may generate substantial event traffic on dynamic websites.
 
 Attribute mutations drive the visibility rescan: when the effective visibility of a mutated element flips (or the first observed mutation finds a visible text-bearing element), the nearest block container is re-scanned. Navigation dropdowns, drawers and tabs reveal server-rendered hidden content through a class or aria change on an ancestor, so the rescan alone is not enough: discovery reports every skipped hidden element that carries meaningful text, the controller keeps a bounded set of them (256), and each tracked element is re-checked against the mutated subtree on attribute mutations. A tracked element that became visible is re-scanned by itself under a relaxed region check: the revealed region was hidden during every earlier scan, so no live segment can cover its text, and only renderer-managed nodes or live containers inside the region block the rescan. Ancestor containers that merely enclose it — a translated navigation item around its dropdown — do not. When the revealed region does intersect applied content (a hidden inline revealed inside an already translated block), the controller first restores the invalidated segments of that region through the renderer and re-checks: a clean restoration returns the region to its original DOM and the fresh segmentation proceeds; a conflicted or discarded restoration keeps the region blocked. A batch that reaches the same container through both the visibility flip and the hidden-element watch runs only the revealed rescan, because the plain rescan invalidates the region's segments before they could be restored. A `lang` attribute change is observed alongside visibility attributes: the mutated element's block container — and, for an ancestor change, every descendant segment container — is invalidated and re-scanned, so pending work re-segments with the fresh language metadata (and is skipped when the new language is incompatible with the source), while regions with applied content stay blocked by the region check. Apply-time freshness additionally rejects a result whose segment language no longer matches the live document metadata. Tracking is one-shot per element and cleared when translation is stopped.
+
+The same observer also watches only `lang` on ancestors of the content root, including `body` and `html` when they are outside that root. Their language changes invalidate pending descendant segments through the root, so fresh segmentation captures the new inherited metadata. No content outside the root is traversed. All observation targets are disconnected together on stop or disposal.
 
 The observer starts after the initial content root has been identified and is disconnected when translation is stopped or the page context is disposed.
 
@@ -540,6 +548,10 @@ When new DOM nodes are added:
 5. Add new segments to the Scheduler.
 
 Added nodes must not trigger a complete document traversal.
+
+An addition inside a block with pending segments invalidates and cancels those segments before re-segmenting the nearest enclosing registered container. The updated snapshot includes the added text or inline element, and late results from the old segments are ignored. A container with renderer-managed content stays excluded from this rescan; already translated sibling blocks retain their output and restoration records. After a rescan, both pending work and skipped segments contribute to the page state, including when no new request is necessary.
+
+Removing a source node also cancels and forgets its affected segments. Surviving containers of unapplied segments are collected across the removal batch and re-segmented after the removed segments are forgotten. Detached containers are not retried, and regions with renderer-managed content remain protected. Restoration uses the new snapshot, so website-deleted nodes are never reintroduced.
 
 ### 9.3. Character Data Changes
 
@@ -567,7 +579,7 @@ MutationObserver must not simply be disconnected for the entire rendering period
 
 ### 9.5. Mutation Batching
 
-DOM changes are grouped and processed after the current mutation cycle.
+DOM changes are grouped and processed after the current mutation cycle. Visibility-affecting attribute changes on the same element are coalesced within the batch, and computed styles are read at most once per element in that batch. Hidden-element tracking releases disconnected elements and elements moved outside the observed root, including before accepting replacements at the tracking limit. A tracked panel remains pending while any ancestor is hidden or has `display: none`; `aria-hidden` alone does not prevent a visually revealed panel from being rescanned.
 
 Repeated changes to the same segment are coalesced: only the latest version is processed.
 
@@ -627,13 +639,15 @@ Restoration proceeds from the deepest modified parent toward the segment root. A
 
 If the website or user modifies a translated subtree, Glyphlet must not overwrite that change with an outdated snapshot. The conflicting parent is left as-is and reported as a partial restoration conflict. Ancestors and unrelated segments may still be restored when their own ownership checks pass.
 
+Restoration never retrieves a saved source node that page code has reparented elsewhere, including into a `DocumentFragment`. That transaction is conflicted, preserving the node at its new location. Parent and text records retain their owning document; nodes adopted into another document are discarded without writing into it.
+
 The implementation must define how conflicts propagate across nested modified parents and test cases where a framework replaces, moves, or edits an inline element during translation.
 
 ### 10.3. Plain-Text Restoration
 
 Restoring a plain-text segment reverts the applied spans of that segment and reassembles the node value from the original value and the remaining spans. The restoration is conditional:
 
-- verify that the Text node is still connected and still has the parent recorded at capture time; the renderer never moves these nodes, so no positional anchors are required on this path;
+- verify that the Text node is still connected to its recorded document and still has the parent recorded at capture time; the renderer never moves these nodes, so no positional anchors are required on this path;
 - verify that its current value still equals the assembled expected value of all applied spans;
 - apply the restoration only when both checks pass;
 - otherwise leave the page's newer value untouched.
@@ -788,7 +802,9 @@ The cache key includes:
 
 The cache must not be reused when the model revision or relevant parameters change.
 
-For the MVP, the cache is size-limited and exists only for the current page session. Source text and translations are not written to persistent storage without a separate decision.
+For the MVP, the cache is size-limited and exists only for the current page session. The character budget includes the stored key and translated output. An individual entry larger than that budget is not admitted and does not evict existing entries, including a previous answer under the same key. Source text and translations are not written to persistent storage without a separate decision.
+
+An echoed dictionary fingerprint is adopted only for a live segment whose result reaches the renderer freshness checks. Responses from cancelled, superseded or removed subscriptions do not change the current fingerprint or evict a newer run's cached output.
 
 ## 13. Page Translation State Machine
 
@@ -817,6 +833,8 @@ Operation-level semantics:
 - **Start** begins a fresh run. Repeating it with the same language pair while translated is a no-op, and from `partially_translated` it retries the remaining segments. A different pair restores the previous translation first and then restarts. From `error` with the same pair it retries the failed work; `error` stores the last request-level `ProtocolError` code and details in the snapshot so the trigger can react (for example, drive a model download).
 - **Cancel** (`stop()`) stops the run and keeps already applied segments on the page: the state becomes `partially_translated` (or `translated` when everything had already landed) whenever content was applied, and `idle` only when nothing was applied. Restoring stays a separate explicit action, so the trigger never claims the page is original while translated content remains visible. While applied content remains on the page, the controller keeps its mutation and URL-change tracking alive: a later SPA transition restores the original content and re-translates the new page state the same way an active run does, dynamic content is translated, and dynamic reveals continue to work; the tracking stops only when nothing is applied, on an explicit restore, or on disposal. Late settlements from the cancelled requests are rejected by the acceptance epoch. A late request-level failure settles without live subscribers after a cancel wave (stop, restore, navigation, superseding start), and such a settlement never moves the controller to `error` and never cancels the work of a run started after the cancellation: halting on a request-level error requires at least one subscriber from the current acceptance state.
 - **Restore** returns the page to `idle`; a partial restoration keeps the state `idle` and reports `restored: false` to the trigger, which surfaces a human-readable warning.
+
+Cancellation marks both scheduler subscriptions and live segments waiting for queue capacity as deferred. A same-pair Start retries all deferred work and preserves already applied segments; queue overflow cannot silently remove segments from retry or progress accounting.
 
 The source language `"auto"` is resolved once, in the background, from the page's declared language metadata (`document.documentElement.lang` primary subtag). A page without that metadata fails the start with `SOURCE_LANGUAGE_UNDETECTED` and the popup asks for an explicit source; content-based language detection remains a separate future task.
 
@@ -860,6 +878,8 @@ The source/target pair and dictionary fingerprint are shared. Existing segment l
 The coordinator reconciles `webNavigation.getAllFrames()` on start, navigation completion, frame-change notifications and state requests. Each active document observes iframe additions/removals and `src`, `srcdoc`, `sandbox` changes in its own DOM, coalescing notifications over 50 ms; iframe `load` is another signal. Notifications received during an active reconciliation set a pending flag and trigger another frame snapshot. A sync task runs at most two passes; remaining notifications are deferred by 50 ms, yielding the tab queue between passes. Cancellation, tab removal and coordinator destruction prevent stale follow-up work. It never reads a cross-origin child's DOM. New or replaced documents join an active run; Cancel and Restore disable joining. Removed documents leave aggregation and their outstanding requests are cancelled where possible.
 
 Identity consists of tab/frame addressing, browser `documentId` when available, and the runtime's random document `sessionId`. Translation generations are separate monotonically increasing tab command versions. Start reserves its generation before model preflight; Cancel/Restore invalidate it before dispatch. Document commands reject older generations, and adopting a newer generation cancels local subscriptions, advancing the controller epoch before any later DOM write. Existing segment generation, identity and language revalidation still run immediately before rendering. Restore is synchronous within a document; tab commands are serialized and late replies cannot update another generation.
+
+Navigation and tab removal invalidate participants and generations before asynchronous cleanup. Registry cleanup and session-state persistence begin alongside cancellation, so late cancellation settlement cannot erase a replacement document's registration or keep a removed tab authorized. Reconciliation rechecks the tab generation during cleanup and both document epochs and the generation after awaited registry persistence. Registration also checks the captured tab run before and after registry persistence, preventing an in-progress hello from recreating state after tab removal.
 
 Cancel preserves already applied content while preventing new requests, including after SPA/mutation signals. Restore reconciles accessible runtimes again, including surviving BFCache children whose registration preceded the main document, waits for all current participants, reports partial restoration when an existing participant is unreachable/conflicted, and permits retry. Removed participants do not hold restoration open. A late restore addressed to a previous document session/generation cannot overwrite a new translation.
 

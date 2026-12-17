@@ -171,9 +171,10 @@ describe('createSegmenter', () => {
 			onHiddenElement: (element) => reported.push(element.id),
 		});
 
-		expect(reported).toEqual(['panel', 'ghost', 'invisible', 'aria']);
+		expect(reported).toEqual(['panel', 'ghost', 'invisible']);
 		const text = segments.map((segment) => segmentText(segment as TranslationSegment)).join(' ');
 		expect(text).toContain('Visible text.');
+		expect(text).toContain('Aria-only text');
 		expect(text).not.toContain('Hidden');
 	});
 

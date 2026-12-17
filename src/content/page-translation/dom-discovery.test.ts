@@ -180,15 +180,55 @@ describe('discoverTextRuns', () => {
 			expect(runText(runs[0] as TextRun)).toBe('FirstSecond');
 		});
 
-		it('marks a run conflicted when excluded content appears inside serialized inline markup', () => {
+		it('treats a serialized inline element containing excluded content as a boundary', () => {
 			const doc = createTestDocument(
-				'<p><a href="/x">Before <span data-glyphlet-ignore>Ignored</span> After</a></p>',
+				'<p>Start <a href="/x">Before <span data-glyphlet-ignore>Ignored</span> After</a> End</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs.map((run) => run.conflicts)).toEqual([[], [], [], []]);
+			expect(runs.map(runText)).toEqual(['Start ', 'Before ', ' After', ' End']);
+			expect(runs.map((run) => run.container.localName)).toEqual(['p', 'a', 'a', 'p']);
+		});
+
+		it('keeps the paragraph text around a link that wraps excluded content', () => {
+			const doc = createTestDocument('<p>Read <a href="/x"><code>eval</code></a> carefully.</p>');
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs.map((run) => run.conflicts)).toEqual([[], []]);
+			expect(runs.map(runText)).toEqual(['Read ', ' carefully.']);
+			expect(runs.every((run) => run.tokens.every((token) => token.kind === 'text'))).toBe(true);
+		});
+
+		it('treats the containing inline element as a boundary when its subtree contains excluded content', () => {
+			const doc = createTestDocument(
+				'<p>Start <strong>bold <a href="/x"><code>x</code></a> more</strong> End</p>',
+			);
+			const runs = discoverTextRuns(doc.body);
+
+			expect(runs.map(runText)).toEqual(['Start ', 'bold ', ' more', ' End']);
+			expect(runs.map((run) => run.conflicts)).toEqual([[], [], [], []]);
+		});
+
+		it('does not treat a serialized inline element with a hidden descendant as a boundary', () => {
+			const doc = createTestDocument(
+				'<p>Start <a href="/x">Before <span hidden>Hidden</span> After</a> End</p>',
 			);
 			const runs = discoverTextRuns(doc.body);
 
 			expect(runs).toHaveLength(1);
-			expect(runs[0]?.conflicts).toEqual(['structure']);
-			expect(runText(runs[0] as TextRun)).toBe('Before  After');
+			expect(runs[0]?.conflicts).toEqual([]);
+			expect(runText(runs[0] as TextRun)).toBe('Start Before  After End');
+		});
+
+		it('still translates a block inside an inline wrapper that contains excluded content', () => {
+			const doc = createTestDocument(
+				'<div id="root"><a href="/story"><div class="body"><p>Headline <code>x</code></p></div></a></div>',
+			);
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs.map(runText)).toEqual(['Headline ']);
+			expect(runs.map((run) => run.conflicts)).toEqual([[]]);
 		});
 
 		it('drops the inline serialization when a block element appears inside it', () => {
@@ -276,9 +316,9 @@ describe('discoverTextRuns', () => {
 			expect(runs.map(runText)).toEqual(['Before link', 'Skip', 'after']);
 		});
 
-		it('keeps excluded content inside buttons out of the label run', () => {
+		it('keeps SVG content inside buttons out of the label run', () => {
 			const doc = createTestDocument(
-				'<p id="root"><button>Filters<span aria-hidden="true">icon</span></button></p>',
+				'<p id="root"><button>Filters<svg aria-hidden="true"><text>icon</text></svg></button></p>',
 			);
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
 
@@ -583,12 +623,12 @@ describe('discoverTextRuns', () => {
 			expect(runs.map(runText)).toEqual(['A ', ' B']);
 		});
 
-		it('excludes inert, aria-hidden and editable elements', () => {
+		it('excludes inert and editable elements but includes visible aria-hidden labels', () => {
 			const inert = createTestDocument('<p>A <span inert>x</span> B</p>');
 			expect(discoverTextRuns(inert.body).map(runText)).toEqual(['A ', ' B']);
 
 			const ariaHidden = createTestDocument('<p>A <span aria-hidden="true">x</span> B</p>');
-			expect(discoverTextRuns(ariaHidden.body).map(runText)).toEqual(['A ', ' B']);
+			expect(discoverTextRuns(ariaHidden.body).map(runText)).toEqual(['A x B']);
 
 			const editable = createTestDocument('<p>A <span contenteditable="">x</span> B</p>');
 			expect(discoverTextRuns(editable.body).map(runText)).toEqual(['A ', ' B']);

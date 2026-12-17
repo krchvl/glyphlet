@@ -309,6 +309,28 @@ describe('createTextApplicationEngine', () => {
 		});
 	});
 
+	it.each(['segment', 'all'] as const)(
+		'does not restore text adopted by another document (%s)',
+		(scope) => {
+			const fixture = createAppliedSegment('Just a sentence.');
+			const parent = fixture.node.parentElement as Element;
+			const destination = createTestDocument('');
+			destination.body.append(destination.adoptNode(parent));
+
+			const result =
+				scope === 'segment'
+					? fixture.engine.restoreTextSegment(fixture.segment.segmentId)
+					: fixture.engine.restoreAllTextSpans();
+
+			expect(result).toEqual({
+				status: 'discarded',
+				unrestorableSegmentIds: [fixture.segment.segmentId],
+			});
+			expect(fixture.node.data).toBe('Перевод');
+			expect(fixture.engine.trackedNodeCount()).toBe(0);
+		},
+	);
+
 	it('rejects a second application of the same segment', () => {
 		const fixture = createAppliedSegment('Just a sentence.');
 

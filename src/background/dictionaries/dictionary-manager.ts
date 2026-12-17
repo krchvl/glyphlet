@@ -83,6 +83,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 	let builtins: ReturnType<typeof loadBuiltinOverlays> | null = null;
 	let cached: OverlaySnapshot | null = null;
+	let cacheGeneration = 0;
 	let knownDisabled: ReadonlySet<string> = EMPTY_DISABLED;
 
 	// A rejected manifest removes only its own set, and the reason is decided once per runtime
@@ -100,10 +101,13 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 	// read answer is remembered because the editing surface has to name a restore right after a
 	// save, without a second read.
 	async function disabledSetIds(): Promise<Set<string>> {
+		const generation = cacheGeneration;
 		const states = await repository.listSetStates();
 		const disabled = new Set(states.filter((state) => !state.enabled).map((state) => state.setId));
 
-		knownDisabled = disabled;
+		if (generation === cacheGeneration) {
+			knownDisabled = disabled;
+		}
 
 		return disabled;
 	}
@@ -147,10 +151,14 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 			return cached;
 		}
 
+		const generation = cacheGeneration;
+
 		try {
 			const next = await load();
 
-			cached = next;
+			if (generation === cacheGeneration) {
+				cached = next;
+			}
 
 			return next;
 		} catch (error) {
@@ -171,6 +179,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 	}
 
 	function invalidate(): void {
+		cacheGeneration += 1;
 		cached = null;
 	}
 

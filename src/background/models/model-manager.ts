@@ -172,9 +172,9 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 			await new Promise<void>((resolve) => {
 				downloadSlotWaiters.push(resolve);
 			});
+		} else {
+			activeDownloadSlots += 1;
 		}
-
-		activeDownloadSlots += 1;
 
 		try {
 			return await task();

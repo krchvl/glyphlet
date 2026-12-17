@@ -36,6 +36,7 @@ type PoolMember = {
 	inFlight: number;
 	releaseTimer: ReturnType<typeof setTimeout> | null;
 	stopListening: () => void;
+	modelOperations: Map<string, Promise<void>>;
 };
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: ProtocolError };
@@ -47,6 +48,7 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 	const members: PoolMember[] = [];
 	const loadedRegistry = new Map<string, EngineLoadModelPayload>();
 	const statusListeners = new Set<(event: EngineStatusChangedEvent) => void>();
+	const waitingTranslations = new Map<string, { cancelled: boolean }>();
 
 	let joinableInitialize: Promise<EngineInitializeResult> | null = null;
 	let growth: Promise<void> | null = null;
@@ -79,6 +81,11 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 	}
 
 	async function runInitialize(): Promise<EngineInitializeResult> {
+		if (growth !== null) {
+			await growth;
+			requireNotDestroyed();
+		}
+
 		if (members.length > 0 && aggregateStatus() === 'ready') {
 			return { initialized: true, loadedModelIds: aggregateLoadedModelIds() };
 		}
@@ -155,7 +162,7 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		loadedRegistry.set(payload.modelId, payload);
 
 		const results = await broadcast(
-			(member) => member.host.loadModel(payload),
+			(member) => runModelOperation(member, payload.modelId, () => member.host.loadModel(payload)),
 			'MODEL_LOAD_FAILED',
 		);
 		const values = unwrapResults(results);
@@ -170,7 +177,8 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		loadedRegistry.delete(payload.modelId);
 
 		const results = await broadcast(
-			(member) => member.host.unloadModel(payload),
+			(member) =>
+				runModelOperation(member, payload.modelId, () => member.host.unloadModel(payload)),
 			'ENGINE_NOT_READY',
 		);
 		const values = unwrapResults(results);
@@ -184,12 +192,41 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 	): Promise<WorkerTranslateResult> {
 		requireNotDestroyed();
 
-		const member = await selectMember(payload);
+		const requestId = translateOptions?.requestId;
+		const waiting = { cancelled: false };
+		let member: PoolMember | undefined;
+
+		if (requestId !== undefined) {
+			waitingTranslations.set(requestId, waiting);
+		}
 
 		try {
+			member = await selectMember(payload);
+			requireActiveMember(member);
+
+			if (waiting.cancelled) {
+				throw createProtocolError(
+					'REQUEST_CANCELLED',
+					'Translation was cancelled before dispatch.',
+					{
+						retryable: false,
+					},
+				);
+			}
+
+			if (requestId !== undefined) {
+				waitingTranslations.delete(requestId);
+			}
+
 			return await member.host.translate(payload, translateOptions);
 		} finally {
-			release(member);
+			if (requestId !== undefined && waitingTranslations.get(requestId) === waiting) {
+				waitingTranslations.delete(requestId);
+			}
+
+			if (member) {
+				release(member);
+			}
 		}
 	}
 
@@ -198,15 +235,19 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 	): Promise<EngineCancelTranslationResult> {
 		requireNotDestroyed();
 
+		const waiting = waitingTranslations.get(payload.targetRequestId);
+
+		if (waiting) {
+			waiting.cancelled = true;
+		}
+
 		const results = await broadcast(
 			(member) => member.host.cancelTranslation(payload),
 			'ENGINE_NOT_READY',
 		);
 		const values = unwrapResults(results, { tolerateFailures: true });
 
-		// The request lives on one instance and the others answer "not mine", so their answers say nothing
-		// about this one: a cancel that reached no instance is reported as not cancelled.
-		return { cancelled: values.some((value) => value.cancelled) };
+		return { cancelled: waiting !== undefined || values.some((value) => value.cancelled) };
 	}
 
 	function getStatus(): EngineStatusResult {
@@ -229,6 +270,7 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 			inFlight: 0,
 			releaseTimer: null,
 			stopListening: () => undefined,
+			modelOperations: new Map(),
 		};
 
 		member.stopListening = host.onStatusChanged(() => {
@@ -313,8 +355,19 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		}
 
 		await grow();
+		requireActiveMember(busyMember);
 
 		return claim(findIdleCapable(payload) ?? busyMember);
+	}
+
+	function requireActiveMember(member: PoolMember): void {
+		requireNotDestroyed();
+
+		if (!members.includes(member)) {
+			throw createProtocolError('ENGINE_NOT_READY', 'The engine pool instance was stopped.', {
+				retryable: true,
+			});
+		}
 	}
 
 	// The reservation happens inside the selection so that a request waiting on a growth promise cannot be
@@ -394,9 +447,19 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		try {
 			await member.host.initialize();
 
-			for (const payload of loadedRegistry.values()) {
-				await member.host.loadModel(payload);
+			if (!members.includes(member)) {
+				return;
 			}
+
+			for (const payload of loadedRegistry.values()) {
+				await runModelOperation(member, payload.modelId, async () => {
+					if (loadedRegistry.get(payload.modelId) === payload) {
+						await member.host.loadModel(payload);
+					}
+				});
+			}
+
+			scheduleIdleRelease(member);
 		} catch {
 			// An extra instance is an optimization: a failed bring-up must not fail the request that asked
 			// for it, so the instance is dropped and the pool keeps serving from the instances that are alive.
@@ -410,13 +473,41 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		}
 	}
 
+	function runModelOperation<T>(
+		member: PoolMember,
+		modelId: string,
+		operation: () => Promise<T>,
+	): Promise<T> {
+		clearReleaseTimer(member);
+
+		const previous = member.modelOperations.get(modelId) ?? Promise.resolve();
+		const result = previous.then(operation);
+		const settled = result.then(
+			() => undefined,
+			() => undefined,
+		);
+
+		member.modelOperations.set(modelId, settled);
+		void settled.then(() => {
+			if (member.modelOperations.get(modelId) === settled) {
+				member.modelOperations.delete(modelId);
+			}
+
+			if (member.modelOperations.size === 0 && member.inFlight === 0) {
+				scheduleIdleRelease(member);
+			}
+		});
+
+		return result;
+	}
+
 	function release(member: PoolMember): void {
 		member.inFlight = Math.max(0, member.inFlight - 1);
 		scheduleIdleRelease(member);
 	}
 
 	function scheduleIdleRelease(member: PoolMember): void {
-		if (idleReleaseMs === 0 || member === members[0]) {
+		if (idleReleaseMs === 0 || member === members[0] || !members.includes(member)) {
 			return;
 		}
 
@@ -425,7 +516,12 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		member.releaseTimer = setTimeout(() => {
 			member.releaseTimer = null;
 
-			if (member === members[0] || member.inFlight > 0 || growth !== null) {
+			if (
+				member === members[0] ||
+				member.inFlight > 0 ||
+				member.modelOperations.size > 0 ||
+				growth !== null
+			) {
 				scheduleIdleRelease(member);
 				return;
 			}

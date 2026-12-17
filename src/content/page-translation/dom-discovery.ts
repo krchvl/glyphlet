@@ -1,5 +1,4 @@
 import {
-	ARIA_HIDDEN_ATTRIBUTE,
 	BLOCK_ELEMENTS,
 	BLOCK_LEVEL_DISPLAYS,
 	CONTENTEDITABLE_ATTRIBUTE,
@@ -170,11 +169,6 @@ function isActiveContentEditable(element: Element): boolean {
 	return value !== 'false';
 }
 
-function isAriaHidden(element: Element): boolean {
-	const value = (element.getAttribute(ARIA_HIDDEN_ATTRIBUTE) ?? '').trim().toLowerCase();
-	return value === 'true';
-}
-
 function isExcludedElement(element: Element): boolean {
 	if (EXCLUDED_ELEMENTS.has(element.localName)) {
 		return true;
@@ -184,7 +178,7 @@ function isExcludedElement(element: Element): boolean {
 		return true;
 	}
 
-	return isActiveContentEditable(element) || isAriaHidden(element);
+	return isActiveContentEditable(element);
 }
 
 function isHiddenSubtree(element: Element, styles: StyleCache): boolean {
@@ -234,6 +228,108 @@ export function isDocumentDesignModeActive(root: Element): boolean {
 	return (root.ownerDocument?.designMode ?? '').toLowerCase() === 'on';
 }
 
+type BoundaryScanFrame = {
+	element: Element;
+	children: Element[];
+	nextChildIndex: number;
+	poisoned: boolean;
+	resetsSerialization: boolean;
+	serializedInline: boolean;
+	langState: LanguageState;
+};
+
+function createBoundaryScanFrame(
+	element: Element,
+	inheritedLangState: LanguageState,
+	styles: StyleCache,
+	transparent: boolean,
+): BoundaryScanFrame {
+	const elementLangState = transparent ? null : languageStateForElement(element);
+	const langState = elementLangState ?? inheritedLangState;
+	const display = styles.of(element).display;
+	const tagName = element.localName;
+	const block =
+		BLOCK_ELEMENTS.has(tagName) || BLOCK_LEVEL_DISPLAYS.has(display) || tagName === 'button';
+	const langChanged =
+		elementLangState !== null && !languageStatesEqual(elementLangState, inheritedLangState);
+	const resetsSerialization = !transparent && display !== 'contents' && block;
+	const serializedInline =
+		!transparent &&
+		display !== 'contents' &&
+		!block &&
+		!langChanged &&
+		INLINE_ALLOWLIST.has(tagName);
+
+	return {
+		element,
+		children: Array.from(element.children),
+		nextChildIndex: 0,
+		poisoned: false,
+		resetsSerialization,
+		serializedInline,
+		langState,
+	};
+}
+
+function collectInlineBoundaryElements(root: Element, styles: StyleCache): Set<Element> {
+	const boundaries = new Set<Element>();
+	const stack: BoundaryScanFrame[] = [
+		{
+			element: root,
+			children: Array.from(root.children),
+			nextChildIndex: 0,
+			poisoned: false,
+			resetsSerialization: false,
+			serializedInline: false,
+			langState: resolveInitialLanguageState(root),
+		},
+	];
+
+	while (stack.length > 0) {
+		const frame = stack[stack.length - 1];
+		if (!frame) {
+			break;
+		}
+
+		if (frame.nextChildIndex < frame.children.length) {
+			const child = frame.children[frame.nextChildIndex];
+			frame.nextChildIndex += 1;
+
+			if (!child) {
+				continue;
+			}
+
+			const transparent = TRANSPARENT_ELEMENTS.has(child.localName);
+
+			if (!transparent && (child.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(child))) {
+				frame.poisoned = true;
+				continue;
+			}
+
+			if (!transparent && isHiddenSubtree(child, styles)) {
+				continue;
+			}
+
+			stack.push(createBoundaryScanFrame(child, frame.langState, styles, transparent));
+
+			continue;
+		}
+
+		stack.pop();
+
+		if (frame.serializedInline && frame.poisoned) {
+			boundaries.add(frame.element);
+		}
+
+		const parent = stack[stack.length - 1];
+		if (parent && frame.poisoned && !frame.resetsSerialization) {
+			parent.poisoned = true;
+		}
+	}
+
+	return boundaries;
+}
+
 // TODO: Chunk large-document traversal across tasks once the scheduler integration
 // defines backpressure requirements (page-translation.md §6.4); the synchronous pass
 // cannot be interrupted mid-flight, so the signal is honored before the traversal only.
@@ -249,6 +345,7 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		return [];
 	}
 
+	const inlineBoundaries = collectInlineBoundaryElements(root, styles);
 	const boundaryElements: Element[] = [];
 	const reportedHiddenElements = new Set<Element>();
 
@@ -280,10 +377,6 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 				}
 
 				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
-					if (isAriaHidden(element)) {
-						reportHiddenElement(element);
-					}
-
 					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}
@@ -629,7 +722,8 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		const block =
 			BLOCK_ELEMENTS.has(tagName) ||
 			BLOCK_LEVEL_DISPLAYS.has(style.display) ||
-			tagName === 'button';
+			tagName === 'button' ||
+			inlineBoundaries.has(element);
 
 		if (block && style.display !== 'contents' && inlineStack.length > 0) {
 			abandonSerializedInlineScopes();

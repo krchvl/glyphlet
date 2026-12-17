@@ -577,6 +577,50 @@ describe('createModelManager', () => {
 		await Promise.all(downloads.map((download) => download.catch(() => undefined)));
 	});
 
+	it('reuses both download slots after queued operations have drained', async () => {
+		const startedModels: string[] = [];
+		const gates: Array<() => void> = [];
+		const { manager, databaseName } = createHarness({
+			modelIds: ['en-es', 'en-de', 'en-fr', 'en-it', 'en-pt', 'en-nl'],
+			downloadFile: async (input) => {
+				if (input.file.role === 'model') {
+					startedModels.push(input.file.id);
+					await new Promise<void>((resolve) => gates.push(resolve));
+				}
+
+				return defaultDownloadPlan()(input);
+			},
+		});
+		const testDb = await openTestRepositories(databaseName);
+		const firstWave = await Promise.all(
+			['en-es', 'en-de', 'en-fr', 'en-it'].map((modelId) => manager.download(modelId)),
+		);
+		await vi.waitFor(() => expect(startedModels).toHaveLength(2));
+
+		gates[0]!();
+		gates[1]!();
+		await vi.waitFor(() => expect(startedModels).toHaveLength(4));
+		gates[2]!();
+		gates[3]!();
+		await Promise.all(
+			firstWave.map(({ operationId }) => waitForTerminalOperation(testDb, operationId)),
+		);
+		await vi.waitFor(async () => {
+			const checks = await Promise.all(
+				['en-es', 'en-de', 'en-fr', 'en-it'].map((modelId) => manager.checkModel(modelId)),
+			);
+			expect(checks.every(({ available }) => available)).toBe(true);
+		});
+
+		await Promise.all(['en-pt', 'en-nl'].map((modelId) => manager.download(modelId)));
+		await vi.waitFor(() => expect(startedModels).toHaveLength(6));
+
+		gates[4]!();
+		gates[5]!();
+		await manager.destroy();
+		testDb.close();
+	});
+
 	it('refuses deletion while a download is active and allows it afterwards', async () => {
 		const databaseName = `delete-active-${(nextHarnessId += 1)}`;
 		const { manager } = createHarness({ databaseName, downloadFile: downloadThatHangs() });

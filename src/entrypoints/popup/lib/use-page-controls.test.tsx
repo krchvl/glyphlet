@@ -136,6 +136,27 @@ describe('page control command identity', () => {
 		expect(result.current.busy).toBe(false);
 	});
 
+	it('ignores a read failure superseded by a successful command on the same document', async () => {
+		const { backend, result, startCommand } = await harness();
+		const read = Promise.withResolvers<PageControlStateResult>();
+		backend.getPageControl.mockReturnValueOnce(read.promise);
+		await act(async () => {
+			await fakeBrowser.tabs.onActivated.trigger({ tabId: 1, windowId: 1 });
+		});
+
+		backend.controlPage.mockResolvedValueOnce(page(1, 'document-a'));
+		await act(async () => {
+			await startCommand();
+		});
+		await act(async () => {
+			read.reject(new Error('Obsolete read failed.'));
+		});
+
+		expect(result.current.error).toBeNull();
+		expect(result.current.busy).toBe(false);
+		expect(result.current.control?.sessionId).toBe('document-a');
+	});
+
 	it('keeps a newer command pending when an older command on the same document fails', async () => {
 		const { backend, result, startCommand } = await harness();
 		const oldPending = Promise.withResolvers<PageControlStateResult>();

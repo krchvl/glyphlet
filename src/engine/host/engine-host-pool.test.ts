@@ -398,7 +398,7 @@ describe('createEngineHostPool', () => {
 		const first = pool.translate(translation('uk-en', 'a'));
 		const second = pool.translate(translation('uk-en', 'b'));
 
-		await waitFor(() => instances.count() === 2, 'the pool added an instance');
+		await waitFor(() => !!releaseLoad, 'the extra instance started loading its model');
 
 		// The primary reports its models even though the added instance has none yet.
 		expect(pool.getStatus().loadedModelIds).toEqual(['uk-en']);
@@ -454,6 +454,46 @@ describe('createEngineHostPool', () => {
 			code: 'MODEL_LOAD_FAILED',
 			message: 'disk full',
 		});
+	});
+
+	it('orders unload after a model replay already running on an extra instance', async () => {
+		const hold = createHold();
+		let finishLoad!: () => void;
+		const instances = createInstances([
+			{ translate: hold.hook },
+			{
+				loadModel: (payload) =>
+					new Promise((resolve) => {
+						finishLoad = () => {
+							instances.all()[1]!.loadedModelIds.push(payload.modelId);
+							resolve({ modelId: payload.modelId, reused: false });
+						};
+					}),
+			},
+		]);
+		const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 0 });
+		await pool.initialize();
+		await pool.loadModel(loadPayload('unused-model', 'en', 'es'));
+		await pool.loadModel(loadPayload('active-model', 'en', 'es'));
+
+		const first = pool.translate(translation('active-model', 'first'));
+		await waitFor(() => hold.running() === 1, 'the primary took the first request');
+		const second = pool.translate(translation('active-model', 'second'));
+		await waitFor(() => !!finishLoad, 'replay started loading the unused model');
+
+		const unload = pool.unloadModel({ modelId: 'unused-model' });
+		const previousLoad = finishLoad;
+		finishLoad();
+		await waitFor(() => finishLoad !== previousLoad, 'replay started loading the active model');
+		await unload;
+		finishLoad();
+		await second;
+		const secondaryModels = [...instances.all()[1]!.loadedModelIds];
+		hold.release();
+		await first;
+		await pool.destroy();
+
+		expect(secondaryModels).toEqual(['active-model']);
 	});
 
 	it('unloads from every live instance', async () => {
@@ -560,17 +600,293 @@ describe('createEngineHostPool', () => {
 		const fourth = pool.translate(translation('en-es', 'd'));
 
 		await waitForWithFakeTimers(() => instances.count() === 3, 'the pool added an instance again');
+		await waitForWithFakeTimers(() => hold.running() === 2, 'both instances took the new requests');
 
 		expect(instances.all()[2]!.loadedModelIds).toEqual(['en-es']);
 		expect(instances.all()[0]!.disposeCount).toBe(0);
-
-		await waitForWithFakeTimers(() => hold.running() === 2, 'both instances took the new requests');
 
 		hold.release();
 		await Promise.all([third, fourth]);
 
 		await vi.advanceTimersByTimeAsync(1_000);
 	});
+
+	it('releases an unused extra instance when the primary becomes idle during bring-up', async () => {
+		vi.useFakeTimers();
+
+		const hold = createHold();
+		let releaseInitialize!: () => void;
+		const instances = createInstances([
+			{ translate: hold.hook },
+			{
+				translate: hold.hook,
+				initialize: () =>
+					new Promise((resolve) => {
+						releaseInitialize = () => {
+							instances.all()[1]!.emit('ready');
+							resolve({ initialized: true, loadedModelIds: [] });
+						};
+					}),
+			},
+		]);
+		const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 1_000 });
+
+		await pool.initialize();
+		await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+		const first = pool.translate(translation('en-es', 'a'));
+		await waitForWithFakeTimers(() => hold.running() === 1, 'the primary took the first request');
+
+		const second = pool.translate(translation('en-es', 'b'));
+		await waitForWithFakeTimers(
+			() => !!releaseInitialize,
+			'the extra instance started initializing',
+		);
+
+		hold.release();
+		await first;
+		releaseInitialize();
+		await waitForWithFakeTimers(() => hold.running() === 1, 'the primary took the second request');
+		hold.release();
+		await second;
+
+		expect(instances.all()[1]!.translatePayloads).toHaveLength(0);
+
+		await vi.advanceTimersByTimeAsync(999);
+		expect(instances.all()[1]!.disposeCount).toBe(0);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(instances.all()[1]!.disposeCount).toBe(1);
+		expect(instances.all()[0]!.disposeCount).toBe(0);
+		expect(pool.getStatus()).toEqual({ status: 'ready', loadedModelIds: ['en-es'] });
+
+		await pool.destroy();
+	});
+
+	it('cancels before dispatch and clears that cancellation before the requestId is reused', async () => {
+		const instances = createInstances();
+		const pool = createEngineHostPool({ createHost: () => instances.next() });
+		await pool.initialize();
+		await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+		const request = pool.translate(translation('en-es', 'cancelled'), { requestId: 'request' });
+		const rejected = expect(request).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+		await expect(pool.cancelTranslation({ targetRequestId: 'request' })).resolves.toEqual({
+			cancelled: true,
+		});
+		await rejected;
+		expect(instances.all()[0]!.translatePayloads).toHaveLength(0);
+		await expect(pool.cancelTranslation({ targetRequestId: 'unknown' })).resolves.toEqual({
+			cancelled: false,
+		});
+
+		await expect(
+			pool.translate(translation('en-es', 'next'), { requestId: 'request' }),
+		).resolves.toEqual(translateResult(translation('en-es', 'next')));
+		await pool.destroy();
+	});
+
+	it('cancels a translation waiting for an extra instance without dispatching it', async () => {
+		let finishInitialize!: () => void;
+		const hold = createHold();
+		const instances = createInstances([
+			{ translate: hold.hook },
+			{
+				initialize: () =>
+					new Promise((resolve) => {
+						finishInitialize = () => {
+							instances.all()[1]!.emit('ready');
+							resolve({ initialized: true, loadedModelIds: [] });
+						};
+					}),
+			},
+		]);
+		const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 0 });
+		await pool.initialize();
+		await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+		const first = pool.translate(translation('en-es', 'first'), { requestId: 'first' });
+		await waitFor(() => hold.running() === 1, 'the primary took the first request');
+		instances.all()[0]!.host.cancelTranslation = async () => ({ cancelled: false });
+		const second = pool.translate(translation('en-es', 'cancelled'), { requestId: 'cancelled' });
+		const outcome = second.then(
+			() => 'translated',
+			(error: unknown) => error,
+		);
+		await waitFor(() => !!finishInitialize, 'the extra instance started initializing');
+
+		await expect(
+			pool.cancelTranslation({ targetRequestId: 'cancelled', reason: 'user' }),
+		).resolves.toEqual({ cancelled: true });
+		finishInitialize();
+		const result = await outcome;
+		hold.release();
+		await first;
+		await pool.destroy();
+
+		expect(result).toMatchObject({ code: 'REQUEST_CANCELLED' });
+		expect(instances.all()[1]!.translatePayloads).toHaveLength(0);
+		expect(instances.all()[0]!.translatePayloads).toEqual([translation('en-es', 'first')]);
+	});
+
+	it.each([false, true])(
+		'preserves the primary during concurrent initialization (growth fails: %s)',
+		async (failGrowth) => {
+			let finishInitialize!: () => void;
+			const hold = createHold();
+			const instances = createInstances([
+				{ translate: hold.hook },
+				{
+					initialize: () =>
+						new Promise((resolve, reject) => {
+							finishInitialize = () => {
+								if (failGrowth) {
+									reject(new Error('Worker startup failed.'));
+									return;
+								}
+
+								instances.all()[1]!.emit('ready');
+								resolve({ initialized: true, loadedModelIds: [] });
+							};
+						}),
+				},
+				{},
+			]);
+			const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 0 });
+			await pool.initialize();
+			await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+			const first = pool.translate(translation('en-es', 'first'));
+			await waitFor(() => hold.running() === 1, 'the primary took the first request');
+			const second = pool.translate(translation('en-es', 'second'));
+			await waitFor(() => !!finishInitialize, 'the extra instance started initializing');
+
+			const initialization = pool.initialize();
+			const joinedInitialization = pool.initialize();
+			await settle();
+			const primaryDisposals = instances.all()[0]!.disposeCount;
+			finishInitialize();
+			const results = await Promise.all([initialization, joinedInitialization]);
+			await settle();
+			hold.release();
+			await Promise.all([first, second]);
+			await pool.destroy();
+
+			expect(primaryDisposals).toBe(0);
+			expect(instances.count()).toBe(2);
+			expect(results).toEqual([
+				{ initialized: true, loadedModelIds: ['en-es'] },
+				{ initialized: true, loadedModelIds: ['en-es'] },
+			]);
+		},
+	);
+
+	it('keeps an extra instance alive until its model operation finishes', async () => {
+		vi.useFakeTimers();
+
+		let finishLoad!: () => void;
+		const hold = createHold();
+		const instances = createInstances([
+			{ translate: hold.hook },
+			{
+				translate: hold.hook,
+				loadModel: async (payload) => {
+					if (payload.modelId === 'en-fr') {
+						await new Promise<void>((resolve) => {
+							finishLoad = resolve;
+						});
+					}
+
+					instances.all()[1]!.loadedModelIds.push(payload.modelId);
+					return { modelId: payload.modelId, reused: false };
+				},
+			},
+		]);
+		const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 1_000 });
+		await pool.initialize();
+		await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+		const first = pool.translate(translation('en-es', 'first'));
+		const second = pool.translate(translation('en-es', 'second'));
+		await waitForWithFakeTimers(() => hold.running() === 2, 'both instances took a request');
+		hold.release();
+		await Promise.all([first, second]);
+
+		const loading = pool.loadModel(loadPayload('en-fr', 'en', 'fr'));
+		await waitForWithFakeTimers(() => !!finishLoad, 'the extra instance started loading');
+		await vi.advanceTimersByTimeAsync(1_500);
+		const disposalsDuringLoad = instances.all()[1]!.disposeCount;
+		finishLoad();
+		await loading;
+		await vi.advanceTimersByTimeAsync(999);
+		const disposalsBeforeIdle = instances.all()[1]!.disposeCount;
+		await vi.advanceTimersByTimeAsync(1);
+		const disposalsAfterIdle = instances.all()[1]!.disposeCount;
+		await pool.destroy();
+
+		expect(disposalsDuringLoad).toBe(0);
+		expect(disposalsBeforeIdle).toBe(0);
+		expect(disposalsAfterIdle).toBe(1);
+	});
+
+	it.each(['dispose', 'restart', 'destroy'] as const)(
+		'does not dispatch a translation stopped during growth (%s)',
+		async (action) => {
+			let finishInitialize!: () => void;
+			const hold = createHold();
+			const instances = createInstances([
+				{ translate: hold.hook },
+				{
+					initialize: () =>
+						new Promise((resolve) => {
+							finishInitialize = () => {
+								instances.all()[1]!.emit('ready');
+								resolve({ initialized: true, loadedModelIds: [] });
+							};
+						}),
+				},
+				{},
+			]);
+			const pool = createEngineHostPool({ createHost: () => instances.next(), idleReleaseMs: 0 });
+			await pool.initialize();
+			await pool.loadModel(loadPayload('en-es', 'en', 'es'));
+
+			const first = pool.translate(translation('en-es', 'first'));
+			await waitFor(() => hold.running() === 1, 'the primary took the first request');
+			const second = pool.translate(translation('en-es', 'second'));
+			const outcome = second.then(
+				() => 'translated',
+				(error: unknown) => error,
+			);
+			await waitFor(() => !!finishInitialize, 'growth started');
+
+			let restarted: Promise<EngineInitializeResult> | undefined;
+
+			if (action === 'destroy') {
+				await pool.destroy();
+			} else {
+				await pool.dispose({ reason: 'shutdown' });
+
+				if (action === 'restart') {
+					restarted = pool.initialize();
+				}
+			}
+
+			finishInitialize();
+			await restarted;
+			await settle();
+			hold.release();
+			await first;
+			const result = await outcome;
+			await pool.destroy();
+
+			expect(result).toMatchObject({
+				code: action === 'destroy' ? 'ENGINE_DISPOSED' : 'ENGINE_NOT_READY',
+			});
+			expect(instances.all()[0]!.translatePayloads).toHaveLength(1);
+			expect(instances.all()[1]!.translatePayloads).toHaveLength(0);
+		},
+	);
 
 	it('disposes every instance and refuses further model operations', async () => {
 		const instances = createInstances();

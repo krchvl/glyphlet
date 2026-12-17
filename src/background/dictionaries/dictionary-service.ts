@@ -3,6 +3,7 @@ import { SENTENCE_SPANS_MAPPER } from '@/overlay/mappers/sentence-spans';
 import { openDictionaryDatabase } from './dictionary-database';
 import { createDictionaryManager } from './dictionary-manager';
 import { createDictionaryRepository } from './dictionary-repository';
+import { createStorageError } from '@/background/storage/storage-errors';
 import type { SpanMapper } from '@/overlay/mapping';
 import type { OverlayRule } from '@/overlay/types';
 import type { DictionaryStateResult } from '@/shared/messaging';
@@ -37,11 +38,24 @@ export function createDictionaryService(options: DictionaryServiceOptions = {}):
 
 	let database: IDBDatabase | null = null;
 	let opening: Promise<DictionaryRepository> | null = null;
+	let closed = false;
 
 	function repository(): Promise<DictionaryRepository> {
+		if (closed) {
+			return Promise.reject(
+				createStorageError('storage-unavailable', 'The dictionary service is closed.'),
+			);
+		}
+
 		if (opening === null) {
 			opening = open()
 				.then((db) => {
+					if (closed) {
+						db.close();
+
+						throw createStorageError('storage-unavailable', 'The dictionary service is closed.');
+					}
+
 					database = db;
 
 					return createDictionaryRepository(db);
@@ -96,6 +110,8 @@ export function createDictionaryService(options: DictionaryServiceOptions = {}):
 	}
 
 	function close(): void {
+		closed = true;
+
 		if (database !== null) {
 			database.close();
 			database = null;

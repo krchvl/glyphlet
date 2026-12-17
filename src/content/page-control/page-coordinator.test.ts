@@ -452,6 +452,83 @@ describe('page coordinator', () => {
 		coordinator.dispose();
 	});
 
+	it.each(['cancel', 'restore'] as const)(
+		'does not auto-start a hidden document after %s',
+		async (action) => {
+			const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+			const { coordinator, send } = harness({
+				sites: {
+					'http://localhost:3000': { sourceLanguage: 'en', targetLanguage: 'es' },
+				},
+			});
+			coordinator.start();
+			await coordinator.state();
+			await coordinator.command({ action });
+
+			hidden.mockReturnValue('visible');
+			document.dispatchEvent(new Event('visibilitychange'));
+			await coordinator.state();
+
+			expect(send.mock.calls.map(([type]) => type)).not.toContain('translation.page.start');
+			coordinator.dispose();
+		},
+	);
+
+	it.each(['cancel', 'complete'] as const)(
+		'keeps the active download pair after changing the site preference (%s)',
+		async (action) => {
+			vi.useFakeTimers();
+			const { coordinator, send, complete } = harness({
+				pairs: [
+					{ sourceLanguage: 'en', targetLanguage: 'es' },
+					{ sourceLanguage: 'en', targetLanguage: 'de' },
+				],
+			});
+			await coordinator.command({
+				action: 'translate',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			await coordinator.command({
+				action: 'setAutoTranslate',
+				enabled: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'de',
+			});
+
+			if (action === 'cancel') {
+				const cancelled = coordinator.command({ action: 'cancel' });
+				await vi.advanceTimersByTimeAsync(1_000);
+				await cancelled;
+
+				expect(send).toHaveBeenCalledWith('translation.page.cancelDownload', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					sessionId: 'document',
+				});
+			} else {
+				complete();
+				await vi.advanceTimersByTimeAsync(1_250);
+
+				expect(send).toHaveBeenCalledWith('translation.page.downloadStatus', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					operationIds: ['op'],
+					sessionId: 'document',
+				});
+				expect(send).toHaveBeenLastCalledWith('translation.page.start', {
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					sessionId: 'document',
+				});
+			}
+
+			expect((await coordinator.state()).targetLanguage).toBe('de');
+			coordinator.dispose();
+		},
+	);
+
 	it('waits for a hidden tab to become visible before auto-starting', async () => {
 		const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 		const { coordinator, send } = harness({

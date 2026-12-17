@@ -34,6 +34,8 @@ A span mapper is the component that turns a source-side match into a target-side
 
 The dictionary layer is local. Dictionary contents and page text are not sent to external services.
 
+The background dictionary service opens its database on demand and retries failed opens while the service is running. Closing the service is final for that instance: it closes an established connection, closes one that finishes opening later, and prevents pending failure reporting or subsequent calls from opening another connection. A restarted background creates a new service instance.
+
 ## 3. Dictionary data model
 
 A dictionary represents one directional language pair. A reverse translation requires a separate dictionary with the languages and term mappings reversed. Glyphlet must not infer reverse mappings automatically.
@@ -302,6 +304,8 @@ Editing, enabling, disabling, importing, or deleting a dictionary invalidates af
 A translation already in progress may finish using the dictionary snapshot captured when the request started. A new request must use the latest dictionary revisions. Stale-result checks remain the responsibility of the translation pipeline.
 
 ### Implemented mechanism
+
+The manager caches a snapshot until a successful rule write or dictionary switch invalidates it. Each asynchronous read captures that cache generation: a read begun before an invalidation may finish for its original caller, but cannot replace the current cached snapshot or the remembered built-in switch state. Later requests therefore retain the rules and switch state read after the write.
 
 The version that caches key on is a fingerprint rather than a revision number: the first 16 hexadecimal characters of a SHA-256 over a canonical JSON projection of the applied rule set plus its revision. The projection holds the fields that can change an outcome — pair, normalized source, source, target, case sensitivity, boundary, target case, enabled flag, priority, id — and is sorted before hashing, so the fingerprint depends on the rule set and not on the order rules were read in. Revision is inside the hash, so every user write changes the version even when the resulting text does not change. A built-in dictionary switch is one of those writes: it changes which rules are in the projection at all, and it bumps the same revision a phrase edit does, so a page that has the set's phrases cached under the old version re-derives them. A switch to the position the store already holds bumps nothing, because nothing about the active rule set moved. An empty rule set has the fixed fingerprint `none`, which is also what a build without the layer produces, so an absent dictionary and an unserved one agree in a cache key.
 

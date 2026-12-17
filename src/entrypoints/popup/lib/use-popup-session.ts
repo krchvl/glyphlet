@@ -42,7 +42,7 @@ export type PopupSession = {
 	sourceText: string;
 	setSourceText: (value: string) => void;
 	clearTypedText: () => void;
-	savedResult: (LanguagePair & { translatedText: string }) | null;
+	savedResult: (LanguagePair & { translatedText: string; dictionaryFingerprint: string }) | null;
 	canSwap: boolean;
 	setSourceLanguage: (value: string) => void;
 	setTargetLanguage: (value: string) => void;
@@ -197,6 +197,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 						sourceLanguage: resolved.sourceLanguage,
 						targetLanguage: resolved.targetLanguage,
 						translatedText: storedResult.translatedText,
+						dictionaryFingerprint: storedResult.dictionaryFingerprint,
 					});
 				}
 

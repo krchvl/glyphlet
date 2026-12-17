@@ -79,8 +79,12 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 	});
 
 	function trackHiddenElements(elements: readonly Element[]): void {
+		if (trackedHidden.size >= TRACKED_HIDDEN_LIMIT) {
+			pruneHiddenElements();
+		}
+
 		for (const element of elements) {
-			if (!element.isConnected || trackedHidden.has(element)) {
+			if (!element.isConnected || !root.contains(element) || trackedHidden.has(element)) {
 				continue;
 			}
 
@@ -89,6 +93,14 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			}
 
 			trackedHidden.add(element);
+		}
+	}
+
+	function pruneHiddenElements(): void {
+		for (const element of trackedHidden) {
+			if (!element.isConnected || !root.contains(element)) {
+				trackedHidden.delete(element);
+			}
 		}
 	}
 
@@ -106,6 +118,11 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			attributes: true,
 			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded', 'lang'],
 		});
+
+		for (let ancestor = root.parentElement; ancestor; ancestor = ancestor.parentElement) {
+			observer.observe(ancestor, { attributes: true, attributeFilter: ['lang'] });
+		}
+
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
 		view.document.addEventListener(urlChangeEventName, handleUrlEvent);
@@ -181,38 +198,8 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 
 	const visibilityStates = new WeakMap<Element, VisibilityState>();
 
-	function visibilityStateOf(element: Element): VisibilityState {
-		const style = view.getComputedStyle(element);
-		const hidden =
-			style.display === 'none' ||
-			style.visibility === 'hidden' ||
-			style.visibility === 'collapse' ||
-			element.hasAttribute('hidden') ||
-			(element.getAttribute('aria-hidden') ?? '').trim().toLowerCase() === 'true';
-
-		return hidden ? 'hidden' : 'shown';
-	}
-
 	function containsText(element: Element): boolean {
 		return element.textContent !== null && element.textContent.trim() !== '';
-	}
-
-	function resolveRescanContainer(element: Element): Element | null {
-		for (let current: Element | null = element; current; current = current.parentElement) {
-			if (current === root) {
-				return root;
-			}
-
-			if (BLOCK_ELEMENTS.has(current.localName) || current.localName === 'button') {
-				return current;
-			}
-
-			if (BLOCK_LEVEL_DISPLAYS.has(view.getComputedStyle(current).display)) {
-				return current;
-			}
-		}
-
-		return null;
 	}
 
 	function classifyRecords(records: readonly MutationRecord[]): MutationBatch {
@@ -222,6 +209,57 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 		const visibilityChangedContainers = new Set<Element>();
 		const revealedContainers = new Set<Element>();
 		const languageChangedContainers = new Set<Element>();
+		const checkedVisibility = new Set<Element>();
+		const styles = new Map<Element, CSSStyleDeclaration>();
+
+		if (records.length > 0) {
+			pruneHiddenElements();
+		}
+
+		function styleOf(element: Element): CSSStyleDeclaration {
+			const cached = styles.get(element);
+			if (cached) {
+				return cached;
+			}
+
+			const style = view.getComputedStyle(element);
+			styles.set(element, style);
+
+			return style;
+		}
+
+		function visibilityStateOf(element: Element): VisibilityState {
+			const style = styleOf(element);
+			if (style.visibility === 'hidden' || style.visibility === 'collapse') {
+				return 'hidden';
+			}
+
+			for (let current: Element | null = element; current; current = current.parentElement) {
+				if (current.hasAttribute('hidden') || styleOf(current).display === 'none') {
+					return 'hidden';
+				}
+			}
+
+			return 'shown';
+		}
+
+		function resolveRescanContainer(element: Element): Element | null {
+			for (let current: Element | null = element; current; current = current.parentElement) {
+				if (current === root) {
+					return root;
+				}
+
+				if (BLOCK_ELEMENTS.has(current.localName) || current.localName === 'button') {
+					return current;
+				}
+
+				if (BLOCK_LEVEL_DISPLAYS.has(styleOf(current).display)) {
+					return current;
+				}
+			}
+
+			return null;
+		}
 
 		for (const record of records) {
 			if (isWebsiteCharacterData(record)) {
@@ -239,7 +277,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 				const element = target as Element;
 
 				if (record.attributeName?.toLowerCase() === 'lang') {
-					const container = resolveRescanContainer(element);
+					const container = element.contains(root) ? root : resolveRescanContainer(element);
 
 					if (container) {
 						languageChangedContainers.add(container);
@@ -248,6 +286,11 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 					continue;
 				}
 
+				if (checkedVisibility.has(element)) {
+					continue;
+				}
+
+				checkedVisibility.add(element);
 				const state = visibilityStateOf(element);
 				const previousState = visibilityStates.get(element);
 				visibilityStates.set(element, state);

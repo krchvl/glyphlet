@@ -102,6 +102,29 @@ describe('usePopupSession', () => {
 		expect(stored).toEqual({});
 	});
 
+	it('preserves the dictionary fingerprint of the restored translation', async () => {
+		await browser.storage.local.set({
+			[SOURCE_LANGUAGE_STORAGE_KEY]: 'en',
+			[TARGET_LANGUAGE_STORAGE_KEY]: 'es',
+			[SOURCE_TEXT_STORAGE_KEY]: 'Hello',
+			[LAST_TEXT_RESULT_STORAGE_KEY]: {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				sourceText: 'Hello',
+				translatedText: 'Hola',
+				dictionaryFingerprint: 'saved-dictionary-version',
+			},
+		});
+		const { backend } = createBackend();
+
+		const { result } = await renderSession(backend);
+
+		expect(result.current.savedResult).toMatchObject({
+			translatedText: 'Hola',
+			dictionaryFingerprint: 'saved-dictionary-version',
+		});
+	});
+
 	it('clamps a stored pair that is no longer executable', async () => {
 		await browser.storage.local.set({
 			[SOURCE_LANGUAGE_STORAGE_KEY]: 'fr',

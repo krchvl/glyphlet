@@ -27,6 +27,7 @@ export function createPageControls(deps: {
 	sendMessage?: TabsMessageSender;
 }): PageControls {
 	let stopped = false;
+	let generation = 0;
 	let checking: Promise<void> | null = null;
 	let requested = false;
 
@@ -111,19 +112,22 @@ export function createPageControls(deps: {
 	};
 
 	const automatic = async () => {
-		if (stopped || !(await deps.hasPageAccess())) {
+		const token = generation;
+		const current = () => !stopped && token === generation;
+
+		if (!current() || !(await deps.hasPageAccess())) {
 			return;
 		}
 
 		const stored = await browser.storage.local.get(AUTO_POPUP_STORAGE_KEY);
 
-		if (stored[AUTO_POPUP_STORAGE_KEY] === false) {
+		if (!current() || stored[AUTO_POPUP_STORAGE_KEY] === false) {
 			return;
 		}
 
 		const focused = await browser.windows.getLastFocused();
 
-		if (!focused.focused) {
+		if (!current() || !focused.focused) {
 			return;
 		}
 
@@ -131,6 +135,7 @@ export function createPageControls(deps: {
 		const page = result.control;
 
 		if (
+			!current() ||
 			result.tabId === null ||
 			!page ||
 			!page.autoEligible ||
@@ -145,7 +150,7 @@ export function createPageControls(deps: {
 			? (session[PAGE_PROMPTED_STORAGE_KEY] as unknown[])
 			: [];
 
-		if (seen.includes(page.origin)) {
+		if (!current() || seen.includes(page.origin)) {
 			return;
 		}
 
@@ -162,26 +167,34 @@ export function createPageControls(deps: {
 			!fresh.control?.autoEligible ||
 			fresh.control.sessionId !== page.sessionId ||
 			fresh.control.phase !== 'ready' ||
-			stopped ||
+			!current() ||
 			active.tabId !== result.tabId ||
 			document?.sessionId !== page.sessionId ||
 			!currentWindow.focused ||
 			tab.windowId !== focused.id ||
 			currentWindow.id !== focused.id ||
-			latest[AUTO_POPUP_STORAGE_KEY] === false ||
-			!(await deps.hasPageAccess())
+			latest[AUTO_POPUP_STORAGE_KEY] === false
 		) {
+			return;
+		}
+
+		if (!(await deps.hasPageAccess()) || !current()) {
 			return;
 		}
 
 		await browser.storage.session.set({ [PAGE_PROMPTED_STORAGE_KEY]: [...seen, page.origin] });
 
-		if (contexts.length > 0) {
+		if (!current() || contexts.length > 0) {
 			return;
 		}
 
 		const key = `${result.tabId}:${page.sessionId}`;
 		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: true });
+
+		if (!current()) {
+			await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + key);
+			return;
+		}
 
 		try {
 			await browser.action.openPopup({ windowId: focused.id });
@@ -226,6 +239,8 @@ export function createPageControls(deps: {
 		},
 		stop: () => {
 			stopped = true;
+			generation += 1;
+			requested = false;
 			browser.tabs.onActivated.removeListener(onActivated);
 			browser.windows.onFocusChanged.removeListener(onFocused);
 		},

@@ -76,6 +76,48 @@ describe('createSegmentRenderer', () => {
 		});
 	});
 
+	it('rejects a pending structured sibling after its recorded parent leaves the document', () => {
+		const fixture = createRendererFixture(
+			'<a href="/page">First sentence.</a><b>Second sentence.</b>',
+		);
+		expect(fixture.segments).toHaveLength(2);
+		const first = requireSegment(fixture.segments, 0);
+		const second = requireSegment(fixture.segments, 1);
+		expect(
+			fixture.renderer.apply(first, htmlOutput('<a data-glyphlet-ref="1">Primera frase.</a>')),
+		).toEqual({ status: 'applied' });
+
+		const destination = createTestDocument('');
+		destination.body.append(destination.adoptNode(fixture.block));
+
+		expect(fixture.renderer.isSourceUnchanged(second)).toBe(false);
+		expect(
+			fixture.renderer.apply(second, htmlOutput('<b data-glyphlet-ref="1">Segunda frase.</b>')),
+		).toMatchObject({ status: 'rejected', reason: 'stale-source' });
+		expect(fixture.block.textContent).toBe('Primera frase.Second sentence.');
+	});
+
+	it.each([
+		['Just a sentence.', textOutput('Перевод')],
+		[
+			'Read <a href="/page">this</a> page.',
+			htmlOutput('Lea <a data-glyphlet-ref="1">esto</a> página.'),
+		],
+	] as const)('rejects source adopted before its first apply: %s', (source, output) => {
+		const fixture = createRendererFixture(source);
+		const segment = requireSegment(fixture.segments, 0);
+		const originalText = fixture.block.textContent;
+		const destination = createTestDocument('');
+		destination.body.append(destination.adoptNode(fixture.block));
+
+		expect(fixture.renderer.isSourceUnchanged(segment)).toBe(false);
+		expect(fixture.renderer.apply(segment, output)).toMatchObject({
+			status: 'rejected',
+			reason: 'stale-source',
+		});
+		expect(fixture.block.textContent).toBe(originalText);
+	});
+
 	it('rejects a segment whose document switched to design mode after segmentation', () => {
 		const fixture = createRendererFixture('Just a sentence.');
 		const segment = requireSegment(fixture.segments, 0);

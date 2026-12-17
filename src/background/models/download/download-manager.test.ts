@@ -514,6 +514,83 @@ describe('createDownloadManager', () => {
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 
+	it('cancels the response stream when staging fails before the response ends', async () => {
+		const wire = new Uint8Array(64);
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(wire.subarray(0, 8));
+			},
+			cancel,
+		});
+		const fetchImpl = vi.fn(async () => fakeResponse(MOZILLA_URL, body));
+		const manager = createDownloadManager({
+			createZstdDecoder: () => recordingDecoder([]),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+			stagingChunkSize: 4,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[
+					wireSource(MOZILLA_URL, wire, 'mozilla', 'identity'),
+					wireSource(MIRROR_URL, wire, 'glyphlet-mirror', 'identity'),
+				],
+				wire.length,
+				sha256Hex(wire),
+			),
+			fetchImpl,
+		});
+		const failure = Object.assign(new Error('quota'), { code: 'quota-exceeded' });
+		input.onDecodedChunk = async () => {
+			throw failure;
+		};
+
+		await expect(manager.downloadFile(input)).rejects.toBe(failure);
+		expect(cancel).toHaveBeenCalledTimes(1);
+		expect(body.locked).toBe(false);
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
+
+	it('cancels a rejected HTTP response before trying the next source', async () => {
+		const wire = new Uint8Array(16);
+		const cancel = vi.fn();
+		const rejectedBody = new ReadableStream<Uint8Array>({ cancel });
+		const fetchImpl = vi
+			.fn()
+			.mockResolvedValueOnce({
+				...fakeResponse(MOZILLA_URL, rejectedBody),
+				ok: false,
+				status: 503,
+			})
+			.mockImplementationOnce(async () => {
+				expect(cancel).toHaveBeenCalledTimes(1);
+				expect(rejectedBody.locked).toBe(false);
+
+				return fakeResponse(MIRROR_URL, streamOf([wire]));
+			});
+		const manager = createDownloadManager({
+			createZstdDecoder: () => recordingDecoder([]),
+			fetchImpl: fetchImpl as unknown as typeof fetch,
+		});
+		const input = createInput({
+			file: fileEntry(
+				[
+					wireSource(MOZILLA_URL, wire, 'mozilla', 'identity'),
+					wireSource(MIRROR_URL, wire, 'glyphlet-mirror', 'identity'),
+				],
+				wire.length,
+				sha256Hex(wire),
+			),
+			fetchImpl,
+		});
+
+		await expect(manager.downloadFile(input)).resolves.toEqual({
+			provider: 'glyphlet-mirror',
+			decodedBytes: wire.length,
+		});
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+	});
+
 	it('rejects a push that is pending when the download is cancelled', async () => {
 		const fixture = readDecodeFixture();
 		const controller = new AbortController();

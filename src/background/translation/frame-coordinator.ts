@@ -301,6 +301,8 @@ export function createFrameCoordinator(deps: {
 		const live = new Map((frames ?? []).map((frame) => [frame.frameId, frame]));
 
 		for (const [id, participant] of run.frames) {
+			if (generation !== run.generation || destroyed) return;
+
 			const actual = live.get(id);
 
 			if (
@@ -310,8 +312,11 @@ export function createFrameCoordinator(deps: {
 					actual.documentId !== participant.documentId)
 			) {
 				run.frames.delete(id);
-				await deps.cancelDocument?.(`tab:${tabId}:frame:${id}:`);
-				await deps.sessions.clearFrame(tabId, id);
+				await Promise.all([
+					deps.sessions.clearFrame(tabId, id),
+					persist(),
+					deps.cancelDocument?.(`tab:${tabId}:frame:${id}:`),
+				]);
 			}
 		}
 
@@ -368,6 +373,10 @@ export function createFrameCoordinator(deps: {
 					{ sessionId, documentId: frame.documentId },
 					frame.frameId,
 				);
+
+				if (generation !== run.generation || destroyed) return;
+				if (epoch !== (documentEpochs.get(`${tabId}:${frame.frameId}`) ?? 0)) continue;
+
 				const participant: Participant =
 					existing?.sessionId === sessionId
 						? existing
@@ -559,14 +568,18 @@ export function createFrameCoordinator(deps: {
 					run.active = false;
 					run.topSessionId = undefined;
 					run.frames.clear();
-					await deps.cancelDocument?.(`tab:${event.tabId}:`);
-					await deps.sessions.clearTab(event.tabId);
-					await persist();
+					await Promise.all([
+						deps.sessions.clearTab(event.tabId),
+						persist(),
+						deps.cancelDocument?.(`tab:${event.tabId}:`),
+					]);
 				} else {
 					run.frames.delete(event.frameId);
-					await persist();
-					await deps.cancelDocument?.(`tab:${event.tabId}:frame:${event.frameId}:`);
-					await deps.sessions.clearFrame(event.tabId, event.frameId);
+					await Promise.all([
+						deps.sessions.clearFrame(event.tabId, event.frameId),
+						persist(),
+						deps.cancelDocument?.(`tab:${event.tabId}:frame:${event.frameId}:`),
+					]);
 				}
 			})
 			.catch(() => undefined);
@@ -583,6 +596,9 @@ export function createFrameCoordinator(deps: {
 	return {
 		async register(tabId: number, frameId: number, sessionId: string, documentId?: string) {
 			await ready;
+			if (destroyed) throw stale();
+
+			const run = runFor(tabId);
 			const epoch = documentEpochs.get(`${tabId}:${frameId}`) ?? 0;
 			const frame = (await deps.navigation.getAllFrames({ tabId }))?.find(
 				(candidate) => candidate.frameId === frameId,
@@ -592,6 +608,8 @@ export function createFrameCoordinator(deps: {
 
 			const result = await query(tabId, frame);
 			if (
+				destroyed ||
+				runs.get(tabId) !== run ||
 				result.sessionId !== sessionId ||
 				epoch !== (documentEpochs.get(`${tabId}:${frameId}`) ?? 0)
 			)
@@ -602,7 +620,13 @@ export function createFrameCoordinator(deps: {
 				{ sessionId, documentId: frame.documentId ?? documentId },
 				frameId,
 			);
-			const run = runFor(tabId);
+
+			if (
+				destroyed ||
+				runs.get(tabId) !== run ||
+				epoch !== (documentEpochs.get(`${tabId}:${frameId}`) ?? 0)
+			)
+				throw stale();
 
 			if (frameId === 0 && run.topSessionId !== sessionId) {
 				if (run.topSessionId !== undefined) {
@@ -684,7 +708,7 @@ export function createFrameCoordinator(deps: {
 			clearTimeout(scheduledSyncs.get(tabId));
 			scheduledSyncs.delete(tabId);
 			const run = runs.get(tabId);
-			await deps.cancelDocument?.(`tab:${tabId}:`);
+
 			if (run) {
 				run.active = false;
 				run.generation += 1;
@@ -693,7 +717,7 @@ export function createFrameCoordinator(deps: {
 			for (const key of documentEpochs.keys()) {
 				if (key.startsWith(`${tabId}:`)) documentEpochs.delete(key);
 			}
-			await persist();
+			await Promise.all([persist(), deps.cancelDocument?.(`tab:${tabId}:`)]);
 		},
 		destroy() {
 			destroyed = true;

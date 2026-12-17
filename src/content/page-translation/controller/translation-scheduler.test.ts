@@ -443,6 +443,78 @@ describe('createTranslationScheduler', () => {
 		await vi.waitFor(() => expect(harness.settlements).toHaveLength(3));
 	});
 
+	it('keeps cancelling requests in the concurrency budget when the same text is requeued', async () => {
+		const harness = createHarness({}, { maxConcurrentOperations: 2 });
+
+		harness.scheduler.enqueue(context({ segmentId: 'old', text: 'Repeated' }));
+		harness.scheduler.cancelSegment('old', 'superseded');
+		harness.scheduler.enqueue(context({ segmentId: 'replacement', text: 'Repeated' }));
+		harness.scheduler.enqueue(context({ segmentId: 'other', text: 'Other' }));
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(2);
+		expect(harness.scheduler.queuedSubscriptionCount()).toBe(1);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+		expect(harness.settlements[0]?.subscribers).toEqual([]);
+
+		harness.scheduler.cancelAll('navigation');
+		expect(harness.cancelTranslation.mock.calls.map(([requestId]) => requestId)).toEqual(
+			harness.sendTranslation.mock.calls.map(([requestId]) => requestId),
+		);
+
+		harness.deferreds[1]?.();
+		harness.deferreds[2]?.();
+		await vi.waitFor(() => expect(harness.settlements).toHaveLength(3));
+	});
+
+	it('promotes queued duplicate text to the highest priority of its subscribers', async () => {
+		const harness = createHarness();
+
+		harness.scheduler.enqueue(context({ segmentId: 'active', text: 'Active' }));
+		harness.scheduler.enqueue(context({ segmentId: 'offscreen', text: 'Repeated' }));
+		harness.scheduler.enqueue(
+			context({ segmentId: 'near', text: 'Near', priority: 'near_viewport' }),
+		);
+		harness.scheduler.enqueue(
+			context({ segmentId: 'visible', text: 'Repeated', priority: 'visible' }),
+		);
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(2));
+		expect(harness.sendTranslation.mock.calls[1]?.[1].text).toBe('Repeated');
+
+		harness.deferreds[1]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+		expect(harness.settlements[1]?.subscribers.map(({ segmentId }) => segmentId)).toEqual([
+			'offscreen',
+			'visible',
+		]);
+		harness.deferreds[2]?.();
+	});
+
+	it('lowers queued duplicate priority when its visible subscriber is cancelled', async () => {
+		const harness = createHarness();
+
+		harness.scheduler.enqueue(context({ segmentId: 'active', text: 'Active' }));
+		harness.scheduler.enqueue(
+			context({ segmentId: 'visible', text: 'Repeated', priority: 'visible' }),
+		);
+		harness.scheduler.enqueue(context({ segmentId: 'offscreen', text: 'Repeated' }));
+		harness.scheduler.enqueue(
+			context({ segmentId: 'near', text: 'Near', priority: 'near_viewport' }),
+		);
+		harness.scheduler.cancelSegment('visible', 'superseded');
+
+		harness.deferreds[0]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(2));
+		expect(harness.sendTranslation.mock.calls[1]?.[1].text).toBe('Near');
+
+		harness.deferreds[1]?.();
+		await vi.waitFor(() => expect(harness.sendTranslation).toHaveBeenCalledTimes(3));
+		harness.deferreds[2]?.();
+	});
+
 	it('cancelAll clears the queue, cancels in-flight requests and reports every context', async () => {
 		const harness = createHarness();
 

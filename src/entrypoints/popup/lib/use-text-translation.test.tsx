@@ -458,6 +458,39 @@ describe('useTextTranslation', () => {
 		expect(calls[0]?.payload.text).toBe('Hello world');
 	});
 
+	it('ignores a delayed dictionary check for swapped text after a newer request starts', async () => {
+		const version = createDeferred<ReturnType<typeof dictionaryState>>();
+		const { backend, calls, cancelText } = createBackend({
+			getDictionaryState: vi.fn(() => version.promise),
+		});
+		const { result: translation, update } = renderTranslation(backend);
+
+		act(() => {
+			translation.current.seedSwappedText({
+				sourceLanguage: 'es',
+				targetLanguage: 'en',
+				text: 'Hola',
+				translatedText: 'Hello',
+			});
+		});
+		update({ sourceLanguage: 'es', targetLanguage: 'en', text: 'Hola' });
+		update({ text: 'Buenos días' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.payload.text).toBe('Buenos días');
+
+		await act(async () => {
+			version.resolve(dictionaryState({ fingerprint: 'changed-version' }));
+		});
+
+		expect(calls).toHaveLength(1);
+		expect(cancelText).not.toHaveBeenCalled();
+		await resolveCall(calls[0]!, 'Good morning');
+		expect(translation.current.translatedText).toBe('Good morning');
+	});
+
 	it('detects an already running download from MODEL_NOT_FOUND and resumes without downloading again', async () => {
 		let checkCount = 0;
 

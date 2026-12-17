@@ -25,6 +25,7 @@ export type SegmentRenderer = {
 };
 
 export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
+	const sourceDocument = view.document;
 	const ownedDomTargets = new Set<Node>();
 	const reportDomWrite = (node: Node): void => {
 		ownedDomTargets.add(node);
@@ -71,7 +72,7 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 			};
 		}
 
-		if (!structured.isSegmentSourceUnchanged(segment)) {
+		if (!isSourceUnchanged(segment)) {
 			return {
 				status: 'rejected',
 				reason: 'stale-source',
@@ -130,7 +131,10 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 	}
 
 	function isSourceUnchanged(segment: TranslationSegment): boolean {
-		return structured.isSegmentSourceUnchanged(segment);
+		return (
+			segment.snapshot.container.ownerDocument === sourceDocument &&
+			structured.isSegmentSourceUnchanged(segment)
+		);
 	}
 
 	function restoreSegment(segmentId: string): SegmentRestorationReport {

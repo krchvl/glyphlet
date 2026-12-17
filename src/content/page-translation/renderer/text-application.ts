@@ -28,6 +28,7 @@ export type TextNodeRecord = {
 type MutableTextNodeRecord = {
 	node: Text;
 	parent: Element;
+	document: Document;
 	originalValue: string;
 	spans: TextSpan[];
 	discardedSpans: TextSpan[];
@@ -141,6 +142,10 @@ export function createTextApplicationEngine(
 		const record = activeRecord(range.node);
 
 		if (record) {
+			if (range.node.ownerDocument !== record.document) {
+				return reject('stale-source', 'Text node left its recorded document.');
+			}
+
 			if (range.node.parentNode !== record.parent) {
 				return reject('stale-source', 'Text node left its recorded parent.');
 			}
@@ -185,6 +190,7 @@ export function createTextApplicationEngine(
 			records.set(range.node, {
 				node: range.node,
 				parent: range.parent,
+				document: range.node.ownerDocument,
 				originalValue,
 				spans,
 				discardedSpans: [],
@@ -274,7 +280,10 @@ export function createTextApplicationEngine(
 		const expected = record?.expectedValue ?? range.nodeText;
 
 		return (
-			range.node.isConnected && range.node.parentNode === parent && range.node.data === expected
+			range.node.isConnected &&
+			(!record || range.node.ownerDocument === record.document) &&
+			range.node.parentNode === parent &&
+			range.node.data === expected
 		);
 	}
 
@@ -327,7 +336,7 @@ export function createTextApplicationEngine(
 				continue;
 			}
 
-			if (!record.node.isConnected) {
+			if (!record.node.isConnected || record.node.ownerDocument !== record.document) {
 				tombstoneRecord(record.node, record, 'discarded', unrestorable);
 				status = worstRestorationStatus(status, 'discarded');
 				continue;
@@ -376,7 +385,7 @@ export function createTextApplicationEngine(
 				continue;
 			}
 
-			if (!record.node.isConnected) {
+			if (!record.node.isConnected || record.node.ownerDocument !== record.document) {
 				tombstoneRecord(record.node, record, 'discarded', unrestorable);
 				status = worstRestorationStatus(status, 'discarded');
 				continue;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createProtocolError } from '@/shared/messaging';
 
@@ -10,6 +10,10 @@ const POLICY: DeliveryRetryPolicy = {
 	initialDelayMs: 250,
 	maxDelayMs: 2000,
 };
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 function createRecovery(
 	overrides: Partial<DeliveryRetryPolicy> = {},
@@ -207,6 +211,70 @@ describe('createDeliveryRecovery', () => {
 			expect(delays).toEqual([]);
 		});
 
+		it.each([0, -1])(
+			'does not start an attempt with an expired %s ms budget',
+			async (timeoutMs) => {
+				const recovery = createRecovery({}, { now: () => 0 });
+				const attempt = vi.fn(async () => 'late');
+
+				await expect(recovery.run(attempt, { timeoutMs })).rejects.toMatchObject({
+					code: 'REQUEST_TIMEOUT',
+				});
+				expect(attempt).not.toHaveBeenCalled();
+			},
+		);
+
+		it('does not retry when a delayed backoff resumes after the deadline', async () => {
+			let nowMs = 0;
+			const recovery = createRecovery(
+				{},
+				{
+					now: () => nowMs,
+					random: () => 0,
+					delay: async () => {
+						nowMs = 1_500;
+					},
+				},
+			);
+			const attempt = vi
+				.fn(async () => 'late')
+				.mockRejectedValueOnce(createRetryableTransportError());
+
+			await expect(recovery.run(attempt, { timeoutMs: 1_000 })).rejects.toMatchObject({
+				code: 'REQUEST_TIMEOUT',
+			});
+			expect(attempt).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([-10_000, 10_000])(
+			'keeps the remaining budget when the system clock changes by %s ms',
+			async (clockChangeMs) => {
+				vi.useFakeTimers({
+					now: 100_000,
+					toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'],
+				});
+				const recovery = createRecovery({}, { random: () => 0 });
+				const attemptTimeouts: Array<number | null> = [];
+				const pending = recovery.run(
+					(timeoutMs) => {
+						attemptTimeouts.push(timeoutMs);
+
+						return attemptTimeouts.length === 1
+							? Promise.reject(createRetryableTransportError())
+							: Promise.resolve('recovered');
+					},
+					{ timeoutMs: 1_000 },
+				);
+
+				await Promise.resolve();
+				vi.setSystemTime(100_000 + clockChangeMs);
+				await vi.advanceTimersByTimeAsync(250);
+
+				await expect(pending).resolves.toBe('recovered');
+				expect(attemptTimeouts).toEqual([1_000, 750]);
+			},
+		);
+
 		it('runs without a deadline when the budget is null', async () => {
 			const recovery = createRecovery();
 			const attemptTimeouts: Array<number | null> = [];
@@ -279,6 +347,30 @@ describe('createDeliveryRecovery', () => {
 
 			await expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
 		});
+
+		it.each(['signal', 'cancelAll'] as const)(
+			'clears the backoff timer when cancelled through %s',
+			async (cancellation) => {
+				vi.useFakeTimers();
+				const recovery = createRecovery({}, { random: () => 0 });
+				const controller = new AbortController();
+				const attempt = vi.fn(() => Promise.reject(createRetryableTransportError()));
+				const pending = recovery.run(attempt, { signal: controller.signal });
+
+				await Promise.resolve();
+				expect(vi.getTimerCount()).toBe(1);
+
+				if (cancellation === 'signal') {
+					controller.abort();
+				} else {
+					recovery.cancelAll();
+				}
+
+				await expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+				expect(vi.getTimerCount()).toBe(0);
+				expect(attempt).toHaveBeenCalledTimes(1);
+			},
+		);
 	});
 
 	describe('backoff', () => {

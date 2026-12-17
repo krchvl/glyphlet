@@ -696,7 +696,14 @@ export function useTextTranslation(
 	const confirmDisplayedVersion = useCallback(
 		(displayed: DisplayedResult, onStale: () => void) => {
 			void withTimeout(backend.getDictionaryState(), DICTIONARY_STATE_TIMEOUT_MS).then((state) => {
-				if (mountedRef.current && state && state.fingerprint !== displayed.dictionaryFingerprint) {
+				if (
+					mountedRef.current &&
+					enabledRef.current &&
+					displayedRef.current === displayed &&
+					tuplesEqual(displayed, desiredRef.current) &&
+					state &&
+					state.fingerprint !== displayed.dictionaryFingerprint
+				) {
 					onStale();
 				}
 			});
