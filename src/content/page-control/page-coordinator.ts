@@ -45,7 +45,7 @@ export function createPageCoordinator(deps: {
 	let running: Promise<void> | null = null;
 	let started = false;
 	let waitingForVisibility = false;
-	let downloadRequested = false;
+	let downloadPair: LanguagePair | null = null;
 	let intentUrl = location.href;
 	const declaredLanguage = document.documentElement.lang.trim() || null;
 	const origin = location.origin;
@@ -162,18 +162,19 @@ export function createPageCoordinator(deps: {
 	};
 
 	const cancelDownload = async () => {
-		if (!downloadRequested) {
+		if (!downloadPair) {
 			return;
 		}
 
 		await deps.send('translation.page.cancelDownload', {
-			sourceLanguage,
-			targetLanguage,
+			...downloadPair,
 			sessionId: deps.sessionId,
 		});
 	};
 
-	const translate = async (token: number) => {
+	const translate = async (token: number, pair: LanguagePair) => {
+		const { sourceLanguage, targetLanguage } = pair;
+
 		try {
 			for (let attempt = 0; attempt < 4 && current(token); attempt += 1) {
 				phase = 'preparing';
@@ -191,7 +192,7 @@ export function createPageCoordinator(deps: {
 				}
 
 				if (result.started) {
-					downloadRequested = false;
+					downloadPair = null;
 					return;
 				}
 				if (!result.missingModels?.length) {
@@ -199,7 +200,7 @@ export function createPageCoordinator(deps: {
 				}
 
 				phase = 'downloading';
-				downloadRequested = true;
+				downloadPair = pair;
 				const download = await deps.send('translation.page.download', {
 					sourceLanguage,
 					targetLanguage,
@@ -283,7 +284,7 @@ export function createPageCoordinator(deps: {
 		started = true;
 		intentUrl = location.href;
 		phase = 'preparing';
-		running = translate(token).finally(() => {
+		running = translate(token, { sourceLanguage, targetLanguage }).finally(() => {
 			running = null;
 		});
 	};
@@ -423,6 +424,8 @@ export function createPageCoordinator(deps: {
 				throw error;
 			}
 		} else {
+			stopWaitingForVisibility();
+			started = true;
 			generation += 1;
 			phase = 'preparing';
 			await deps.runtime.stop();
@@ -430,7 +433,7 @@ export function createPageCoordinator(deps: {
 			try {
 				await cancelDownload();
 				await running;
-				downloadRequested = false;
+				downloadPair = null;
 			} finally {
 				phase = null;
 			}
