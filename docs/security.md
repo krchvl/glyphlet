@@ -27,7 +27,7 @@ The main threats are:
 | Malicious webpage | Crafted DOM, deceptive elements, hostile attributes, DOM mutation | Safe DOM traversal, text-only rendering, isolated content script |
 | Compromised or malformed message | Forged message type, oversized payload, spoofed identifiers | Runtime schema validation, sender checks, message allowlists |
 | Malicious translation output | HTML or script-like content in structured translation output | Strict input serialization, DOMPurify allowlist, marker validation, DOM-API rendering |
-| Malicious dictionary import | Invalid JSON, oversized files, pathological terms, duplicate entries | Strict schema validation, limits, atomic import |
+| Malicious dictionary import (future feature) | Invalid JSON, oversized files, pathological terms, duplicate entries | Require strict schema validation, limits, and atomic import before exposing an import entry point |
 | Compromised model source or mirror | Modified model file, incorrect metadata, malicious redirect | HTTPS, source allowlist, SHA-256 verification |
 | Malicious or compromised dependency | Supply-chain compromise, vulnerable sanitizer or parser | Dependency review, lockfile, updates, minimal dependency set |
 | Extension privilege misuse | Unnecessary access to page data or browser APIs | Least privilege, context separation, narrow message permissions |
@@ -43,7 +43,7 @@ Sensitive operations must remain in extension-controlled contexts:
 - Background coordinates extension operations and validates messages.
 - EngineHost and the Bergamot Worker process translation and model data.
 - Content Script reads and modifies the webpage DOM but must not expose privileged extension APIs to the page.
-- Popup and options pages manage user settings and dictionaries.
+- The extension-origin popup and its menu sections manage user settings and dictionaries.
 
 Content Scripts must not expose extension secrets, privileged objects, or callable extension APIs through page-visible variables, DOM attributes, injected scripts, or custom events.
 
@@ -143,7 +143,7 @@ const fragment = purifier.sanitize(untrustedHtml, {
 });
 ```
 
-The configuration is verified against the pinned DOMPurify 3.4.17: the marker survives the empty attribute allowlist only through the `forceKeepAttr` hook, source-controlled attributes and script content are stripped, and the returned `DocumentFragment` is parsed into an inert internal document that the renderer only reads from (it rebuilds page-owned nodes instead of inserting sanitized ones). After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, one-to-one source-element mapping, and compatibility of the marked elements' relative nesting must also be checked.
+The configuration is covered by sanitizer tests against the pinned DOMPurify dependency (currently 3.5.1 in `package.json`): the marker survives the empty attribute allowlist only through the `forceKeepAttr` hook, source-controlled attributes and script content are stripped, and the returned `DocumentFragment` is parsed into an inert internal document that the renderer only reads from (it rebuilds page-owned nodes instead of inserting sanitized ones). After sanitization, Renderer must reject the segment if a required marker was removed, duplicated, or changed. A sanitized fragment is not sufficient by itself: tag names, marker ownership, one-to-one source-element mapping, and compatibility of the marked elements' relative nesting must also be checked.
 
 The sanitized `DocumentFragment` is consumed directly through DOM APIs. It must not be serialized and reparsed through `innerHTML`, or modified afterward in a way that can reintroduce untrusted markup.
 
@@ -171,7 +171,7 @@ Glyphlet must follow least privilege.
 
 Permissions should be requested only when required by an enabled feature. Broad host permissions must not be used merely for convenience; the documented page-translation requirement below is the only exception.
 
-Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The automatic banner runtime is injected into http/https top frames, and active translation additionally injects accessible iframe documents under existing host access, only while both patterns are granted; revocation tears active runtimes down (best effort) and disables further injection. Page content and translation output remain on-device.
+Automatic page translation needs to observe navigations without a user gesture and therefore declares required `http://*/*` + `https://*/*` host permissions (product decision, 2026-11-16). Chrome grants them at install; Firefox treats MV3 host permissions as ad hoc and the user grants or revokes them through the browser's extension UI. The manifest does not declare `<all_urls>`. The nonvisual document coordinator is injected into HTTP/HTTPS top frames, and active translation additionally injects accessible iframe documents under existing host access, only while both patterns are granted. Controls remain in the extension-origin popup. Revocation initiates best-effort teardown/restoration and disables further injection; unresolved restoration conflicts can retain the current runtime so Restore can be retried. Page content and translation output remain on-device.
 
 Network access in the MVP is limited to retrieving model files and trusted model metadata from explicitly approved HTTPS origins, plus displaying the current tab’s favicon in the popup. The favicon URL comes from `tabs.get().favIconUrl`, is limited to HTTP/HTTPS or inline image data, and is rendered only as an image with `referrerPolicy="no-referrer"`. Loading a remote favicon may request its URL from the site or its icon host; no page text or translation output is included, and no third-party favicon lookup service is used. Missing, inaccessible or invalid icons fall back to a packaged UI globe.
 
@@ -248,7 +248,7 @@ The project must:
 - Avoid runtime dependency downloads.
 - Review license and transitive dependency changes.
 
-DOMPurify, if introduced, must be pinned through the project's lockfile and updated as part of dependency maintenance. Sanitizer security depends on keeping the library and its browser environment current.
+DOMPurify is a pinned production dependency and must be updated as part of dependency maintenance. Sanitizer security depends on keeping the library and its browser environment current.
 
 ## 11. Error handling and failure policy
 
@@ -292,16 +292,16 @@ Security checks must be run against both Chrome and Firefox builds. A passing un
 |---|---|
 | Translation rendering | Plain text and validated structured inline rendering (single Translated mode) |
 | `innerHTML` for untrusted data | Prohibited |
-| HTML sanitizer | DOMPurify 3.4.17, strict allowlist, post-sanitization structural validation |
+| HTML sanitizer | Pinned DOMPurify dependency, strict allowlist, post-sanitization structural validation |
 | Content Script trust | Less trusted than Background |
 | Message validation | Required at every boundary |
 | Network model sources | Explicit HTTPS allowlist |
 | Model verification | Size and SHA-256 before installation |
 | Catalog trust | Bundled, versioned catalog |
-| Dictionary import | Strict schema validation and atomic commit |
+| Dictionary import | Not implemented; future imports require strict schema validation and atomic commit |
 | MAIN-world history hook | One documented hook (`spa-hook.ts`): wraps `pushState`/`replaceState`, dispatches a contentless DOM event; no data or control crosses MAIN→ISOLATED, page spoofing degrades UX only |
-| Page banner trust boundary | Closed shadow root (`attachShadow({ mode: 'closed' })`): page JavaScript cannot reach the shadow tree and cannot deliver any event into it, so banner controls cannot be activated programmatically. The page can still remove or hide the host element, which only suppresses the offer and grants no privileges. The shadow root reference exists only in the content-script world; composed real-user clicks remain observable to the page as retargeted host events (observation, not activation). A page-dispatched hook-teardown event can only disable the MAIN-world hook (self-degrade, same as the page overwriting `history.pushState` itself). |
-| Page banner privileged effects | `Translate page` (translation and model downloads), `Never translate`, and `Don't show for site` are the only page-reachable surfaces with background effects or persisted preferences, and none of them is reachable from page JavaScript through the closed shadow root. Moving these controls into an extension-origin surface (side panel) is the considered next step if the boundary needs to move off the page entirely. |
+| Page-control trust boundary | Translation controls and site preferences live in the extension-origin popup, not in page DOM or a shadow root. The page cannot dispatch DOM events into this surface. The content runtime remains less trusted and all messages still require schema, sender, tab, and document-session checks. |
+| Page-control privileged effects | Popup `translation.page.control` and `controlState` accept internal extension senders only. Content-side `translation.page.*` operations remain restricted to the sender's own tab and registered document session; moving the UI does not make content-script messages trusted. |
 | `translation.*` sender policy | Segment `start`/`cancel` content scripts only; `restore` internal contexts only. Page-level `translation.page.*` accepts internal pages and content scripts; content senders act on their own top-frame tab and must present the registered document session. |
 | Document sessions | Content runtime registers a per-document `sessionId`; the background rejects stale sessions and the content runtime re-validates every forwarded page request. The registry lives in `storage.session`, is keyed by tab/frame, and preserves trusted `sender.documentId` when available; random runtime sessions and command generations additionally guard document replacement and stale results. |
 | Dynamic code execution | Prohibited |

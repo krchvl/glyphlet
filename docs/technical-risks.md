@@ -952,7 +952,7 @@ The following questions require additional investigation or implementation-level
 
 | ID | Question | Related documents | Priority |
 |---|---|---|---|
-| Q-01 | Which minimum Chrome and Firefox versions will be officially supported? | `compatibility.md` | High |
+| Q-01 | Configured targets are Chrome 127+ and Firefox Desktop 149+ (`wxt.config.ts`). The minimum-version decision is resolved; exact minimum-version browser validation remains a release check. | `compatibility.md` | High |
 | Q-02 | ~~Which exact Bergamot JS/WASM build and API revision will be used?~~ Resolved (2026-11-01): Bergamot Translator v0.6.0 from Remote Settings `translations-wasm-v2` paired with the mozilla-central glue; see `bergamot.md` §14. | `bergamot.md`, `license.md` | High |
 | Q-03 | What are the actual memory requirements for supported models and pivot routes? | `bergamot.md`, `models.md` | High |
 | Q-04 | ~~Which DOMPurify configuration will preserve only the generated element-reference marker while rejecting source attributes?~~ Resolved (2026-11-09): DOMPurify 3.4.17 with an empty attribute allowlist and the `uponSanitizeAttribute` `forceKeepAttr` hook retains only the generated marker for allowlisted tags whose value is in the current segment registry (`security.md` §4.2). | `security.md`, `page-translation.md` | High |
