@@ -57,6 +57,25 @@ The same compact workspace in **System**, **Light**, and **Dark**, with searchab
   <sub><a href="docs/media/popup-light.png">View light</a> · <a href="docs/media/popup-dark.png">View dark</a> · <a href="docs/media/README.md">About the captures</a></sub>
 </p>
 
+### Page Translation Within Reach
+
+The compact **Translate this page?** offer sits above the text translator. Open it to choose the page's languages, start translation, and adjust automatic translation and suggestions for the site.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/popup-offer-dark.png" />
+    <img src="docs/media/popup-offer-light.png" alt="Glyphlet text translator with the compact Translate this page offer and English-to-Spanish direction above it" width="420" />
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/popup-page-controls-dark.png" />
+    <img src="docs/media/popup-page-controls-light.png" alt="Expanded page translation controls with source and target language selectors, Translate page action, automatic site translation, and suggestion preferences" width="420" />
+  </picture>
+</p>
+
+<p align="center">
+  <sub>Page offer: <a href="docs/media/popup-offer-light.png">light</a> / <a href="docs/media/popup-offer-dark.png">dark</a> · Page controls: <a href="docs/media/popup-page-controls-light.png">light</a> / <a href="docs/media/popup-page-controls-dark.png">dark</a></sub>
+</p>
+
 ## Built for Everyday Reading
 
 | Local by design                                                                                 | Familiar pages                                                                                    | Personal preferences                                                                                         |
