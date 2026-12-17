@@ -1,3 +1,4 @@
+import { createProtocolError } from '@/shared/messaging';
 import type { ProtocolError } from '@/shared/messaging';
 
 import { createRequestCancelledError } from './transport';
@@ -38,7 +39,7 @@ export function createDeliveryRecovery(
 
 	const delay = dependencies.delay ?? defaultDelay;
 	const random = dependencies.random ?? Math.random;
-	const now = dependencies.now ?? Date.now;
+	const now = dependencies.now ?? (() => performance.now());
 
 	const activeRuns = new Set<AbortController>();
 
@@ -163,7 +164,13 @@ function computeAttemptTimeout(deadline: number | null, now: () => number): numb
 		return null;
 	}
 
-	return Math.max(deadline - now(), 0);
+	const remainingMs = deadline - now();
+
+	if (remainingMs <= 0) {
+		throw createProtocolError('REQUEST_TIMEOUT', 'Request timeout budget was exhausted.');
+	}
+
+	return remainingMs;
 }
 
 function isDeadlineReached(deadline: number | null, extraMs: number, now: () => number): boolean {
@@ -190,9 +197,14 @@ function assertNotCancelled(signal: AbortSignal): void {
 function waitFor(
 	ms: number,
 	signal: AbortSignal,
-	delay: (ms: number) => Promise<void>,
+	delay: (ms: number, signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
+		if (signal.aborted) {
+			reject(createRequestCancelledError());
+			return;
+		}
+
 		const abortListener = () => {
 			signal.removeEventListener('abort', abortListener);
 			reject(createRequestCancelledError());
@@ -200,7 +212,7 @@ function waitFor(
 
 		signal.addEventListener('abort', abortListener, { once: true });
 
-		delay(ms).then(
+		delay(ms, signal).then(
 			() => {
 				signal.removeEventListener('abort', abortListener);
 				resolve();
@@ -213,8 +225,17 @@ function waitFor(
 	});
 }
 
-function defaultDelay(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms);
+function defaultDelay(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const timeoutId = setTimeout(() => {
+			signal.removeEventListener('abort', abortListener);
+			resolve();
+		}, ms);
+		const abortListener = () => {
+			clearTimeout(timeoutId);
+			reject(createRequestCancelledError());
+		};
+
+		signal.addEventListener('abort', abortListener, { once: true });
 	});
 }
