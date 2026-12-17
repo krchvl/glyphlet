@@ -57,9 +57,13 @@ export function createPageRuntimeLifecycle(deps: {
 		deps.permissions ?? (browser as { permissions?: PermissionsLifecycleApi }).permissions ?? null;
 	let started = false;
 	let permissionListenersAttached = false;
+	let generation = 0;
 
 	const syncOpenTabs = async (): Promise<number> => {
-		if (!(await deps.hasPageAccess())) {
+		const expectedGeneration = generation;
+		const current = () => expectedGeneration === generation;
+
+		if (!(await deps.hasPageAccess()) || !current()) {
 			return 0;
 		}
 
@@ -74,6 +78,10 @@ export function createPageRuntimeLifecycle(deps: {
 		let injected = 0;
 
 		for (const tab of openTabs) {
+			if (!current()) {
+				return injected;
+			}
+
 			if (tab.id === undefined || !isPageUrl(tab.url)) {
 				continue;
 			}
@@ -84,10 +92,19 @@ export function createPageRuntimeLifecycle(deps: {
 				continue;
 			}
 
+			if (!(await deps.hasPageAccess()) || !current()) {
+				return injected;
+			}
+
 			try {
 				await deps.injectPageRuntime(tab.id);
 				injected += 1;
-				void deps.onReady?.();
+
+				if (!current()) {
+					return injected;
+				}
+
+				void deps.onReady?.().catch(() => undefined);
 			} catch {
 				// Restricted or discarded tabs cannot be injected; they are skipped.
 			}
@@ -96,7 +113,9 @@ export function createPageRuntimeLifecycle(deps: {
 		return injected;
 	};
 
-	const teardownOpenTabs = async (): Promise<void> => {
+	const teardownTabs = async (requiresRevokedAccess: boolean): Promise<void> => {
+		const expectedGeneration = generation;
+		const current = () => expectedGeneration === generation;
 		let openTabs: TabInfo[];
 
 		try {
@@ -106,8 +125,16 @@ export function createPageRuntimeLifecycle(deps: {
 		}
 
 		for (const tab of openTabs) {
+			if (!current()) {
+				return;
+			}
+
 			if (tab.id === undefined || !isPageUrl(tab.url)) {
 				continue;
+			}
+
+			if (requiresRevokedAccess && ((await deps.hasPageAccess()) || !current())) {
+				return;
 			}
 
 			try {
@@ -119,11 +146,25 @@ export function createPageRuntimeLifecycle(deps: {
 				// The runtime may already be gone or inaccessible.
 			}
 
+			if (!current()) {
+				return;
+			}
+
+			if (requiresRevokedAccess && ((await deps.hasPageAccess()) || !current())) {
+				return;
+			}
+
 			await deps.sessions.clearTab(tab.id);
 		}
 	};
 
+	const teardownOpenTabs = (): Promise<void> => teardownTabs(false);
+
 	const onUpdated: TabsUpdatedListener = (tabId, changeInfo, tab) => {
+		if (!started) {
+			return;
+		}
+
 		if (changeInfo.status === 'loading') {
 			void deps.sessions.clearTab(tabId);
 
@@ -134,14 +175,22 @@ export function createPageRuntimeLifecycle(deps: {
 			return;
 		}
 
+		const expectedGeneration = generation;
+		const current = () => expectedGeneration === generation;
+
 		void (async () => {
-			if (!(await deps.hasPageAccess())) {
+			if (!(await deps.hasPageAccess()) || !current()) {
 				return;
 			}
 
 			await deps.injectPageRuntime(tabId).catch(() => undefined);
+
+			if (!current()) {
+				return;
+			}
+
 			await deps.onReady?.();
-		})();
+		})().catch(() => undefined);
 	};
 
 	const onRemoved: TabRemovedListener = (tabId) => {
@@ -149,12 +198,29 @@ export function createPageRuntimeLifecycle(deps: {
 		void deps.sessions.clearTab(tabId);
 	};
 
-	const onPermissionsAdded = () => {
-		void syncOpenTabs().catch(() => undefined);
-	};
+	const onPermissionsChanged = () => {
+		if (!started) {
+			return;
+		}
 
-	const onPermissionsRemoved = () => {
-		void teardownOpenTabs().catch(() => undefined);
+		generation += 1;
+		const expectedGeneration = generation;
+
+		void (async () => {
+			const hasPageAccess = await deps.hasPageAccess();
+
+			if (generation !== expectedGeneration) {
+				return;
+			}
+
+			if (hasPageAccess) {
+				await syncOpenTabs();
+
+				return;
+			}
+
+			await teardownTabs(true);
+		})().catch(() => undefined);
 	};
 
 	const start = (): void => {
@@ -163,14 +229,15 @@ export function createPageRuntimeLifecycle(deps: {
 		}
 
 		started = true;
+		generation += 1;
 
 		tabs.onUpdated.addListener(onUpdated);
 		tabs.onRemoved.addListener(onRemoved);
 
 		if (permissions?.onAdded !== undefined && permissions.onRemoved !== undefined) {
 			try {
-				permissions.onAdded.addListener(onPermissionsAdded);
-				permissions.onRemoved.addListener(onPermissionsRemoved);
+				permissions.onAdded.addListener(onPermissionsChanged);
+				permissions.onRemoved.addListener(onPermissionsChanged);
 				permissionListenersAttached = true;
 			} catch {
 				permissionListenersAttached = false;
@@ -189,6 +256,7 @@ export function createPageRuntimeLifecycle(deps: {
 		}
 
 		started = false;
+		generation += 1;
 
 		tabs.onUpdated.removeListener(onUpdated);
 		tabs.onRemoved.removeListener(onRemoved);
@@ -199,8 +267,8 @@ export function createPageRuntimeLifecycle(deps: {
 			permissions.onRemoved !== undefined
 		) {
 			try {
-				permissions.onAdded.removeListener(onPermissionsAdded);
-				permissions.onRemoved.removeListener(onPermissionsRemoved);
+				permissions.onAdded.removeListener(onPermissionsChanged);
+				permissions.onRemoved.removeListener(onPermissionsChanged);
 			} catch {
 				// The test implementation may not expose removable listeners.
 			}
