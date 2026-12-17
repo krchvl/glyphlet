@@ -1,0 +1,72 @@
+# Using Glyphlet
+
+Glyphlet translates supported webpages and text entered in its popup locally. Start with the [installation instructions](../README.md#install). The preview requires desktop Chrome/Chromium or Firefox; see [compatibility](compatibility.md) for configured targets and verification limits.
+
+## Translate Text
+
+1. Open Glyphlet and choose the source and target languages.
+2. Type or paste text into the source field. Translation starts after a short pause in typing.
+3. Read the result alongside the source or use its copy control.
+4. Use the swap control to exchange the direction. When a result exists, it becomes the new source and the previous source is retained as the displayed reverse result; subsequent edits request a new translation.
+
+The input limit is 5,000 UTF-16 code units, so some characters, including many emoji, consume two units. Changing languages alone does not download resources. If translation needs resources, they download automatically when requested; progress appears in the translation view.
+
+The last typed text and successful result persist locally across popup sessions. Use **Menu → Privacy → Clear typed text** and confirm to remove the saved text and result.
+
+Selecting text on a webpage does not currently open a translation interface. Copy and paste it into the popup instead.
+
+## Translate a Page
+
+1. Open a normal HTTP/HTTPS webpage and open Glyphlet. Firefox requires page access to be granted through the browser's extension UI.
+2. Open the compact **Translate this page?** offer above the text translator.
+3. Confirm the page's source and target languages and select **Translate page**.
+4. Required resources download and are verified before translation begins. Accepted page work continues if the popup closes.
+5. Reopen the page controls and select **Restore original** to restore content owned by the translation session.
+
+The page language is suggested from declared document metadata, not detected from the text itself. Page and popup text use independent language controls. Closing the page screen returns to the text translator without clearing its text or cancelling accepted page work.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="media/popup-offer-dark.png" />
+    <img src="media/popup-offer-light.png" alt="Compact page translation offer above the text translator" width="420" />
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="media/popup-page-controls-dark.png" />
+    <img src="media/popup-page-controls-light.png" alt="Expanded page translation controls and site preferences" width="420" />
+  </picture>
+</p>
+
+## Offers and Automatic Translation
+
+These settings control different behavior:
+
+| Control                                                          | Effect                                                                                                                                                                      |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Offer page translation automatically**, in Settings            | Allows an automatic popup offer once per origin per browser session when the declared language differs from the browser UI language; it does not disable manual translation |
+| **Don't suggest for this site…**, in page controls               | Suppresses offers for the site for 1, 7, or 30 days, forever for that origin, or for the selected source language                                                           |
+| **Translate pages on this site automatically**, in page controls | Translates later pages on that origin when their declared source language matches the saved pair                                                                            |
+
+A successful accepted manual translation remembers the site and pair for automatic translation. Turning the per-site switch off records an explicit opt-out; translating manually later does not turn it back on. Offer exclusions suppress offers, not manual controls or configured automatic translation.
+
+Use **Privacy → Clear page-translation preferences** and confirm to reset site automatic-translation choices and site/language exclusions. This action is separate from clearing saved typed text and from removing downloaded resources.
+
+## Appearance, Dictionaries, and Resources
+
+- **Settings:** choose System, Light, or Dark and a default target language. System follows the browser's preferred color scheme.
+- **Dictionary:** toggle built-in sets and add, edit, disable, or remove saved phrases for a language pair. Current replacements require a supported whole-segment or whole-sentence match; a word inside a longer sentence is not replaced. Import/export is not implemented.
+- **Models:** inspect installed or downloading language pairs, cancel downloads, or remove resources. Files shared by other pairs require a separate confirmation before forced deletion. This section does not offer advance downloads of uninstalled pairs.
+
+Model binaries and dictionary data are stored in extension-owned IndexedDB; preferences and saved popup text use local extension storage. Page text and typed text are not sent to a remote translation service. Resource downloads use the configured Mozilla CDN and require a network connection; see [security](security.md) and [models](models.md).
+
+## Troubleshooting
+
+| Situation                      | Action or limitation                                                                                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No page offer                  | Check that the page is ordinary HTTP/HTTPS content and that the extension has page access; browser-internal pages, extension stores, and built-in PDF viewers are restricted |
+| Wrong suggested page language  | Select the source language explicitly; metadata can be absent or incorrect                                                                                                   |
+| Download fails                 | Check connectivity and available storage, then retry; interrupted downloads may restart from the beginning                                                                   |
+| Some blocks remain original    | Complex or ambiguous DOM structures are skipped when reconstruction cannot be proven safe                                                                                    |
+| Restoration reports a conflict | The page may have changed the translated region; Glyphlet avoids overwriting unrelated site or user edits                                                                    |
+| No suitable language pair      | Choose a supported direction in the language picker; availability is limited by the bundled catalog                                                                          |
+
+Report browser version, language direction, and a minimal public or synthetic reproduction through the [issue tracker](https://github.com/krchvl/glyphlet/issues/new/choose). Do not include private page content or saved personal text. See [project state](../PROJECT_STATE.md) for known verification gaps and [media details](media/README.md) for screenshot provenance.

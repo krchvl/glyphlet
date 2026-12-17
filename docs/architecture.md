@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Glyphlet is a browser extension for translating webpages and selected text locally using the Bergamot translation engine.
+Glyphlet is a browser extension for translating webpages and typed or pasted popup text locally using the Bergamot translation engine. Selected-text translation remains a planned interaction; its entry point is not implemented.
 
 The architecture separates browser integration, webpage processing, translation orchestration, model management, and translation execution. This separation keeps browser-specific APIs isolated and allows the translation engine to operate independently from the user interface and webpage DOM.
 
@@ -32,8 +32,10 @@ Responsible for user interaction and presentation.
 Main components:
 
 - **Popup** — starts and stops translation, displays the current page translation status, and provides access to translation settings.
-- **Options Page** — manages language preferences, model settings, dictionaries, and other extension configuration.
-- **In-page Controls** — provide selection translation and contextual actions directly on the webpage.
+- **Popup menu sections** — manage language preferences, themes, installed resources, dictionaries, and privacy settings within the popup.
+- **Current-page screen** — provides page language selection, translation, cancellation, restoration, and site preferences; a compact popup island reopens it above the text translator.
+
+There is no separate options entrypoint or injected page-control UI. Selected-text controls are future scope.
 
 The UI layer does not interact with Bergamot or manipulate webpage content directly. It sends requests through the extension messaging layer.
 
@@ -108,7 +110,7 @@ Responsible for:
 - Registering extension message listeners.
 - Managing browser-specific background behavior.
 - Coordinating EngineHost access.
-- Handling extension events and context menu actions.
+- Handling extension events, page navigation, and automatic popup offers.
 
 The background context is the primary coordinator, but it must be treated as a potentially short-lived execution environment.
 
@@ -122,7 +124,7 @@ Responsible for:
 - Observing webpage changes.
 - Handling translation and restoration commands.
 
-The content script is injected only when required by the extension's permissions and user actions.
+The nonvisual top-frame runtime is injected on eligible HTTP/HTTPS navigations under the required host permissions. Automatic offers and configured site translation do not require a new click on every page. Active translation discovers accessible child documents under the same host access; see `compatibility.md`.
 
 ### 3.3. Popup Entrypoint
 
@@ -133,14 +135,9 @@ Responsible for:
 - Displaying relevant errors and model availability information.
 - Keeping page actions in the popup page screen and page state in the content controller.
 
-### 3.4. Options Entrypoint
+### 3.4. Settings Surface
 
-Responsible for:
-
-- Managing extension settings.
-- Configuring source and target language preferences.
-- Managing dictionaries.
-- Managing installed models and model downloads.
+Settings, Dictionary, Models, Privacy, About, and Help are sections inside the popup entrypoint, implemented in `src/widgets/popup-sections/`. There is no standalone options page. The Models section manages installed and downloading pairs; translation requests initiate required resource downloads.
 
 ### 3.5. Engine Host Entrypoint
 
@@ -242,7 +239,7 @@ Messages must be validated at context boundaries. Components should not depend o
 The primary translation flow is:
 
 ```text
-Popup / Options
+Popup / Menu sections
       |
       v
 Background Message Router

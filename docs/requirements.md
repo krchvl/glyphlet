@@ -8,6 +8,22 @@ The primary goal is to provide convenient, privacy-focused translation without s
 
 The MVP focuses on reliable local translation, terminology customization, and translation model management.
 
+### Implementation Checkpoint
+
+This document contains product requirements, including work that is not yet implemented. The current preview supports webpage translation/restoration and typed or pasted text in the popup. It does not implement selected-text activation, content-based language detection, dictionary import/export, or a standalone options page.
+
+| Area | Current preview |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| Text translation | Popup input with a 5,000 UTF-16 code-unit limit; source and result persist locally |
+| Page language | Declared document language plus explicit source/target controls |
+| Resources | Bundled catalog and engine; model binaries download when translation is requested |
+| Model management | Installed/downloading pairs, cancellation, removal, and shared-file confirmation |
+| Dictionaries | Built-in set switches and custom rules for supported whole-segment/sentence matches |
+| Settings | Popup menu sections, themes, target language, automatic offers, and site preferences |
+| Selected text | Planned; no selection action or contextual translation UI |
+
+See [project state](../PROJECT_STATE.md) for validation limits and the [usage guide](usage.md) for supported workflows. The requirements below do not establish that every item is available in the preview.
+
 ## 2. MVP Goals
 
 The MVP must allow users to:
@@ -79,7 +95,7 @@ The MVP must allow users to:
 
 Dictionaries are intended for terminology control and consistent translation of specific terms. They do not replace translation models or provide general-purpose machine translation.
 
-The exact matching algorithm and integration point within the translation pipeline will be defined during architecture design.
+The matching algorithm and integration points are defined in [dictionaries.md](dictionaries.md).
 
 Implemented in `docs/dictionaries.md`; one documented MVP limitation: a saved term is applied when the matched wording covers a whole sentence, and a term that only covers part of a sentence is listed in the interface without being substituted (`docs/technical-risks.md` R-33, R-34).
 
@@ -94,7 +110,7 @@ The MVP must provide basic settings for:
 
 Settings must persist between browser sessions.
 
-The exact settings and their UI representation will be defined during architecture and UX design.
+The implemented settings and their UI representation are defined in [the popup specification](ui/mockup-spec.md).
 
 ### 3.7. Error Handling and Feedback
 
@@ -127,13 +143,15 @@ The exact settings and their UI representation will be defined during architectu
 3. The extension detects the source language when possible.
 4. The user selects or confirms the target language.
 5. Glyphlet checks whether the required language pair is supported.
-6. If the language pair is supported but the required model is missing, Glyphlet offers the user an option to download it.
-7. The user downloads the required model if necessary.
+6. If the language pair is supported but resources are missing, the translation request starts their download.
+7. Glyphlet verifies and installs the resources, showing progress and cancellation controls.
 8. The extension translates eligible webpage content locally.
 9. The user reads the translated page.
 10. The user can restore the original content.
 
 ### Scenario 2: Translate selected text
+
+Planned scenario; no selection-translation action is implemented in the current preview. Typing or pasting text in the popup is the available alternative.
 
 1. The user selects a text fragment.
 2. The user invokes Glyphlet's selection translation action.
@@ -146,12 +164,11 @@ The exact settings and their UI representation will be defined during architectu
 ### Scenario 3: Manage translation models
 
 1. The user opens model management.
-2. The extension displays available and installed models.
-3. The user inspects supported language pairs.
-4. The user selects a model.
-5. Glyphlet downloads and validates the model if it is not already installed.
-6. The model becomes available for translation.
-7. The user can remove downloaded models when they are no longer needed.
+2. The extension displays installed, loaded, and downloading language pairs.
+3. The user inspects installed sizes, dates, and any pivot intermediate language.
+4. The user can cancel an active download or remove installed resources, confirming shared-file deletion separately when needed.
+5. Supported directions and expected download sizes are available in the language pickers.
+6. Requesting a translation downloads and validates any missing resources; there is no advance-download catalog button.
 
 ### Scenario 4: Use a custom dictionary
 

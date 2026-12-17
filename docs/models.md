@@ -4,7 +4,7 @@
 
 This document describes how Glyphlet manages translation models: catalog metadata, versioning, compatibility, routing, distribution, downloads, storage, integrity verification, and deletion.
 
-Bergamot models are not bundled with the extension by default. Users can install language-pair models in advance through the extension popup or download them when they first request a translation that requires them.
+Bergamot model binaries are not bundled with the extension by default. Missing resources download when the user first requests a translation that needs them. The popup manages installed and downloading pairs; it does not offer advance downloads of uninstalled pairs.
 
 ### 1.1. Component Responsibilities
 
@@ -314,33 +314,21 @@ The Bergamot license does not automatically determine the license of the models.
 
 The extension popup provides a model management section.
 
-Users can:
+The implemented Models section lists installed, loaded, and downloading language pairs. Users can inspect installed size and download date, cancel an active pair download, and delete installed resources. Shared files are retained unless the user explicitly confirms their deletion; the confirmation names affected pairs. A pivot pair names its intermediate language.
 
-- browse available language pairs;
-- view download sizes;
-- download models in advance;
-- view download progress;
-- cancel downloads;
-- inspect installation status;
-- delete models they no longer need.
-
-The UI should distinguish download size from local storage usage when those values differ.
-
-For a pivot route, the UI must show both required models and their combined download size.
+Supported directions and expected download sizes are shown by the searchable language pickers. The Models section does not provide a catalog of uninstalled pairs or an advance-download button. It shows download status, while progress belongs to the active translation view. Internal model identifiers are not exposed in the UI.
 
 ### 6.2. On-Demand Model Download
 
-When a user requests a translation and the required models are not installed, Glyphlet checks route availability and offers to download the missing models.
-
-After confirmation, the download uses the same ModelManager and DownloadManager as a manual download initiated from the popup.
+When a user requests a translation and the required models are not installed, Glyphlet checks route availability and starts downloading the missing resources. The translation request is the user action that authorizes this download; there is no separate confirmation dialog. Selecting a language alone never starts a download.
 
 Translation starts after all required models have been downloaded, verified, and installed successfully.
 
-The MVP does not silently start model downloads. If a required model is already installed, it is reused without another download.
+If a required model is already installed, it is reused without another download. Page and typed-text consumers attach to the established model-operation flow so downloads can outlive the popup and status can be recovered after reopening.
 
 ### 6.3. Single Download Pipeline
 
-Manual downloads and on-demand downloads use the same implementation. Separate download or installation pipelines must not be created for different UI entry points.
+Page and typed-text downloads use the same ModelManager and DownloadManager implementation. Separate download or installation pipelines must not be created for different UI entry points.
 
 ModelManager prevents duplicate concurrent downloads of the same model revision. A repeated request may attach to an operation that is already in progress.
 
@@ -532,7 +520,7 @@ If `Content-Length` is missing or unreliable, the UI displays downloaded bytes w
 
 Progress is sent through `model.download.progress`. Events are not the source of truth: after a restart, operation state is restored from OperationRepository.
 
-Implemented counter semantics (issue #46): `totalBytes` is the sum of the decompressed `ModelFileEntry.sizeBytes` values of the resolved entry, and `downloadedBytes` counts decompressed bytes of fully staged files only — the counter is advanced once per completed file, which keeps it monotonic across source fallbacks and below `totalBytes` by construction. Compressed wire progress is used for the transfer itself, is never persisted into these counters, and events are emitted at stage transitions and file completions; the popup does not display technical byte progress (`PROJECT_STATE.md` §4), so this granularity is sufficient. The percentage is the integer floor of `downloadedBytes / totalBytes`.
+Implemented counter semantics (issue #46): `totalBytes` is the sum of the decompressed `ModelFileEntry.sizeBytes` values of the resolved entry, and `downloadedBytes` counts decompressed bytes of fully staged files only — the counter is advanced once per completed file, which keeps it monotonic across source fallbacks and below `totalBytes` by construction. Compressed wire progress is used for the transfer itself, is never persisted into these counters, and events are emitted at stage transitions and file completions; the popup does not display technical byte progress (`ui/mockup-spec.md` §2.6), so this granularity is sufficient. The percentage is the integer floor of `downloadedBytes / totalBytes`.
 
 ### 9.3. Cancellation
 
@@ -727,7 +715,7 @@ These states belong to EngineHost and Bergamot Worker and must not replace the i
 | Secondary mirror | Optional Glyphlet-managed mirror; not required for MVP |
 | Model distribution | Remote models |
 | Bundled models | Not included by default |
-| User acquisition | Manual popup download and on-demand download after confirmation |
+| User acquisition | On-demand download authorized by a translation request; no separate confirmation or advance-download catalog UI |
 | Model identity | Directional language pair |
 | Versioning | Immutable revision (identity manifest hash) |
 | Compatibility | Explicit model format compatibility mapped by generation policy |

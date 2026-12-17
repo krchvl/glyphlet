@@ -100,7 +100,7 @@ Restored translations retain the dictionary fingerprint that produced them. A di
 
 ## 3. Popup states
 
-The table describes the page-translation mode (see §2.4). It is implemented in the current-page card above the text translator.
+The table describes the page-translation mode (see §2.4). It is implemented in the full-surface current-page screen; only its compact launcher sits above the text translator.
 
 | State | Main action | Supporting UI |
 |---|---|---|
@@ -197,8 +197,8 @@ See `design-system.md` for exact color and component tokens.
 
 ## 8. Mockup interpretation
 
-There is no reference mockup image in the repository; the previous mockup file was removed during the 2026-11 rebranding. This specification and `design-system.md` are the authoritative visual references. If implementation constraints require a visual adjustment, update the specification and the design system together.
+The previous mockup file was removed during the 2026-11 rebranding. Current Chromium screenshots and usage GIFs are available in [the media inventory](../media/README.md), including text translation, the compact page offer, and expanded page controls in both themes. They illustrate recorded implementation states; this specification and `design-system.md` define the interaction and visual rules. If implementation constraints require a visual adjustment, update the specification and the design system together.
 
-### Page banner with iframe documents
+### Page controls with iframe documents
 
-The banner appears only in the top document. Its existing translation progress, Cancel and Restore apply to every current participant in the tab, with the same language pair. Restore remains busy until acknowledgements settle and reports partial restoration if an existing document cannot restore. No per-frame controls, engine details, model progress or new visual components are introduced.
+The popup presents aggregate state for accessible participating documents in the current tab. Translation, Cancel, and Restore use the same language pair across participants. Restore remains busy until acknowledgements settle and reports partial restoration if an existing document cannot restore. No page banner or per-frame controls are injected; the nonvisual content controllers retain ownership of each document's DOM.

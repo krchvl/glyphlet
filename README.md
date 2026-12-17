@@ -198,6 +198,8 @@ Fetched engine files live in `public/engine/` and are not committed. Follow [AGE
 
 ## Documentation
 
+[Documentation guide](docs/README.md) · [Using Glyphlet](docs/usage.md)
+
 [Project state](PROJECT_STATE.md) · [Architecture](docs/architecture.md) · [Browser support](docs/compatibility.md) · [UI design system](docs/ui/design-system.md)
 
 <details>

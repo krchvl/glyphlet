@@ -582,7 +582,7 @@ Additional browsers may be supported after a dedicated compatibility review.
 - [Emscripten — Using SIMD with WebAssembly](https://emscripten.org/docs/porting/simd)
 - [Glossa repository](https://github.com/SysAdminDoc/Glossa)
 
-## 13. Iframe addressing and injection
+## 15. Iframe addressing and injection
 
 The background uses `webNavigation` to discover documents; this permission grants no host access. Script injection targets each accessible document separately, so a denied iframe cannot fail the main document's injection as an `allFrames` batch can in Chromium. `getAllFrames()` is a discovery result, not proof of injectability.
 
