@@ -75,6 +75,7 @@ type QueuedEntry = {
 	readonly key: string;
 	readonly insertionIndex: number;
 	contexts: DispatchContext[];
+	priority: TranslationPriority;
 };
 
 type InFlightOperation = {
@@ -125,7 +126,7 @@ export function createTranslationScheduler(
 	function enqueue(context: DispatchContext): boolean {
 		const key = dedupKeyOf(context);
 
-		const operation = inFlight.get(key);
+		const operation = findJoinableOperation(key);
 
 		if (operation && operation.state === 'in-flight') {
 			if (operation.subscriptions.length >= maxSubscribersPerOperation) {
@@ -144,6 +145,10 @@ export function createTranslationScheduler(
 			}
 
 			queued.contexts.push(context);
+			if (priorityRank(context.priority) < priorityRank(queued.priority)) {
+				queued.priority = context.priority;
+			}
+
 			return true;
 		}
 
@@ -160,9 +165,24 @@ export function createTranslationScheduler(
 			return false;
 		}
 
-		queue.push({ key, insertionIndex: insertionCounter++, contexts: [context] });
+		queue.push({
+			key,
+			insertionIndex: insertionCounter++,
+			contexts: [context],
+			priority: context.priority,
+		});
 		pump();
 		return true;
+	}
+
+	function findJoinableOperation(key: string): InFlightOperation | undefined {
+		for (const operation of inFlight.values()) {
+			if (operation.key === key && operation.state === 'in-flight') {
+				return operation;
+			}
+		}
+
+		return undefined;
 	}
 
 	function queuedSubscriptionCount(): number {
@@ -194,12 +214,12 @@ export function createTranslationScheduler(
 					subscriptions: entry.contexts,
 				};
 
-				inFlight.set(entry.key, operation);
+				inFlight.set(operation.requestId, operation);
 
 				const first = operation.subscriptions[0];
 
 				if (!first) {
-					inFlight.delete(entry.key);
+					inFlight.delete(operation.requestId);
 					continue;
 				}
 
@@ -229,9 +249,7 @@ export function createTranslationScheduler(
 			const best = queue[bestIndex]!;
 			const candidate = queue[index]!;
 
-			if (
-				priorityRank(candidate.contexts[0]!.priority) < priorityRank(best.contexts[0]!.priority)
-			) {
+			if (priorityRank(candidate.priority) < priorityRank(best.priority)) {
 				bestIndex = index;
 			}
 		}
@@ -265,9 +283,7 @@ export function createTranslationScheduler(
 		} finally {
 			// A throwing callback must not stall the queue: the next operation
 			// pumps even when the settlement path failed.
-			if (inFlight.get(operation.key) === operation) {
-				inFlight.delete(operation.key);
-			}
+			inFlight.delete(operation.requestId);
 
 			pump();
 		}
@@ -291,6 +307,11 @@ export function createTranslationScheduler(
 				queue.splice(index, 1);
 			} else {
 				entry.contexts = remaining;
+				entry.priority = remaining.reduce<TranslationPriority>(
+					(highest, context) =>
+						priorityRank(context.priority) < priorityRank(highest) ? context.priority : highest,
+					'document',
+				);
 			}
 		}
 

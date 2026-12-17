@@ -391,6 +391,8 @@ The Scheduler may prepare the next batch in advance but must not create an unbou
 
 The page runtime dispatches up to two scheduler operations at once. In Chromium the offscreen host composes those operations over a pool of at most two engine workers, so two translations can execute in parallel; the per-worker queue stays sequential, and a single in-flight request still runs on one worker with no second worker created (`bergamot.md` §15.8). In Firefox the host keeps one worker, so the second operation only overlaps its own per-request preparation — model availability checks, engine initialization and model-load probes — with the engine work of the first one. Settlements may arrive out of order either way; every subscriber is validated against its segment generation and acceptance epoch individually before its result is applied.
 
+Cancelling operations retain their own request identity and occupy a concurrency slot until settlement, even when the same payload is queued again. A replacement cannot overwrite an older pending cancellation or hide it from later cancellation commands.
+
 Concurrency can be increased further only after profiling and confirmation of thread safety in the selected WASM build.
 
 ### 6.4. Backpressure
@@ -433,7 +435,7 @@ Recommended priority levels:
 | `near_viewport` | Segment is close to the viewport and may be needed soon |
 | `document` | Other meaningful page text |
 
-Segments currently visible to the user are translated first.
+Segments currently visible to the user are translated first. A queued operation shared by several segments uses the highest priority of its remaining subscribers; cancelling the visible subscriber recalculates that priority.
 
 `rootMargin` is selected based on measurements. It should allow translation to start before a block enters the viewport without causing the entire page to be translated in advance.
 
