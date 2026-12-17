@@ -223,6 +223,19 @@ function harness(options: { documentIds?: boolean } = {}) {
 }
 
 describe('tab translation across real document runtimes', () => {
+	it('registers initial documents before a tab translation run exists', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.coordinator.register(7, 0, main.sessionId);
+		await h.coordinator.register(7, 1, child.sessionId);
+
+		expect((await h.coordinator.state(7))?.state).toBe('idle');
+		await h.start();
+		await vi.waitFor(() => expect(child.doc.body.textContent).toBe('ES Child document.'));
+		expect((await h.coordinator.state(7))?.counts.applied).toBe(2);
+	});
+
 	it('translates both documents once and restores their original DOM', async () => {
 		const h = harness();
 		const main = await h.add(0, 'Main document.');
@@ -328,6 +341,246 @@ describe('tab translation across real document runtimes', () => {
 });
 
 describe('frame lifecycle races and large documents', () => {
+	it.each([true, false])(
+		'preserves a replacement child registration while navigation cancellation settles (documentIds=%s)',
+		async (documentIds) => {
+			const h = harness({ documentIds });
+			await h.add(0, 'Main document.');
+			const old = await h.add(1, 'Old child.');
+			await h.start();
+			await vi.waitFor(() => expect(old.doc.body.textContent).toBe('ES Old child.'));
+			let release!: () => void;
+			h.dependencies.cancelDocument = vi.fn(
+				() => new Promise<void>((resolve) => (release = resolve)),
+			);
+
+			old.runtime.dispose();
+			h.committed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+			await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+			const current = await h.add(1, 'New child.');
+			await h.coordinator.register(7, 1, current.sessionId);
+			await h.coordinator.sync(7);
+			await vi.waitFor(() => expect(current.doc.body.textContent).toBe('ES New child.'));
+			release();
+			await flush();
+			h.dependencies.cancelDocument = h.admission.cancelDocument;
+
+			expect((await h.sessions.get(7, 1))?.sessionId).toBe(current.sessionId);
+			expect(await h.coordinator.finish(7, true)).toBe(true);
+			expect(current.doc.body.textContent).toBe('New child.');
+		},
+	);
+
+	it('preserves replacement tab registrations while navigation cancellation settles', async () => {
+		const h = harness();
+		const old = await h.add(0, 'Old main.');
+		await h.start();
+		let release!: () => void;
+		h.dependencies.cancelDocument = vi.fn(
+			() => new Promise<void>((resolve) => (release = resolve)),
+		);
+
+		old.runtime.dispose();
+		h.committed.forEach((listener) => listener({ tabId: 7, frameId: 0 }));
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		const current = await h.add(0, 'New main.');
+		const child = await h.add(1, 'New child.');
+		await h.coordinator.register(7, 0, current.sessionId);
+		await h.coordinator.register(7, 1, child.sessionId);
+		release();
+		await flush();
+
+		expect((await h.sessions.get(7))?.sessionId).toBe(current.sessionId);
+		expect((await h.sessions.get(7, 1))?.sessionId).toBe(child.sessionId);
+	});
+
+	it('invalidates tab authorization and pending sync before cancellation settles on removal', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+		const payload = vi.mocked(h.service.start).mock.calls[0]![0];
+		let release!: () => void;
+		h.dependencies.cancelDocument = vi.fn(
+			() => new Promise<void>((resolve) => (release = resolve)),
+		);
+
+		const clearing = h.coordinator.clear(7);
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		const child = await h.add(1, 'Removed tab child.');
+		await h.coordinator.sync(7);
+		const authorization = h.coordinator.authorize(payload, {
+			requestId: 'late-request',
+			sender: { extensionId: browser.runtime.id, tabId: 7, frameId: 0 },
+		});
+		const rejected = expect(authorization).rejects.toMatchObject({
+			code: 'STALE_DOCUMENT_SESSION',
+		});
+		release();
+		await Promise.all([clearing, rejected]);
+
+		expect(child.doc.body.textContent).toBe('Removed tab child.');
+		expect(await h.coordinator.state(7)).toBeNull();
+	});
+
+	it.each([
+		{ documentIds: true, pending: 'query' },
+		{ documentIds: false, pending: 'query' },
+		{ documentIds: true, pending: 'persistence' },
+		{ documentIds: false, pending: 'persistence' },
+	])(
+		'rejects registration after tab removal during $pending (documentIds=$documentIds)',
+		async ({ documentIds, pending }) => {
+			const h = harness({ documentIds });
+			const main = await h.add(0, 'Main document.');
+			let release!: () => void;
+			const registration = h.sessions.register;
+			const register = vi.spyOn(h.sessions, 'register');
+
+			if (pending === 'query') {
+				const send = h.dependencies.sendMessage!;
+				h.dependencies.sendMessage = async (...args) => {
+					const response = await send(...args);
+					await new Promise<void>((resolve) => (release = resolve));
+					return response;
+				};
+			} else {
+				register.mockImplementationOnce(async (...args) => {
+					await registration(...args);
+					await new Promise<void>((resolve) => (release = resolve));
+				});
+			}
+
+			const registering = h.coordinator.register(7, 0, main.sessionId);
+			const rejected = expect(registering).rejects.toMatchObject({
+				code: 'STALE_DOCUMENT_SESSION',
+			});
+			await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+			await h.coordinator.clear(7);
+			await h.sessions.clearTab(7);
+			release();
+			await rejected;
+
+			expect(await h.coordinator.state(7)).toBeNull();
+			expect(await h.sessions.get(7)).toBeUndefined();
+			if (pending === 'query') expect(register).not.toHaveBeenCalled();
+		},
+	);
+
+	it('rejects a hello invalidated while its registry persistence is pending', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const child = await h.add(1, 'Child document.');
+		await h.start();
+		const register = h.sessions.register;
+		let release!: () => void;
+		vi.spyOn(h.sessions, 'register').mockImplementationOnce(async (...args) => {
+			await register(...args);
+			await new Promise<void>((resolve) => (release = resolve));
+		});
+
+		const registering = h.coordinator.register(7, 1, child.sessionId);
+		const rejected = expect(registering).rejects.toMatchObject({ code: 'STALE_DOCUMENT_SESSION' });
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		h.committed.forEach((listener) => listener({ tabId: 7, frameId: 1 }));
+		await flush();
+		release();
+		await rejected;
+	});
+
+	it.each([0, 1])(
+		'does not restore invalidated participants after registry persistence completes (navigation frame=%s)',
+		async (frameId) => {
+			const h = harness();
+			await h.add(0, 'Main document.');
+			await h.add(1, 'Child document.');
+			await h.start();
+			const register = h.sessions.register;
+			let release!: () => void;
+			vi.spyOn(h.sessions, 'register').mockImplementation(async (...args) => {
+				await register(...args);
+				if (args[2] === 1) await new Promise<void>((resolve) => (release = resolve));
+			});
+
+			const syncing = h.coordinator.sync(7);
+			await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+			h.committed.forEach((listener) => listener({ tabId: 7, frameId }));
+			h.remove(1);
+			await flush();
+			release();
+			await syncing;
+
+			const stored = h.persisted['translation:tabRuns:v1'] as Record<
+				string,
+				{ participants: { frameId: number }[] }
+			>;
+			expect(stored['7']!.participants.map((frame) => frame.frameId)).toEqual(
+				frameId === 0 ? [] : [0],
+			);
+		},
+	);
+
+	it('preserves a replacement registration while removed-frame cancellation settles', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		const old = await h.add(1, 'Old child.');
+		await h.start();
+		let release!: () => void;
+		h.dependencies.cancelDocument = vi.fn(
+			() => new Promise<void>((resolve) => (release = resolve)),
+		);
+
+		old.runtime.dispose();
+		h.remove(1);
+		const syncing = h.coordinator.sync(7);
+		await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+		const current = await h.add(1, 'New child.');
+		await h.coordinator.register(7, 1, current.sessionId);
+		h.dependencies.hasAccess = async () => false;
+		release();
+		await syncing;
+
+		expect((await h.sessions.get(7, 1))?.sessionId).toBe(current.sessionId);
+		expect(current.doc.body.textContent).toBe('New child.');
+	});
+
+	it.each([true, false])(
+		'keeps replacement tab participants when navigation interrupts frame removal (documentIds=%s)',
+		async (documentIds) => {
+			const h = harness({ documentIds });
+			const oldMain = await h.add(0, 'Old main.');
+			const oldChild = await h.add(1, 'Old child.');
+			await h.start();
+			let release!: () => void;
+			const cancellation = new Promise<void>((resolve) => (release = resolve));
+			const cancelDocument = vi.fn(async (prefix: string) => {
+				if (prefix === 'tab:7:frame:1:') await cancellation;
+			});
+			h.dependencies.cancelDocument = cancelDocument;
+
+			oldChild.runtime.dispose();
+			h.remove(1);
+			const syncing = h.coordinator.sync(7);
+			await vi.waitFor(() => expect(cancelDocument).toHaveBeenCalledWith('tab:7:frame:1:'));
+			oldMain.runtime.dispose();
+			h.committed.forEach((listener) => listener({ tabId: 7, frameId: 0 }));
+			await vi.waitFor(async () => expect(await h.sessions.get(7)).toBeUndefined());
+			const main = await h.add(0, 'New main.');
+			const child = await h.add(2, 'New child.');
+			await h.coordinator.register(7, 0, main.sessionId);
+			await h.coordinator.register(7, 2, child.sessionId);
+			release();
+			await syncing;
+
+			expect((await h.sessions.get(7))?.sessionId).toBe(main.sessionId);
+			expect((await h.sessions.get(7, 2))?.sessionId).toBe(child.sessionId);
+			const stored = h.persisted['translation:tabRuns:v1'] as Record<
+				string,
+				{ participants: { frameId: number }[] }
+			>;
+			expect(stored['7']!.participants.map((frame) => frame.frameId)).toEqual([0, 2]);
+		},
+	);
+
 	it('reconciles again when a sync arrives after the frame snapshot was taken', async () => {
 		const h = harness();
 		await h.add(0, 'Main document.');
