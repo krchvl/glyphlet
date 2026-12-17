@@ -1,5 +1,8 @@
 # Third-Party Notices
 
+Glyphlet’s own application code is licensed under the MIT License in `LICENSE`,
+except where a file states otherwise. The components below retain their own licenses.
+
 This file lists third-party components bundled with or fetched for Glyphlet, together
 with their licenses and provenance. Distribution obligations and the full release
 compliance workflow are defined in `docs/license.md`.

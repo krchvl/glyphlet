@@ -67,7 +67,7 @@ Detailed evidence and dated limitations belong in [compatibility](docs/compatibi
 - Content-based language detection, selected-text interaction, Shadow DOM translation, remote catalog refresh, and a configured mirror remain future work.
 - Dictionary replacement inside partially matching sentences, HTML dictionary application, import/export, and user-defined dictionary containers remain unimplemented.
 - Chromium depends on a CDN-specific User-Agent request-header rule for Mozilla resource downloads; the distribution risk remains documented in R-17.
-- Glyphlet's application license has not been selected. Third-party license obligations and bundled notices remain mandatory.
+- Glyphlet's own application code is MIT-licensed, except where a file states otherwise. Third-party license obligations and bundled notices remain mandatory.
 
 ## 6. Current Priorities
 

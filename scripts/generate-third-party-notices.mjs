@@ -56,6 +56,7 @@ entries.sort((a, b) => a.name.localeCompare(b.name));
 const licensesDir = join(targetDir, 'LICENSES');
 
 await mkdir(licensesDir, { recursive: true });
+await copyFile(join(repoRoot, 'LICENSE'), join(targetDir, 'LICENSE'));
 
 for (const entry of entries) {
 	if (entry.packagePath === null) {
