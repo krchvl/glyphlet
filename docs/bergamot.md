@@ -1032,8 +1032,14 @@ Dispatch:
   second heap, and a bring-up failure drops the extra instance and still serves the request.
 - Bring-up replays every entry of the pool's model registry onto the new instance, so growth cannot
   leave an instance that a later request would find unable to serve (`loadModel` payloads are
-  retained for exactly this reason).
-- `ENGINE_HOST_POOL_IDLE_RELEASE_MS` (60 s) disposes an extra instance that stopped being used; the
+  retained for exactly this reason). For each instance and modelId, replay, load and unload share a
+  sequential operation chain. An unload waits for an already started replay of that model, so the
+  replay cannot reload it after unload succeeds. A queued replay first checks that its payload is
+  still current in the registry; obsolete entries are skipped. Different models and instances can
+  still execute their operations independently.
+- `ENGINE_HOST_POOL_IDLE_RELEASE_MS` (60 s) disposes an extra instance that stopped being used. The
+  idle timer is also armed after bring-up, so an extra instance that receives no request is released
+  when the primary became idle during its startup. Claiming an instance cancels its timer; the
   primary instance is never released. Measured bring-up under load: 152.2 ms (17.6 ms init, 134.6 ms
   to load both models) and ~5% throughput contention while it runs, which is what makes lazy creation
   the right default.
@@ -1044,7 +1050,10 @@ Aggregation:
   registry; `loadModel` reports `reused: true` only when every instance reused, `unloadModel`
   reports success when any instance unloaded. A failure of any instance is propagated.
 - `cancelTranslation` is broadcast with tolerance, because the target request lives on one instance
-  and the others answer "not mine"; a cancel that reached no instance reports `cancelled: false`.
+  and the others answer "not mine". The pool also tracks requestIds waiting for instance selection,
+  including growth: cancellation marks that request locally and rejects it with `REQUEST_CANCELLED`
+  before worker dispatch. The local record is removed on dispatch or settlement. A cancel known to
+  neither the pool nor any instance reports `cancelled: false`.
 - `getStatus` reports `error` if any instance failed, `ready` only when all are ready, `disposing`
   when any is disposing, `initializing` otherwise. `loadedModelIds` come from the primary instance,
   which holds the complete registry, so the set stays stable while a grown instance is still catching
@@ -1055,7 +1064,9 @@ Aggregation:
 - `dispose` and `destroy` tear down every instance; a refused dispose drops the instance from the
   pool regardless, since nothing can be dispatched to it again. `initialize` after a dispose starts a
   single primary instance again, and `initialize` while ready is a no-op returning the current
-  aggregate status.
+  aggregate status. Initialization requested during growth joins that bring-up before evaluating
+  readiness, preserving the primary's active requests and loaded models whether the extra instance
+  succeeds or is dropped after a startup failure.
 - Before `initialize`, and after `dispose` or `destroy`, `loadModel`, `unloadModel` and `translate`
   reject with `ENGINE_NOT_READY` / `ENGINE_DISPOSED` as a single host does. `cancelTranslation` with no
   live instance resolves `{ cancelled: false }` instead — the broadcast had nothing to reach — which is
