@@ -64,6 +64,29 @@ function flushMicrotasks(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+it.each(['html', 'body'])('tracks inherited lang on %s only while started', async (tag) => {
+	const harness = createHarness('<div id="mutation-root"><p>Hello.</p></div>');
+	const ancestor = harness.doc.querySelector(tag)!;
+
+	harness.handler.start();
+	ancestor.setAttribute('lang', 'en');
+	await flushMicrotasks();
+
+	expect(harness.batches).toHaveLength(1);
+	expect(harness.batches[0]!.languageChangedContainers).toEqual([harness.root]);
+
+	harness.handler.stop();
+	ancestor.setAttribute('lang', 'es');
+	await flushMicrotasks();
+	expect(harness.batches).toHaveLength(1);
+
+	harness.handler.start();
+	ancestor.setAttribute('lang', 'fr');
+	await flushMicrotasks();
+	expect(harness.batches).toHaveLength(2);
+	harness.handler.stop();
+});
+
 it('reports the container when an attribute change reveals hidden content', async () => {
 	const harness = createHarness(
 		'<div id="mutation-root"><section id="panel" style="display: none">Hidden text.</section></div>',

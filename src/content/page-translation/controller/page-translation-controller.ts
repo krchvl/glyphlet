@@ -561,20 +561,9 @@ export function createPageTranslationController(
 			if (
 				outcome.status === 'rejected' &&
 				outcome.reason === 'unstable-markers' &&
-				segment.fallback !== true
+				retryWithFallback(segment)
 			) {
-				const fallbackSegments = buildFallbackSegments(segment);
-
-				if (fallbackSegments.length > 0) {
-					forgetSegments([context.segmentId]);
-
-					for (const fallbackSegment of fallbackSegments) {
-						trackSegment(fallbackSegment);
-						dispatchSegment(fallbackSegment);
-					}
-
-					continue;
-				}
+				continue;
 			}
 
 			setOutcome(context.segmentId, outcome.status === 'applied' ? 'applied' : 'failed');
@@ -600,6 +589,27 @@ export function createPageTranslationController(
 		evaluateCompletion();
 	}
 
+	function retryWithFallback(segment: TranslationSegment): boolean {
+		if (segment.fallback === true || isSegmentLanguageStale(segment)) {
+			return false;
+		}
+
+		const fallbackSegments = buildFallbackSegments(segment);
+
+		if (fallbackSegments.length === 0) {
+			return false;
+		}
+
+		forgetSegments([segment.segmentId]);
+
+		for (const fallbackSegment of fallbackSegments) {
+			trackSegment(fallbackSegment);
+			dispatchSegment(fallbackSegment);
+		}
+
+		return true;
+	}
+
 	function handleSettlementError(settlement: {
 		requestId: string;
 		subscribers: readonly DispatchContext[];
@@ -609,10 +619,27 @@ export function createPageTranslationController(
 		pendingCount -= settlement.subscribers.length;
 
 		const cancelled = isErrorCode(settlement.error, 'REQUEST_CANCELLED');
+		const htmlStructureError =
+			isProtocolError(settlement.error) &&
+			settlement.error.code === 'TRANSLATION_FAILED' &&
+			typeof settlement.error.details === 'object' &&
+			settlement.error.details !== null &&
+			'reason' in settlement.error.details &&
+			settlement.error.details.reason === 'html-structure';
 		const hasLiveSubscribers = settlement.subscribers.some((context) => !isStaleContext(context));
 
 		for (const context of settlement.subscribers) {
 			if (isStaleContext(context)) {
+				continue;
+			}
+
+			const segment = registry.get(context.segmentId);
+
+			if (!segment || segment.generation !== context.segmentGeneration) {
+				continue;
+			}
+
+			if (htmlStructureError && retryWithFallback(segment)) {
 				continue;
 			}
 
@@ -797,8 +824,14 @@ export function createPageTranslationController(
 		// Removals first: replacing a block reports its old nodes as removed and
 		// its new nodes as added in one batch, and the dead segments must leave
 		// the registry before the new region is tested for cleanliness.
+		const survivingContainers = new Set<Element>();
+
 		for (const node of batch.removedNodes) {
-			handleNodeRemoved(node);
+			handleNodeRemoved(node, survivingContainers);
+		}
+
+		if (survivingContainers.size > 0) {
+			rescanContainers(survivingContainers);
 		}
 
 		for (const node of batch.addedNodes) {
@@ -936,11 +969,8 @@ export function createPageTranslationController(
 			}
 		}
 
-		if (
-			(pendingCount > 0 || pendingPool.length > 0) &&
-			(state === 'translated' || state === 'partially_translated')
-		) {
-			setState('translating');
+		if (state === 'translating' || state === 'translated' || state === 'partially_translated') {
+			setState(pendingCount > 0 || pendingPool.length > 0 ? 'translating' : terminalState());
 		}
 	}
 
@@ -949,16 +979,29 @@ export function createPageTranslationController(
 			return;
 		}
 
-		// An added element carries its own new subtree; added text belongs to
-		// the enclosing block.
-		const region = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+		let region = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
 
 		if (!region || renderer.isRendererManagedNode(region)) {
 			return;
 		}
 
-		if (!isRegionClean(region)) {
-			return;
+		let enclosingContainer: Element | null = null;
+
+		for (const container of segmentsByContainer.keys()) {
+			if (
+				container.contains(region) &&
+				(enclosingContainer === null || enclosingContainer.contains(container))
+			) {
+				enclosingContainer = container;
+			}
+		}
+
+		region = enclosingContainer ?? region;
+
+		for (const candidate of iterateSubtree(region)) {
+			if (renderer.isRendererManagedNode(candidate)) {
+				return;
+			}
 		}
 
 		rescanContainers(new Set([region]));
@@ -1069,7 +1112,7 @@ export function createPageTranslationController(
 		}
 	}
 
-	function handleNodeRemoved(node: Node): void {
+	function handleNodeRemoved(node: Node, survivingContainers: Set<Element>): void {
 		if (node.isConnected) {
 			return;
 		}
@@ -1099,6 +1142,12 @@ export function createPageTranslationController(
 		}
 
 		for (const segmentId of affected) {
+			const segment = registry.get(segmentId);
+
+			if (segment?.rootContainer.isConnected && outcomes.get(segmentId) !== 'applied') {
+				survivingContainers.add(segment.rootContainer);
+			}
+
 			scheduler.cancelSegment(segmentId, 'superseded');
 			renderer.discardSegment(segmentId);
 		}

@@ -76,12 +76,16 @@ type Harness = {
 	doc: Document;
 };
 
-function createScriptedAdapter(calls: RecordedEngineCall[], hold: EngineHold): EngineHostAdapter {
+function createScriptedAdapter(
+	calls: RecordedEngineCall[],
+	hold: EngineHold,
+	engineOutput: (text: string) => string = (text) => `ES ${text}`,
+): EngineHostAdapter {
 	function makeResult(segments: readonly string[]): {
 		segments: Array<{ index: number; text: string; sentences: never[] }>;
 	} {
 		return {
-			segments: segments.map((text, index) => ({ index, text: `ES ${text}`, sentences: [] })),
+			segments: segments.map((text, index) => ({ index, text: engineOutput(text), sentences: [] })),
 		};
 	}
 
@@ -148,6 +152,7 @@ async function createDictionaryStore(
 }
 
 type HarnessOptions = {
+	engineOutput?: (text: string) => string;
 	// The dictionary store the background overlay reads: a harness that seeds rules here is answered
 	// from them, and one that fails to open must still translate.
 	dictionary?: () => Promise<IDBDatabase>;
@@ -232,7 +237,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
 		createZstdDecoder: () => {
 			throw new Error('The page translation harness never downloads models.');
 		},
-		createEngineAdapter: () => createScriptedAdapter(engineCalls, hold),
+		createEngineAdapter: () => createScriptedAdapter(engineCalls, hold, options.engineOutput),
 		createModelManager: () => options.modelManager ?? createModelManagerStub(),
 		openDictionaryDatabase: options.dictionary,
 		translationRestoreSendMessage: (_tabId, message) =>
@@ -356,6 +361,36 @@ describe('page translation end-to-end through the background', () => {
 		expect(harness.doc.querySelector('#plain')!.textContent).toBe('ES Plain text paragraph.');
 		expect(harness.doc.querySelector('#rich')!.textContent).toBe('ES With bold markup.');
 	});
+
+	it.each(['duplicated', 'missing'])(
+		'recovers %s markers rejected by the background',
+		async (corruption) => {
+			const harness = createTrackedHarness({
+				engineOutput: (text) => {
+					if (text.includes('data-glyphlet-ref')) {
+						return corruption === 'duplicated' ? text + text : 'ES With bold markup.';
+					}
+
+					return `ES ${text}`;
+				},
+			});
+			const bold = harness.doc.querySelector('#rich b')!;
+
+			harness.runtime.start('en', 'es');
+			await settleUntil(() => harness.runtime.snapshot().state === 'translated');
+
+			expect(harness.runtime.snapshot().state).toBe('translated');
+			expect(harness.engineCalls.filter((entry) => entry.html)).toHaveLength(1);
+			expect(harness.engineCalls).toHaveLength(5);
+			expect(harness.doc.querySelector('#rich b')).toBe(bold);
+			expect(bold.textContent).toBe('ES bold');
+			expect(harness.doc.querySelector('#rich')!.textContent).toBe('ES With ES boldES  markup.');
+
+			expect(harness.runtime.restore().restored).toBe(true);
+			expect(harness.doc.querySelector('#rich b')).toBe(bold);
+			expect(harness.doc.querySelector('#rich')!.textContent).toBe('With bold markup.');
+		},
+	);
 
 	it('restores through translation.restore addressed by the forwarder', async () => {
 		const harness = createTrackedHarness();

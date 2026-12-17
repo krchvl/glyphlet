@@ -106,6 +106,11 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 			attributes: true,
 			attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'aria-expanded', 'lang'],
 		});
+
+		for (let ancestor = root.parentElement; ancestor; ancestor = ancestor.parentElement) {
+			observer.observe(ancestor, { attributes: true, attributeFilter: ['lang'] });
+		}
+
 		view.addEventListener('popstate', handleUrlEvent);
 		view.addEventListener('hashchange', handleUrlEvent);
 		view.document.addEventListener(urlChangeEventName, handleUrlEvent);
@@ -239,7 +244,7 @@ export function createMutationHandler(options: MutationHandlerOptions): Mutation
 				const element = target as Element;
 
 				if (record.attributeName?.toLowerCase() === 'lang') {
-					const container = resolveRescanContainer(element);
+					const container = element.contains(root) ? root : resolveRescanContainer(element);
 
 					if (container) {
 						languageChangedContainers.add(container);

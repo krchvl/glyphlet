@@ -327,6 +327,8 @@ The maximum segment size depends on Bergamot limitations and performance measure
 
 In addition to the size limit, every structured segment carries at most one reference marker (the marker budget). The pinned engine duplicates or empties markers on multi-marker inputs when alignment is discontinuous (bergamot.md §6.5), so after the size pass, a chunk holding more than one marker is re-split at sentence boundaries and at depth-0 boundaries directly before an inline element. A span that cannot be split further (nested inline markup inside one sentence) ships as is; when the engine mis-reconstructs such a segment's markers, the controller retries once with fallback resplitting: every top-level inline element becomes its own segment (the element stays in place, preserving links and emphasis) and every group of adjacent container text nodes becomes a plain-text segment; every meaningful source range must be covered exactly once or the fallback is abandoned and the original segment stays failed. The fallback sub-segments are the accounting unit for that region — the rejected parent is not counted. Fallback segments that fail again stay failed; there is no second retry.
 
+The same single fallback attempt applies when Background rejects the engine output with `TRANSLATION_FAILED` and `details.reason: 'html-structure'`, including a missing or duplicated marker on either translation leg. The rejected output is never rendered. Only a current segment and generation may create fallback children; cancelled or superseded work cannot restart translation, and fallback children that fail this check remain failed without further splitting.
+
 ### 5.3. Translation Context
 
 Sentences within one logical block should retain as much context as the request size permits.
@@ -523,11 +525,13 @@ The MVP observes:
 - `childList`;
 - `characterData`;
 - `subtree`;
-- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`).
+- `attributes` limited to a bounded filter (`class`, `style`, `hidden`, `aria-hidden`, `open`, `aria-expanded`, `lang`).
 
 Broad observation of all attributes is disabled by default because it may generate substantial event traffic on dynamic websites.
 
 Attribute mutations drive the visibility rescan: when the effective visibility of a mutated element flips (or the first observed mutation finds a visible text-bearing element), the nearest block container is re-scanned. Navigation dropdowns, drawers and tabs reveal server-rendered hidden content through a class or aria change on an ancestor, so the rescan alone is not enough: discovery reports every skipped hidden element that carries meaningful text, the controller keeps a bounded set of them (256), and each tracked element is re-checked against the mutated subtree on attribute mutations. A tracked element that became visible is re-scanned by itself under a relaxed region check: the revealed region was hidden during every earlier scan, so no live segment can cover its text, and only renderer-managed nodes or live containers inside the region block the rescan. Ancestor containers that merely enclose it — a translated navigation item around its dropdown — do not. When the revealed region does intersect applied content (a hidden inline revealed inside an already translated block), the controller first restores the invalidated segments of that region through the renderer and re-checks: a clean restoration returns the region to its original DOM and the fresh segmentation proceeds; a conflicted or discarded restoration keeps the region blocked. A batch that reaches the same container through both the visibility flip and the hidden-element watch runs only the revealed rescan, because the plain rescan invalidates the region's segments before they could be restored. A `lang` attribute change is observed alongside visibility attributes: the mutated element's block container — and, for an ancestor change, every descendant segment container — is invalidated and re-scanned, so pending work re-segments with the fresh language metadata (and is skipped when the new language is incompatible with the source), while regions with applied content stay blocked by the region check. Apply-time freshness additionally rejects a result whose segment language no longer matches the live document metadata. Tracking is one-shot per element and cleared when translation is stopped.
+
+The same observer also watches only `lang` on ancestors of the content root, including `body` and `html` when they are outside that root. Their language changes invalidate pending descendant segments through the root, so fresh segmentation captures the new inherited metadata. No content outside the root is traversed. All observation targets are disconnected together on stop or disposal.
 
 The observer starts after the initial content root has been identified and is disconnected when translation is stopped or the page context is disposed.
 
@@ -542,6 +546,10 @@ When new DOM nodes are added:
 5. Add new segments to the Scheduler.
 
 Added nodes must not trigger a complete document traversal.
+
+An addition inside a block with pending segments invalidates and cancels those segments before re-segmenting the nearest enclosing registered container. The updated snapshot includes the added text or inline element, and late results from the old segments are ignored. A container with renderer-managed content stays excluded from this rescan; already translated sibling blocks retain their output and restoration records. After a rescan, both pending work and skipped segments contribute to the page state, including when no new request is necessary.
+
+Removing a source node also cancels and forgets its affected segments. Surviving containers of unapplied segments are collected across the removal batch and re-segmented after the removed segments are forgotten. Detached containers are not retried, and regions with renderer-managed content remain protected. Restoration uses the new snapshot, so website-deleted nodes are never reintroduced.
 
 ### 9.3. Character Data Changes
 
