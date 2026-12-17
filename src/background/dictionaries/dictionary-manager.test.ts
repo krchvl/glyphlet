@@ -133,6 +133,61 @@ describe('dictionary manager', () => {
 		expect(await manager.snapshot()).not.toBe(first);
 	});
 
+	it.each(['add', 'edit', 'remove', 'toggle'] as const)(
+		'keeps the fresh snapshot when an earlier read finishes after %s',
+		async (change) => {
+			const previous = await manager.addRule({ ...EN_RU, source: 'Skip', target: 'Отложить' });
+			const repository = createDictionaryRepository(db);
+			const captured = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			let delayed = false;
+			manager = createDictionaryManager({
+				repository: {
+					...repository,
+					listRules: async (pair) => {
+						const read = await repository.listRules(pair);
+
+						if (!delayed) {
+							delayed = true;
+							captured.resolve();
+							await release.promise;
+						}
+
+						return read;
+					},
+				},
+				builtinValues: builtinValues(),
+			});
+			const pending = manager.snapshot();
+
+			await captured.promise;
+
+			switch (change) {
+				case 'add':
+					await manager.addRule({ ...EN_RU, source: 'Retry', target: 'Повторить' });
+					break;
+				case 'edit':
+					await manager.editRule(previous, { target: 'Перенести' });
+					break;
+				case 'remove':
+					await manager.removeRule(previous);
+					break;
+				case 'toggle':
+					await manager.setSetEnabled({ setId: 'test.ui-phrases', enabled: false });
+					break;
+			}
+
+			const fresh = await manager.snapshot();
+
+			release.resolve();
+
+			const stale = await pending;
+
+			expect(stale.fingerprint).not.toBe(fresh.fingerprint);
+			expect(await manager.snapshot()).toBe(fresh);
+		},
+	);
+
 	it('keeps the snapshot frozen against in-place edits', async () => {
 		const snapshot = await manager.snapshot();
 		const rule = snapshot.rules.find((entry) => entry.source === 'Skip');
@@ -315,6 +370,42 @@ describe('dictionary manager', () => {
 
 		expect(manager.isOverridingBuiltin(override)).toBe(false);
 		expect((await manager.listRules(EN_RU)).rules[0]?.overriddenBuiltin).toBeNull();
+	});
+
+	it('ignores an earlier set-state read when remembering a newer dictionary switch', async () => {
+		const override = await manager.addRule({ ...EN_RU, source: 'Skip', target: 'Отложить' });
+		const repository = createDictionaryRepository(db);
+		const captured = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let delayed = false;
+		manager = createDictionaryManager({
+			repository: {
+				...repository,
+				listSetStates: async () => {
+					const states = await repository.listSetStates();
+
+					if (!delayed) {
+						delayed = true;
+						captured.resolve();
+						await release.promise;
+					}
+
+					return states;
+				},
+			},
+			builtinValues: builtinValues(),
+		});
+		const pending = manager.listSets(EN_RU);
+
+		await captured.promise;
+		await manager.setSetEnabled({ setId: 'test.ui-phrases', enabled: false });
+
+		expect(manager.isOverridingBuiltin(override)).toBe(false);
+
+		release.resolve();
+		await pending;
+
+		expect(manager.isOverridingBuiltin(override)).toBe(false);
 	});
 
 	// Ids come from the manifest rather than from storage, so a write naming a shipped phrase is

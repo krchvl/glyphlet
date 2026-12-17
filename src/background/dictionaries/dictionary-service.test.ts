@@ -231,6 +231,58 @@ describe('dictionary service', () => {
 		second.close();
 	});
 
+	it('closes a connection that finishes opening after the service closes', async () => {
+		const db = await createTestDictionaryDatabase();
+		const opened = Promise.withResolvers<IDBDatabase>();
+		const close = vi.spyOn(db, 'close');
+		const service = createDictionaryService({
+			builtinValues: builtinValues(),
+			openDatabase: () => opened.promise,
+		});
+		const pending = service.state();
+
+		service.close();
+		opened.resolve(db);
+
+		try {
+			await pending;
+
+			expect(close).toHaveBeenCalledOnce();
+			expect(() => db.transaction(DICTIONARY_RULE_STORE, 'readonly')).toThrow();
+		} finally {
+			db.close();
+		}
+	});
+
+	it('does not reopen a closed service when its pending connection fails', async () => {
+		const opened = Promise.withResolvers<IDBDatabase>();
+		const open = vi.fn(() => opened.promise);
+		const service = createDictionaryService({
+			builtinValues: builtinValues(),
+			openDatabase: open,
+		});
+		const pending = service.state();
+
+		service.close();
+		opened.reject(new Error('The dictionary store did not open.'));
+
+		expect((await pending).ruleCount).toBe(0);
+		expect((await service.state()).ruleCount).toBe(0);
+		expect(open).toHaveBeenCalledOnce();
+	});
+
+	it('does not open a connection when first used after closing', async () => {
+		const open = vi.fn(async () => {
+			throw new Error('The dictionary store is unavailable.');
+		});
+		const service = createDictionaryService({ openDatabase: open });
+
+		service.close();
+
+		expect(await service.overlay.snapshot()).toBe(EMPTY_SNAPSHOT);
+		expect(open).not.toHaveBeenCalled();
+	});
+
 	it('defaults to the sentence-span mapper', async () => {
 		const service = createDictionaryService({ repository: stubRepository() });
 
