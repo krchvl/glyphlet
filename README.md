@@ -1,62 +1,71 @@
 <div align="center">
 
-<img src="public/icon-128.png" alt="Glyphlet logo" width="72" height="72" />
+<img src="src/assets/brand/glyphlet-icon-light-vector.svg" alt="Glyphlet logo" width="76" />
 
 # Glyphlet
 
 **Private translation. Right where you read.**
 
-Translate webpages and text on your device, with a compact browser extension powered by Bergamot.
+Webpages and text, translated on your device. No account. No translation API key.
 
 [![Status: Preview](https://img.shields.io/badge/status-preview-64748B?style=flat-square)](#install)
 [![Chrome 127+](https://img.shields.io/badge/Chrome-127%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](docs/compatibility.md)
 [![Firefox Desktop 149+](https://img.shields.io/badge/Firefox-149%2B-FF7139?style=flat-square&logo=firefoxbrowser&logoColor=white)](docs/compatibility.md)
-[![Translation: On device](https://img.shields.io/badge/translation-on_device-16836B?style=flat-square)](#privacy-and-security)
-[![Manifest V3](https://img.shields.io/badge/Manifest-V3-4D4CEB?style=flat-square)](wxt.config.ts)
-[![CI: GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/krchvl/glyphlet/actions/workflows/ci.yml)
+[![Translation: On device](https://img.shields.io/badge/translation-on_device-4D4CEB?style=flat-square)](#privacy-and-security)
 
-[Features](#features) · [Demos](#see-it-in-action) · [Install](#install) · [Development](#development) · [Documentation](#documentation)
-
-![A page translated from English to Spanish beside Glyphlet's page controls](docs/media/page-translation.png)
+**[Get started](#install)** · [Popup demo](#translate-in-the-popup) · [Page demo](#read-the-whole-page) · [Documentation](#documentation)
 
 </div>
 
-Read in another language without sending page content to a translation service. Glyphlet translates eligible text in place, keeps supported links and inline formatting, and lets you restore the original page. No account or translation API key is required.
+## Translate in the Popup
 
-## Features
+Choose a language pair, type or paste, and read the translation side by side. Swap the direction when the conversation turns around.
 
-| Capability | What you get |
-| :--- | :--- |
-| **On-device translation** | Local inference with Bergamot. Downloaded language resources are reused for future translations. |
-| **Pages that stay familiar** | In-place page translation, supported links and inline formatting, and a **Restore original** action. |
-| **Text translation** | Type or paste up to 5,000 characters in the popup and copy the translated result. |
-| **Your reading preferences** | Saved language pairs, automatic translation per site, and translation-offer exclusions for sites and languages. |
-| **Consistent wording** | Built-in dictionaries and custom phrases for supported whole-sentence or whole-segment matches. |
-| **A focused workspace** | Searchable language pickers, System / Light / Dark themes, and controls for installed language resources. |
+<p align="center">
+  <img src="docs/media/text-translation.gif" alt="Actual Glyphlet popup: typing English text, receiving Spanish, swapping the languages, and translating a new Spanish sentence into English" width="504" />
+</p>
 
-Required language resources download when translation is first requested. Changing a language preference does not start a download. Available directions come from the bundled catalog; some translations use an intermediate language.
+<p align="center">
+  <sub>English → Spanish → English · Real local translation · Up to 5,000 characters</sub>
+</p>
 
-## See It in Action
+## Read the Whole Page
 
-### Translate a Page, Then Restore It
-
-Open Glyphlet on a webpage, choose the language pair, and select **Translate page**. Return to the page controls to restore the original content.
+Translate eligible page content in place, keep supported links and inline formatting, and return to the original with **Restore original**.
 
 ![Translating an English article into Spanish and restoring the original page](docs/media/page-translation.gif)
 
-### Translate Text in the Popup
+<details>
+<summary>View the translated page as a still image</summary>
 
-Type or paste text and the translation appears in the same view, ready to copy.
+![A page translated from English to Spanish beside Glyphlet's page controls](docs/media/page-translation.png)
 
-<img src="docs/media/text-translation.gif" alt="Typing English text and receiving a Spanish translation in the Glyphlet popup" width="420" height="440" />
+</details>
 
-### Light and Dark
+## Your Theme, Your Workspace
 
-| Light | Dark |
-| :---: | :---: |
-| <img src="docs/media/popup-light.png" alt="Glyphlet text translation in the light theme" width="420" height="440" /> | <img src="docs/media/popup-dark.png" alt="Glyphlet text translation in the dark theme" width="420" height="440" /> |
+The same compact workspace in **System**, **Light**, and **Dark**, with searchable language pickers and copy controls within reach.
 
-Screenshots and GIFs show the actual Chromium extension and local English-to-Spanish translation. The article is an original demo page; the overview places real page and popup captures side by side. [Media details](docs/media/README.md).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/popup-dark.png" />
+    <img src="docs/media/popup-light.png" alt="Glyphlet's compact text translator, showing English and Spanish side by side in the reader's preferred theme" width="460" />
+  </picture>
+</p>
+
+<p align="center">
+  <sub><a href="docs/media/popup-light.png">View light</a> · <a href="docs/media/popup-dark.png">View dark</a> · <a href="docs/media/README.md">About the captures</a></sub>
+</p>
+
+## Built for Everyday Reading
+
+| Local by design                                                                                 | Familiar pages                                                                                    | Personal preferences                                                                                         |
+| :---------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------- |
+| Bergamot runs on your device. Downloaded language resources are reused for future translations. | Translate in place, preserve supported page structure, and restore the original when you need it. | Save language pairs, translate sites automatically, and control which sites and languages offer translation. |
+
+Built-in dictionaries and your own saved phrases keep supported whole-sentence or whole-segment translations consistent. Language resources download on the first translation request; changing a preference starts no download. Available directions come from the bundled catalog, and some use an intermediate language.
+
+---
 
 ## Install
 
@@ -104,7 +113,8 @@ Production builds fetch and hash-verify the pinned engine artifacts automaticall
 
 Read the [security model](docs/security.md), [browser permissions](docs/compatibility.md), and [model lifecycle](docs/models.md) for implementation details.
 
-## Current Scope
+<details>
+<summary>Browser restrictions and current scope</summary>
 
 Glyphlet currently translates supported HTML page content and text entered in its popup. Browser-internal pages, extension stores, and built-in PDF viewers are restricted. Complex page blocks may remain in their original language when safe reconstruction is not possible.
 
@@ -112,7 +122,12 @@ Page language suggestions use the document's declared language. Dictionary repla
 
 Translation quality, speed, and storage use depend on the language resources, hardware, and page structure. See [project status](PROJECT_STATE.md) and [technical risks](docs/technical-risks.md) for verification coverage and remaining work.
 
+</details>
+
 ## Development
+
+[![CI: GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/krchvl/glyphlet/actions/workflows/ci.yml)
+[![Manifest V3](https://img.shields.io/badge/Manifest-V3-4D4CEB?style=flat-square)](wxt.config.ts)
 
 Fetch the engine and real-engine test fixtures once before starting a clean development checkout:
 
@@ -123,31 +138,36 @@ pnpm dev
 
 For Firefox, use `pnpm dev:firefox`. Load the generated development extension manually using the browser's extension tools; browser auto-launch is disabled in the WXT configuration.
 
-| Command | Purpose |
-| :--- | :--- |
-| `pnpm compile` | TypeScript type check |
-| `pnpm lint` | ESLint checks |
-| `pnpm format:check` | Prettier checks |
-| `pnpm test` | Vitest suite |
-| `pnpm artifacts:fetch` | Fetch and verify pinned engine artifacts and integration-test resources |
-| `pnpm build` / `pnpm build:firefox` | Production Chromium / Firefox MV3 builds |
-| `pnpm zip` / `pnpm zip:firefox` | Build and package each browser target |
-| `pnpm verify:package` | Verify built targets and ZIPs contain the pinned engine files and third-party notices |
+<details>
+<summary>Commands and validation</summary>
+
+| Command                             | Purpose                                                                               |
+| :---------------------------------- | :------------------------------------------------------------------------------------ |
+| `pnpm compile`                      | TypeScript type check                                                                 |
+| `pnpm lint`                         | ESLint checks                                                                         |
+| `pnpm format:check`                 | Prettier checks                                                                       |
+| `pnpm test`                         | Vitest suite                                                                          |
+| `pnpm artifacts:fetch`              | Fetch and verify pinned engine artifacts and integration-test resources               |
+| `pnpm build` / `pnpm build:firefox` | Production Chromium / Firefox MV3 builds                                              |
+| `pnpm zip` / `pnpm zip:firefox`     | Build and package each browser target                                                 |
+| `pnpm verify:package`               | Verify built targets and ZIPs contain the pinned engine files and third-party notices |
 
 [CI](https://github.com/krchvl/glyphlet/actions/workflows/ci.yml) runs lint, type, format, and unit checks, both browser builds, and a dedicated real-engine integration job. Local runtime integration suites skip when fixtures in `.cache/bergamot-test-models/` are absent; `pnpm artifacts:fetch` enables them.
+
+</details>
 
 <details>
 <summary>Architecture and toolchain</summary>
 
-| Path | Responsibility |
-| :--- | :--- |
-| [`src/entrypoints/`](src/entrypoints/) | WXT background, content, SPA hook, offscreen, and popup entrypoints |
-| [`src/background/`](src/background/) | Routing, sender policy, translation coordination, engine adapters, and model lifecycle |
-| [`src/content/`](src/content/) | Document sessions, page segmentation, scheduling, rendering, and restoration |
-| [`src/engine/`](src/engine/) | Bergamot Worker, EngineHost, and model registry |
-| [`src/models/`](src/models/) | Bundled catalog and translation-route planning |
-| [`src/shared/`](src/shared/) | Messaging contracts, transport, UI primitives, and design tokens |
-| [`src/widgets/`](src/widgets/) | Popup widgets and current-page controls |
+| Path                                   | Responsibility                                                                         |
+| :------------------------------------- | :------------------------------------------------------------------------------------- |
+| [`src/entrypoints/`](src/entrypoints/) | WXT background, content, SPA hook, offscreen, and popup entrypoints                    |
+| [`src/background/`](src/background/)   | Routing, sender policy, translation coordination, engine adapters, and model lifecycle |
+| [`src/content/`](src/content/)         | Document sessions, page segmentation, scheduling, rendering, and restoration           |
+| [`src/engine/`](src/engine/)           | Bergamot Worker, EngineHost, and model registry                                        |
+| [`src/models/`](src/models/)           | Bundled catalog and translation-route planning                                         |
+| [`src/shared/`](src/shared/)           | Messaging contracts, transport, UI primitives, and design tokens                       |
+| [`src/widgets/`](src/widgets/)         | Popup widgets and current-page controls                                                |
 
 Chromium runs the engine Worker inside an offscreen document coordinated by the background service worker. Firefox uses a background event page and Worker. Content scripts own page DOM interaction.
 
@@ -159,17 +179,24 @@ Fetched engine files live in `public/engine/` and are not committed. Follow [AGE
 
 ## Documentation
 
-| Topic | Reference |
-| :--- | :--- |
-| Status and scope | [Project state](PROJECT_STATE.md) · [Requirements](docs/requirements.md) |
-| Runtime architecture | [Architecture](docs/architecture.md) · [Background](docs/background.md) |
-| Page behavior | [Page translation and restoration](docs/page-translation.md) |
-| Browser support | [Compatibility](docs/compatibility.md) |
-| Privacy and trust boundaries | [Security](docs/security.md) |
-| Translation resources | [Bergamot integration](docs/bergamot.md) · [Model lifecycle](docs/models.md) · [Dictionaries](docs/dictionaries.md) |
-| Internal communication | [Message protocol](docs/protocol.md) · [Transport](docs/transport.md) |
-| Interface | [UI documentation](docs/ui/README.md) · [Design system](docs/ui/design-system.md) |
-| Known constraints | [Technical risks](docs/technical-risks.md) |
+[Project state](PROJECT_STATE.md) · [Architecture](docs/architecture.md) · [Browser support](docs/compatibility.md) · [UI design system](docs/ui/design-system.md)
+
+<details>
+<summary>Browse the technical documentation</summary>
+
+| Topic                        | Reference                                                                                                           |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| Status and scope             | [Project state](PROJECT_STATE.md) · [Requirements](docs/requirements.md)                                            |
+| Runtime architecture         | [Architecture](docs/architecture.md) · [Background](docs/background.md)                                             |
+| Page behavior                | [Page translation and restoration](docs/page-translation.md)                                                        |
+| Browser support              | [Compatibility](docs/compatibility.md)                                                                              |
+| Privacy and trust boundaries | [Security](docs/security.md)                                                                                        |
+| Translation resources        | [Bergamot integration](docs/bergamot.md) · [Model lifecycle](docs/models.md) · [Dictionaries](docs/dictionaries.md) |
+| Internal communication       | [Message protocol](docs/protocol.md) · [Transport](docs/transport.md)                                               |
+| Interface                    | [UI documentation](docs/ui/README.md) · [Design system](docs/ui/design-system.md)                                   |
+| Known constraints            | [Technical risks](docs/technical-risks.md)                                                                          |
+
+</details>
 
 ## Contributing and Support
 
