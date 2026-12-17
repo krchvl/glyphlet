@@ -91,6 +91,35 @@ describe('createOutputCache', () => {
 		expect(cache.get(key('a'))?.translatedText).toBe('yy');
 	});
 
+	it('keeps warm entries when a new entry cannot fit the entire budget', () => {
+		const cache = createOutputCache({ maxTotalChars: 50 });
+
+		cache.set(key('a'), { translatedText: 'one', routeModelIds: [] });
+		cache.set(key('b'), { translatedText: 'two', routeModelIds: [] });
+		const warmChars = cache.totalChars();
+
+		cache.set(key('oversized'), { translatedText: 'x'.repeat(50), routeModelIds: [] });
+
+		expect(cache.get(key('a'))?.translatedText).toBe('one');
+		expect(cache.get(key('b'))?.translatedText).toBe('two');
+		expect(cache.get(key('oversized'))).toBeUndefined();
+		expect(cache.size()).toBe(2);
+		expect(cache.totalChars()).toBe(warmChars);
+	});
+
+	it('keeps a cached answer when its replacement cannot fit the budget', () => {
+		const cache = createOutputCache({ maxTotalChars: 30 });
+
+		cache.set(key('a'), { translatedText: 'one', routeModelIds: [] });
+		const warmChars = cache.totalChars();
+
+		cache.set(key('a'), { translatedText: 'x'.repeat(30), routeModelIds: [] });
+
+		expect(cache.get(key('a'))?.translatedText).toBe('one');
+		expect(cache.size()).toBe(1);
+		expect(cache.totalChars()).toBe(warmChars);
+	});
+
 	it('clears all entries and the character budget', () => {
 		const cache = createOutputCache();
 

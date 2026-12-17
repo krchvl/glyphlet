@@ -135,7 +135,7 @@ export function createPageTranslationController(
 	// The scheduler never drops on overflow, so the controller retains these
 	// and re-offers them as dispatched operations settle. Entries hold the
 	// segment reference itself; the registry keeps the payload data alive.
-	const pendingPool: TranslationSegment[] = [];
+	let pendingPool: TranslationSegment[] = [];
 
 	// Hidden text-bearing elements reported by discovery. A navigation dropdown
 	// or a drawer is usually server-rendered hidden and revealed later through
@@ -242,6 +242,7 @@ export function createPageTranslationController(
 			}
 		}
 
+		pendingPool = pendingPool.filter((segment) => registry.get(segment.segmentId) === segment);
 		pruneIndexes();
 	}
 
@@ -452,7 +453,9 @@ export function createPageTranslationController(
 				return;
 			}
 
-			pendingPool.shift();
+			if (pendingPool[0] === segment) {
+				pendingPool.shift();
+			}
 		}
 	}
 

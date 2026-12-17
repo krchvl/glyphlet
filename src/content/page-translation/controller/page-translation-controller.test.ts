@@ -1612,6 +1612,63 @@ describe('controller pending pool (lossless backpressure)', () => {
 		expect(snapshot.counts.deferred).toBe(0);
 	});
 
+	it.each(['text', 'replacement'] as const)(
+		'forgets superseded pooled snapshots immediately after a %s mutation',
+		async (mutation) => {
+			const harness = createHarness(
+				manyParagraphBody(4, (index) => `Paragraph ${index} text.`),
+				{ maxQueuedSegments: 1 },
+			);
+			harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+			const edited = harness.root.querySelector('#p3')!;
+
+			for (let revision = 0; revision < 3; revision += 1) {
+				const text = `Website revision ${revision}.`;
+				if (mutation === 'text') {
+					edited.firstChild!.nodeValue = text;
+				} else {
+					edited.textContent = text;
+				}
+
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				expect(harness.snapshot().progress).toEqual({ completed: 0, total: 4, percentage: 0 });
+				expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+			}
+
+			await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+			expect(harness.sends.map((send) => send.payload.text)).toEqual([
+				'Paragraph 0 text.',
+				'Paragraph 1 text.',
+				'Paragraph 2 text.',
+				'Website revision 2.',
+			]);
+			expect(harness.snapshot().counts.applied).toBe(4);
+			expect(harness.snapshot().state).toBe('translated');
+		},
+	);
+
+	it('forgets removed pooled snapshots before any request settles', async () => {
+		const harness = createHarness(
+			manyParagraphBody(4, (index) => `Paragraph ${index} text.`),
+			{ maxQueuedSegments: 1 },
+		);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		harness.root.querySelector('#p2')!.remove();
+		harness.root.querySelector('#p3')!.remove();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().progress).toEqual({ completed: 0, total: 2, percentage: 0 });
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(1);
+
+		await harness.settleAll((payload) => `Translated: ${payload.text}`);
+
+		expect(harness.snapshot().counts.applied).toBe(2);
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
 	it('never dispatches pooled segments after stop', async () => {
 		const harness = createHarness(
 			manyParagraphBody(6, (i) => `Paragraph ${i} text.`),

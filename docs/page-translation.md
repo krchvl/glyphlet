@@ -407,7 +407,7 @@ When text discovery is faster than translation:
 
 The only condition that discards a dispatched segment is cancellation (stop, restore, navigation, superseding rescan); overflow must not lose work.
 
-The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Repeated rescans of the same content are served from the output cache and do not accumulate.
+The pending pool and the segment registry scale with the amount of discovered page content — they hold references and payload data the page's own DOM already implies — while the scheduler queue itself stays bounded. Superseded and removed pooled segments are released when they leave the registry, without waiting for an engine request to settle. Repeated rescans of the same content are served from the output cache and do not accumulate.
 
 ## 7. Visibility-Based Prioritization
 
@@ -802,7 +802,7 @@ The cache key includes:
 
 The cache must not be reused when the model revision or relevant parameters change.
 
-For the MVP, the cache is size-limited and exists only for the current page session. Source text and translations are not written to persistent storage without a separate decision.
+For the MVP, the cache is size-limited and exists only for the current page session. The character budget includes the stored key and translated output. An individual entry larger than that budget is not admitted and does not evict existing entries, including a previous answer under the same key. Source text and translations are not written to persistent storage without a separate decision.
 
 An echoed dictionary fingerprint is adopted only for a live segment whose result reaches the renderer freshness checks. Responses from cancelled, superseded or removed subscriptions do not change the current fingerprint or evict a newer run's cached output.
 

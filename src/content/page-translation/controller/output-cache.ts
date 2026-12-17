@@ -68,6 +68,10 @@ export function createOutputCache(options: OutputCacheOptions = {}): OutputCache
 		// carries the source payload, so it counts against the limit together
 		// with the translation.
 		const cost = cacheKeyString.length + entry.translatedText.length;
+		if (cost > maxTotalChars) {
+			return;
+		}
+
 		const existing = entries.get(cacheKeyString);
 
 		if (existing) {
