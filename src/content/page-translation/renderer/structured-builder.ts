@@ -55,6 +55,7 @@ type MutableParentRange =
 
 type ParentRecord = {
 	readonly parent: Element;
+	readonly document: Document;
 	ranges: MutableParentRange[];
 	transactions: AppliedTransaction[];
 };
@@ -159,8 +160,9 @@ export function createStructuredBuilder(
 
 	function isSegmentSourceUnchanged(segment: TranslationSegment): boolean {
 		const { container, containerLinkAttributes, textRanges, inlineElements } = segment.snapshot;
+		const record = activeRecord(container);
 
-		if (!container.isConnected) {
+		if (!container.isConnected || (record && container.ownerDocument !== record.document)) {
 			return false;
 		}
 
@@ -302,6 +304,10 @@ export function createStructuredBuilder(
 		let existingRangeIndex: number | null = null;
 
 		if (existingRecord) {
+			if (container.ownerDocument !== existingRecord.document) {
+				return reject('stale-source', 'Segment container left its recorded document.');
+			}
+
 			existingRangeIndex = existingRecord.ranges.findIndex(
 				(range) =>
 					range.kind === 'intact' &&
@@ -1022,6 +1028,7 @@ export function createStructuredBuilder(
 
 			ledger.set(parentPlan.parent, {
 				parent: parentPlan.parent,
+				document: parentPlan.parent.ownerDocument,
 				ranges,
 				transactions: [transaction],
 			});
@@ -1193,13 +1200,25 @@ export function createStructuredBuilder(
 			return tombstone.kind;
 		}
 
-		if (!transaction.parent.isConnected) {
+		if (!transaction.parent.isConnected || transaction.parent.ownerDocument !== record.document) {
 			tombstoneRecord(record, 'discarded', unrestorable);
 			return 'discarded';
 		}
 
 		if (!canonicalChildrenMatch(record)) {
 			tombstoneRecord(record, 'conflicted', unrestorable);
+			return 'conflicted';
+		}
+
+		if (
+			transaction.removedChildren.some(
+				(child) =>
+					child.ownerDocument !== record.document ||
+					(child.parentNode !== null && child.parentNode !== transaction.parent),
+			)
+		) {
+			releaseTransaction(record, transaction);
+			unrestorable.add(transaction.segmentId);
 			return 'conflicted';
 		}
 

@@ -385,6 +385,87 @@ describe('createStructuredBuilder', () => {
 		expect(translated.data).toBe('Lea! ');
 	});
 
+	it.each(['element', 'fragment'] as const)(
+		'preserves a removed source node moved by the site into another %s',
+		(destination) => {
+			const fixture = createStructuredFixture(
+				'Read <a href="/page">this</a> page.',
+				'Lea <a data-glyphlet-ref="1">esto</a> página.',
+			);
+			const original = fixture.block.firstChild as Text;
+			fixture.builder.commitPlan(
+				requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+			);
+
+			const target =
+				destination === 'element'
+					? fixture.doc.createElement('aside')
+					: fixture.doc.createDocumentFragment();
+			if (destination === 'element') {
+				fixture.doc.body.append(target);
+			}
+			target.append(original);
+
+			const result = fixture.builder.restoreSegmentTransactions(fixture.segment.segmentId);
+
+			expect(result.status).toBe('conflicted');
+			expect(original.parentNode).toBe(target);
+			expect(target.textContent).toBe('Read ');
+			expect(fixture.block.firstChild?.textContent).toBe('Lea ');
+		},
+	);
+
+	it('does not restore a structured subtree adopted by another document', () => {
+		const fixture = createStructuredFixture(
+			'Read <a href="/page">this</a> page.',
+			'Lea <a data-glyphlet-ref="1">esto</a> página.',
+		);
+		fixture.builder.commitPlan(
+			requirePlan(fixture.builder.buildPlan(fixture.fragment, fixture.segment)),
+		);
+		const destination = createTestDocument('');
+		destination.body.append(destination.adoptNode(fixture.block));
+		const translatedChildren = [...fixture.block.childNodes];
+
+		const result = fixture.builder.restoreAllTransactions();
+
+		expect(result.status).toBe('discarded');
+		expect(result.unrestorableSegmentIds).toEqual([fixture.segment.segmentId]);
+		expect([...fixture.block.childNodes]).toEqual(translatedChildren);
+		expect(fixture.block.textContent).toBe('Lea esto página.');
+		expect(fixture.builder.trackedParentCount()).toBe(0);
+	});
+
+	it('refuses to build a sibling plan after the recorded parent leaves its document', () => {
+		const doc = createTestDocument(
+			'<p><a href="/page">First sentence.</a><b>Second sentence.</b></p>',
+		);
+		const block = doc.querySelector('p') as Element;
+		const segments = createSegmenter().segmentRoot(block);
+		expect(segments).toHaveLength(2);
+		const [first, second] = segments as [TranslationSegment, TranslationSegment];
+		const builder = createStructuredBuilder(createTextApplicationEngine());
+		const { sanitize } = createTranslationSanitizer(createRendererTestView(doc));
+		const firstFragment = sanitize('<a data-glyphlet-ref="1">Primera frase.</a>', new Set(['1']));
+		const secondFragment = sanitize('<b data-glyphlet-ref="1">Segunda frase.</b>', new Set(['1']));
+
+		if (!firstFragment || !secondFragment) {
+			throw new Error('Fixture fragments failed sanitization.');
+		}
+
+		expect(builder.commitPlan(requirePlan(builder.buildPlan(firstFragment, first)))).toEqual({
+			status: 'applied',
+		});
+		const destination = createTestDocument('');
+		destination.body.append(destination.adoptNode(block));
+
+		expect(builder.buildPlan(secondFragment, second)).toMatchObject({
+			ok: false,
+			outcome: { status: 'rejected', reason: 'stale-source' },
+		});
+		expect(block.textContent).toBe('Primera frase.Second sentence.');
+	});
+
 	it('isolates conflicts between two segments of the same container', () => {
 		const doc = createTestDocument(
 			'<div id="root"><p id="block">Some <b>bold words</b> first sentence. More text here <i>italic words</i> final sentence.</p></div>',

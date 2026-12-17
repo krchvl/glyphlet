@@ -149,7 +149,7 @@ Each segment retains references to:
 
 These references are used only inside the Content Script. They are not sent through extension messaging.
 
-The renderer uses element references to rebuild the translated inline structure, not to distribute translated words across source Text nodes. A stored text snapshot alone is insufficient because the DOM may change before translation completes.
+The renderer uses element references to rebuild the translated inline structure, not to distribute translated words across source Text nodes. A stored text snapshot alone is insufficient because the DOM may change before translation completes. Renderer is bound to the document captured when it is created: a segment whose container has been adopted by another document is stale, including before its first application.
 
 ### 2.5. Text Normalization
 
@@ -639,13 +639,15 @@ Restoration proceeds from the deepest modified parent toward the segment root. A
 
 If the website or user modifies a translated subtree, Glyphlet must not overwrite that change with an outdated snapshot. The conflicting parent is left as-is and reported as a partial restoration conflict. Ancestors and unrelated segments may still be restored when their own ownership checks pass.
 
+Restoration never retrieves a saved source node that page code has reparented elsewhere, including into a `DocumentFragment`. That transaction is conflicted, preserving the node at its new location. Parent and text records retain their owning document; nodes adopted into another document are discarded without writing into it.
+
 The implementation must define how conflicts propagate across nested modified parents and test cases where a framework replaces, moves, or edits an inline element during translation.
 
 ### 10.3. Plain-Text Restoration
 
 Restoring a plain-text segment reverts the applied spans of that segment and reassembles the node value from the original value and the remaining spans. The restoration is conditional:
 
-- verify that the Text node is still connected and still has the parent recorded at capture time; the renderer never moves these nodes, so no positional anchors are required on this path;
+- verify that the Text node is still connected to its recorded document and still has the parent recorded at capture time; the renderer never moves these nodes, so no positional anchors are required on this path;
 - verify that its current value still equals the assembled expected value of all applied spans;
 - apply the restoration only when both checks pass;
 - otherwise leave the page's newer value untouched.
