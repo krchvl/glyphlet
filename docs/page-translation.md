@@ -804,6 +804,8 @@ The cache must not be reused when the model revision or relevant parameters chan
 
 For the MVP, the cache is size-limited and exists only for the current page session. Source text and translations are not written to persistent storage without a separate decision.
 
+An echoed dictionary fingerprint is adopted only for a live segment whose result reaches the renderer freshness checks. Responses from cancelled, superseded or removed subscriptions do not change the current fingerprint or evict a newer run's cached output.
+
 ## 13. Page Translation State Machine
 
 Page translation states:
@@ -831,6 +833,8 @@ Operation-level semantics:
 - **Start** begins a fresh run. Repeating it with the same language pair while translated is a no-op, and from `partially_translated` it retries the remaining segments. A different pair restores the previous translation first and then restarts. From `error` with the same pair it retries the failed work; `error` stores the last request-level `ProtocolError` code and details in the snapshot so the trigger can react (for example, drive a model download).
 - **Cancel** (`stop()`) stops the run and keeps already applied segments on the page: the state becomes `partially_translated` (or `translated` when everything had already landed) whenever content was applied, and `idle` only when nothing was applied. Restoring stays a separate explicit action, so the trigger never claims the page is original while translated content remains visible. While applied content remains on the page, the controller keeps its mutation and URL-change tracking alive: a later SPA transition restores the original content and re-translates the new page state the same way an active run does, dynamic content is translated, and dynamic reveals continue to work; the tracking stops only when nothing is applied, on an explicit restore, or on disposal. Late settlements from the cancelled requests are rejected by the acceptance epoch. A late request-level failure settles without live subscribers after a cancel wave (stop, restore, navigation, superseding start), and such a settlement never moves the controller to `error` and never cancels the work of a run started after the cancellation: halting on a request-level error requires at least one subscriber from the current acceptance state.
 - **Restore** returns the page to `idle`; a partial restoration keeps the state `idle` and reports `restored: false` to the trigger, which surfaces a human-readable warning.
+
+Cancellation marks both scheduler subscriptions and live segments waiting for queue capacity as deferred. A same-pair Start retries all deferred work and preserves already applied segments; queue overflow cannot silently remove segments from retry or progress accounting.
 
 The source language `"auto"` is resolved once, in the background, from the page's declared language metadata (`document.documentElement.lang` primary subtag). A page without that metadata fails the start with `SOURCE_LANGUAGE_UNDETECTED` and the popup asks for an explicit source; content-based language detection remains a separate future task.
 

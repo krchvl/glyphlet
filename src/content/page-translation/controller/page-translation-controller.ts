@@ -525,15 +525,7 @@ export function createPageTranslationController(
 
 		const result = settlement.result;
 
-		// The echoed version is the one the answer was produced under, so it is both the key the
-		// output is valid for and the version the session moves to. Adopting it before the loop keeps
-		// this settlement's own writes out of the clear a version change performs. A straggler from
-		// before a dictionary edit can therefore pull the session back to its older version and drop
-		// a few cached outputs; the queue runs one operation at a time, so that costs at most one
-		// repeated request rather than a wrong answer.
 		const resultFingerprint = result.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT;
-
-		adoptDictionaryFingerprint(resultFingerprint);
 
 		// Deducted before the loop: a subscriber's owned operation may run a
 		// navigation transition that resets the counters and starts a new run,
@@ -557,6 +549,8 @@ export function createPageTranslationController(
 			if (outcome === undefined) {
 				continue;
 			}
+
+			adoptDictionaryFingerprint(resultFingerprint);
 
 			if (
 				outcome.status === 'rejected' &&
@@ -781,7 +775,12 @@ export function createPageTranslationController(
 
 		// Applied content is kept: the cancel is an operation-level stop, and the
 		// state must reflect that the page still holds translated segments.
-		pendingPool.length = 0;
+		for (const segment of pendingPool.splice(0)) {
+			if (registry.get(segment.segmentId) === segment) {
+				setOutcome(segment.segmentId, 'deferred');
+			}
+		}
+
 		scheduler.cancelAll('user');
 		acceptanceEpoch += 1;
 		pendingCount = 0;

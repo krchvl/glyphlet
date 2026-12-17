@@ -611,6 +611,70 @@ describe('createPageTranslationController', () => {
 		expect(harness.snapshot().hasAppliedContent).toBe(false);
 	});
 
+	it('retains pooled segments for retry after cancellation', async () => {
+		const harness = createHarness(
+			'<div id="page-root"><p>First.</p><p>Second.</p><p>Third.</p><p>Fourth.</p></div>',
+			{ maxQueuedSegments: 1 },
+		);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.releaseCurrent(() => 'Primero.');
+		harness.controller.cancel();
+
+		expect(harness.snapshot().counts).toEqual({ applied: 1, failed: 0, skipped: 0, deferred: 3 });
+		expect(harness.snapshot().progress).toEqual({ completed: 4, total: 4, percentage: 100 });
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(4);
+		expect(
+			[...harness.root.querySelectorAll('p')].map((paragraph) => paragraph.textContent),
+		).toEqual(['Primero.', 'Traducido.', 'Traducido.', 'Traducido.']);
+	});
+
+	it('ignores dictionary versions from cancelled operations after a new run is cached', async () => {
+		const harness = createHarness('<div id="page-root"><p>First.</p><p>Second.</p></div>', {
+			maxConcurrentOperations: 2,
+		});
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'old-rules',
+		});
+		harness.controller.cancel();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'new-rules',
+		});
+
+		harness.setEchoedFingerprint('old-rules');
+		harness.sends[0]!.release('Stale first.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		harness.setEchoedFingerprint('new-rules');
+		harness.sends[2]!.release('Nuevo primero.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		harness.sends[3]!.release('Nuevo segundo.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(harness.snapshot().state).toBe('translated');
+
+		harness.setEchoedFingerprint('old-rules');
+		harness.sends[1]!.release('Stale second.');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		harness.controller.restore();
+		harness.controller.translate({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			dictionaryFingerprint: 'new-rules',
+		});
+
+		expect(harness.sendTranslation).toHaveBeenCalledTimes(4);
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.root.textContent).toBe('Nuevo primero.Nuevo segundo.');
+	});
+
 	it('keeps a just-completed translation translated when stop races the last settlement', async () => {
 		const harness = createHarness();
 
