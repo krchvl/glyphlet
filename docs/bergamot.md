@@ -1040,7 +1040,8 @@ Dispatch:
 - `ENGINE_HOST_POOL_IDLE_RELEASE_MS` (60 s) disposes an extra instance that stopped being used. The
   idle timer is also armed after bring-up, so an extra instance that receives no request is released
   when the primary became idle during its startup. Claiming an instance cancels its timer; the
-  primary instance is never released. Measured bring-up under load: 152.2 ms (17.6 ms init, 134.6 ms
+  primary instance is never released. Pending model loads/unloads also keep an extra instance alive;
+  its idle interval restarts when the last model operation completes. Measured bring-up under load: 152.2 ms (17.6 ms init, 134.6 ms
   to load both models) and ~5% throughput contention while it runs, which is what makes lazy creation
   the right default.
 
@@ -1066,7 +1067,10 @@ Aggregation:
   single primary instance again, and `initialize` while ready is a no-op returning the current
   aggregate status. Initialization requested during growth joins that bring-up before evaluating
   readiness, preserving the primary's active requests and loaded models whether the extra instance
-  succeeds or is dropped after a startup failure.
+  succeeds or is dropped after a startup failure. Requests waiting for growth revalidate instance
+  membership before claiming or dispatching, so disposal (including disposal followed by restart)
+  cannot dispatch old work onto a stopped instance. A removed instance that finishes initialization
+  skips model replay.
 - Before `initialize`, and after `dispose` or `destroy`, `loadModel`, `unloadModel` and `translate`
   reject with `ENGINE_NOT_READY` / `ENGINE_DISPOSED` as a single host does. `cancelTranslation` with no
   live instance resolves `{ cancelled: false }` instead — the broadcast had nothing to reach — which is

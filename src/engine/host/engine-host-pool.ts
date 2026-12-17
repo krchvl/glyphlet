@@ -202,7 +202,7 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 
 		try {
 			member = await selectMember(payload);
-			requireNotDestroyed();
+			requireActiveMember(member);
 
 			if (waiting.cancelled) {
 				throw createProtocolError(
@@ -355,8 +355,19 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		}
 
 		await grow();
+		requireActiveMember(busyMember);
 
 		return claim(findIdleCapable(payload) ?? busyMember);
+	}
+
+	function requireActiveMember(member: PoolMember): void {
+		requireNotDestroyed();
+
+		if (!members.includes(member)) {
+			throw createProtocolError('ENGINE_NOT_READY', 'The engine pool instance was stopped.', {
+				retryable: true,
+			});
+		}
 	}
 
 	// The reservation happens inside the selection so that a request waiting on a growth promise cannot be
@@ -436,6 +447,10 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		try {
 			await member.host.initialize();
 
+			if (!members.includes(member)) {
+				return;
+			}
+
 			for (const payload of loadedRegistry.values()) {
 				await runModelOperation(member, payload.modelId, async () => {
 					if (loadedRegistry.get(payload.modelId) === payload) {
@@ -463,6 +478,8 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		modelId: string,
 		operation: () => Promise<T>,
 	): Promise<T> {
+		clearReleaseTimer(member);
+
 		const previous = member.modelOperations.get(modelId) ?? Promise.resolve();
 		const result = previous.then(operation);
 		const settled = result.then(
@@ -474,6 +491,10 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		void settled.then(() => {
 			if (member.modelOperations.get(modelId) === settled) {
 				member.modelOperations.delete(modelId);
+			}
+
+			if (member.modelOperations.size === 0 && member.inFlight === 0) {
+				scheduleIdleRelease(member);
 			}
 		});
 
@@ -495,7 +516,12 @@ export function createEngineHostPool(options: EngineHostPoolOptions): EngineHost
 		member.releaseTimer = setTimeout(() => {
 			member.releaseTimer = null;
 
-			if (member === members[0] || member.inFlight > 0 || growth !== null) {
+			if (
+				member === members[0] ||
+				member.inFlight > 0 ||
+				member.modelOperations.size > 0 ||
+				growth !== null
+			) {
 				scheduleIdleRelease(member);
 				return;
 			}
