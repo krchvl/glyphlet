@@ -1,13 +1,10 @@
 import { useState } from 'react';
+import { ArrowRight, Check, HardDrive, Trash2 } from 'lucide-react';
 
 import { Button } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type {
-	CatalogPairStatus,
-	ModelAffectedPair,
-	ModelCancelPairDownloadResult,
-} from '@/shared/messaging';
+import type { CatalogPairStatus, ModelCancelPairDownloadResult } from '@/shared/messaging';
 import type { ModelDeletePairResult } from '@/shared/messaging';
 
 export interface ModelsSectionProps {
@@ -21,20 +18,19 @@ export interface ModelsSectionProps {
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
+	onRefreshPairStatuses?: () => Promise<void>;
 }
 
-type RowPhase = 'idle' | 'confirm' | 'shared-confirm' | 'pending' | 'error';
+type RowPhase = 'idle' | 'pending' | 'error';
 
 const DELETION_ERROR_MESSAGE = "Couldn't remove all files.";
-const SHARED_FILES_MESSAGE = 'Files are shared with other language pairs.';
-const SHARED_FILES_CONFIRM_MESSAGE =
-	'Delete the shared files anyway? These pairs will need them again:';
 const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
 
 export function ModelsSection({
 	pairStatuses,
 	onDeletePair,
 	onCancelPairDownload,
+	onRefreshPairStatuses,
 }: ModelsSectionProps) {
 	const rows = Object.values(pairStatuses).filter(
 		(status) =>
@@ -60,41 +56,11 @@ export function ModelsSection({
 					status={status}
 					onDeletePair={onDeletePair}
 					onCancelPairDownload={onCancelPairDownload}
+					onRefreshPairStatuses={onRefreshPairStatuses}
 				/>
 			))}
 		</section>
 	);
-}
-
-function deleteButtonLabel(phase: RowPhase): string {
-	if (phase === 'confirm') {
-		return 'Confirm delete';
-	}
-
-	if (phase === 'shared-confirm') {
-		return 'Delete shared files';
-	}
-
-	if (phase === 'pending') {
-		return 'Deleting…';
-	}
-
-	if (phase === 'error') {
-		return 'Retry';
-	}
-
-	return 'Delete';
-}
-
-function describeAffectedPairs(pairs: ModelAffectedPair[]): string {
-	return pairs
-		.map((pair) => {
-			const source = getLanguageInfo(pair.sourceLanguage).name;
-			const target = getLanguageInfo(pair.targetLanguage).name;
-
-			return `${source} → ${target}`;
-		})
-		.join('; ');
 }
 
 function modelRowMeta(status: CatalogPairStatus): string[] {
@@ -123,14 +89,15 @@ function ModelRow({
 	status,
 	onDeletePair,
 	onCancelPairDownload,
+	onRefreshPairStatuses,
 }: {
 	status: CatalogPairStatus;
 	onDeletePair: ModelsSectionProps['onDeletePair'];
 	onCancelPairDownload: ModelsSectionProps['onCancelPairDownload'];
+	onRefreshPairStatuses: ModelsSectionProps['onRefreshPairStatuses'];
 }) {
 	const [phase, setPhase] = useState<RowPhase>('idle');
 	const [message, setMessage] = useState<string | null>(null);
-	const [forceNext, setForceNext] = useState(false);
 
 	const source = getLanguageInfo(status.sourceLanguage).name;
 	const target = getLanguageInfo(status.targetLanguage).name;
@@ -140,25 +107,15 @@ function ModelRow({
 			return;
 		}
 
-		if (phase === 'idle') {
-			setPhase('confirm');
-			setMessage(null);
-			setForceNext(false);
-
+		if (phase === 'pending') {
 			return;
 		}
 
-		if (phase !== 'confirm' && phase !== 'shared-confirm' && phase !== 'error') {
-			return;
-		}
-
-		const force = forceNext || phase === 'shared-confirm';
-		setForceNext(force);
 		setPhase('pending');
 		setMessage(null);
 
 		try {
-			const result = await onDeletePair(status.sourceLanguage, status.targetLanguage, force);
+			const result = await onDeletePair(status.sourceLanguage, status.targetLanguage, true);
 
 			if (result.failedModelIds.length > 0) {
 				setMessage(DELETION_ERROR_MESSAGE);
@@ -167,20 +124,9 @@ function ModelRow({
 				return;
 			}
 
-			if (result.keptModelIds.length > 0) {
-				const affected = describeAffectedPairs(result.affectedPairs);
-				setMessage(
-					affected.length > 0
-						? `${SHARED_FILES_CONFIRM_MESSAGE} ${affected}`
-						: SHARED_FILES_MESSAGE,
-				);
-				setPhase('shared-confirm');
-
-				return;
-			}
+			await onRefreshPairStatuses?.();
 
 			setMessage(null);
-			setForceNext(false);
 			setPhase('idle');
 		} catch {
 			setMessage(DELETION_ERROR_MESSAGE);
@@ -211,17 +157,35 @@ function ModelRow({
 	const busy = phase === 'pending';
 
 	return (
-		<div className="gl-popup-section__row">
-			<span className="gl-popup-section__row-text">
-				<span className="gl-popup-section__row-title">
-					{source} → {target}
+		<div className="gl-popup-section__row gl-popup-section__row--model">
+			<div className="gl-popup-section__row-text">
+				<span className="gl-popup-section__row-title gl-model-card__direction">
+					{source}
+					<ArrowRight size={14} aria-hidden="true" />
+					{target}
 				</span>
 
-				{modelRowMeta(status).map((line) => (
-					<span key={line} className="gl-popup-section__row-meta">
-						{line}
-					</span>
-				))}
+				<span className={`gl-model-card__status gl-model-card__status--${status.status}`}>
+					{status.status === 'loaded' ? (
+						<Check size={12} aria-hidden="true" />
+					) : (
+						<HardDrive size={12} aria-hidden="true" />
+					)}
+					{status.status === 'loaded'
+						? 'Ready'
+						: status.status === 'downloading'
+							? 'Downloading'
+							: 'Installed'}
+				</span>
+				<div className="gl-model-card__meta">
+					{modelRowMeta(status)
+						.filter((line) => !['Loaded', 'Installed', 'Downloading…'].includes(line))
+						.map((line) => (
+							<span key={line} className="gl-popup-section__row-meta">
+								{line}
+							</span>
+						))}
+				</div>
 
 				{message !== null && (
 					<span
@@ -232,12 +196,18 @@ function ModelRow({
 						{message}
 					</span>
 				)}
-			</span>
+			</div>
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
-					<Button variant="danger" onClick={handleDelete} disabled={busy}>
-						{deleteButtonLabel(phase)}
+					<Button
+						variant="danger"
+						className="gl-model-card__delete"
+						onClick={handleDelete}
+						disabled={busy}
+						aria-label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
+					>
+						<Trash2 size={16} aria-hidden="true" />
 					</Button>
 				)}
 
