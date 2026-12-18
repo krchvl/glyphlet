@@ -157,7 +157,7 @@ The menu panel is a light surface over the content area. Its content is a list o
 - Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
 - Dictionary — "Translation overrides" row leading to the saved-phrase section (see below).
 - Models — management & storage (see below).
-- Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
+- Privacy — local-processing explanation plus Clear page-translation preferences (including dismissed page offers) and Clear typed text actions, each with a two-step inline confirmation.
 - About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.

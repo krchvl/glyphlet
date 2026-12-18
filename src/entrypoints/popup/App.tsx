@@ -7,6 +7,7 @@ import {
 } from '@/shared/languages';
 import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
 import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
+import { PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import { resolveThemePreference } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
@@ -178,6 +179,7 @@ function App({ backend }: AppProps) {
 			BANNER_PREFERENCES_STORAGE_KEYS.neverTranslateLanguages,
 			BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes,
 			SITE_AUTO_TRANSLATE_STORAGE_KEY,
+			PAGE_OFFER_DISMISSED_STORAGE_KEY,
 		]);
 	}, []);
 

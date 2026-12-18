@@ -15,7 +15,7 @@ import {
 import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
 
 import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
-import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
+import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 
 type Deferred<T> = {
 	promise: Promise<T>;
@@ -721,6 +721,22 @@ describe('App menu sections', () => {
 		]);
 
 		expect(stored).toEqual({});
+	});
+
+	it('clears the dismissed page-offer preference with page-translation preferences', async () => {
+		await fakeBrowser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true });
+		const menuButton = await renderHydratedApp();
+
+		fireEvent.click(menuButton);
+		fireEvent.click(screen.getByText('Privacy'));
+
+		const privacy = within(sectionBody());
+		fireEvent.click(privacy.getAllByText('Clear')[0]!);
+		fireEvent.click(privacy.getByText('Confirm'));
+
+		await act(async () => {});
+
+		expect(await fakeBrowser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY)).toEqual({});
 	});
 
 	it('deletes a downloaded pair on the first click and refreshes the list', async () => {

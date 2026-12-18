@@ -48,7 +48,7 @@ These settings control different behavior:
 
 A successful accepted manual translation remembers the site and pair for automatic translation. Turning the per-site switch off records an explicit opt-out; translating manually later does not turn it back on. Offer exclusions suppress offers, not manual controls or configured automatic translation.
 
-Use **Privacy → Clear page-translation preferences** and confirm to reset site automatic-translation choices and site/language exclusions. This action is separate from clearing saved typed text and from removing downloaded resources.
+Use **Privacy → Clear page-translation preferences** and confirm to reset site automatic-translation choices, site/language exclusions and the dismissed page-offer choice. This action is separate from clearing saved typed text and from removing downloaded resources.
 
 ## Appearance, Dictionaries, and Resources
 
