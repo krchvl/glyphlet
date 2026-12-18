@@ -62,7 +62,7 @@ Requirements:
 
 ### 2.4. Current-page screen
 
-Page translation opens as a separate screen covering the main popup interface beneath the persistent header. Automatic opening shows this screen; manual opening restores the current document's screen preference and defaults to text mode on a new document. The screen is not an accordion and never pushes the text translator down the page.
+Page translation opens as a separate screen covering the main popup interface beneath the persistent header. Automatic opening shows this screen unless the user has dismissed it before. When the popup is opened manually, it restores the current document's screen preference; on a new document without a saved preference, an eligible translation offer opens this screen automatically until the user dismisses it with Hide. That dismissal is remembered across pages and browser sessions; the compact launcher remains available for manual access. Other pages default to text mode. The screen is not an accordion and never pushes the text translator down the page.
 
 Command results, errors and busy state belong to the current tab/document and command revision. Switching documents clears the previous command's busy/error state; late completion of that command cannot affect a new document or a newer command, including after returning to the original tab.
 
@@ -157,7 +157,7 @@ The menu panel is a light surface over the content area. Its content is a list o
 - Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and the default target language.
 - Dictionary — "Translation overrides" row leading to the saved-phrase section (see below).
 - Models — management & storage (see below).
-- Privacy — local-processing explanation plus Clear page-translation preferences and Clear typed text actions, each with a two-step inline confirmation.
+- Privacy — local-processing explanation plus Clear page-translation preferences (including dismissed page offers) and Clear typed text actions, each with a two-step inline confirmation.
 - About product (section label) — About Glyphlet (version, tagline, project link) and Help & Support (short FAQ and issue-tracker link).
 
 Decision (2026-11-18): every row navigates to its own section view. Sections push in from the right beneath the persistent header with the same 440/320 ms recipe while the menu shifts left (−22%), dims, and becomes inert; Escape closes exactly one layer at a time (language picker → section → menu), and the header button gains a third state — a back arrow that returns from the section to the menu.

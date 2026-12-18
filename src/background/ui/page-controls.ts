@@ -6,6 +6,7 @@ import type { TabsMessageSender } from '@/shared/transport';
 import {
 	AUTO_POPUP_STORAGE_KEY,
 	PAGE_CARD_STORAGE_KEY,
+	PAGE_OFFER_DISMISSED_STORAGE_KEY,
 	PAGE_PROMPTED_STORAGE_KEY,
 } from '@/shared/page-controls';
 import type { DocumentSessionRegistry } from './document-session-registry';
@@ -193,7 +194,11 @@ export function createPageControls(deps: {
 		}
 
 		const key = `${result.tabId}:${page.sessionId}`;
-		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: true });
+		const dismissed = await browser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY);
+
+		if (dismissed[PAGE_OFFER_DISMISSED_STORAGE_KEY] !== true) {
+			await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: true });
+		}
 
 		if (!current()) {
 			await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + key);

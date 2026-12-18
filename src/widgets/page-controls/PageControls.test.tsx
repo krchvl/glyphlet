@@ -89,7 +89,9 @@ afterEach(() => {
 
 describe('popup current-page screen', () => {
 	it('starts in text mode manually, opens on demand and preserves the text input when dismissed', async () => {
-		const { backend } = harness();
+		const initial = state();
+		initial.control!.autoEligible = false;
+		const { backend } = harness(initial);
 		await screen.findByRole('button', { name: /Page translation/ });
 		expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull();
 		fireEvent.click(screen.getByRole('button', { name: /Page translation/ }));
@@ -121,9 +123,9 @@ describe('popup current-page screen', () => {
 	});
 
 	it('restores the page screen on reopening without issuing a translation command', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
 		const first = harness();
-		await screen.findByRole('button', { name: /Page translation/ });
-		fireEvent.click(screen.getByRole('button', { name: /Page translation/ }));
+		await screen.findByRole('button', { name: 'Translate page' });
 		await waitFor(async () =>
 			expect(
 				(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document'))[
@@ -472,12 +474,11 @@ describe('popup current-page screen', () => {
 		change(next);
 		await fakeBrowser.tabs.onActivated.trigger({ tabId: 7, windowId: 1 });
 		await waitFor(() =>
-			expect(screen.queryByRole('button', { name: 'Hide page controls' })).toBeNull(),
+			expect(screen.getByRole('button', { name: 'Translate page' })).toBeVisible(),
 		);
 		await act(async () => {
 			finish(state());
 		});
-		fireEvent.click(screen.getByRole('button', { name: /Page translation/ }));
 
 		expect(screen.getByText('next.example')).toBeVisible();
 	});
