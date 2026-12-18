@@ -112,15 +112,18 @@ describe('automatic page popup', () => {
 		expect(open).not.toHaveBeenCalled();
 	});
 
-	it('does not interrupt an already open popup', async () => {
+	it('does not consume an offer while another popup is open', async () => {
 		const { controls, contexts, open } = await harness();
 		contexts.mockResolvedValue([{ contextType: 'POPUP' }]);
 		await controls.checkAutomatic();
 
 		expect(open).not.toHaveBeenCalled();
-		expect(
-			(await browser.storage.session.get(PAGE_PROMPTED_STORAGE_KEY))[PAGE_PROMPTED_STORAGE_KEY],
-		).toEqual(['https://example.com']);
+		expect(await browser.storage.session.get(PAGE_PROMPTED_STORAGE_KEY)).toEqual({});
+
+		contexts.mockResolvedValue([]);
+		await controls.checkAutomatic();
+
+		expect(open).toHaveBeenCalledOnce();
 	});
 
 	it('does not retry a browser rejection and removes its expansion marker', async () => {

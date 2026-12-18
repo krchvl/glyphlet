@@ -3,7 +3,7 @@
 	"description": "A lightweight browser extension for private, local webpage translation.",
 	"private": true,
 	"license": "MIT",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"type": "module",
 	"packageManager": "pnpm@12.16.1",
 	"engines": {
