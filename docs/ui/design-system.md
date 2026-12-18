@@ -177,6 +177,8 @@ Use a consistent simple line-icon set. Keep stroke widths and optical sizes cons
 - Purely decorative: the component is hidden from assistive tech, and the container owns the status semantics (`role="status"`, `aria-busy`).
 - Under `prefers-reduced-motion` the sliding segment is replaced by a static full-width fill.
 
+Active text-model downloads and page preparation use a shared dark capsule at the popup's top center. It uses the dark progress-bar tone and indigo fill, pairs each task with a small animated activity icon, shows known download percentages, and springs wider when concurrent tasks appear. Startup and theme-change splash progress remains full-shell.
+
 ### 6.7. Language info pane
 
 The picker's right pane is a quiet, structured summary of the highlighted language:
@@ -189,9 +191,9 @@ The picker's right pane is a quiet, structured summary of the highlighted langua
 
 ### 6.8. Popup Page Controls
 
-Page translation has its own full-surface screen beneath the persistent popup header. It covers the text translator with an opaque theme surface instead of expanding an accordion or sharing a scrolling column. The screen uses the existing button, text and semantic tokens. There are no controls injected into websites or floating status pills.
+Page translation has its own full-surface screen beneath the persistent popup header. It covers the text translator with an opaque theme surface instead of expanding an accordion or sharing a scrolling column. The screen uses the existing button, text and semantic tokens. There are no controls injected into websites; active progress uses the shared top-center island (§6.10).
 
-While the page screen is visible, an 18 px white close icon replaces the menu button in the persistent header. The close control uses the same dark IconButton as the menu: a white icon on a transparent idle surface, shared hover/focus fill and accent color, 32 px hit area and keyboard focus indicator. Its accessible name and tooltip are “Hide page controls”. The screen itself begins with a state icon, status heading and site host with a 16 px favicon from the browser tab, followed by independent source/target language selectors, actions and automatic-suggestion exclusions. It has no separate “Page translation” caption or toolbar. Page language selectors reuse the text translator’s LanguageChip: 36 px height, left-aligned label, dropdown chevron with open-state rotation and shared hover/focus styling, using content-surface colors for the current theme. Selectors are disabled while page work is running. The same searchable language picker overlays it, including installed-language markers and pair status in the info pane. Any open language picker hides the popup header and fills the complete 420 × 440 surface; closing it restores the header and focus to the selector. Preparation and downloading use an indeterminate ProgressBar; translation uses only the status heading and spinner, without a progress bar or percentage. Cancel is explicit. Complete and partial results with applied content share the “Page translated” heading and success styling; a partial result without applied content uses the ready state. Errors and restoration conflicts appear on this screen, with Restore available whenever applied content remains. No engine identifiers or internal errors are displayed.
+While the page screen is visible, an 18 px white close icon replaces the menu button in the persistent header. The close control uses the same dark IconButton as the menu: a white icon on a transparent idle surface, shared hover/focus fill and accent color, 32 px hit area and keyboard focus indicator. Its accessible name and tooltip are “Hide page controls”. The screen itself begins with a state icon, status heading and site host with a 16 px favicon from the browser tab, followed by independent source/target language selectors, actions and automatic-suggestion exclusions. It has no separate “Page translation” caption or toolbar. Page language selectors reuse the text translator’s LanguageChip: 36 px height, left-aligned label, dropdown chevron with open-state rotation and shared hover/focus styling, using content-surface colors for the current theme. Selectors are disabled while page work is running. The same searchable language picker overlays it, including installed-language markers and pair status in the info pane. Any open language picker hides the popup header and fills the complete 420 × 440 surface; closing it restores the header and focus to the selector. Page preparation and resource downloading progress appear in the shared island (§6.10); translation uses only the status heading and spinner, without a progress bar or percentage. Cancel is explicit. Complete and partial results with applied content share the “Page translated” heading and success styling; a partial result without applied content uses the ready state. Errors and restoration conflicts appear on this screen, with Restore available whenever applied content remains. No engine identifiers or internal errors are displayed.
 
 “Hide” or Escape returns to text translation without cancelling page work. The text translator stays mounted, inert and hidden from assistive technology while covered, preserving its text, result and pending operations. Focus moves to Hide on entry and to the page launcher on dismissal. Hiding page controls restores the header menu button in text mode.
 
@@ -216,9 +218,9 @@ The popup remains 420 × 440. Only the page screen scrolls if its content exceed
 
 ### 6.10. Inline Download Progress
 
-Text-translation download progress is inside the translated-text card. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate. The former floating model-download pill is removed.
+Text-translation download progress appears in the shared top-center progress island. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate.
 
-Page resource waiting is represented inside the page card (§6.8). Neither workflow creates page notifications or floating pills.
+Page preparation and resource waiting use the shared progress island (§6.8). Neither workflow creates page notifications.
 
 ## 7. Motion
 
