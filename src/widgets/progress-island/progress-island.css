@@ -47,9 +47,12 @@
 
 .gl-progress-island[data-state='collapsed'] {
 	width: 38px;
+	height: 38px;
 	max-height: 38px;
 	padding: 0;
 	border-radius: 50%;
+	opacity: 1;
+	transform: translateY(0) scale(1);
 }
 
 .gl-progress-island[data-state='collapsed'] .gl-progress-island__item {
@@ -76,7 +79,7 @@
 	visibility: hidden;
 }
 
-.gl-progress-island[data-count='2'] {
+.gl-progress-island[data-state='active'][data-count='2'] {
 	width: 350px;
 	border-radius: 25px;
 }
