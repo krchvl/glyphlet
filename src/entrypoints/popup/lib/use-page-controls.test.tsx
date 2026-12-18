@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { PageControlStateResult } from '@/shared/messaging';
+import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
 import { usePageControls } from './use-page-controls';
 
@@ -66,7 +67,53 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+beforeEach(() => {
+	fakeBrowser.reset();
+});
+
 describe('page control command identity', () => {
+	it('shows the translation offer in the popup for each eligible page', async () => {
+		await browser.storage.session.remove([
+			PAGE_CARD_STORAGE_KEY + '1:document-a',
+			PAGE_CARD_STORAGE_KEY + '1:next-document',
+		]);
+
+		const { result, switchPage } = await harness();
+
+		await waitFor(() => expect(result.current.expanded).toBe(true));
+
+		await switchPage(page(1, 'next-document'));
+
+		await waitFor(() => expect(result.current.expanded).toBe(true));
+	});
+
+	it('keeps the page offer collapsed when suggestions are ineligible', async () => {
+		const { result, switchPage } = await harness();
+		const ineligiblePage = page(1, 'excluded-document');
+		ineligiblePage.control!.autoEligible = false;
+
+		await switchPage(ineligiblePage);
+
+		await waitFor(() => expect(result.current.expanded).toBe(false));
+	});
+
+	it('does not automatically show the offer on later pages after the user hides it', async () => {
+		const { result, switchPage } = await harness();
+		await waitFor(() => expect(result.current.expanded).toBe(true));
+
+		act(() => result.current.toggle(false));
+
+		await waitFor(async () =>
+			expect(await browser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY)).toEqual({
+				[PAGE_OFFER_DISMISSED_STORAGE_KEY]: true,
+			}),
+		);
+
+		await switchPage(page(1, 'next-document'));
+
+		await waitFor(() => expect(result.current.expanded).toBe(false));
+	});
+
 	it.each([page(2, 'document-b'), page(1, 'replacement-a')])(
 		'ignores an old command error after switching to $control.sessionId',
 		async (next) => {

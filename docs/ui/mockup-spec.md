@@ -62,7 +62,7 @@ Requirements:
 
 ### 2.4. Current-page screen
 
-Page translation opens as a separate screen covering the main popup interface beneath the persistent header. Automatic opening shows this screen; manual opening restores the current document's screen preference and defaults to text mode on a new document. The screen is not an accordion and never pushes the text translator down the page.
+Page translation opens as a separate screen covering the main popup interface beneath the persistent header. Automatic opening shows this screen unless the user has dismissed it before. When the popup is opened manually, it restores the current document's screen preference; on a new document without a saved preference, an eligible translation offer opens this screen automatically until the user dismisses it with Hide. That dismissal is remembered across pages and browser sessions; the compact launcher remains available for manual access. Other pages default to text mode. The screen is not an accordion and never pushes the text translator down the page.
 
 Command results, errors and busy state belong to the current tab/document and command revision. Switching documents clears the previous command's busy/error state; late completion of that command cannot affect a new document or a newer command, including after returning to the original tab.
 

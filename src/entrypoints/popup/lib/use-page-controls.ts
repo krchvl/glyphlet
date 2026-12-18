@@ -5,7 +5,7 @@ import type {
 	PageControlStateResult,
 } from '@/shared/messaging';
 import { describeTranslationError } from '@/shared/translation-errors';
-import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
+import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
 
 export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | 'controlPage'>) {
@@ -44,9 +44,19 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			setError(null);
 			const token = ++expansionRevision.current;
 			const stored = key ? await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + key) : {};
+			const dismissed = await browser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY);
 
 			if (alive.current && identity.current === key && expansionRevision.current === token) {
-				setExpanded(stored[PAGE_CARD_STORAGE_KEY + key] === true);
+				const storageKey = PAGE_CARD_STORAGE_KEY + key;
+				const hasStoredPreference = stored[storageKey] !== undefined;
+				const page = next.control;
+				const shouldShowOffer =
+					page?.autoEligible === true &&
+					page.phase === 'ready' &&
+					!page.snapshot.hasAppliedContent &&
+					dismissed[PAGE_OFFER_DISMISSED_STORAGE_KEY] !== true;
+
+				setExpanded(stored[storageKey] === true || (!hasStoredPreference && shouldShowOffer));
 			}
 		}
 	}, []);
@@ -124,6 +134,14 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			void browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: value }).catch(() => {
 				if (alive.current && identity.current === key) {
 					setError('Couldn’t save the panel preference.');
+				}
+			});
+		}
+
+		if (!value) {
+			void browser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true }).catch(() => {
+				if (alive.current) {
+					setError('Couldn’t save the page offer preference.');
 				}
 			});
 		}

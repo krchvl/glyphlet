@@ -18,7 +18,7 @@ Selecting text on a webpage does not currently open a translation interface. Cop
 ## Translate a Page
 
 1. Open a normal HTTP/HTTPS webpage and open Glyphlet. Firefox requires page access to be granted through the browser's extension UI.
-2. Open the compact **Translate this page?** offer above the text translator.
+2. On an eligible page, the translation offer opens inside the popup until you dismiss it with Hide. After that, open the compact **Translate this page?** offer above the text translator when you want page controls.
 3. Confirm the page's source and target languages and select **Translate page**.
 4. Required resources download and are verified before translation begins. Accepted page work continues if the popup closes.
 5. Reopen the page controls and select **Restore original** to restore content owned by the translation session.
