@@ -22,31 +22,54 @@ export function ProgressIsland({
 }) {
 	const visible = textDownload !== null || pageProgress !== null;
 	const itemCount = Number(textDownload !== null) + Number(pageProgress !== null);
-	const [state, setState] = useState<'hidden' | 'active' | 'complete'>('hidden');
-	const wasVisible = useRef(false);
+	const [collapsed, setCollapsed] = useState(false);
+	const collapseTimer = useRef<number | null>(null);
 
 	useEffect(() => {
-		if (visible || !wasVisible.current) {
-			wasVisible.current = visible;
+		if (!visible) {
 			return;
 		}
 
-		wasVisible.current = false;
-		const completeTimer = window.setTimeout(() => setState('complete'), 30);
-		const hideTimer = window.setTimeout(() => setState('hidden'), 880);
+		collapseTimer.current = window.setTimeout(() => setCollapsed(true), 2400);
 
 		return () => {
-			window.clearTimeout(completeTimer);
-			window.clearTimeout(hideTimer);
+			if (collapseTimer.current !== null) {
+				window.clearTimeout(collapseTimer.current);
+			}
 		};
 	}, [visible]);
 
-	const displayState = visible ? 'active' : state;
+	function expandIsland() {
+		if (collapseTimer.current !== null) {
+			window.clearTimeout(collapseTimer.current);
+			collapseTimer.current = null;
+		}
+
+		setCollapsed(false);
+	}
+
+	function scheduleCollapse() {
+		if (!visible || collapseTimer.current !== null) {
+			return;
+		}
+
+		collapseTimer.current = window.setTimeout(() => {
+			setCollapsed(true);
+			collapseTimer.current = null;
+		}, 2400);
+	}
 
 	return (
 		<div className="gl-progress-island-slot" aria-live="polite" aria-atomic="false">
-			<div className="gl-progress-island" data-state={displayState} data-count={itemCount}>
-				<span className="gl-progress-island__completion-dot" aria-hidden="true" />
+			<div
+				className="gl-progress-island"
+				data-state={!visible ? 'hidden' : collapsed ? 'collapsed' : 'active'}
+				data-count={itemCount}
+				onPointerEnter={expandIsland}
+				onPointerLeave={scheduleCollapse}
+				onFocus={expandIsland}
+				onBlur={scheduleCollapse}
+			>
 				{textDownload && (
 					<ProgressItem
 						key="text-download"

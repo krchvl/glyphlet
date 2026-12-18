@@ -5,7 +5,7 @@
 	z-index: 8;
 	width: min(360px, calc(100% - 32px));
 	transform: translateX(-50%);
-	pointer-events: none;
+	pointer-events: auto;
 }
 
 .gl-progress-island {
@@ -45,33 +45,31 @@
 	transform: translateY(0) scale(1);
 }
 
-.gl-progress-island[data-state='complete'] {
-	width: 30px;
-	max-height: 30px;
+.gl-progress-island[data-state='collapsed'] {
+	width: 38px;
+	max-height: 38px;
 	padding: 0;
 	border-radius: 50%;
-	opacity: 1;
-	transform: translateY(-2px) scale(0.94);
 }
 
-.gl-progress-island__completion-dot {
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__item {
+	width: 27px;
+	height: 27px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__item:not(:first-of-type),
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__body {
+	display: none;
+}
+
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__icon {
 	position: absolute;
 	top: 50%;
 	left: 50%;
-	width: 8px;
-	height: 8px;
-	background: var(--gl-accent-dark);
-	border-radius: 50%;
-	opacity: 0;
-	transform: translate(-50%, -50%) scale(0.4);
-	transition:
-		transform 220ms var(--gl-ease),
-		opacity 140ms var(--gl-ease);
-}
-
-.gl-progress-island[data-state='complete'] .gl-progress-island__completion-dot {
-	opacity: 1;
-	transform: translate(-50%, -50%) scale(1);
+	transform: translate(-50%, -50%);
 }
 
 .gl-progress-island[data-state='hidden'] {
