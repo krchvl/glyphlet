@@ -1,5 +1,5 @@
 import { ArrowLeft, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { Ref } from 'react';
 
 import { BrandMark, cx, IconButton } from '@/shared/ui';
@@ -15,7 +15,7 @@ export interface PopupHeaderProps {
 	onHidePageControls?: () => void;
 }
 
-export function PopupHeader({
+export const PopupHeader = memo(function PopupHeader({
 	menuOpen = false,
 	sectionOpen = false,
 	pageControlsOpen = false,
@@ -99,4 +99,4 @@ export function PopupHeader({
 			</div>
 		</header>
 	);
-}
+});

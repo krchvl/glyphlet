@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { cx } from '@/shared/ui';
 import type {
 	CatalogPairStatus,
@@ -52,7 +53,7 @@ export interface PopupSectionsProps {
 	onClearTypedText: () => void;
 }
 
-export function PopupSections(props: PopupSectionsProps) {
+export const PopupSections = memo(function PopupSections(props: PopupSectionsProps) {
 	const open = props.section !== null;
 
 	return (
@@ -103,4 +104,4 @@ export function PopupSections(props: PopupSectionsProps) {
 			</div>
 		</div>
 	);
-}
+});

@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PageControlCommand, PageControlStateResult } from '@/shared/messaging';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+	PageControlCommand,
+	PageControlState,
+	PageControlStateResult,
+} from '@/shared/messaging';
 import { describeTranslationError } from '@/shared/translation-errors';
 import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
@@ -23,8 +27,13 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		}
 
 		const key = next.control ? `${next.tabId}:${next.control.sessionId}` : '';
+		const resultChanged = !samePageControlResult(current.current, next);
 		current.current = next;
-		setResult(next);
+
+		if (resultChanged) {
+			setResult(next);
+		}
+
 		setLoaded(true);
 
 		if (key !== identity.current) {
@@ -89,7 +98,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			if (phase && ['preparing', 'downloading', 'translating', 'restoring'].includes(phase)) {
 				void refresh();
 			}
-		}, 500);
+		}, 1000);
 
 		return () => {
 			alive.current = false;
@@ -160,5 +169,65 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		[backend, apply],
 	);
 
-	return { ...result, expanded, toggle, command, busy, error, loaded };
+	return useMemo(
+		() => ({ ...result, expanded, toggle, command, busy, error, loaded }),
+		[result, expanded, toggle, command, busy, error, loaded],
+	);
+}
+
+function samePageControlResult(
+	left: PageControlStateResult,
+	right: PageControlStateResult,
+): boolean {
+	if (left.tabId !== right.tabId) {
+		return false;
+	}
+
+	if (left.control === null || right.control === null) {
+		return left.control === right.control;
+	}
+
+	return samePageControl(left.control, right.control);
+}
+
+function samePageControl(left: PageControlState, right: PageControlState): boolean {
+	const leftSnapshot = left.snapshot;
+	const rightSnapshot = right.snapshot;
+	const leftProgress = leftSnapshot.progress;
+	const rightProgress = rightSnapshot.progress;
+	const leftError = leftSnapshot.error;
+	const rightError = rightSnapshot.error;
+
+	return (
+		left.sessionId === right.sessionId &&
+		left.origin === right.origin &&
+		left.declaredLanguage === right.declaredLanguage &&
+		left.sourceLanguage === right.sourceLanguage &&
+		left.targetLanguage === right.targetLanguage &&
+		left.phase === right.phase &&
+		left.message === right.message &&
+		left.autoEligible === right.autoEligible &&
+		left.autoTranslate === right.autoTranslate &&
+		left.revoked === right.revoked &&
+		leftSnapshot.state === rightSnapshot.state &&
+		leftSnapshot.sourceLanguage === rightSnapshot.sourceLanguage &&
+		leftSnapshot.targetLanguage === rightSnapshot.targetLanguage &&
+		leftSnapshot.counts.applied === rightSnapshot.counts.applied &&
+		leftSnapshot.counts.failed === rightSnapshot.counts.failed &&
+		leftSnapshot.counts.skipped === rightSnapshot.counts.skipped &&
+		leftSnapshot.counts.deferred === rightSnapshot.counts.deferred &&
+		leftSnapshot.hasAppliedContent === rightSnapshot.hasAppliedContent &&
+		leftSnapshot.hasRestorationConflicts === rightSnapshot.hasRestorationConflicts &&
+		((leftProgress === undefined && rightProgress === undefined) ||
+			(leftProgress !== undefined &&
+				rightProgress !== undefined &&
+				leftProgress.completed === rightProgress.completed &&
+				leftProgress.total === rightProgress.total &&
+				leftProgress.percentage === rightProgress.percentage)) &&
+		((leftError === null && rightError === null) ||
+			(leftError !== null &&
+				rightError !== null &&
+				leftError.code === rightError.code &&
+				JSON.stringify(leftError.details) === JSON.stringify(rightError.details)))
+	);
 }

@@ -12,6 +12,7 @@ import {
 	readStoredLastTextResult,
 	readStoredSourceLanguage,
 	readStoredSourceText,
+	invalidateLastTextResult,
 	readStoredTargetLanguage,
 	saveLanguagePair,
 	saveSourceText,
@@ -90,6 +91,7 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 	const pairStatusesSequenceRef = useRef(0);
 	const textSaveTimerRef = useRef<number | null>(null);
 	const sourceTextRef = useRef('');
+	const resultClearEpochRef = useRef<number | null>(null);
 
 	useEffect(() => {
 		sourceTextRef.current = sourceText;
@@ -108,49 +110,64 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 		}
 
 		void saveSourceText(value).catch(() => undefined);
+
+		const resultClearEpoch = resultClearEpochRef.current;
+		if (resultClearEpoch !== null) {
+			resultClearEpochRef.current = null;
+			void clearLastTextResult(resultClearEpoch).catch(() => undefined);
+		}
 	}, []);
 	const hydratedRef = useRef(false);
 
-	const setSourceText = useCallback((value: string) => {
-		setSourceTextState(value);
+	const setSourceText = useCallback(
+		(value: string) => {
+			setSourceTextState(value);
 
-		// Editing the text invalidates the stored translation result; an empty
-		// text clears both the stored text and the result immediately.
-		void clearLastTextResult().catch(() => undefined);
+			// Editing immediately invalidates in-flight result writes; storage cleanup
+			// is coalesced with the debounced text save.
+			resultClearEpochRef.current = invalidateLastTextResult();
 
-		if (value === '') {
-			if (textSaveTimerRef.current !== null) {
-				window.clearTimeout(textSaveTimerRef.current);
-				textSaveTimerRef.current = null;
+			if (value === '') {
+				if (textSaveTimerRef.current !== null) {
+					window.clearTimeout(textSaveTimerRef.current);
+					textSaveTimerRef.current = null;
+				}
+
+				persistSourceText('');
+
+				return;
 			}
 
-			void saveSourceText('').catch(() => undefined);
+			if (textSaveTimerRef.current !== null) {
+				window.clearTimeout(textSaveTimerRef.current);
+			}
 
-			return;
-		}
-
-		if (textSaveTimerRef.current !== null) {
-			window.clearTimeout(textSaveTimerRef.current);
-		}
-
-		textSaveTimerRef.current = window.setTimeout(() => {
-			textSaveTimerRef.current = null;
-			void saveSourceText(value).catch(() => undefined);
-		}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
-	}, []);
+			textSaveTimerRef.current = window.setTimeout(() => {
+				textSaveTimerRef.current = null;
+				persistSourceText(value);
+			}, SOURCE_TEXT_SAVE_DEBOUNCE_MS);
+		},
+		[persistSourceText],
+	);
 
 	const clearTypedText = useCallback(() => {
-		setSourceText('');
+		if (textSaveTimerRef.current !== null) {
+			window.clearTimeout(textSaveTimerRef.current);
+			textSaveTimerRef.current = null;
+		}
+
+		setSourceTextState('');
 
 		// The ref is synced here, not only in the effect: the pagehide flush must
 		// not write the cleared text back if the popup closes before the effect
 		// runs.
 		sourceTextRef.current = '';
+		resultClearEpochRef.current = null;
 
 		setSavedResultState(null);
 
 		void clearStoredText().catch(() => undefined);
-	}, [setSourceText]);
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;

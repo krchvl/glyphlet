@@ -109,6 +109,12 @@ export function currentTextPersistenceEpoch(): number {
 	return textPersistenceEpoch;
 }
 
+export function invalidateLastTextResult(): number {
+	textPersistenceEpoch += 1;
+
+	return textPersistenceEpoch;
+}
+
 export async function saveSourceText(value: string, epoch = textPersistenceEpoch): Promise<void> {
 	const captured = epoch;
 
@@ -136,10 +142,12 @@ export async function saveLastTextResult(
 	});
 }
 
-export async function clearLastTextResult(): Promise<void> {
-	textPersistenceEpoch += 1;
-
-	await queueTextWrite(() => browser.storage.local.remove(LAST_TEXT_RESULT_STORAGE_KEY));
+export async function clearLastTextResult(epoch = textPersistenceEpoch): Promise<void> {
+	await queueTextWrite(() =>
+		epoch === textPersistenceEpoch
+			? browser.storage.local.remove(LAST_TEXT_RESULT_STORAGE_KEY)
+			: Promise.resolve(),
+	);
 }
 
 export async function clearStoredText(): Promise<void> {

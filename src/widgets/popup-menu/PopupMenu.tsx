@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import {
 	ArrowDownToLine,
 	Book,
@@ -85,7 +85,12 @@ const MENU_SECTIONS: MenuSection[] = [
 	},
 ];
 
-export function PopupMenu({ open, onNavigate, section, version }: PopupMenuProps) {
+export const PopupMenu = memo(function PopupMenu({
+	open,
+	onNavigate,
+	section,
+	version,
+}: PopupMenuProps) {
 	const rowRefs = useRef(new Map<PopupSectionId, HTMLButtonElement>());
 	const previousSectionRef = useRef<PopupSectionId | null>(null);
 
@@ -156,4 +161,4 @@ export function PopupMenu({ open, onNavigate, section, version }: PopupMenuProps
 			</div>
 		</div>
 	);
-}
+});

@@ -302,7 +302,7 @@ describe('App text translation', () => {
 		expect(screen.getByText('Swap me')).toBeInTheDocument();
 	});
 
-	it('shows a progress pill while a model downloads', async () => {
+	it('shows model download progress in the top island', async () => {
 		let checkCount = 0;
 		const { backend, pending } = createBackend({
 			checkModel: vi.fn(async (modelId: string) => {
@@ -345,19 +345,22 @@ describe('App text translation', () => {
 			);
 		});
 
-		expect(screen.getByText('Downloading English → Spanish…')).toBeInTheDocument();
+		expect(screen.getByText('Downloading models')).toBeInTheDocument();
+		expect(screen.getByText('English → Spanish')).toBeInTheDocument();
 
 		await act(async () => {
 			vi.advanceTimersByTime(0);
 		});
 
 		expect(screen.getByText('40%')).toBeInTheDocument();
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'active');
+		expect(document.querySelector('.gl-translation-cards__download')).toBeNull();
 
 		await act(async () => {
-			vi.advanceTimersByTime(600);
+			vi.advanceTimersByTime(1_100);
 		});
 
-		expect(screen.queryByText('Downloading English → Spanish…')).not.toBeInTheDocument();
+		expect(screen.queryByText('Downloading models')).not.toBeInTheDocument();
 		expect(pending).toHaveLength(2);
 
 		await act(async () => {
