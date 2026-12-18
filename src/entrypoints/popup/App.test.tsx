@@ -353,7 +353,7 @@ describe('App text translation', () => {
 		});
 
 		expect(screen.getByText('40%')).toBeInTheDocument();
-		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-visible', 'true');
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'active');
 		expect(document.querySelector('.gl-translation-cards__download')).toBeNull();
 
 		await act(async () => {

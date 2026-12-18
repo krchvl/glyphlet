@@ -32,12 +32,12 @@ describe('ProgressIsland', () => {
 		expect(screen.getByText('40%')).toBeInTheDocument();
 		expect(screen.getByText('Preparing page')).toBeInTheDocument();
 		expect(document.querySelectorAll('.gl-progress-island__item')).toHaveLength(2);
-		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-visible', 'true');
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'active');
 	});
 
 	it('hides when there are no active processes', () => {
 		render(<ProgressIsland textDownload={null} pageProgress={null} />);
 
-		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-visible', 'false');
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'hidden');
 	});
 });

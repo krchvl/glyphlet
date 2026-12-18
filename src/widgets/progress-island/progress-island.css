@@ -38,11 +38,44 @@
 		transform 420ms cubic-bezier(0.2, 0.85, 0.25, 1.15);
 }
 
-.gl-progress-island[data-visible='true'] {
+.gl-progress-island[data-state='active'] {
 	max-height: 144px;
 	padding: 11px 14px 12px;
 	opacity: 1;
 	transform: translateY(0) scale(1);
+}
+
+.gl-progress-island[data-state='complete'] {
+	width: 30px;
+	max-height: 30px;
+	padding: 0;
+	border-radius: 50%;
+	opacity: 1;
+	transform: translateY(-2px) scale(0.94);
+}
+
+.gl-progress-island__completion-dot {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 8px;
+	height: 8px;
+	background: var(--gl-accent-dark);
+	border-radius: 50%;
+	opacity: 0;
+	transform: translate(-50%, -50%) scale(0.4);
+	transition:
+		transform 220ms var(--gl-ease),
+		opacity 140ms var(--gl-ease);
+}
+
+.gl-progress-island[data-state='complete'] .gl-progress-island__completion-dot {
+	opacity: 1;
+	transform: translate(-50%, -50%) scale(1);
+}
+
+.gl-progress-island[data-state='hidden'] {
+	visibility: hidden;
 }
 
 .gl-progress-island[data-count='2'] {

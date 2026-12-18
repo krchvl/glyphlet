@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getLanguageInfo } from '@/shared/languages';
 import { ProgressBar } from '@/shared/ui';
 import type { ModelDownloadProgress } from '@/entrypoints/popup/lib/use-text-translation';
@@ -21,10 +22,31 @@ export function ProgressIsland({
 }) {
 	const visible = textDownload !== null || pageProgress !== null;
 	const itemCount = Number(textDownload !== null) + Number(pageProgress !== null);
+	const [state, setState] = useState<'hidden' | 'active' | 'complete'>('hidden');
+	const wasVisible = useRef(false);
+
+	useEffect(() => {
+		if (visible || !wasVisible.current) {
+			wasVisible.current = visible;
+			return;
+		}
+
+		wasVisible.current = false;
+		const completeTimer = window.setTimeout(() => setState('complete'), 30);
+		const hideTimer = window.setTimeout(() => setState('hidden'), 880);
+
+		return () => {
+			window.clearTimeout(completeTimer);
+			window.clearTimeout(hideTimer);
+		};
+	}, [visible]);
+
+	const displayState = visible ? 'active' : state;
 
 	return (
 		<div className="gl-progress-island-slot" aria-live="polite" aria-atomic="false">
-			<div className="gl-progress-island" data-visible={visible} data-count={itemCount}>
+			<div className="gl-progress-island" data-state={displayState} data-count={itemCount}>
+				<span className="gl-progress-island__completion-dot" aria-hidden="true" />
 				{textDownload && (
 					<ProgressItem
 						key="text-download"
