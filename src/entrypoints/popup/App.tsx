@@ -24,6 +24,8 @@ import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
+import { ProgressIsland } from '@/widgets/progress-island';
+import type { ModelDownloadProgress } from './lib/use-text-translation';
 
 import './app.css';
 
@@ -48,6 +50,9 @@ function App({ backend }: AppProps) {
 	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
 	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
 	const [themeProgress, setThemeProgress] = useState(0);
+	const [textDownloadProgress, setTextDownloadProgress] = useState<ModelDownloadProgress | null>(
+		null,
+	);
 	const themeSplashTimersRef = useRef<number[]>([]);
 	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 	const sectionOpen = activeSection !== null;
@@ -164,6 +169,17 @@ function App({ backend }: AppProps) {
 		...option,
 		disabled: !session.languagePairs.some((pair) => pair.targetLanguage === option.value),
 	}));
+	const pageProgress =
+		page.control &&
+		(page.control.phase === 'preparing' ||
+			page.control.phase === 'downloading' ||
+			page.control.phase === 'restoring')
+			? {
+					phase: page.control.phase,
+					sourceLanguage: page.control.sourceLanguage,
+					targetLanguage: page.control.targetLanguage,
+				}
+			: null;
 
 	return (
 		<>
@@ -221,7 +237,11 @@ function App({ backend }: AppProps) {
 									inert={page.expanded || undefined}
 									aria-hidden={page.expanded || undefined}
 								>
-									<PopupBody session={session} backend={session.backend} />
+									<PopupBody
+										session={session}
+										backend={session.backend}
+										onDownloadProgressChange={setTextDownloadProgress}
+									/>
 								</div>
 							</>
 						)}
@@ -271,6 +291,8 @@ function App({ backend }: AppProps) {
 					pairStatuses={session.pairStatuses}
 				/>
 
+				<ProgressIsland textDownload={textDownloadProgress} pageProgress={pageProgress} />
+
 				{splashVisible && (
 					<div
 						className={splashFading ? 'popup__loading popup__loading--fading' : 'popup__loading'}
@@ -306,9 +328,11 @@ function App({ backend }: AppProps) {
 function PopupBody({
 	session,
 	backend,
+	onDownloadProgressChange,
 }: {
 	session: ReturnType<typeof usePopupSession>;
 	backend?: PopupBackend;
+	onDownloadProgressChange: (progress: ModelDownloadProgress | null) => void;
 }) {
 	const pairExists = session.languagePairs.some(
 		(candidate) =>
@@ -328,6 +352,9 @@ function PopupBody({
 		},
 		backend,
 	);
+	useEffect(() => {
+		onDownloadProgressChange(translation.downloadProgress);
+	}, [translation.downloadProgress, onDownloadProgressChange]);
 
 	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
 	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
@@ -380,7 +407,6 @@ function PopupBody({
 						: translation.statusTone
 				}
 				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
-				downloadProgress={translation.downloadProgress}
 				onRetry={
 					session.hydrationError && translation.statusMessage === null
 						? session.retryHydration

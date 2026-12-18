@@ -1,8 +1,6 @@
-import type { ModelDownloadProgress } from '@/entrypoints/popup/lib/use-text-translation';
-import { getLanguageInfo } from '@/shared/languages';
 import { Trash2 } from 'lucide-react';
 
-import { Card, IconButton, ProgressBar, cx } from '@/shared/ui';
+import { Card, IconButton, cx } from '@/shared/ui';
 
 import { CopyTextButton } from './CopyTextButton';
 
@@ -11,7 +9,6 @@ import './translation-cards.css';
 const LIMIT_WARNING_RATIO = 0.9;
 
 export interface TranslationCardsProps {
-	downloadProgress?: ModelDownloadProgress | null;
 	sourceText: string;
 	onSourceTextChange: (text: string) => void;
 	translatedText: string;
@@ -25,7 +22,6 @@ export function TranslationCards({
 	sourceText,
 	onSourceTextChange,
 	translatedText,
-	downloadProgress = null,
 	statusMessage = null,
 	statusTone = 'neutral',
 	maxSourceLength,
@@ -94,18 +90,6 @@ export function TranslationCards({
 					<p className="gl-translation-cards__placeholder">Translation will appear here</p>
 				)}
 
-				{downloadProgress && (
-					<div className="gl-translation-cards__download" role="status">
-						<span>
-							Downloading {getLanguageInfo(downloadProgress.sourceLanguage).name} →{' '}
-							{getLanguageInfo(downloadProgress.targetLanguage).name}…
-						</span>
-						{downloadProgress.percentage !== undefined && (
-							<span> {downloadProgress.percentage}%</span>
-						)}
-						<ProgressBar value={downloadProgress.percentage} />
-					</div>
-				)}
 				<div className="gl-translation-cards__footer">
 					{retryVisible && (
 						<button type="button" className="gl-translation-cards__retry" onClick={onRetry}>

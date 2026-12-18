@@ -9,7 +9,7 @@ import {
 	LoaderCircle,
 	TriangleAlert,
 } from 'lucide-react';
-import { Button, IconButton, ProgressBar, Switch, cx } from '@/shared/ui';
+import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import {
 	buildSourceLanguageOptions,
 	buildTargetLanguageOptions,
@@ -90,7 +90,6 @@ function PageControlsView({
 	}
 
 	const working = control !== null && isWorking(control.phase);
-	const showProgress = working && control?.phase !== 'translating';
 	const supported = pairs.some(
 		(pair) => pair.sourceLanguage === source && pair.targetLanguage === target,
 	);
@@ -295,10 +294,9 @@ function PageControlsView({
 							</div>
 						</div>
 
-						{(control.message || showProgress) && (
+						{control.message && (
 							<div className="gl-page-controls__status" role="status" aria-busy={working}>
-								{control.message && <p>{control.message}</p>}
-								{showProgress && <ProgressBar />}
+								<p>{control.message}</p>
 							</div>
 						)}
 						{control.snapshot.hasRestorationConflicts && (
