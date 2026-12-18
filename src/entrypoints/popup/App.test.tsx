@@ -723,7 +723,7 @@ describe('App menu sections', () => {
 		expect(stored).toEqual({});
 	});
 
-	it('deletes a downloaded pair after confirmation and refreshes the list', async () => {
+	it('deletes a downloaded pair on the first click and refreshes the list', async () => {
 		const installedPair = {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
@@ -746,16 +746,15 @@ describe('App menu sections', () => {
 		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
-		expect(models.getByText('English → Spanish')).toBeInTheDocument();
+		expect(models.getByText(/English.*Spanish/)).toBeInTheDocument();
 		expect(models.getByText('44 MB')).toBeInTheDocument();
 		expect(models.getByText('Downloaded Nov 12, 2026')).toBeInTheDocument();
 
-		fireEvent.click(models.getByText('Delete'));
-		fireEvent.click(models.getByText('Confirm delete'));
+		fireEvent.click(models.getByRole('button', { name: 'Delete model' }));
 
 		await act(async () => {});
 
-		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
+		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', true);
 
 		vi.mocked(backend.getPairStatuses).mockResolvedValue({ statuses: [] });
 		act(() => {
@@ -791,10 +790,10 @@ describe('App menu sections', () => {
 		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
-		expect(models.getByText('English → Spanish')).toBeInTheDocument();
-		expect(models.getByText('Loaded')).toBeInTheDocument();
+		expect(models.getByText(/English.*Spanish/)).toBeInTheDocument();
+		expect(models.getByText('Ready')).toBeInTheDocument();
 		expect(models.getByText('44 MB')).toBeInTheDocument();
-		expect(models.getByText('Delete')).toBeInTheDocument();
+		expect(models.getByRole('button', { name: 'Delete model' })).toBeInTheDocument();
 	});
 
 	it('shows a retry state when only part of the pair could be removed', async () => {
@@ -824,13 +823,12 @@ describe('App menu sections', () => {
 		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
-		fireEvent.click(models.getByText('Delete'));
-		fireEvent.click(models.getByText('Confirm delete'));
+		fireEvent.click(models.getByRole('button', { name: 'Delete model' }));
 
 		await act(async () => {});
 
 		expect(models.getByText("Couldn't remove all files.")).toBeInTheDocument();
-		expect(models.getByText('Retry')).toBeInTheDocument();
+		expect(models.getByRole('button', { name: 'Retry deleting model' })).toBeInTheDocument();
 	});
 
 	it('shows the pivot intermediate of a pair status', async () => {
@@ -860,7 +858,7 @@ describe('App menu sections', () => {
 		expect(within(sectionBody()).getByText('via English')).toBeInTheDocument();
 	});
 
-	it('offers a second confirmation before deleting shared files', async () => {
+	it('deletes shared files on the first click without showing a pair list', async () => {
 		const installedPair = {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
@@ -869,20 +867,12 @@ describe('App menu sections', () => {
 		};
 		const { backend } = createBackend({
 			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
-			deletePair: vi
-				.fn()
-				.mockResolvedValueOnce({
-					deletedModelIds: ['m-en-es'],
-					keptModelIds: ['m-shared'],
-					failedModelIds: [],
-					affectedPairs: [{ sourceLanguage: 'de', targetLanguage: 'ru', modelIds: ['m-shared'] }],
-				})
-				.mockResolvedValueOnce({
-					deletedModelIds: ['m-shared'],
-					keptModelIds: [],
-					failedModelIds: [],
-					affectedPairs: [],
-				}),
+			deletePair: vi.fn(async () => ({
+				deletedModelIds: ['m-en-es'],
+				keptModelIds: [],
+				failedModelIds: [],
+				affectedPairs: [],
+			})),
 		});
 
 		render(<App backend={backend} />);
@@ -895,22 +885,12 @@ describe('App menu sections', () => {
 		fireEvent.click(screen.getByText('Models'));
 
 		const models = within(sectionBody());
-		fireEvent.click(models.getByText('Delete'));
-		fireEvent.click(models.getByText('Confirm delete'));
-
-		await act(async () => {});
-
-		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', false);
-		expect(
-			models.getByText(/Delete the shared files anyway\? These pairs will need them again:/),
-		).toBeInTheDocument();
-		expect(models.getByText(/German → Russian/)).toBeInTheDocument();
-
-		fireEvent.click(models.getByText('Delete shared files'));
+		fireEvent.click(models.getByRole('button', { name: 'Delete model' }));
 
 		await act(async () => {});
 
 		expect(backend.deletePair).toHaveBeenCalledWith('en', 'es', true);
+		expect(models.queryByText(/Used by:/)).not.toBeInTheDocument();
 	});
 
 	it('closes exactly one layer per Escape press', async () => {

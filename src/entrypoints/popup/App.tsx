@@ -289,6 +289,7 @@ function App({ backend }: AppProps) {
 						pairStatuses={session.pairStatuses}
 						onDeletePair={session.backend.deletePair}
 						onCancelPairDownload={session.backend.cancelPairDownload}
+						onRefreshPairStatuses={session.refreshPairStatuses}
 						dictionaryPair={dictionaryPair}
 						availablePairs={session.languagePairs}
 						getDictionaryRules={session.backend.getDictionaryRules}

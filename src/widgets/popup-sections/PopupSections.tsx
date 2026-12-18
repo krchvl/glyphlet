@@ -36,6 +36,7 @@ export interface PopupSectionsProps {
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
+	onRefreshPairStatuses?: () => Promise<void>;
 	dictionaryPair: LanguagePair;
 	availablePairs: LanguagePair[];
 	getDictionaryRules?: (
@@ -88,6 +89,7 @@ export const PopupSections = memo(function PopupSections(props: PopupSectionsPro
 						pairStatuses={props.pairStatuses}
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
+						onRefreshPairStatuses={props.onRefreshPairStatuses}
 					/>
 				)}
 
