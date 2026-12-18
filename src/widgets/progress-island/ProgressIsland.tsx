@@ -23,7 +23,16 @@ export const ProgressIsland = memo(function ProgressIsland({
 	const visible = textDownload !== null || pageProgress !== null;
 	const itemCount = Number(textDownload !== null) + Number(pageProgress !== null);
 	const [collapsed, setCollapsed] = useState(false);
+	const [previousVisible, setPreviousVisible] = useState(visible);
 	const collapseTimer = useRef<number | null>(null);
+
+	if (visible !== previousVisible) {
+		setPreviousVisible(visible);
+
+		if (visible) {
+			setCollapsed(false);
+		}
+	}
 
 	useEffect(() => {
 		if (!visible) {
