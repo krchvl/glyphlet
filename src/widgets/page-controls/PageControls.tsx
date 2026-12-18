@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import {
 	ArrowRightLeft,
@@ -20,7 +20,7 @@ import type { CatalogPairStatus, PageControlPhase } from '@/shared/messaging';
 import { LanguagePicker } from '@/widgets/language-picker';
 import { LanguageChip } from '@/widgets/language-bar';
 import { createBannerPreferencesStore } from '@/shared/page-preferences-store';
-import { isLanguageSuppressed } from '@/shared/banner-preferences';
+import { BANNER_PREFERENCES_STORAGE_KEYS, isLanguageSuppressed } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { usePageControls } from '@/entrypoints/popup/lib/use-page-controls';
 import { SiteIdentity } from './SiteIdentity';
@@ -37,6 +37,13 @@ const PHASE_LABELS: Record<DisplayPhase, string> = {
 	restoring: 'Restoring original…',
 	error: 'Translation failed',
 };
+
+const WORKING_PHASES = new Set<PageControlPhase>([
+	'preparing',
+	'downloading',
+	'translating',
+	'restoring',
+]);
 
 export const PageControls = memo(function PageControls({
 	page,
@@ -78,6 +85,49 @@ function PageControlsView({
 	const launcherRef = useRef<HTMLButtonElement>(null);
 	const wasOpen = useRef(false);
 	const control = page.control;
+	const { supported, reverseSupported } = useMemo(() => {
+		const supported = pairs.some(
+			(pair) => pair.sourceLanguage === source && pair.targetLanguage === target,
+		);
+		const reverseSupported = pairs.some(
+			(pair) => pair.sourceLanguage === target && pair.targetLanguage === source,
+		);
+
+		return { supported, reverseSupported };
+	}, [pairs, source, target]);
+	const sourceOptions = useMemo(() => buildSourceLanguageOptions(pairs), [pairs]);
+	const targetOptions = useMemo(() => buildTargetLanguageOptions(pairs, source), [pairs, source]);
+	const snoozeOptions = useMemo(
+		() =>
+			[
+				['allow', 'Allow suggestions'],
+				['1d', 'For 1 day'],
+				['7d', 'For 7 days'],
+				['30d', 'For 30 days'],
+				['forever', 'Never for this site'],
+				['language', `Never for ${getLanguageInfo(source).name}`],
+			] as const,
+		[source],
+	);
+	const closeLanguagePicker = useCallback(() => setPicker(null), []);
+	const pickLanguage = useCallback(
+		(value: string) => {
+			if (picker === 'source') {
+				setSource(value);
+
+				if (
+					!pairs.some((pair) => pair.sourceLanguage === value && pair.targetLanguage === target)
+				) {
+					setTarget(buildTargetLanguageOptions(pairs, value)[0]?.value ?? target);
+				}
+			} else {
+				setTarget(value);
+			}
+
+			setPicker(null);
+		},
+		[picker, pairs, target],
+	);
 
 	let displayPhase: DisplayPhase | undefined;
 
@@ -90,12 +140,6 @@ function PageControlsView({
 	}
 
 	const working = control !== null && isWorking(control.phase);
-	const supported = pairs.some(
-		(pair) => pair.sourceLanguage === source && pair.targetLanguage === target,
-	);
-	const reverseSupported = pairs.some(
-		(pair) => pair.sourceLanguage === target && pair.targetLanguage === source,
-	);
 	const label = displayPhase ? PHASE_LABELS[displayPhase] : 'Page translation unavailable';
 
 	useEffect(() => {
@@ -123,7 +167,12 @@ function PageControlsView({
 			}
 		}
 
-		const onChanged = () => void refresh();
+		const preferenceKeys = Object.values(BANNER_PREFERENCES_STORAGE_KEYS);
+		const onChanged = (changes: Record<string, unknown>) => {
+			if (preferenceKeys.some((key) => key in changes)) {
+				void refresh();
+			}
+		};
 		void refresh();
 		browser.storage.local.onChanged.addListener(onChanged);
 
@@ -389,16 +438,7 @@ function PageControlsView({
 									<ChevronDown size={14} aria-hidden="true" />
 								</MenuButton>
 								<MenuItems transition modal={false} className="gl-page-controls__snooze-options">
-									{(
-										[
-											['allow', 'Allow suggestions'],
-											['1d', 'For 1 day'],
-											['7d', 'For 7 days'],
-											['30d', 'For 30 days'],
-											['forever', 'Never for this site'],
-											['language', `Never for ${getLanguageInfo(source).name}`],
-										] as const
-									).map(([value, label]) => (
+									{snoozeOptions.map(([value, label]) => (
 										<MenuItem key={value}>
 											<button
 												type="button"
@@ -425,40 +465,22 @@ function PageControlsView({
 			<LanguagePicker
 				open={page.expanded && picker !== null}
 				value={picker === 'source' ? source : target}
-				options={
-					picker === 'source'
-						? buildSourceLanguageOptions(pairs)
-						: buildTargetLanguageOptions(pairs, source)
-				}
+				options={picker === 'source' ? sourceOptions : targetOptions}
 				ariaLabel={
 					picker === 'source' ? 'Choose page source language' : 'Choose page target language'
 				}
 				side={picker ?? undefined}
 				oppositeValue={picker === 'source' ? target : source}
 				pairStatuses={pairStatuses}
-				onClose={() => setPicker(null)}
-				onPick={(value) => {
-					if (picker === 'source') {
-						setSource(value);
-
-						if (
-							!pairs.some((pair) => pair.sourceLanguage === value && pair.targetLanguage === target)
-						) {
-							setTarget(buildTargetLanguageOptions(pairs, value)[0]?.value ?? target);
-						}
-					} else {
-						setTarget(value);
-					}
-
-					setPicker(null);
-				}}
+				onClose={closeLanguagePicker}
+				onPick={pickLanguage}
 			/>
 		</>
 	);
 }
 
 function isWorking(phase: PageControlPhase) {
-	return ['preparing', 'downloading', 'translating', 'restoring'].includes(phase);
+	return WORKING_PHASES.has(phase);
 }
 
 function PageStateIcon({ phase, size = 15 }: { phase?: DisplayPhase; size?: number }) {

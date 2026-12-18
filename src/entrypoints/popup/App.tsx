@@ -354,10 +354,14 @@ const PopupBody = memo(
 		backend?: PopupBackend;
 		onDownloadProgressChange: (progress: ModelDownloadProgress | null) => void;
 	}) {
-		const pairExists = session.languagePairs.some(
-			(candidate) =>
-				candidate.sourceLanguage === session.sourceLanguage &&
-				candidate.targetLanguage === session.targetLanguage,
+		const pairExists = useMemo(
+			() =>
+				session.languagePairs.some(
+					(candidate) =>
+						candidate.sourceLanguage === session.sourceLanguage &&
+						candidate.targetLanguage === session.targetLanguage,
+				),
+			[session.languagePairs, session.sourceLanguage, session.targetLanguage],
 		);
 		const translation = useTextTranslation(
 			{

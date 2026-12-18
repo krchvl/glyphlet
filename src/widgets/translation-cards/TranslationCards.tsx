@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Trash2 } from 'lucide-react';
 
 import { Card, IconButton, cx } from '@/shared/ui';
@@ -69,41 +70,65 @@ export function TranslationCards({
 				</div>
 			</Card>
 
-			<Card className="gl-translation-cards__card gl-translation-cards__card--translated">
-				{translatedText ? (
-					<p className="gl-translation-cards__text" role="status" aria-live="polite">
-						{translatedText}
-					</p>
-				) : statusMessage ? (
-					<p
-						className={
-							statusTone === 'error'
-								? 'gl-translation-cards__placeholder gl-translation-cards__placeholder--error'
-								: 'gl-translation-cards__placeholder'
-						}
-						role={statusTone === 'error' ? 'alert' : 'status'}
-						aria-live={statusTone === 'error' ? 'assertive' : 'polite'}
-					>
-						{statusMessage}
-					</p>
-				) : (
-					<p className="gl-translation-cards__placeholder">Translation will appear here</p>
-				)}
-
-				<div className="gl-translation-cards__footer">
-					{retryVisible && (
-						<button type="button" className="gl-translation-cards__retry" onClick={onRetry}>
-							Try again
-						</button>
-					)}
-
-					<CopyTextButton
-						text={translatedText}
-						label="Copy translated text"
-						disabled={!translatedText}
-					/>
-				</div>
-			</Card>
+			<TranslatedCard
+				translatedText={translatedText}
+				statusMessage={statusMessage}
+				statusTone={statusTone}
+				retryVisible={retryVisible}
+				onRetry={onRetry}
+			/>
 		</div>
 	);
 }
+
+const TranslatedCard = memo(function TranslatedCard({
+	translatedText,
+	statusMessage,
+	statusTone,
+	retryVisible,
+	onRetry,
+}: {
+	translatedText: string;
+	statusMessage: string | null;
+	statusTone: 'neutral' | 'error';
+	retryVisible: boolean;
+	onRetry?: () => void;
+}) {
+	return (
+		<Card className="gl-translation-cards__card gl-translation-cards__card--translated">
+			{translatedText ? (
+				<p className="gl-translation-cards__text" role="status" aria-live="polite">
+					{translatedText}
+				</p>
+			) : statusMessage ? (
+				<p
+					className={
+						statusTone === 'error'
+							? 'gl-translation-cards__placeholder gl-translation-cards__placeholder--error'
+							: 'gl-translation-cards__placeholder'
+					}
+					role={statusTone === 'error' ? 'alert' : 'status'}
+					aria-live={statusTone === 'error' ? 'assertive' : 'polite'}
+				>
+					{statusMessage}
+				</p>
+			) : (
+				<p className="gl-translation-cards__placeholder">Translation will appear here</p>
+			)}
+
+			<div className="gl-translation-cards__footer">
+				{retryVisible && (
+					<button type="button" className="gl-translation-cards__retry" onClick={onRetry}>
+						Try again
+					</button>
+				)}
+
+				<CopyTextButton
+					text={translatedText}
+					label="Copy translated text"
+					disabled={!translatedText}
+				/>
+			</div>
+		</Card>
+	);
+});

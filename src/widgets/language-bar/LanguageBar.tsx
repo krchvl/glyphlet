@@ -1,5 +1,5 @@
 import { ArrowRightLeft, ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 
 import { IconButton } from '@/shared/ui';
@@ -48,21 +48,26 @@ export function LanguageBar({
 		pickerSideRef.current = pickerSide;
 	}, [pickerSide]);
 
-	const sourceLabel = optionLabel(sourceOptions, sourceValue);
-	const targetLabel = optionLabel(targetOptions, targetValue);
+	const sourceLabel = useMemo(
+		() => optionLabel(sourceOptions, sourceValue),
+		[sourceOptions, sourceValue],
+	);
+	const targetLabel = useMemo(
+		() => optionLabel(targetOptions, targetValue),
+		[targetOptions, targetValue],
+	);
 	const side = pickerSide ?? lastPickerSide;
+	const sourcePickerOptions = useMemo(
+		() => pickerOptionsFor(sourceOptions, targetValue),
+		[sourceOptions, targetValue],
+	);
+	const targetPickerOptions = useMemo(
+		() => pickerOptionsFor(targetOptions, sourceValue),
+		[targetOptions, sourceValue],
+	);
 
 	// The language already chosen on the opposite side is disabled so source and
 	// target can never hold the same language.
-	function pickerOptions(forSide: PickerSide): LanguageOption[] {
-		const oppositeValue = forSide === 'source' ? targetValue : sourceValue;
-
-		return (forSide === 'source' ? sourceOptions : targetOptions).map((option) => ({
-			...option,
-			disabled: option.disabled || option.value === oppositeValue,
-		}));
-	}
-
 	function togglePicker(side: PickerSide) {
 		// The picker can also be closed by Headless UI's own outside-click
 		// handling before this handler runs, so the latest side is read from a
@@ -135,7 +140,7 @@ export function LanguageBar({
 			<LanguagePicker
 				open={pickerSide !== null}
 				value={side === 'source' ? sourceValue : targetValue}
-				options={pickerOptions(side)}
+				options={side === 'source' ? sourcePickerOptions : targetPickerOptions}
 				onPick={(picked) => {
 					if (side === 'source') {
 						onSourceChange(picked);
@@ -153,6 +158,13 @@ export function LanguageBar({
 			/>
 		</div>
 	);
+}
+
+function pickerOptionsFor(options: LanguageOption[], oppositeValue: string): LanguageOption[] {
+	return options.map((option) => ({
+		...option,
+		disabled: option.disabled || option.value === oppositeValue,
+	}));
 }
 
 function optionLabel(options: LanguageOption[], value: string): string {
