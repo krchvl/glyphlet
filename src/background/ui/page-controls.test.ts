@@ -6,6 +6,7 @@ import {
 	AUTO_POPUP_STORAGE_KEY,
 	PAGE_PROMPTED_STORAGE_KEY,
 	PAGE_CARD_STORAGE_KEY,
+	PAGE_OFFER_DISMISSED_STORAGE_KEY,
 } from '@/shared/page-controls';
 import { createDocumentSessionRegistry } from './document-session-registry';
 import { createPageControls } from './page-controls';
@@ -85,6 +86,19 @@ describe('automatic page popup', () => {
 		const restarted = await harness();
 		await restarted.controls.checkAutomatic();
 		expect(restarted.open).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the one-time popup offer but skips opening the page screen after dismissal', async () => {
+		const { controls, open } = await harness();
+		await browser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true });
+
+		await controls.checkAutomatic();
+
+		expect(open).toHaveBeenCalledOnce();
+		expect(await browser.storage.session.get(PAGE_PROMPTED_STORAGE_KEY)).toEqual({
+			[PAGE_PROMPTED_STORAGE_KEY]: ['https://example.com'],
+		});
+		expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '1:document')).toEqual({});
 	});
 
 	it('does not open in an unfocused window or without site access', async () => {
