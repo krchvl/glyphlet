@@ -7,7 +7,7 @@ import {
 	FocusTrapFeatures,
 } from '@headlessui/react';
 import { Download, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import type { CatalogPairStatus } from '@/shared/messaging';
@@ -55,6 +55,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 	const previousFocusRef = useRef<HTMLElement | null>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const restoreTimersRef = useRef<Set<number>>(new Set());
+	const installedLanguages = useMemo(() => getInstalledLanguageCodes(pairStatuses), [pairStatuses]);
 
 	useEffect(() => {
 		const timers = restoreTimersRef.current;
@@ -257,7 +258,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 											>
 												<span className="gl-language-picker__option-label">{option.label}</span>
 
-												{isLanguageInstalled(option.value, pairStatuses) && (
+												{installedLanguages.has(option.value) && (
 													<Download
 														className="gl-language-picker__option-download"
 														size={14}
@@ -306,19 +307,21 @@ function readPairStatus(
 
 // A language counts as downloaded when any executable pair involving it has
 // its route models installed, in either direction.
-function isLanguageInstalled(
-	code: string,
-	pairStatuses?: Record<string, CatalogPairStatus>,
-): boolean {
+function getInstalledLanguageCodes(pairStatuses?: Record<string, CatalogPairStatus>): Set<string> {
+	const languages = new Set<string>();
+
 	if (pairStatuses === undefined) {
-		return false;
+		return languages;
 	}
 
-	return Object.values(pairStatuses).some(
-		(status) =>
-			(status.status === 'installed' || status.status === 'loaded') &&
-			(status.sourceLanguage === code || status.targetLanguage === code),
-	);
+	for (const status of Object.values(pairStatuses)) {
+		if (status.status === 'installed' || status.status === 'loaded') {
+			languages.add(status.sourceLanguage);
+			languages.add(status.targetLanguage);
+		}
+	}
+
+	return languages;
 }
 
 const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {
