@@ -182,9 +182,13 @@ export function createPageControls(deps: {
 			return;
 		}
 
+		if (!current() || contexts.length > 0) {
+			return;
+		}
+
 		await browser.storage.session.set({ [PAGE_PROMPTED_STORAGE_KEY]: [...seen, page.origin] });
 
-		if (!current() || contexts.length > 0) {
+		if (!current()) {
 			return;
 		}
 
