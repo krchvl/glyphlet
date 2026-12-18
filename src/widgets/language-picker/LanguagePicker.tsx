@@ -7,7 +7,7 @@ import {
 	FocusTrapFeatures,
 } from '@headlessui/react';
 import { Download, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import type { CatalogPairStatus } from '@/shared/messaging';
@@ -36,7 +36,7 @@ export type PickerSide = 'source' | 'target';
 
 const RESTORE_ATTEMPT_DELAYS_MS = [0, 30, 80];
 
-export function LanguagePicker({
+export const LanguagePicker = memo(function LanguagePicker({
 	open,
 	value,
 	options,
@@ -286,7 +286,7 @@ export function LanguagePicker({
 			</FocusTrap>
 		</div>
 	);
-}
+});
 
 function readPairStatus(
 	pairStatuses: Record<string, CatalogPairStatus> | undefined,

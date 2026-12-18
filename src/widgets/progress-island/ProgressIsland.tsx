@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { getLanguageInfo } from '@/shared/languages';
 import { ProgressBar } from '@/shared/ui';
 import type { ModelDownloadProgress } from '@/entrypoints/popup/lib/use-text-translation';
@@ -13,7 +13,7 @@ type PageProgress = {
 	targetLanguage: string;
 };
 
-export function ProgressIsland({
+export const ProgressIsland = memo(function ProgressIsland({
 	textDownload,
 	pageProgress,
 }: {
@@ -106,7 +106,7 @@ export function ProgressIsland({
 			</div>
 		</div>
 	);
-}
+});
 
 function ProgressItem({
 	icon,

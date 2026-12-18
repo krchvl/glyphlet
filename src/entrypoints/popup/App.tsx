@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_TRANSLATION_MAX_LENGTH } from '@/shared/messaging';
 import {
 	buildLanguageOptions,
@@ -58,6 +58,22 @@ function App({ backend }: AppProps) {
 	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
+	const setDefaultTargetLanguage = settings.setDefaultTargetLanguage;
+	const togglePageControls = page.toggle;
+	const openDefaultLanguagePicker = useCallback(() => setDefaultPickerOpen(true), []);
+	const closeDefaultLanguagePicker = useCallback(() => setDefaultPickerOpen(false), []);
+	const pickDefaultTargetLanguage = useCallback(
+		(picked: string) => {
+			setDefaultTargetLanguage(picked);
+			setDefaultPickerOpen(false);
+		},
+		[setDefaultTargetLanguage],
+	);
+	const hidePageControls = useCallback(() => togglePageControls(false), [togglePageControls]);
+	const dictionaryPair = useMemo(
+		() => ({ sourceLanguage: session.sourceLanguage, targetLanguage: session.targetLanguage }),
+		[session.sourceLanguage, session.targetLanguage],
+	);
 
 	useEffect(() => {
 		if (!session.hydrated || splashHidden) {
@@ -165,10 +181,14 @@ function App({ backend }: AppProps) {
 		]);
 	}, []);
 
-	const defaultTargetOptions = buildLanguageOptions(session.languages).map((option) => ({
-		...option,
-		disabled: !session.languagePairs.some((pair) => pair.targetLanguage === option.value),
-	}));
+	const defaultTargetOptions = useMemo(() => {
+		const supportedTargets = new Set(session.languagePairs.map((pair) => pair.targetLanguage));
+
+		return buildLanguageOptions(session.languages).map((option) => ({
+			...option,
+			disabled: !supportedTargets.has(option.value),
+		}));
+	}, [session.languages, session.languagePairs]);
 	const pageProgress =
 		page.control &&
 		(page.control.phase === 'preparing' ||
@@ -211,7 +231,7 @@ function App({ backend }: AppProps) {
 					pageControlsOpen={session.hydrated && page.expanded && !menuOpen && !sectionOpen}
 					menuButtonRef={menuButtonRef}
 					onMenuButtonClick={handleMenuButtonClick}
-					onHidePageControls={() => page.toggle(false)}
+					onHidePageControls={hidePageControls}
 				/>
 
 				<div className="popup__stage">
@@ -260,14 +280,11 @@ function App({ backend }: AppProps) {
 						theme={settings.theme}
 						onThemeChange={handleThemeChange}
 						defaultTargetLanguage={settings.defaultTargetLanguage}
-						onOpenDefaultLanguagePicker={() => setDefaultPickerOpen(true)}
+						onOpenDefaultLanguagePicker={openDefaultLanguagePicker}
 						pairStatuses={session.pairStatuses}
 						onDeletePair={session.backend.deletePair}
 						onCancelPairDownload={session.backend.cancelPairDownload}
-						dictionaryPair={{
-							sourceLanguage: session.sourceLanguage,
-							targetLanguage: session.targetLanguage,
-						}}
+						dictionaryPair={dictionaryPair}
 						availablePairs={session.languagePairs}
 						getDictionaryRules={session.backend.getDictionaryRules}
 						saveDictionaryRule={session.backend.saveDictionaryRule}
@@ -282,11 +299,8 @@ function App({ backend }: AppProps) {
 					open={defaultPickerOpen}
 					value={settings.defaultTargetLanguage ?? ''}
 					options={defaultTargetOptions}
-					onPick={(picked) => {
-						settings.setDefaultTargetLanguage(picked);
-						setDefaultPickerOpen(false);
-					}}
-					onClose={() => setDefaultPickerOpen(false)}
+					onPick={pickDefaultTargetLanguage}
+					onClose={closeDefaultLanguagePicker}
 					ariaLabel="Choose default target language"
 					pairStatuses={session.pairStatuses}
 				/>
@@ -325,96 +339,113 @@ function App({ backend }: AppProps) {
 	);
 }
 
-function PopupBody({
-	session,
-	backend,
-	onDownloadProgressChange,
-}: {
-	session: ReturnType<typeof usePopupSession>;
-	backend?: PopupBackend;
-	onDownloadProgressChange: (progress: ModelDownloadProgress | null) => void;
-}) {
-	const pairExists = session.languagePairs.some(
-		(candidate) =>
-			candidate.sourceLanguage === session.sourceLanguage &&
-			candidate.targetLanguage === session.targetLanguage,
-	);
-	const translation = useTextTranslation(
-		{
-			sourceLanguage: session.sourceLanguage,
-			targetLanguage: session.targetLanguage,
-			text: session.sourceText,
-			enabled: pairExists && session.sourceLanguage !== session.targetLanguage,
-			onRequestSettled: session.refreshPairStatuses,
-			initialDisplayed: session.savedResult
-				? { ...session.savedResult, sourceText: session.sourceText }
-				: undefined,
-		},
+const PopupBody = memo(
+	function PopupBody({
+		session,
 		backend,
-	);
-	useEffect(() => {
-		onDownloadProgressChange(translation.downloadProgress);
-	}, [translation.downloadProgress, onDownloadProgressChange]);
+		onDownloadProgressChange,
+	}: {
+		session: ReturnType<typeof usePopupSession>;
+		backend?: PopupBackend;
+		onDownloadProgressChange: (progress: ModelDownloadProgress | null) => void;
+	}) {
+		const pairExists = session.languagePairs.some(
+			(candidate) =>
+				candidate.sourceLanguage === session.sourceLanguage &&
+				candidate.targetLanguage === session.targetLanguage,
+		);
+		const translation = useTextTranslation(
+			{
+				sourceLanguage: session.sourceLanguage,
+				targetLanguage: session.targetLanguage,
+				text: session.sourceText,
+				enabled: pairExists && session.sourceLanguage !== session.targetLanguage,
+				onRequestSettled: session.refreshPairStatuses,
+				initialDisplayed: session.savedResult
+					? { ...session.savedResult, sourceText: session.sourceText }
+					: undefined,
+			},
+			backend,
+		);
+		useEffect(() => {
+			onDownloadProgressChange(translation.downloadProgress);
+		}, [translation.downloadProgress, onDownloadProgressChange]);
 
-	const sourceOptions = buildSourceLanguageOptions(session.languagePairs);
-	const targetOptions = buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage);
+		const sourceOptions = useMemo(
+			() => buildSourceLanguageOptions(session.languagePairs),
+			[session.languagePairs],
+		);
+		const targetOptions = useMemo(
+			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage),
+			[session.languagePairs, session.sourceLanguage],
+		);
 
-	function handleSwap() {
-		const translatedText = translation.translatedText;
-		const swapped = session.swapLanguages();
+		function handleSwap() {
+			const translatedText = translation.translatedText;
+			const swapped = session.swapLanguages();
 
-		if (!swapped) {
-			return;
+			if (!swapped) {
+				return;
+			}
+
+			if (translatedText !== '') {
+				translation.seedSwappedText({
+					sourceLanguage: session.targetLanguage,
+					targetLanguage: session.sourceLanguage,
+					text: translatedText,
+					translatedText: session.sourceText,
+				});
+				session.setSourceText(translatedText);
+			}
 		}
 
-		if (translatedText !== '') {
-			translation.seedSwappedText({
-				sourceLanguage: session.targetLanguage,
-				targetLanguage: session.sourceLanguage,
-				text: translatedText,
-				translatedText: session.sourceText,
-			});
-			session.setSourceText(translatedText);
-		}
-	}
+		return (
+			<>
+				<LanguageBar
+					sourceValue={session.sourceLanguage}
+					targetValue={session.targetLanguage}
+					sourceOptions={sourceOptions}
+					targetOptions={targetOptions}
+					onSourceChange={session.setSourceLanguage}
+					onTargetChange={session.setTargetLanguage}
+					onSwap={handleSwap}
+					swapDisabled={!session.canSwap}
+					pairStatuses={session.pairStatuses}
+				/>
 
-	return (
-		<>
-			<LanguageBar
-				sourceValue={session.sourceLanguage}
-				targetValue={session.targetLanguage}
-				sourceOptions={sourceOptions}
-				targetOptions={targetOptions}
-				onSourceChange={session.setSourceLanguage}
-				onTargetChange={session.setTargetLanguage}
-				onSwap={handleSwap}
-				swapDisabled={!session.canSwap}
-				pairStatuses={session.pairStatuses}
-			/>
-
-			<TranslationCards
-				sourceText={session.sourceText}
-				onSourceTextChange={session.setSourceText}
-				translatedText={translation.translatedText}
-				statusMessage={
-					session.hydrationError && translation.statusMessage === null
-						? 'Couldn’t load your saved session.'
-						: translation.statusMessage
-				}
-				statusTone={
-					session.hydrationError && translation.statusMessage === null
-						? 'error'
-						: translation.statusTone
-				}
-				maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
-				onRetry={
-					session.hydrationError && translation.statusMessage === null
-						? session.retryHydration
-						: translation.retry
-				}
-			/>
-		</>
-	);
-}
+				<TranslationCards
+					sourceText={session.sourceText}
+					onSourceTextChange={session.setSourceText}
+					translatedText={translation.translatedText}
+					statusMessage={
+						session.hydrationError && translation.statusMessage === null
+							? 'Couldn’t load your saved session.'
+							: translation.statusMessage
+					}
+					statusTone={
+						session.hydrationError && translation.statusMessage === null
+							? 'error'
+							: translation.statusTone
+					}
+					maxSourceLength={TEXT_TRANSLATION_MAX_LENGTH}
+					onRetry={
+						session.hydrationError && translation.statusMessage === null
+							? session.retryHydration
+							: translation.retry
+					}
+				/>
+			</>
+		);
+	},
+	(previous, next) =>
+		previous.backend === next.backend &&
+		previous.onDownloadProgressChange === next.onDownloadProgressChange &&
+		Object.keys(previous.session).every((key) =>
+			Object.is(
+				previous.session[key as keyof typeof previous.session],
+				next.session[key as keyof typeof next.session],
+			),
+		),
+);
 
 export default App;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PageControlCommand, PageControlStateResult } from '@/shared/messaging';
 import { describeTranslationError } from '@/shared/translation-errors';
 import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
@@ -165,5 +165,8 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		[backend, apply],
 	);
 
-	return { ...result, expanded, toggle, command, busy, error, loaded };
+	return useMemo(
+		() => ({ ...result, expanded, toggle, command, busy, error, loaded }),
+		[result, expanded, toggle, command, busy, error, loaded],
+	);
 }

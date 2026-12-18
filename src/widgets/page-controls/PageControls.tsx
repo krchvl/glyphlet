@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import {
 	ArrowRightLeft,
@@ -38,7 +38,7 @@ const PHASE_LABELS: Record<DisplayPhase, string> = {
 	error: 'Translation failed',
 };
 
-export function PageControls({
+export const PageControls = memo(function PageControls({
 	page,
 	pairs,
 	pairStatuses,
@@ -55,7 +55,7 @@ export function PageControls({
 			pairStatuses={pairStatuses}
 		/>
 	);
-}
+});
 
 function PageControlsView({
 	page,
