@@ -189,17 +189,22 @@ function App({ backend }: AppProps) {
 			disabled: !supportedTargets.has(option.value),
 		}));
 	}, [session.languages, session.languagePairs]);
-	const pageProgress =
-		page.control &&
-		(page.control.phase === 'preparing' ||
-			page.control.phase === 'downloading' ||
-			page.control.phase === 'restoring')
-			? {
-					phase: page.control.phase,
-					sourceLanguage: page.control.sourceLanguage,
-					targetLanguage: page.control.targetLanguage,
-				}
-			: null;
+	const pageProgress = useMemo(() => {
+		if (
+			!page.control ||
+			(page.control.phase !== 'preparing' &&
+				page.control.phase !== 'downloading' &&
+				page.control.phase !== 'restoring')
+		) {
+			return null;
+		}
+
+		return {
+			phase: page.control.phase,
+			sourceLanguage: page.control.sourceLanguage,
+			targetLanguage: page.control.targetLanguage,
+		};
+	}, [page.control]);
 
 	return (
 		<>
