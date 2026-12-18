@@ -23,8 +23,13 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		}
 
 		const key = next.control ? `${next.tabId}:${next.control.sessionId}` : '';
+		const resultChanged = JSON.stringify(current.current) !== JSON.stringify(next);
 		current.current = next;
-		setResult(next);
+
+		if (resultChanged) {
+			setResult(next);
+		}
+
 		setLoaded(true);
 
 		if (key !== identity.current) {
@@ -89,7 +94,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			if (phase && ['preparing', 'downloading', 'translating', 'restoring'].includes(phase)) {
 				void refresh();
 			}
-		}, 500);
+		}, 1000);
 
 		return () => {
 			alive.current = false;

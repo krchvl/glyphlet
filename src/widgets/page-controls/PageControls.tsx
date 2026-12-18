@@ -123,19 +123,29 @@ function PageControlsView({
 			}
 		}
 
-		const timer = window.setInterval(() => setNow(Date.now()), 1000);
 		const onChanged = () => void refresh();
 		void refresh();
 		browser.storage.local.onChanged.addListener(onChanged);
 
 		return () => {
 			active = false;
-			window.clearInterval(timer);
 			browser.storage.local.onChanged.removeListener(onChanged);
 		};
 	}, [preferences]);
 
 	const snoozeUntil = control ? savedPreferences?.siteSnoozes[control.origin] : undefined;
+	const activeSnooze = typeof snoozeUntil === 'number' && snoozeUntil > now;
+
+	useEffect(() => {
+		if (!activeSnooze) {
+			return;
+		}
+
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+
+		return () => window.clearInterval(timer);
+	}, [activeSnooze]);
+
 	let suggestionLabel = 'Don’t suggest for this site…';
 
 	if (savedPreferences && isLanguageSuppressed(savedPreferences, source)) {
