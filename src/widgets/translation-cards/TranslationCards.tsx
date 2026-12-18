@@ -19,7 +19,7 @@ export interface TranslationCardsProps {
 	onRetry?: () => void;
 }
 
-export function TranslationCards({
+export const TranslationCards = memo(function TranslationCards({
 	sourceText,
 	onSourceTextChange,
 	translatedText,
@@ -79,7 +79,7 @@ export function TranslationCards({
 			/>
 		</div>
 	);
-}
+});
 
 const TranslatedCard = memo(function TranslatedCard({
 	translatedText,

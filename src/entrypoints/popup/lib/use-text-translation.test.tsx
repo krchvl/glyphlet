@@ -523,7 +523,7 @@ describe('useTextTranslation', () => {
 			vi.advanceTimersByTime(0);
 		});
 		await act(async () => {
-			vi.advanceTimersByTime(600);
+			vi.advanceTimersByTime(1_100);
 		});
 
 		expect(downloadModel).not.toHaveBeenCalled();
@@ -582,7 +582,7 @@ describe('useTextTranslation', () => {
 		});
 
 		await act(async () => {
-			vi.advanceTimersByTime(600);
+			vi.advanceTimersByTime(1_100);
 		});
 
 		expect(result.current.downloadProgress).toBeNull();
@@ -616,7 +616,7 @@ describe('useTextTranslation', () => {
 			vi.advanceTimersByTime(0);
 		});
 		await act(async () => {
-			vi.advanceTimersByTime(600);
+			vi.advanceTimersByTime(1_100);
 		});
 
 		expect(calls).toHaveLength(2);

@@ -1,5 +1,5 @@
 import { ArrowRightLeft, ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 
 import { IconButton } from '@/shared/ui';
@@ -26,7 +26,7 @@ export interface LanguageBarProps {
 
 type PickerSide = 'source' | 'target';
 
-export function LanguageBar({
+export const LanguageBar = memo(function LanguageBar({
 	sourceValue,
 	targetValue,
 	sourceOptions,
@@ -158,7 +158,7 @@ export function LanguageBar({
 			/>
 		</div>
 	);
-}
+});
 
 function pickerOptionsFor(options: LanguageOption[], oppositeValue: string): LanguageOption[] {
 	return options.map((option) => ({

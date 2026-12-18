@@ -357,7 +357,7 @@ describe('App text translation', () => {
 		expect(document.querySelector('.gl-translation-cards__download')).toBeNull();
 
 		await act(async () => {
-			vi.advanceTimersByTime(600);
+			vi.advanceTimersByTime(1_100);
 		});
 
 		expect(screen.queryByText('Downloading models')).not.toBeInTheDocument();

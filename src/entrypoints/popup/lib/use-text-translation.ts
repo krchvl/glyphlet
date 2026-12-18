@@ -13,7 +13,7 @@ import type { ModelStatus, PageModelStatus, TranslationTextStartPayload } from '
 
 export const TEXT_TRANSLATION_DEBOUNCE_MS = 400;
 
-const WAITER_POLL_INTERVAL_MS = 500;
+const WAITER_POLL_INTERVAL_MS = 1_000;
 const WAITER_REQUEST_TIMEOUT_MS = 5_000;
 const WAITER_WATCHDOG_INTERVAL_MS = 30_000;
 const WAITER_STALL_TIMEOUT_MS = 10 * 60_000;

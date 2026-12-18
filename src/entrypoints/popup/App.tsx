@@ -388,25 +388,39 @@ const PopupBody = memo(
 			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage),
 			[session.languagePairs, session.sourceLanguage],
 		);
+		const swapLanguages = session.swapLanguages;
+		const seedSwappedText = translation.seedSwappedText;
+		const translatedText = translation.translatedText;
+		const sourceText = session.sourceText;
+		const sourceLanguage = session.sourceLanguage;
+		const targetLanguage = session.targetLanguage;
+		const setSourceText = session.setSourceText;
 
-		function handleSwap() {
-			const translatedText = translation.translatedText;
-			const swapped = session.swapLanguages();
+		const handleSwap = useCallback(() => {
+			const swapped = swapLanguages();
 
 			if (!swapped) {
 				return;
 			}
 
 			if (translatedText !== '') {
-				translation.seedSwappedText({
-					sourceLanguage: session.targetLanguage,
-					targetLanguage: session.sourceLanguage,
+				seedSwappedText({
+					sourceLanguage: targetLanguage,
+					targetLanguage: sourceLanguage,
 					text: translatedText,
-					translatedText: session.sourceText,
+					translatedText: sourceText,
 				});
-				session.setSourceText(translatedText);
+				setSourceText(translatedText);
 			}
-		}
+		}, [
+			translatedText,
+			seedSwappedText,
+			swapLanguages,
+			sourceLanguage,
+			targetLanguage,
+			sourceText,
+			setSourceText,
+		]);
 
 		return (
 			<>
