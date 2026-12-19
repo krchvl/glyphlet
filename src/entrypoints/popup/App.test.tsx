@@ -978,6 +978,10 @@ describe('App menu sections', () => {
 		expect(detailScope.getByText('en-es')).toBeInTheDocument();
 		expect(detailScope.getByText('base')).toBeInTheDocument();
 		expect(detailScope.getByText('MPL-2.0')).toBeInTheDocument();
+		expect(detailScope.getByRole('link', { name: 'mozilla' })).toHaveAttribute(
+			'href',
+			'https://mozilla.github.io/translations/firefox-models/',
+		);
 		expect(backend.getModelInfo).toHaveBeenCalledWith('en-es');
 		expect(backend.checkModel).toHaveBeenCalledWith('en-es');
 	});

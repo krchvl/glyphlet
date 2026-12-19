@@ -5,6 +5,8 @@ import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo } from '@/shared/languages';
 import type { CatalogModelInfoResult, ModelCheckResult } from '@/shared/messaging';
 
+const MOZILLA_MODELS_URL = 'https://mozilla.github.io/translations/firefox-models/';
+
 export interface ModelDetailProps {
 	sourceLanguage: string;
 	targetLanguage: string;
@@ -216,7 +218,18 @@ function ModelCard({ model }: { model: ModelMeta }) {
 							<div className="gl-model-detail__sources">
 								{file.sources.map((source) => (
 									<div key={`${source.provider}:${source.url}`} className="gl-model-detail__source">
-										<span className="gl-model-detail__source-provider">{source.provider}</span>
+										{source.provider === 'mozilla' ? (
+											<a
+												className="gl-model-detail__source-provider gl-model-detail__source-link"
+												href={MOZILLA_MODELS_URL}
+												target="_blank"
+												rel="noopener noreferrer"
+											>
+												{source.provider}
+											</a>
+										) : (
+											<span className="gl-model-detail__source-provider">{source.provider}</span>
+										)}
 										<span className="gl-model-detail__source-meta">
 											{formatBytes(source.sizeBytes)} · {source.encoding}
 										</span>

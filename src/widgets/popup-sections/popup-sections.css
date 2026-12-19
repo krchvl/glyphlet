@@ -820,6 +820,15 @@
 	text-transform: capitalize;
 }
 
+.gl-model-detail__source-link {
+	text-decoration: none;
+}
+
+.gl-model-detail__source-link:hover {
+	color: var(--gl-accent-hover);
+	text-decoration: underline;
+}
+
 .gl-model-detail__source-meta {
 	font-size: var(--gl-text-2xs);
 	color: var(--gl-content-text-secondary);
