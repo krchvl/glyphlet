@@ -557,6 +557,11 @@
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-card);
 	box-shadow: var(--gl-shadow-card);
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-popup-section__row--model:hover {
+	background: var(--gl-content-option-bg-hover);
 }
 
 .gl-model-card__direction {
@@ -852,8 +857,4 @@
 
 .gl-model-card__clickable:disabled {
 	cursor: default;
-}
-
-.gl-model-card__clickable:hover .gl-model-card__direction {
-	color: var(--gl-accent);
 }
