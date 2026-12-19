@@ -217,11 +217,6 @@ describe('BuiltinDictionaryDetail', () => {
 		);
 
 		fireEvent.click(await screen.findByRole('button', { name: 'Remove Skip' }));
-		fireEvent.click(
-			within(screen.getByRole('group', { name: 'Remove Skip' })).getByRole('button', {
-				name: 'Delete',
-			}),
-		);
 
 		await waitFor(() => expect(backend.deleteRule).toHaveBeenCalledWith('en', 'ru', 'rule-1'));
 		expect(await screen.findByRole('button', { name: 'Override Skip' })).toBeInTheDocument();
@@ -233,11 +228,6 @@ describe('BuiltinDictionaryDetail', () => {
 		renderDetail(backend);
 
 		fireEvent.click(await screen.findByRole('button', { name: 'Remove Skip' }));
-		fireEvent.click(
-			within(screen.getByRole('group', { name: 'Remove Skip' })).getByRole('button', {
-				name: 'Delete',
-			}),
-		);
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenCalledWith({
@@ -301,11 +291,6 @@ describe('BuiltinDictionaryDetail', () => {
 		);
 
 		fireEvent.click(await screen.findByRole('button', { name: 'Remove Later' }));
-		fireEvent.click(
-			within(screen.getByRole('group', { name: 'Remove Later' })).getByRole('button', {
-				name: 'Delete',
-			}),
-		);
 
 		await waitFor(() => expect(backend.deleteRule).toHaveBeenCalledWith('en', 'ru', 'rule-1'));
 		await waitFor(() => expect(screen.queryByText('Later')).toBeNull());

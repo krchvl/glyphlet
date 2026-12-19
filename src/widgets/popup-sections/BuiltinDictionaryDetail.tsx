@@ -65,7 +65,6 @@ export function BuiltinDictionaryDetail({
 	const [editorMode, setEditorMode] = useState<'add' | 'edit'>('edit');
 	const [editError, setEditError] = useState<string | null>(null);
 	const [editorOpen, setEditorOpen] = useState(false);
-	const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
 	useEffect(() => {
 		let alive = true;
@@ -130,7 +129,6 @@ export function BuiltinDictionaryDetail({
 	function startAdding() {
 		setActionError(null);
 		setEditError(null);
-		setConfirmDeleteKey(null);
 		setEditorMode('add');
 		setEditing({
 			rowKey: 'new',
@@ -146,7 +144,6 @@ export function BuiltinDictionaryDetail({
 		const override = word.overriddenBy;
 		setActionError(null);
 		setEditError(null);
-		setConfirmDeleteKey(null);
 		setEditorMode('edit');
 		setEditing(
 			override === null
@@ -171,7 +168,6 @@ export function BuiltinDictionaryDetail({
 	function startEditingRule(rule: DictionaryRuleEntry) {
 		setActionError(null);
 		setEditError(null);
-		setConfirmDeleteKey(null);
 		setEditorMode('edit');
 		setEditing({
 			rowKey: ruleRowKey(rule),
@@ -228,7 +224,6 @@ export function BuiltinDictionaryDetail({
 
 		try {
 			await deleteRule(rule.sourceLanguage, rule.targetLanguage, rule.id);
-			setConfirmDeleteKey(null);
 			await refresh();
 		} catch {
 			setActionError('Couldn’t remove this word.');
@@ -251,7 +246,6 @@ export function BuiltinDictionaryDetail({
 				target: word.target,
 				suppressed: true,
 			});
-			setConfirmDeleteKey(null);
 			await refresh();
 		} catch {
 			setActionError('Couldn’t remove this word.');
@@ -318,8 +312,7 @@ export function BuiltinDictionaryDetail({
 				const override = word.overriddenBy;
 				const removed = override?.suppressed === true;
 				const key = wordRowKey(word);
-				const isPending =
-					override !== null && (pendingId === override.id || confirmDeleteKey === key);
+				const isPending = override !== null && pendingId === override.id;
 
 				return (
 					<div
@@ -352,35 +345,14 @@ export function BuiltinDictionaryDetail({
 								onClick={() => void removeEntry(override)}
 								icon={<RotateCcw size={16} aria-hidden="true" />}
 							/>
-						) : confirmDeleteKey === key ? (
-							<div
-								className="gl-keep-words__confirm"
-								role="group"
-								aria-label={`Remove ${word.source}`}
-							>
-								<Button
-									variant="secondary"
-									disabled={pendingId !== null}
-									onClick={() => setConfirmDeleteKey(null)}
-								>
-									Cancel
-								</Button>
-								<Button
-									variant="danger"
-									disabled={pendingId !== null}
-									onClick={() =>
-										void (override === null ? suppressWord(word) : removeEntry(override))
-									}
-								>
-									Delete
-								</Button>
-							</div>
 						) : (
 							<IconButton
 								label={`Remove ${word.source}`}
 								tone="danger"
 								disabled={pendingId !== null || isPending}
-								onClick={() => setConfirmDeleteKey(key)}
+								onClick={() =>
+									void (override === null ? suppressWord(word) : removeEntry(override))
+								}
 								icon={<Trash2 size={16} aria-hidden="true" />}
 							/>
 						)}
@@ -392,7 +364,7 @@ export function BuiltinDictionaryDetail({
 
 			{customRules.map((rule) => {
 				const key = ruleRowKey(rule);
-				const isPending = pendingId === rule.id || confirmDeleteKey === key;
+				const isPending = pendingId === rule.id;
 
 				return (
 					<div
@@ -415,36 +387,13 @@ export function BuiltinDictionaryDetail({
 							</span>
 							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 						</button>
-						{confirmDeleteKey === key ? (
-							<div
-								className="gl-keep-words__confirm"
-								role="group"
-								aria-label={`Remove ${rule.source}`}
-							>
-								<Button
-									variant="secondary"
-									disabled={pendingId !== null}
-									onClick={() => setConfirmDeleteKey(null)}
-								>
-									Cancel
-								</Button>
-								<Button
-									variant="danger"
-									disabled={pendingId !== null}
-									onClick={() => void removeEntry(rule)}
-								>
-									Delete
-								</Button>
-							</div>
-						) : (
-							<IconButton
-								label={`Remove ${rule.source}`}
-								tone="danger"
-								disabled={pendingId !== null || isPending}
-								onClick={() => setConfirmDeleteKey(key)}
-								icon={<Trash2 size={16} aria-hidden="true" />}
-							/>
-						)}
+						<IconButton
+							label={`Remove ${rule.source}`}
+							tone="danger"
+							disabled={pendingId !== null || isPending}
+							onClick={() => void removeEntry(rule)}
+							icon={<Trash2 size={16} aria-hidden="true" />}
+						/>
 					</div>
 				);
 			})}
