@@ -62,7 +62,7 @@ export function ModelsSection({
 			<h2 className="gl-popup-section__title">Models</h2>
 
 			{canAddModels && (
-				<div className="gl-keep-words__actions">
+				<div className="gl-keep-words__actions gl-model-actions">
 					<Button variant="secondary" fullWidth onClick={() => setAddOpen(true)}>
 						<Plus size={16} aria-hidden="true" />
 						Add models

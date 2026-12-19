@@ -564,6 +564,10 @@
 	background: var(--gl-content-option-bg-hover);
 }
 
+.gl-model-actions {
+	margin-bottom: var(--gl-space-2);
+}
+
 .gl-model-card__direction {
 	display: flex;
 	align-items: center;
