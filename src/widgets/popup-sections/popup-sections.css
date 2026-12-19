@@ -565,6 +565,7 @@
 }
 
 .gl-model-actions {
+	margin-top: var(--gl-space-1);
 	margin-bottom: var(--gl-space-2);
 }
 
