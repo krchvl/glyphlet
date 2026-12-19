@@ -794,6 +794,7 @@
 
 .gl-model-detail__file-meta {
 	margin-bottom: var(--gl-space-1);
+	word-break: break-all;
 }
 
 .gl-model-detail__sources {
