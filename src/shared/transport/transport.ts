@@ -144,6 +144,7 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'ui.page.teardown': 10_000,
 	'catalog.languages': 5_000,
 	'catalog.pairStatuses': 10_000,
+	'catalog.modelInfo': 5_000,
 	'dictionary.state': 5_000,
 	'dictionary.rule.list': 5_000,
 	'dictionary.rule.save': 10_000,

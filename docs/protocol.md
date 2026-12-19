@@ -716,6 +716,7 @@ type CatalogPairStatus = {
   targetLanguage: string;
   ready: boolean;             // some direct route is fully installed
   status: CatalogPairStatusState;
+  modelIds: string[];         // models of the chosen route, in execution order
   installedAt?: number;       // newest installation commit on the chosen route (epoch ms)
   installedBytes?: number;    // installed size total on the chosen route
   downloadBytes?: number;     // catalog download size of the chosen route
@@ -723,7 +724,42 @@ type CatalogPairStatus = {
 type CatalogPairStatusesResult = { statuses: CatalogPairStatus[] };
 ```
 
-`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `viaLanguage` is present when that route is a pivot and names its intermediate language, so a surface can show both steps; the size fields sum both legs of that route. `installedBytes` is only present when every model on that route is installed. `"loaded"` requires every model of that route to be resident in engine memory at answer time; the value is a snapshot and is refreshed whenever the caller re-requests the statuses.
+`status`/`installedAt`/`installedBytes` describe the route the pair will run through: the first fully installed route, or the first candidate while nothing is installed. `modelIds` names that route's models so a surface can request `catalog.modelInfo` per model without resolving the route again. `viaLanguage` is present when that route is a pivot and names its intermediate language, so a surface can show both steps; the size fields sum both legs of that route. `installedBytes` is only present when every model on that route is installed. `"loaded"` requires every model of that route to be resident in engine memory at answer time; the value is a snapshot and is refreshed whenever the caller re-requests the statuses.
+
+#### `catalog.modelInfo`
+
+Returns the bundled catalog entry of one model — the metadata the Models detail view shows. This is catalog data only: installation state comes from `model.check`, and the response never reflects anything read from disk or engine memory.
+
+```ts
+type CatalogModelInfoPayload = { modelId: string };
+type CatalogModelInfoResult = {
+  id: string;
+  revision: string;           // SHA-256 identity of the model manifest
+  name: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  architecture: string;
+  upstreamVersion: string;
+  runtimeCompatibility: { modelFormatVersion: string; gemmPrecision: string };
+  files: {
+    id: string;
+    role: string;
+    sizeBytes: number;        // decompressed size
+    sha256: string;
+    sources: {
+      provider: string;
+      url: string;
+      sizeBytes: number;      // compressed size
+      sha256: string;
+      encoding: string;
+    }[];
+    provenance: { recordId: string; lastModified: number };
+  }[];
+  license: { spdxId: string; url: string };
+};
+```
+
+An unknown `modelId` is rejected; callers only ask for ids they received from `catalog.pairStatuses` or `catalog.languages`.
 
 #### `translation.page.prepare`
 

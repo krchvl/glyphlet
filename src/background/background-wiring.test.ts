@@ -254,6 +254,7 @@ describe('createBackgroundServices', () => {
 			targetLanguage: 'es',
 			ready: true,
 			status: 'installed',
+			modelIds: ['en-es'],
 			installedAt: expect.any(Number),
 			installedBytes: expect.any(Number),
 			downloadBytes: 36576277,

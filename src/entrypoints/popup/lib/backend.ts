@@ -1,6 +1,7 @@
 import type { PageControlPayload, PageControlStateResult } from '@/shared/messaging';
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
+	CatalogModelInfoResult,
 	CatalogPairStatusesResult,
 	DictionaryRuleDeleteResult,
 	DictionaryRuleListResult,
@@ -91,6 +92,7 @@ export type PopupBackend = {
 	) => Promise<TranslationResult>;
 	cancelText: (targetRequestId: string) => Promise<TranslationCancelResult>;
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
+	getModelInfo: (modelId: string) => Promise<CatalogModelInfoResult>;
 	getOperationStatus: (operationId: string) => Promise<ModelOperationStatusResult>;
 	startPage: (payload: TranslationPageStartPayload) => Promise<TranslationPageStartResult>;
 	preparePage: (payload: TranslationPagePreparePayload) => Promise<TranslationPagePrepareResult>;
@@ -150,6 +152,7 @@ export function createPopupBackend(): PopupBackend {
 			transport.send('translation.text.start', payload, { requestId }),
 		cancelText: (targetRequestId) => transport.send('translation.text.cancel', { targetRequestId }),
 		checkModel: (modelId) => transport.send('model.check', { modelId }),
+		getModelInfo: (modelId) => transport.send('catalog.modelInfo', { modelId }),
 		getOperationStatus: (operationId) => transport.send('model.operation.status', { operationId }),
 		startPage: (payload) => transport.send('translation.page.start', payload),
 		preparePage: (payload) => transport.send('translation.page.prepare', payload),

@@ -19,6 +19,7 @@ export interface ModelsSectionProps {
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
+	onSelect?: (sourceLanguage: string, targetLanguage: string) => void;
 }
 
 type RowPhase = 'idle' | 'pending' | 'error';
@@ -31,6 +32,7 @@ export function ModelsSection({
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
+	onSelect,
 }: ModelsSectionProps) {
 	const rows = Object.values(pairStatuses).filter(
 		(status) =>
@@ -57,6 +59,7 @@ export function ModelsSection({
 					onDeletePair={onDeletePair}
 					onCancelPairDownload={onCancelPairDownload}
 					onRefreshPairStatuses={onRefreshPairStatuses}
+					onSelect={onSelect}
 				/>
 			))}
 		</section>
@@ -90,11 +93,13 @@ function ModelRow({
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
+	onSelect,
 }: {
 	status: CatalogPairStatus;
 	onDeletePair: ModelsSectionProps['onDeletePair'];
 	onCancelPairDownload: ModelsSectionProps['onCancelPairDownload'];
 	onRefreshPairStatuses: ModelsSectionProps['onRefreshPairStatuses'];
+	onSelect: ModelsSectionProps['onSelect'];
 }) {
 	const [phase, setPhase] = useState<RowPhase>('idle');
 	const [message, setMessage] = useState<string | null>(null);
@@ -156,9 +161,22 @@ function ModelRow({
 
 	const busy = phase === 'pending';
 
+	function handleSelect() {
+		if (busy || onSelect === undefined) {
+			return;
+		}
+
+		onSelect(status.sourceLanguage, status.targetLanguage);
+	}
+
 	return (
 		<div className="gl-popup-section__row gl-popup-section__row--model">
-			<div className="gl-popup-section__row-text">
+			<button
+				type="button"
+				className="gl-popup-section__row-text gl-model-card__clickable"
+				disabled={busy || onSelect === undefined}
+				onClick={handleSelect}
+			>
 				<span className="gl-popup-section__row-title gl-model-card__direction">
 					{source}
 					<ArrowRight size={14} aria-hidden="true" />
@@ -196,7 +214,7 @@ function ModelRow({
 						{message}
 					</span>
 				)}
-			</div>
+			</button>
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (

@@ -32,6 +32,7 @@ import {
 } from '../messages';
 import type {
 	CatalogLanguagesResult,
+	CatalogModelInfoResult,
 	CatalogPairStatus,
 	CatalogPairStatusesResult,
 	DictionaryRuleDeleteResult,
@@ -344,7 +345,12 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 			targetLanguage: item.targetLanguage,
 			ready: item.ready,
 			status: item.status,
+			modelIds: [],
 		};
+
+		if (Array.isArray(item.modelIds)) {
+			status.modelIds = item.modelIds.filter((id: unknown): id is string => typeof id === 'string');
+		}
 
 		if (item.viaLanguage !== undefined) {
 			if (!isNonEmptyString(item.viaLanguage)) {
@@ -775,6 +781,105 @@ function validateUserDictionaryDeleteResult(value: unknown): Result<UserDictiona
 	if (!state.success) return state;
 
 	return createSuccessResult({ deleted: value.deleted, state: state.data });
+}
+
+function validateCatalogModelInfoResult(value: unknown): Result<CatalogModelInfoResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	if (!isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.revision)) {
+		return invalidPayload('revision must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.name)) {
+		return invalidPayload('name must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.sourceLanguage)) {
+		return invalidPayload('sourceLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.targetLanguage)) {
+		return invalidPayload('targetLanguage must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.architecture)) {
+		return invalidPayload('architecture must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.upstreamVersion)) {
+		return invalidPayload('upstreamVersion must be a non-empty string.');
+	}
+
+	if (!isRecord(value.runtimeCompatibility)) {
+		return invalidPayload('runtimeCompatibility must be an object.');
+	}
+
+	if (!isNonEmptyString(value.runtimeCompatibility.modelFormatVersion)) {
+		return invalidPayload('runtimeCompatibility.modelFormatVersion must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.runtimeCompatibility.gemmPrecision)) {
+		return invalidPayload('runtimeCompatibility.gemmPrecision must be a non-empty string.');
+	}
+
+	if (!Array.isArray(value.files)) {
+		return invalidPayload('files must be an array.');
+	}
+
+	if (!isRecord(value.license)) {
+		return invalidPayload('license must be an object.');
+	}
+
+	if (!isNonEmptyString(value.license.spdxId)) {
+		return invalidPayload('license.spdxId must be a non-empty string.');
+	}
+
+	if (!isNonEmptyString(value.license.url)) {
+		return invalidPayload('license.url must be a non-empty string.');
+	}
+
+	return createSuccessResult({
+		id: value.id as string,
+		revision: value.revision as string,
+		name: value.name as string,
+		sourceLanguage: value.sourceLanguage as string,
+		targetLanguage: value.targetLanguage as string,
+		architecture: value.architecture as string,
+		upstreamVersion: value.upstreamVersion as string,
+		runtimeCompatibility: {
+			modelFormatVersion: String(value.runtimeCompatibility.modelFormatVersion),
+			gemmPrecision: String(value.runtimeCompatibility.gemmPrecision),
+		},
+		files: value.files.map((file: Record<string, unknown>) => ({
+			id: String(file.id ?? ''),
+			role: String(file.role ?? ''),
+			sizeBytes: Number(file.sizeBytes ?? 0),
+			sha256: String(file.sha256 ?? ''),
+			sources: Array.isArray(file.sources)
+				? file.sources.map((source: Record<string, unknown>) => ({
+						provider: String(source.provider ?? ''),
+						url: String(source.url ?? ''),
+						sizeBytes: Number(source.sizeBytes ?? 0),
+						sha256: String(source.sha256 ?? ''),
+						encoding: String(source.encoding ?? ''),
+					}))
+				: [],
+			provenance: {
+				recordId: String(isRecord(file.provenance) ? (file.provenance.recordId ?? '') : ''),
+				lastModified: Number(isRecord(file.provenance) ? (file.provenance.lastModified ?? 0) : 0),
+			},
+		})),
+		license: {
+			spdxId: String(value.license.spdxId),
+			url: String(value.license.url),
+		},
+	});
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -1611,6 +1716,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'ui.page.teardown': validateUiPageTeardownResult,
 	'catalog.languages': validateCatalogLanguagesResult,
 	'catalog.pairStatuses': validateCatalogPairStatusesResult,
+	'catalog.modelInfo': validateCatalogModelInfoResult,
 	'dictionary.state': validateDictionaryStateResult,
 	'dictionary.rule.list': validateDictionaryRuleListResult,
 	'dictionary.rule.save': validateDictionaryRuleSaveResult,

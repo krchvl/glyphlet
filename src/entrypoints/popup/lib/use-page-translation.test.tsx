@@ -76,6 +76,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			operationId: `op-${modelId}`,
 			status: 'accepted' as const,
 		})),
+		getModelInfo: vi.fn(),
 		deletePair: vi.fn(async () => ({
 			deletedModelIds: [],
 			keptModelIds: [],

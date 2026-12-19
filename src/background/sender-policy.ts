@@ -35,6 +35,7 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 
 		'catalog.languages': isPageTranslationSender,
 		'catalog.pairStatuses': isPageTranslationSender,
+		'catalog.modelInfo': isPageTranslationSender,
 		'dictionary.state': isPageTranslationSender,
 		// Editing is the extension's own surface only: a script running inside a translated page
 		// must not be able to write the rules that later decide what its own text becomes.

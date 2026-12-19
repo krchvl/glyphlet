@@ -668,3 +668,192 @@
 	margin: var(--gl-space-3) var(--gl-space-5);
 	background: var(--gl-card-border);
 }
+
+/* Model detail panel */
+
+.gl-model-detail {
+	padding-bottom: var(--gl-space-3);
+}
+
+.gl-model-detail__heading {
+	padding: 0 var(--gl-space-5) var(--gl-space-2);
+}
+
+.gl-model-detail__direction {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+}
+
+.gl-model-detail__direction svg {
+	color: var(--gl-accent);
+}
+
+.gl-model-detail__card {
+	margin: 0 var(--gl-space-4) var(--gl-space-3);
+	padding: var(--gl-space-3);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-card);
+	background: var(--gl-card-bg);
+	box-shadow: var(--gl-shadow-card);
+}
+
+.gl-model-detail__card-header {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	margin-bottom: var(--gl-space-2);
+}
+
+.gl-model-detail__card-title {
+	flex: 1;
+	min-width: 0;
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-semibold);
+	color: var(--gl-content-text);
+}
+
+.gl-model-detail__meta-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--gl-space-2);
+	margin-bottom: var(--gl-space-3);
+}
+
+.gl-model-detail__meta-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.gl-model-detail__meta-label {
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-model-detail__meta-value {
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text);
+	word-break: break-all;
+}
+
+.gl-model-detail__mono {
+	font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+	font-size: var(--gl-text-2xs);
+}
+
+.gl-model-detail__section-label {
+	padding: var(--gl-space-2) 0 var(--gl-space-1);
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-model-detail__files {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	margin-bottom: var(--gl-space-2);
+}
+
+.gl-model-detail__file {
+	padding: var(--gl-space-2);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-content-bg);
+}
+
+.gl-model-detail__file-header {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	margin-bottom: 2px;
+}
+
+.gl-model-detail__file-role {
+	font-size: var(--gl-text-xs);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-content-text);
+	text-transform: uppercase;
+}
+
+.gl-model-detail__file-size {
+	font-size: var(--gl-text-2xs);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-model-detail__file-meta {
+	margin-bottom: var(--gl-space-1);
+}
+
+.gl-model-detail__sources {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-top: var(--gl-space-1);
+	border-top: 1px solid var(--gl-card-border);
+}
+
+.gl-model-detail__source {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+}
+
+.gl-model-detail__source-provider {
+	font-size: var(--gl-text-2xs);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+	text-transform: capitalize;
+}
+
+.gl-model-detail__source-meta {
+	font-size: var(--gl-text-2xs);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-model-detail__license {
+	padding: 0;
+}
+
+.gl-model-detail__license-link {
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+	color: var(--gl-accent);
+	text-decoration: none;
+}
+
+.gl-model-detail__license-link:hover {
+	color: var(--gl-accent-hover);
+	text-decoration: underline;
+}
+
+/* Clickable model row */
+
+.gl-model-card__clickable {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.gl-model-card__clickable:disabled {
+	cursor: default;
+}
+
+.gl-model-card__clickable:hover .gl-model-card__direction {
+	color: var(--gl-accent);
+}

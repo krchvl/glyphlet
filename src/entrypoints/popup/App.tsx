@@ -337,6 +337,8 @@ function App({ backend }: AppProps) {
 						onDeletePair={session.backend.deletePair}
 						onCancelPairDownload={session.backend.cancelPairDownload}
 						onRefreshPairStatuses={session.refreshPairStatuses}
+						getModelInfo={session.backend.getModelInfo}
+						checkModel={session.backend.checkModel}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}
