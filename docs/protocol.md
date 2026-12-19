@@ -965,6 +965,7 @@ type DictionaryRuleEntry = {
   source: string;
   target: string;
   enabled: boolean;
+  suppressed: boolean;          // a row that removes a shipped phrase; it is never applied
   dictionaryId: string | null;  // the user dictionary the row belongs to; null = free-standing
   overridesBuiltin: boolean;    // deleting this row restores a built-in phrase
 };
@@ -993,6 +994,7 @@ type DictionaryRuleSavePayload = {
   source: string;               // 1–500 UTF-16 code units
   target: string;               // 1–500 UTF-16 code units
   enabled?: boolean;            // defaults to true
+  suppressed?: boolean;         // saves a row that removes the shipped phrase instead of replacing it
 };
 
 type DictionaryRuleSaveResult = { rule: DictionaryRuleEntry; state: DictionaryStateResult };
@@ -1078,6 +1080,7 @@ Rules and semantics:
 - `dictionary.state` is the version a cache keys on (§6.1). It answers for the empty rule set as well, with `fingerprint: "none"`, and it is read before a stored answer is reused rather than pushed: there is no dictionary event type.
 - `dictionary.rule.list` answers with the dictionaries of the pair, their shipped words, and the user's phrases. A shipped word has no writable row id on this wire; it names the user rule overriding it, if any, and `overriddenBy` is computed independently of the set's switch so the detail screen can show overrides on a disabled dictionary. `overridesBuiltin` on a user row is computed against the dictionaries that are switched on, so the same row is an override or a phrase of its own depending on that switch.
 - A row addressed to a built-in phrase is refused: an edit or delete naming a built-in rule id fails with `INVALID_PAYLOAD` and a message that says so, because saving the same wording as a user row is the supported way to change it — which is also what makes deleting that row restore the built-in wording. Adding or editing a user rule with a shipped word's source creates or updates the override listed in `words`.
+- A save carrying `suppressed: true` stores a row that removes the shipped phrase instead of replacing its wording: the row is listed on that word with `suppressed: true`, the snapshot leaves both the row and the built-in phrase out, and deleting the row restores the phrase. The stored target is the shipped wording, so the row can be listed without a separate text field.
 - `dictionary.set.toggle` is the only write a built-in dictionary accepts. It names the set and the position the user moved the switch to, answers with the resulting set list and the version the change produced, and is refused with `INVALID_PAYLOAD` for a set id the build does not ship. A request that repeats the stored position bumps no revision.
 - `dictionary.user.*` manages user-created dictionaries bound to one language pair. A dictionary is created with a name and a pair chosen explicitly at creation, its words are `source → target` entries, and the list request has an empty payload and answers with the dictionaries of every pair. A word is stored as an ordinary pair rule carrying the dictionary's id, so it is matched by the same pipeline as any other rule; switching the dictionary off takes its words out of the active set without deleting them, and deleting the dictionary removes its rules in the same transaction. Creating or toggling a dictionary, and adding, editing, or removing a word, update the same fingerprint used by page and text translation caches.
 - A word write for a dictionary of another pair, or for one that no longer exists, is refused with `INVALID_PAYLOAD`; a source already present in the pair is reported as `INVALID_PAYLOAD` with the duplicate message, because the flat rule key allows one rule per normalized source per pair.
