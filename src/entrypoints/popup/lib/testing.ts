@@ -56,6 +56,7 @@ export function dictionaryRuleEntry(
 		source: 'Skip',
 		target: 'Пропустить',
 		enabled: true,
+		suppressed: false,
 		dictionaryId: null,
 		overridesBuiltin: false,
 		...overrides,

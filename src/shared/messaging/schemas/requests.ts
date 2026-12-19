@@ -958,6 +958,10 @@ function validateDictionaryRuleSavePayload(value: unknown): Result<DictionaryRul
 		return invalidPayload('enabled must be a boolean.');
 	}
 
+	if (value.suppressed !== undefined && typeof value.suppressed !== 'boolean') {
+		return invalidPayload('suppressed must be a boolean.');
+	}
+
 	const payload: DictionaryRuleSavePayload = {
 		sourceLanguage: pair.data.source,
 		targetLanguage: pair.data.target,
@@ -971,6 +975,10 @@ function validateDictionaryRuleSavePayload(value: unknown): Result<DictionaryRul
 
 	if (value.enabled !== undefined) {
 		payload.enabled = value.enabled;
+	}
+
+	if (value.suppressed !== undefined) {
+		payload.suppressed = value.suppressed;
 	}
 
 	return createSuccessResult(payload);

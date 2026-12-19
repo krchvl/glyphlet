@@ -87,10 +87,15 @@ describe('dictionary service', () => {
 			repository: stubRepository({
 				listRules: async () => ({
 					rules: [
-						{ ...createTestRule('u-retry', 'Retry', 'Повторить'), dictionaryId: null },
+						{
+							...createTestRule('u-retry', 'Retry', 'Повторить'),
+							dictionaryId: null,
+							suppressed: false,
+						},
 						{
 							...createTestRule('u-off', 'Dark mode', 'Тёмная тема', { enabled: false }),
 							dictionaryId: null,
+							suppressed: false,
 						},
 						{
 							...createTestRule('u-de', 'Start', 'Anfangen', {
@@ -98,6 +103,7 @@ describe('dictionary service', () => {
 								targetLanguage: 'ru',
 							}),
 							dictionaryId: null,
+							suppressed: false,
 						},
 					],
 					rejected: [],
@@ -129,8 +135,16 @@ describe('dictionary service', () => {
 			repository: stubRepository({
 				listRules: async () => ({
 					rules: [
-						{ ...createTestRule('u-1', 'Glyphlet', 'Глифлет'), dictionaryId: 'dict-on' },
-						{ ...createTestRule('u-2', 'Browser', 'Браузер'), dictionaryId: 'dict-off' },
+						{
+							...createTestRule('u-1', 'Glyphlet', 'Глифлет'),
+							dictionaryId: 'dict-on',
+							suppressed: false,
+						},
+						{
+							...createTestRule('u-2', 'Browser', 'Браузер'),
+							dictionaryId: 'dict-off',
+							suppressed: false,
+						},
 					],
 					rejected: [],
 				}),

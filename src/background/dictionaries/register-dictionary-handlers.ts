@@ -104,6 +104,7 @@ export function createDictionaryHandlerRegistration(
 			source: payload.source,
 			target: payload.target,
 			enabled: payload.enabled ?? true,
+			suppressed: payload.suppressed ?? false,
 		};
 
 		const rule = await runEditing(() =>
@@ -254,7 +255,7 @@ function toSetEntry(set: DictionaryBuiltinSetEntry): DictionaryBuiltinSetEntry {
 }
 
 function toEntry(
-	rule: OverlayRule & { dictionaryId?: string | null },
+	rule: OverlayRule & { dictionaryId?: string | null; suppressed?: boolean },
 	overridesBuiltin: boolean,
 ): DictionaryRuleEntry {
 	return {
@@ -264,6 +265,7 @@ function toEntry(
 		source: rule.source,
 		target: rule.target,
 		enabled: rule.enabled,
+		suppressed: rule.suppressed ?? false,
 		dictionaryId: rule.dictionaryId ?? null,
 		overridesBuiltin,
 	};

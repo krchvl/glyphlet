@@ -224,6 +224,9 @@ export type DictionaryRuleEntry = {
 	source: string;
 	target: string;
 	enabled: boolean;
+	// A row saved to remove a shipped phrase: it is not applied and is listed on the shipped word
+	// it removes, so deleting it restores that phrase.
+	suppressed: boolean;
 	// The user dictionary the row belongs to; null marks a free-standing override or custom word.
 	dictionaryId: string | null;
 	// Whether it stands in for a shipped phrase of an active set, which is what makes deleting it
@@ -281,6 +284,8 @@ export type DictionaryRuleSavePayload = {
 	source: string;
 	target: string;
 	enabled?: boolean;
+	// Saves a row that removes a shipped phrase instead of replacing its wording.
+	suppressed?: boolean;
 };
 
 export type DictionaryRuleSaveResult = {

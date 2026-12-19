@@ -38,6 +38,7 @@ function ruleRecord(overrides: Partial<DictionaryRuleRecord> = {}): DictionaryRu
 		boundary: 'whole_term',
 		targetCase: 'fixed',
 		enabled: true,
+		suppressed: false,
 		priority: 0,
 		dictionaryId: null,
 		createdAt: 1,

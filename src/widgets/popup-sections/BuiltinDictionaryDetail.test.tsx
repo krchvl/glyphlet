@@ -75,6 +75,7 @@ function createHarness(
 			source: payload.source,
 			target: payload.target,
 			enabled: payload.enabled ?? true,
+			suppressed: payload.suppressed ?? false,
 			dictionaryId: null,
 			overridesBuiltin: baseWords.some((word) => word.source === payload.source),
 		};
@@ -134,6 +135,7 @@ describe('BuiltinDictionaryDetail', () => {
 					source: 'Destinations',
 					target: 'Пункты назначения',
 					enabled: true,
+					suppressed: false,
 					dictionaryId: null,
 					overridesBuiltin: false,
 				},
@@ -159,6 +161,7 @@ describe('BuiltinDictionaryDetail', () => {
 					source: 'Destinations',
 					target: 'Пункты назначения',
 					enabled: true,
+					suppressed: false,
 					dictionaryId: 'dict-1',
 					overridesBuiltin: false,
 				},
@@ -219,6 +222,36 @@ describe('BuiltinDictionaryDetail', () => {
 				name: 'Delete',
 			}),
 		);
+
+		await waitFor(() => expect(backend.deleteRule).toHaveBeenCalledWith('en', 'ru', 'rule-1'));
+		expect(await screen.findByRole('button', { name: 'Override Skip' })).toBeInTheDocument();
+		expect(screen.getByText('Пропустить')).toBeInTheDocument();
+	});
+
+	it('removes a shipped word and restores it', async () => {
+		const backend = createHarness();
+		renderDetail(backend);
+
+		fireEvent.click(await screen.findByRole('button', { name: 'Remove Skip' }));
+		fireEvent.click(
+			within(screen.getByRole('group', { name: 'Remove Skip' })).getByRole('button', {
+				name: 'Delete',
+			}),
+		);
+
+		await waitFor(() =>
+			expect(backend.saveRule).toHaveBeenCalledWith({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				source: 'Skip',
+				target: 'Пропустить',
+				suppressed: true,
+			}),
+		);
+		expect(await screen.findByText('Removed')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Override Skip' })).toBeNull();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Restore Skip' }));
 
 		await waitFor(() => expect(backend.deleteRule).toHaveBeenCalledWith('en', 'ru', 'rule-1'));
 		expect(await screen.findByRole('button', { name: 'Override Skip' })).toBeInTheDocument();

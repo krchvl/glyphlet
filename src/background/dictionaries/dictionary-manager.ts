@@ -29,6 +29,7 @@ export type DictionaryRuleDraft = {
 	boundary?: OverlayBoundary;
 	targetCase?: OverlayTargetCase;
 	enabled?: boolean;
+	suppressed?: boolean;
 	priority?: number;
 };
 
@@ -192,10 +193,13 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		const userRules = ruleRead.rules.filter(
 			(rule) => rule.dictionaryId === null || activeDictionaries.has(rule.dictionaryId),
 		);
+		const suppressedKeys = new Set(
+			userRules.filter((rule) => rule.suppressed).map((rule) => ruleKey(rule)),
+		);
 
 		return composeSnapshot({
-			builtins: rulesOfActiveSets(disabled),
-			userRules,
+			builtins: rulesOfActiveSets(disabled).filter((rule) => !suppressedKeys.has(ruleKey(rule))),
+			userRules: userRules.filter((rule) => !rule.suppressed),
 			revision: meta?.revision ?? 0,
 		});
 	}
@@ -309,7 +313,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 	async function addRule(draft: DictionaryRuleDraft): Promise<StoredRule> {
 		const now = Date.now();
-		const rule: OverlayRule = {
+		const rule: OverlayRule & { suppressed: boolean } = {
 			id: generateIdentifier(),
 			schemaVersion: OVERLAY_SCHEMA_VERSION,
 			sourceLanguage: draft.sourceLanguage,
@@ -321,6 +325,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 			boundary: draft.boundary ?? 'whole_term',
 			targetCase: draft.targetCase ?? 'fixed',
 			enabled: draft.enabled ?? true,
+			suppressed: draft.suppressed ?? false,
 			origin: 'user',
 			priority: draft.priority ?? 0,
 			createdAt: now,
@@ -339,7 +344,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		changes: DictionaryRuleChanges,
 	): Promise<StoredRule> {
 		const source = changes.source ?? previous.source;
-		const rule: OverlayRule = {
+		const rule: OverlayRule & { suppressed: boolean } = {
 			...previous,
 			source,
 			target: changes.target ?? previous.target,
@@ -347,6 +352,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 			boundary: changes.boundary ?? previous.boundary,
 			targetCase: changes.targetCase ?? previous.targetCase,
 			enabled: changes.enabled ?? previous.enabled,
+			suppressed: changes.suppressed ?? previous.suppressed,
 			priority: changes.priority ?? previous.priority,
 			normalizedSource: normalizeRuleSource(source),
 			origin: 'user',

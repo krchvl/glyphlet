@@ -805,6 +805,7 @@ const dictionaryRuleFixture: DictionaryRuleEntry = {
 	source: 'Skip',
 	target: 'Пропустить',
 	enabled: true,
+	suppressed: false,
 	dictionaryId: null,
 	overridesBuiltin: true,
 };

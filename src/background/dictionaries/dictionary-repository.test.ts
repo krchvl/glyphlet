@@ -74,6 +74,18 @@ describe('dictionary repository', () => {
 		expect((await repository.readMeta())?.revision).toBe(2);
 	});
 
+	it('stores a rule that removes a shipped phrase', async () => {
+		const { rule } = await repository.saveRule({
+			rule: { ...createTestRule('u1', 'Skip', 'Пропустить'), suppressed: true },
+		});
+
+		expect(rule.suppressed).toBe(true);
+		expect((await repository.listRules()).rules).toMatchObject([
+			{ source: 'Skip', suppressed: true },
+		]);
+		expect((await storedRows())[0]?.suppressed).toBe(true);
+	});
+
 	it('derives the stored key from the term instead of trusting the caller', async () => {
 		const stale = { ...createTestRule('u1', 'Skip', 'Пропустить'), normalizedSource: 'STALE' };
 		const { rule } = await repository.saveRule({ rule: stale });

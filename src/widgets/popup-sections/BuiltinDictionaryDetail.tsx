@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
@@ -237,6 +237,29 @@ export function BuiltinDictionaryDetail({
 		}
 	}
 
+	async function suppressWord(word: DictionaryBuiltinWord) {
+		if (pendingId !== null) return;
+
+		setActionError(null);
+		setPendingId(wordRowKey(word));
+
+		try {
+			await saveRule({
+				sourceLanguage: currentPair.sourceLanguage,
+				targetLanguage: currentPair.targetLanguage,
+				source: word.source,
+				target: word.target,
+				suppressed: true,
+			});
+			setConfirmDeleteKey(null);
+			await refresh();
+		} catch {
+			setActionError('Couldn’t remove this word.');
+		} finally {
+			setPendingId(null);
+		}
+	}
+
 	if (!loaded) {
 		return <p className="gl-popup-section__empty">Loading dictionary…</p>;
 	}
@@ -293,30 +316,43 @@ export function BuiltinDictionaryDetail({
 
 			{selectedWords.map((word) => {
 				const override = word.overriddenBy;
+				const removed = override?.suppressed === true;
 				const key = wordRowKey(word);
 				const isPending =
 					override !== null && (pendingId === override.id || confirmDeleteKey === key);
 
 				return (
-					<div className="gl-keep-words__word" key={key}>
+					<div
+						className={cx('gl-keep-words__word', removed && 'gl-popup-section__row--muted')}
+						key={key}
+					>
 						<button
 							type="button"
 							className="gl-keep-words__word-text"
 							aria-label={override === null ? `Override ${word.source}` : `Edit ${word.source}`}
-							disabled={pendingId !== null || isPending}
+							disabled={removed || pendingId !== null || isPending}
 							onClick={() => startEditing(word)}
 						>
 							<span className="gl-keep-words__word-copy">
 								<span>{word.source}</span>
 								<span className="gl-keep-words__word-meta">
-									{override === null
-										? word.target
-										: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
+									{removed
+										? 'Removed'
+										: override === null
+											? word.target
+											: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
 								</span>
 							</span>
 							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 						</button>
-						{confirmDeleteKey === key && override !== null ? (
+						{removed && override !== null ? (
+							<IconButton
+								label={`Restore ${word.source}`}
+								disabled={pendingId !== null}
+								onClick={() => void removeEntry(override)}
+								icon={<RotateCcw size={16} aria-hidden="true" />}
+							/>
+						) : confirmDeleteKey === key ? (
 							<div
 								className="gl-keep-words__confirm"
 								role="group"
@@ -332,21 +368,21 @@ export function BuiltinDictionaryDetail({
 								<Button
 									variant="danger"
 									disabled={pendingId !== null}
-									onClick={() => void removeEntry(override)}
+									onClick={() =>
+										void (override === null ? suppressWord(word) : removeEntry(override))
+									}
 								>
 									Delete
 								</Button>
 							</div>
 						) : (
-							override !== null && (
-								<IconButton
-									label={`Remove ${word.source}`}
-									tone="danger"
-									disabled={pendingId !== null || isPending}
-									onClick={() => setConfirmDeleteKey(key)}
-									icon={<Trash2 size={16} aria-hidden="true" />}
-								/>
-							)
+							<IconButton
+								label={`Remove ${word.source}`}
+								tone="danger"
+								disabled={pendingId !== null || isPending}
+								onClick={() => setConfirmDeleteKey(key)}
+								icon={<Trash2 size={16} aria-hidden="true" />}
+							/>
 						)}
 					</div>
 				);

@@ -24,7 +24,7 @@ import {
 	type UserDictionaryRecord,
 } from './dictionary-database';
 
-export type StoredRule = OverlayRule & { dictionaryId: string | null };
+export type StoredRule = OverlayRule & { dictionaryId: string | null; suppressed: boolean };
 
 export type DictionaryRuleRead = {
 	rules: StoredRule[];
@@ -40,7 +40,7 @@ export type DictionaryRuleWrite = {
 // and the old key has to go with it: a leftover row keeps overriding a built-in the user has
 // already stopped claiming.
 export type SaveDictionaryRuleInput = {
-	rule: OverlayRule;
+	rule: OverlayRule & { suppressed?: boolean };
 	replaces?: DictionaryRuleKey;
 	dictionaryId?: string | null;
 };
@@ -112,6 +112,7 @@ export function ruleFromRecord(value: unknown): StoredRule | null {
 		value.dictionaryId === undefined || value.dictionaryId === null
 			? null
 			: textOf(value.dictionaryId);
+	const suppressed = value.suppressed === undefined ? false : value.suppressed;
 
 	if (
 		id === null ||
@@ -135,6 +136,10 @@ export function ruleFromRecord(value: unknown): StoredRule | null {
 	}
 
 	if (typeof value.caseSensitive !== 'boolean' || typeof value.enabled !== 'boolean') {
+		return null;
+	}
+
+	if (typeof suppressed !== 'boolean') {
 		return null;
 	}
 
@@ -169,6 +174,7 @@ export function ruleFromRecord(value: unknown): StoredRule | null {
 		boundary,
 		targetCase,
 		enabled: value.enabled,
+		suppressed,
 		origin: 'user',
 		priority,
 		dictionaryId,
@@ -177,7 +183,10 @@ export function ruleFromRecord(value: unknown): StoredRule | null {
 	};
 }
 
-function recordFromRule(rule: OverlayRule, dictionaryId: string | null): DictionaryRuleRecord {
+function recordFromRule(
+	rule: OverlayRule & { suppressed?: boolean },
+	dictionaryId: string | null,
+): DictionaryRuleRecord {
 	return {
 		sourceLanguage: rule.sourceLanguage,
 		targetLanguage: rule.targetLanguage,
@@ -190,6 +199,7 @@ function recordFromRule(rule: OverlayRule, dictionaryId: string | null): Diction
 		boundary: rule.boundary,
 		targetCase: rule.targetCase,
 		enabled: rule.enabled,
+		suppressed: rule.suppressed ?? false,
 		priority: rule.priority,
 		dictionaryId,
 		createdAt: rule.createdAt,
@@ -647,7 +657,14 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		});
 
 		return {
-			rule: { ...rule, normalizedSource, dictionaryId, createdAt, updatedAt },
+			rule: {
+				...rule,
+				normalizedSource,
+				dictionaryId,
+				suppressed: stored.suppressed,
+				createdAt,
+				updatedAt,
+			},
 			revision,
 		};
 	}

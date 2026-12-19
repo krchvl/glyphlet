@@ -37,6 +37,7 @@ export type DictionaryRuleRecord = {
 	boundary: OverlayBoundary;
 	targetCase: OverlayTargetCase;
 	enabled: boolean;
+	suppressed: boolean;
 	priority: number;
 	dictionaryId: string | null;
 	createdAt: number;

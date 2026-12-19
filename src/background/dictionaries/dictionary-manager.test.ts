@@ -53,6 +53,27 @@ describe('dictionary manager', () => {
 		expect(snapshot.rules.every((rule) => rule.origin === 'builtin')).toBe(true);
 	});
 
+	it('removes a shipped phrase while a suppressed rule stands for it', async () => {
+		const rule = await manager.addRule({
+			...EN_RU,
+			source: 'Skip',
+			target: 'Пропустить',
+			suppressed: true,
+		});
+
+		expect((await manager.snapshot()).rules.map((entry) => entry.source)).toEqual([
+			'Start',
+			'Close',
+		]);
+		await manager.removeRule(rule);
+
+		expect((await manager.snapshot()).rules.map((entry) => entry.source).sort()).toEqual([
+			'Close',
+			'Skip',
+			'Start',
+		]);
+	});
+
 	it('reports each shipped set of a pair as one switchable row', async () => {
 		const sets = await manager.listSets(EN_RU);
 

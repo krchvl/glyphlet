@@ -454,6 +454,10 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		return invalidPayload('Each rule must carry its enabled and override flags.');
 	}
 
+	if (!isBoolean(value.suppressed)) {
+		return invalidPayload('Each rule must carry its suppressed flag.');
+	}
+
 	if (!isNullableString(value.dictionaryId)) {
 		return invalidPayload('dictionaryId must be a string or null.');
 	}
@@ -465,6 +469,7 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		source,
 		target,
 		enabled: value.enabled,
+		suppressed: value.suppressed,
 		dictionaryId: value.dictionaryId,
 		overridesBuiltin: value.overridesBuiltin,
 	});
