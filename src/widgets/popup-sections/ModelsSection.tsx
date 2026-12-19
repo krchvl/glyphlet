@@ -1,14 +1,23 @@
 import { useState } from 'react';
-import { ArrowRight, Check, HardDrive, Info, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, HardDrive, Info, Plus, Trash2 } from 'lucide-react';
 
 import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type { CatalogPairStatus, ModelCancelPairDownloadResult } from '@/shared/messaging';
-import type { ModelDeletePairResult } from '@/shared/messaging';
+import type { LanguageOption } from '@/shared/languages';
+import type {
+	CatalogPairStatus,
+	ModelCancelPairDownloadResult,
+	ModelCheckResult,
+	ModelDeletePairResult,
+	ModelDownloadResult,
+} from '@/shared/messaging';
+
+import { AddModelsDialog } from './AddModelsDialog';
 
 export interface ModelsSectionProps {
 	pairStatuses: Record<string, CatalogPairStatus>;
+	languageOptions: LanguageOption[];
 	onDeletePair?: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -20,6 +29,8 @@ export interface ModelsSectionProps {
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
 	onSelect?: (sourceLanguage: string, targetLanguage: string) => void;
+	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
+	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
 }
 
 type RowPhase = 'idle' | 'pending' | 'error';
@@ -29,26 +40,40 @@ const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
 
 export function ModelsSection({
 	pairStatuses,
+	languageOptions,
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
 	onSelect,
+	checkModel,
+	downloadModel,
 }: ModelsSectionProps) {
+	const [addOpen, setAddOpen] = useState(false);
 	const rows = Object.values(pairStatuses).filter(
 		(status) =>
 			status.status === 'installed' ||
 			status.status === 'loaded' ||
 			status.status === 'downloading',
 	);
+	const canAddModels = checkModel !== undefined && downloadModel !== undefined;
 
 	return (
 		<section className="gl-popup-section" aria-label="Models">
 			<h2 className="gl-popup-section__title">Models</h2>
 
+			{canAddModels && (
+				<div className="gl-keep-words__actions">
+					<Button variant="secondary" fullWidth onClick={() => setAddOpen(true)}>
+						<Plus size={16} aria-hidden="true" />
+						Add models
+					</Button>
+				</div>
+			)}
+
 			{rows.length === 0 && (
 				<p className="gl-popup-section__empty">
-					No languages are downloaded yet. Translation models download automatically when you first
-					translate a language.
+					No languages are downloaded yet. Add a language pair to download its models, or let them
+					download automatically when you first translate.
 				</p>
 			)}
 
@@ -62,6 +87,18 @@ export function ModelsSection({
 					onSelect={onSelect}
 				/>
 			))}
+
+			{canAddModels && (
+				<AddModelsDialog
+					open={addOpen}
+					pairStatuses={pairStatuses}
+					languageOptions={languageOptions}
+					checkModel={checkModel}
+					downloadModel={downloadModel}
+					onStarted={() => void onRefreshPairStatuses?.()}
+					onClose={() => setAddOpen(false)}
+				/>
+			)}
 		</section>
 	);
 }

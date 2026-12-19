@@ -339,6 +339,7 @@ function App({ backend }: AppProps) {
 						onRefreshPairStatuses={session.refreshPairStatuses}
 						getModelInfo={session.backend.getModelInfo}
 						checkModel={session.backend.checkModel}
+						downloadModel={session.backend.downloadModel}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}

@@ -20,6 +20,7 @@ import type {
 	ModelCancelPairDownloadResult,
 	ModelCheckResult,
 	ModelDeletePairResult,
+	ModelDownloadResult,
 } from '@/shared/messaging';
 import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
@@ -54,6 +55,7 @@ export interface PopupSectionsProps {
 	onRefreshPairStatuses?: () => Promise<void>;
 	getModelInfo?: (modelId: string) => Promise<CatalogModelInfoResult>;
 	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
+	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
@@ -256,10 +258,13 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				{visibleSection === 'models' && (
 					<ModelsSection
 						pairStatuses={props.pairStatuses}
+						languageOptions={props.languageOptions}
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
 						onRefreshPairStatuses={props.onRefreshPairStatuses}
 						onSelect={modelDetailReady ? openModelDetail : undefined}
+						checkModel={props.checkModel}
+						downloadModel={props.downloadModel}
 					/>
 				)}
 

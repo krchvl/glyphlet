@@ -16,7 +16,7 @@ import type {
 
 import { LanguagePicker } from '@/widgets/language-picker';
 
-import './create-dictionary-dialog.css';
+import './popup-dialog.css';
 
 export type UserDictionariesSectionProps = {
 	languageOptions: LanguageOption[];
@@ -232,27 +232,22 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 				</article>
 			))}
 
-			<Dialog
-				open={createOpen}
-				onClose={handleDialogClose}
-				className="gl-create-dictionary"
-				transition
-			>
+			<Dialog open={createOpen} onClose={handleDialogClose} className="gl-popup-dialog" transition>
 				<DialogBackdrop
-					className="gl-create-dictionary__backdrop"
+					className="gl-popup-dialog__backdrop"
 					transition
 					onClick={closeCreateDialog}
 				/>
 
-				<DialogPanel className="gl-create-dictionary__panel" transition>
-					<DialogTitle className="gl-create-dictionary__title">Create dictionary</DialogTitle>
+				<DialogPanel className="gl-popup-dialog__panel" transition>
+					<DialogTitle className="gl-popup-dialog__title">Create dictionary</DialogTitle>
 
 					<form
-						className="gl-create-dictionary__form"
+						className="gl-popup-dialog__form"
 						onSubmit={(event) => void createDictionary(event)}
 					>
-						<div className="gl-create-dictionary__field">
-							<span className="gl-create-dictionary__label">Language pair</span>
+						<div className="gl-popup-dialog__field">
+							<span className="gl-popup-dialog__label">Language pair</span>
 							<div className="gl-keep-words__pair">
 								<button
 									type="button"
@@ -276,13 +271,13 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 							</div>
 						</div>
 
-						<div className="gl-create-dictionary__field">
-							<label className="gl-create-dictionary__label" htmlFor="gl-create-dictionary-name">
+						<div className="gl-popup-dialog__field">
+							<label className="gl-popup-dialog__label" htmlFor="gl-popup-dialog-name">
 								Dictionary name
 							</label>
 							<input
-								id="gl-create-dictionary-name"
-								className="gl-create-dictionary__input"
+								id="gl-popup-dialog-name"
+								className="gl-popup-dialog__input"
 								value={name}
 								maxLength={DICTIONARY_NAME_MAX_LENGTH}
 								disabled={busy}
@@ -291,12 +286,12 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 						</div>
 
 						{createError !== null && (
-							<p className="gl-create-dictionary__error" role="alert">
+							<p className="gl-popup-dialog__error" role="alert">
 								{createError}
 							</p>
 						)}
 
-						<div className="gl-create-dictionary__actions">
+						<div className="gl-popup-dialog__actions">
 							<Button variant="secondary" type="button" disabled={busy} onClick={closeCreateDialog}>
 								Cancel
 							</Button>

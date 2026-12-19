@@ -4,7 +4,7 @@
 
 This document describes how Glyphlet manages translation models: catalog metadata, versioning, compatibility, routing, distribution, downloads, storage, integrity verification, and deletion.
 
-Bergamot model binaries are not bundled with the extension by default. Missing resources download when the user first requests a translation that needs them. The popup manages installed and downloading pairs; it does not offer advance downloads of uninstalled pairs.
+Bergamot model binaries are not bundled with the extension by default. Missing resources download when the user first requests a translation that needs them. The popup manages installed and downloading pairs and offers an explicit Add models action that downloads the models of a chosen pair before its first translation.
 
 ### 1.1. Component Responsibilities
 
@@ -316,7 +316,7 @@ The extension popup provides a model management section.
 
 The implemented Models section presents installed, loaded, and downloading language pairs as cards. Users can inspect installed size and download date, cancel an active pair download, and delete a pair's model installations with one action. This may remove a model also used by other routes; those routes can download it again when next translated. A pivot pair names its intermediate language.
 
-Supported directions and expected download sizes are shown by the searchable language pickers. The Models section does not provide a catalog of uninstalled pairs or an advance-download button. It shows download status, while progress belongs to the active translation view. Internal model identifiers are not exposed in the UI.
+Supported directions and expected download sizes are shown by the searchable language pickers. The Models section's Add models button opens a dialog with the same pair pickers and downloads the missing models of the chosen executable pair; models already installed are skipped and reported. The section shows download status, while progress belongs to the active translation view. Internal model identifiers are not exposed in the UI.
 
 ### 6.2. On-Demand Model Download
 
@@ -715,7 +715,7 @@ These states belong to EngineHost and Bergamot Worker and must not replace the i
 | Secondary mirror | Optional Glyphlet-managed mirror; not required for MVP |
 | Model distribution | Remote models |
 | Bundled models | Not included by default |
-| User acquisition | On-demand download authorized by a translation request; no separate confirmation or advance-download catalog UI |
+| User acquisition | On-demand download authorized by a translation request, plus an explicit Add models action in the Models section; no separate confirmation or catalog browsing UI |
 | Model identity | Directional language pair |
 | Versioning | Immutable revision (identity manifest hash) |
 | Compatibility | Explicit model format compatibility mapped by generation policy |
