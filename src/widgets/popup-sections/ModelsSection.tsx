@@ -64,6 +64,11 @@ export function ModelsSection({
 		<section className="gl-popup-section" aria-label="Models">
 			<h2 className="gl-popup-section__title">Models</h2>
 
+			<p className="gl-popup-section__text">
+				Translation models stored on this device. Add a language pair to download its models, or let
+				them download when you first translate.
+			</p>
+
 			{canAddModels && (
 				<div className="gl-keep-words__actions gl-model-actions">
 					<Button variant="secondary" fullWidth onClick={() => setAddOpen(true)}>
@@ -74,10 +79,7 @@ export function ModelsSection({
 			)}
 
 			{rows.length === 0 && (
-				<p className="gl-popup-section__empty">
-					No languages are downloaded yet. Add a language pair to download its models, or let them
-					download automatically when you first translate.
-				</p>
+				<p className="gl-popup-section__empty">No languages are downloaded yet.</p>
 			)}
 
 			{rows.map((status) => (
