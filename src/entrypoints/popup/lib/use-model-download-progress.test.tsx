@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useModelDownloadProgress } from './use-model-download-progress';
+import type { PopupBackend } from './backend';
+import type { ModelOperationStatusResult } from '@/shared/messaging';
+
+function operationStatus(
+	overrides: Partial<ModelOperationStatusResult> = {},
+): ModelOperationStatusResult {
+	return {
+		operationId: 'op-1',
+		modelId: 'en-ru',
+		status: 'downloading',
+		downloadedBytes: 25,
+		totalBytes: 100,
+		...overrides,
+	};
+}
+
+function backendWith(
+	getOperationStatus: (operationId: string) => Promise<ModelOperationStatusResult>,
+): PopupBackend {
+	return { getOperationStatus: vi.fn(getOperationStatus) } as unknown as PopupBackend;
+}
+
+describe('useModelDownloadProgress', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('publishes the progress of a tracked pair and clears it when the download ends', async () => {
+		let status = operationStatus();
+		const backend = backendWith(async () => status);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-1', modelId: 'en-ru' }],
+			});
+		});
+
+		await waitFor(() =>
+			expect(result.current.progress).toEqual({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				downloadedBytes: 25,
+				totalBytes: 100,
+				percentage: 25,
+			}),
+		);
+
+		status = operationStatus({ status: 'completed' });
+
+		await waitFor(() => expect(result.current.progress).toBeNull(), { timeout: 3000 });
+	});
+
+	it('sums the operations of a pivot route', async () => {
+		const statuses: Record<string, ModelOperationStatusResult> = {
+			'op-1': operationStatus({
+				operationId: 'op-1',
+				modelId: 'uk-en',
+				downloadedBytes: 10,
+				totalBytes: 20,
+			}),
+			'op-2': operationStatus({
+				operationId: 'op-2',
+				modelId: 'en-ru',
+				downloadedBytes: 30,
+				totalBytes: 80,
+			}),
+		};
+		const backend = backendWith(async (operationId) => statuses[operationId]!);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'uk',
+				targetLanguage: 'ru',
+				operations: [
+					{ operationId: 'op-1', modelId: 'uk-en' },
+					{ operationId: 'op-2', modelId: 'en-ru' },
+				],
+			});
+		});
+
+		await waitFor(() => expect(result.current.progress?.percentage).toBe(40));
+		expect(result.current.progress).toMatchObject({
+			sourceLanguage: 'uk',
+			targetLanguage: 'ru',
+			downloadedBytes: 40,
+			totalBytes: 100,
+		});
+	});
+
+	it('keeps the percentage unknown while a total size is missing', async () => {
+		const backend = backendWith(async () =>
+			operationStatus({ totalBytes: undefined, downloadedBytes: 25 }),
+		);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-1', modelId: 'en-ru' }],
+			});
+		});
+
+		await waitFor(() => expect(result.current.progress).not.toBeNull());
+		expect(result.current.progress?.percentage).toBeUndefined();
+	});
+});

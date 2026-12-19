@@ -254,6 +254,7 @@ describe('createBackgroundServices', () => {
 			targetLanguage: 'es',
 			ready: true,
 			status: 'installed',
+			modelIds: ['en-es'],
 			installedAt: expect.any(Number),
 			installedBytes: expect.any(Number),
 			downloadBytes: 36576277,
@@ -303,6 +304,40 @@ describe('createBackgroundServices', () => {
 			viaLanguage: 'en',
 			installedBytes: 20,
 		});
+
+		client.destroy();
+		await controller.destroy();
+	});
+
+	it('does not report a pair as downloading when only a shared route model is in flight', async () => {
+		const manager = createManagerStub();
+		vi.mocked(manager.checkModel).mockImplementation(async (modelId: string) => {
+			const downloading = modelId === 'en-es';
+
+			return {
+				modelId,
+				available: false,
+				status: downloading ? ('downloading' as const) : ('not_installed' as const),
+				operationId: downloading ? 'op-en-es' : undefined,
+				downloadBytes: 10,
+			};
+		});
+		const { controller, client } = createWiringHarness({ createModelManager: () => manager });
+
+		controller.start();
+
+		const { statuses } = await client.send('catalog.pairStatuses', {});
+		const statusOf = (sourceLanguage: string, targetLanguage: string) =>
+			statuses.find(
+				(status: { sourceLanguage: string; targetLanguage: string }) =>
+					status.sourceLanguage === sourceLanguage && status.targetLanguage === targetLanguage,
+			);
+
+		// The direct pair whose model is in flight is downloading.
+		expect(statusOf('en', 'es')?.status).toBe('downloading');
+		// The pivot pair sharing that model still misses its first leg, so it is not
+		// being downloaded as a whole and must not appear as downloading.
+		expect(statusOf('uk', 'es')?.status).toBe('not_installed');
 
 		client.destroy();
 		await controller.destroy();

@@ -87,6 +87,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 			affectedPairs: [],
 		})),
 		cancelPairDownload: vi.fn(async () => ({ cancelledModelIds: [] })),
+		getModelInfo: vi.fn(),
 		onModelDownloadCompleted: () => () => {},
 		onModelDownloadFailed: () => () => {},
 		destroy: vi.fn(),
@@ -830,6 +831,7 @@ describe('App menu sections', () => {
 			targetLanguage: 'es',
 			ready: true,
 			status: 'installed' as const,
+			modelIds: ['en-es'],
 			installedAt: new Date(2026, 10, 12).getTime(),
 			installedBytes: 44 * 1024 * 1024,
 		};
@@ -874,6 +876,7 @@ describe('App menu sections', () => {
 			targetLanguage: 'es',
 			ready: true,
 			status: 'loaded' as const,
+			modelIds: ['en-es'],
 			installedAt: new Date(2026, 10, 12).getTime(),
 			installedBytes: 44 * 1024 * 1024,
 		};
@@ -897,12 +900,99 @@ describe('App menu sections', () => {
 		expect(models.getByRole('button', { name: 'Delete model' })).toBeInTheDocument();
 	});
 
+	it('opens the model detail with catalog metadata on a row click', async () => {
+		const installedPair = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			ready: true,
+			status: 'installed' as const,
+			modelIds: ['en-es'],
+			installedAt: new Date(2026, 10, 12).getTime(),
+			installedBytes: 44 * 1024 * 1024,
+		};
+		const { backend } = createBackend({
+			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
+			getModelInfo: vi.fn(async () => ({
+				id: 'en-es',
+				revision: 'a'.repeat(64),
+				name: 'English to Spanish',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				architecture: 'base',
+				upstreamVersion: '3.0',
+				runtimeCompatibility: { modelFormatVersion: '3.0', gemmPrecision: 'int8shiftAlphaAll' },
+				files: [
+					{
+						id: 'model.enes.intgemm.alphas.bin',
+						role: 'model',
+						sizeBytes: 31_561_787,
+						sha256: 'b'.repeat(64),
+						sources: [
+							{
+								provider: 'mozilla',
+								url: 'https://example.com/model.zst',
+								sizeBytes: 23_075_105,
+								sha256: 'c'.repeat(64),
+								encoding: 'zstd',
+							},
+						],
+						provenance: { recordId: 'record-1', lastModified: 1_758_912_285_903 },
+					},
+				],
+				license: { spdxId: 'MPL-2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
+			})),
+			checkModel: vi.fn(async (modelId: string) => ({
+				modelId,
+				available: true,
+				status: 'installed' as const,
+				installedAt: new Date(2026, 10, 12).getTime(),
+				installedBytes: 44 * 1024 * 1024,
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Models'));
+
+		const closedDetail = document.querySelector<HTMLElement>('.gl-popup-sections__detail');
+
+		expect(closedDetail).not.toBeNull();
+		expect(closedDetail?.classList.contains('gl-popup-sections__detail--open')).toBe(false);
+
+		fireEvent.click(within(sectionBody()).getByRole('button', { name: /English.*Spanish/ }));
+
+		await flushEffects();
+
+		const detail = document.querySelector<HTMLElement>('.gl-popup-sections__detail--open');
+
+		expect(detail).not.toBeNull();
+
+		const detailScope = within(detail!);
+
+		expect(detailScope.getByText('English to Spanish')).toBeInTheDocument();
+		expect(detailScope.getByText('en-es')).toBeInTheDocument();
+		expect(detailScope.getByText('base')).toBeInTheDocument();
+		expect(detailScope.getByText('MPL-2.0')).toBeInTheDocument();
+		expect(detailScope.getByRole('link', { name: 'mozilla' })).toHaveAttribute(
+			'href',
+			'https://mozilla.github.io/translations/firefox-models/',
+		);
+		expect(backend.getModelInfo).toHaveBeenCalledWith('en-es');
+		expect(backend.checkModel).toHaveBeenCalledWith('en-es');
+	});
+
 	it('shows a retry state when only part of the pair could be removed', async () => {
 		const installedPair = {
 			sourceLanguage: 'en',
 			targetLanguage: 'es',
 			ready: true,
 			status: 'installed' as const,
+			modelIds: ['en-es'],
 		};
 		const { backend } = createBackend({
 			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),
@@ -942,6 +1032,7 @@ describe('App menu sections', () => {
 						ready: true,
 						status: 'installed' as const,
 						viaLanguage: 'en',
+						modelIds: ['uk-en', 'en-es'],
 					},
 				],
 			})),
@@ -965,6 +1056,7 @@ describe('App menu sections', () => {
 			targetLanguage: 'es',
 			ready: true,
 			status: 'installed' as const,
+			modelIds: ['en-es'],
 		};
 		const { backend } = createBackend({
 			getPairStatuses: vi.fn(async () => ({ statuses: [installedPair] })),

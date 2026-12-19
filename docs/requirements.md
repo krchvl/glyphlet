@@ -173,7 +173,7 @@ Planned scenario; no selection-translation action is implemented in the current 
 3. The user inspects installed sizes, dates, and any pivot intermediate language.
 4. The user can cancel an active download or remove installed resources, confirming shared-file deletion separately when needed.
 5. Supported directions and expected download sizes are available in the language pickers.
-6. Requesting a translation downloads and validates any missing resources; there is no advance-download catalog button.
+6. The user may add a language pair explicitly and download its models before translating; requesting a translation still downloads and validates any missing resources on demand.
 
 ### Scenario 4: Use a custom dictionary
 

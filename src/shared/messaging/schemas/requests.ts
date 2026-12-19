@@ -30,6 +30,7 @@ import {
 } from '../messages';
 import type {
 	CatalogLanguagesPayload,
+	CatalogModelInfoPayload,
 	CatalogPairStatusesPayload,
 	DictionaryRuleDeletePayload,
 	DictionaryRuleListPayload,
@@ -1157,6 +1158,18 @@ function validateUserDictionaryWordUpdatePayload(
 	});
 }
 
+function validateCatalogModelInfoPayload(value: unknown): Result<CatalogModelInfoPayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	if (!isNonEmptyString(value.modelId)) {
+		return invalidPayload('modelId must be a non-empty string.');
+	}
+
+	return createSuccessResult({ modelId: value.modelId });
+}
+
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
@@ -1724,6 +1737,20 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'catalog.pairStatuses',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'catalog.modelInfo': {
+			const payload = validateCatalogModelInfoPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'catalog.modelInfo',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

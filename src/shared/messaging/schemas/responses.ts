@@ -32,6 +32,7 @@ import {
 } from '../messages';
 import type {
 	CatalogLanguagesResult,
+	CatalogModelInfoResult,
 	CatalogPairStatus,
 	CatalogPairStatusesResult,
 	DictionaryRuleDeleteResult,
@@ -339,11 +340,18 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 			return invalidPayload('Each pair status must carry two languages, ready and status flags.');
 		}
 
+		const modelIds = item.modelIds;
+
+		if (!isNonEmptyStringArray(modelIds)) {
+			return invalidPayload('modelIds must be an array of non-empty strings.');
+		}
+
 		const status: CatalogPairStatus = {
 			sourceLanguage: item.sourceLanguage,
 			targetLanguage: item.targetLanguage,
 			ready: item.ready,
 			status: item.status,
+			modelIds,
 		};
 
 		if (item.viaLanguage !== undefined) {
@@ -775,6 +783,157 @@ function validateUserDictionaryDeleteResult(value: unknown): Result<UserDictiona
 	if (!state.success) return state;
 
 	return createSuccessResult({ deleted: value.deleted, state: state.data });
+}
+
+function validateCatalogModelInfoResult(value: unknown): Result<CatalogModelInfoResult> {
+	if (!isRecord(value)) {
+		return invalidPayload('Result data must be an object.');
+	}
+
+	const id = value.id;
+	const revision = value.revision;
+	const name = value.name;
+	const sourceLanguage = value.sourceLanguage;
+	const targetLanguage = value.targetLanguage;
+	const architecture = value.architecture;
+	const upstreamVersion = value.upstreamVersion;
+
+	if (
+		!isNonEmptyString(id) ||
+		!isNonEmptyString(revision) ||
+		!isNonEmptyString(name) ||
+		!isNonEmptyString(sourceLanguage) ||
+		!isNonEmptyString(targetLanguage) ||
+		!isNonEmptyString(architecture) ||
+		!isNonEmptyString(upstreamVersion)
+	) {
+		return invalidPayload(
+			'Model info must carry id, revision, name, both languages, architecture and version.',
+		);
+	}
+
+	const runtime = value.runtimeCompatibility;
+
+	if (!isRecord(runtime)) {
+		return invalidPayload('runtimeCompatibility must be an object.');
+	}
+
+	const modelFormatVersion = runtime.modelFormatVersion;
+	const gemmPrecision = runtime.gemmPrecision;
+
+	if (!isNonEmptyString(modelFormatVersion) || !isNonEmptyString(gemmPrecision)) {
+		return invalidPayload('runtimeCompatibility must carry the format version and precision.');
+	}
+
+	if (!Array.isArray(value.files)) {
+		return invalidPayload('files must be an array.');
+	}
+
+	const files: CatalogModelInfoResult['files'] = [];
+
+	for (const file of value.files) {
+		if (!isRecord(file)) {
+			return invalidPayload('Each file must be an object.');
+		}
+
+		const fileId = file.id;
+		const role = file.role;
+		const sizeBytes = file.sizeBytes;
+		const sha256 = file.sha256;
+
+		if (
+			!isNonEmptyString(fileId) ||
+			!isNonEmptyString(role) ||
+			!isNonNegativeInteger(sizeBytes) ||
+			!isNonEmptyString(sha256)
+		) {
+			return invalidPayload('Each file must carry id, role, sizeBytes and sha256.');
+		}
+
+		if (!Array.isArray(file.sources)) {
+			return invalidPayload('file.sources must be an array.');
+		}
+
+		const sources: CatalogModelInfoResult['files'][number]['sources'] = [];
+
+		for (const source of file.sources) {
+			if (!isRecord(source)) {
+				return invalidPayload('Each source must be an object.');
+			}
+
+			const provider = source.provider;
+			const url = source.url;
+			const sourceSizeBytes = source.sizeBytes;
+			const sourceSha256 = source.sha256;
+			const encoding = source.encoding;
+
+			if (
+				!isNonEmptyString(provider) ||
+				!isNonEmptyString(url) ||
+				!isNonNegativeInteger(sourceSizeBytes) ||
+				!isNonEmptyString(sourceSha256) ||
+				!isNonEmptyString(encoding)
+			) {
+				return invalidPayload(
+					'Each source must carry provider, url, sizeBytes, sha256 and encoding.',
+				);
+			}
+
+			sources.push({
+				provider,
+				url,
+				sizeBytes: sourceSizeBytes,
+				sha256: sourceSha256,
+				encoding,
+			});
+		}
+
+		const provenance = file.provenance;
+
+		if (!isRecord(provenance)) {
+			return invalidPayload('file.provenance must be an object.');
+		}
+
+		const recordId = provenance.recordId;
+		const lastModified = provenance.lastModified;
+
+		if (!isNonEmptyString(recordId) || !isNonNegativeInteger(lastModified)) {
+			return invalidPayload('file.provenance must carry recordId and lastModified.');
+		}
+
+		files.push({
+			id: fileId,
+			role,
+			sizeBytes,
+			sha256,
+			sources,
+			provenance: { recordId, lastModified },
+		});
+	}
+
+	if (!isRecord(value.license)) {
+		return invalidPayload('license must be an object.');
+	}
+
+	const spdxId = value.license.spdxId;
+	const licenseUrl = value.license.url;
+
+	if (!isNonEmptyString(spdxId) || !isNonEmptyString(licenseUrl)) {
+		return invalidPayload('license must carry spdxId and url.');
+	}
+
+	return createSuccessResult({
+		id,
+		revision,
+		name,
+		sourceLanguage,
+		targetLanguage,
+		architecture,
+		upstreamVersion,
+		runtimeCompatibility: { modelFormatVersion, gemmPrecision },
+		files,
+		license: { spdxId, url: licenseUrl },
+	});
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -1611,6 +1770,7 @@ const RESPONSE_DATA_VALIDATORS: {
 	'ui.page.teardown': validateUiPageTeardownResult,
 	'catalog.languages': validateCatalogLanguagesResult,
 	'catalog.pairStatuses': validateCatalogPairStatusesResult,
+	'catalog.modelInfo': validateCatalogModelInfoResult,
 	'dictionary.state': validateDictionaryStateResult,
 	'dictionary.rule.list': validateDictionaryRuleListResult,
 	'dictionary.rule.save': validateDictionaryRuleSaveResult,

@@ -1,14 +1,24 @@
 import { useState } from 'react';
-import { ArrowRight, Check, HardDrive, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, HardDrive, Plus, Trash2 } from 'lucide-react';
 
-import { Button } from '@/shared/ui';
+import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type { CatalogPairStatus, ModelCancelPairDownloadResult } from '@/shared/messaging';
-import type { ModelDeletePairResult } from '@/shared/messaging';
+import type { LanguageOption } from '@/shared/languages';
+import type {
+	CatalogPairStatus,
+	ModelCancelPairDownloadResult,
+	ModelCheckResult,
+	ModelDeletePairResult,
+	ModelDownloadResult,
+} from '@/shared/messaging';
+
+import { AddModelsDialog } from './AddModelsDialog';
+import type { ModelDownloadStart } from './AddModelsDialog';
 
 export interface ModelsSectionProps {
 	pairStatuses: Record<string, CatalogPairStatus>;
+	languageOptions: LanguageOption[];
 	onDeletePair?: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -19,6 +29,10 @@ export interface ModelsSectionProps {
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
+	onSelect?: (sourceLanguage: string, targetLanguage: string) => void;
+	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
+	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
+	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 }
 
 type RowPhase = 'idle' | 'pending' | 'error';
@@ -28,26 +42,44 @@ const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
 
 export function ModelsSection({
 	pairStatuses,
+	languageOptions,
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
+	onSelect,
+	checkModel,
+	downloadModel,
+	onDownloadsStarted,
 }: ModelsSectionProps) {
+	const [addOpen, setAddOpen] = useState(false);
 	const rows = Object.values(pairStatuses).filter(
 		(status) =>
 			status.status === 'installed' ||
 			status.status === 'loaded' ||
 			status.status === 'downloading',
 	);
+	const canAddModels = checkModel !== undefined && downloadModel !== undefined;
 
 	return (
 		<section className="gl-popup-section" aria-label="Models">
 			<h2 className="gl-popup-section__title">Models</h2>
 
+			<p className="gl-popup-section__text">
+				Translation models stored on this device. Add a language pair to download its models, or let
+				them download when you first translate.
+			</p>
+
+			{canAddModels && (
+				<div className="gl-keep-words__actions gl-model-actions">
+					<Button variant="secondary" fullWidth onClick={() => setAddOpen(true)}>
+						<Plus size={16} aria-hidden="true" />
+						Add models
+					</Button>
+				</div>
+			)}
+
 			{rows.length === 0 && (
-				<p className="gl-popup-section__empty">
-					No languages are downloaded yet. Translation models download automatically when you first
-					translate a language.
-				</p>
+				<p className="gl-popup-section__empty">No languages are downloaded yet.</p>
 			)}
 
 			{rows.map((status) => (
@@ -57,8 +89,22 @@ export function ModelsSection({
 					onDeletePair={onDeletePair}
 					onCancelPairDownload={onCancelPairDownload}
 					onRefreshPairStatuses={onRefreshPairStatuses}
+					onSelect={onSelect}
 				/>
 			))}
+
+			{canAddModels && (
+				<AddModelsDialog
+					open={addOpen}
+					pairStatuses={pairStatuses}
+					languageOptions={languageOptions}
+					checkModel={checkModel}
+					downloadModel={downloadModel}
+					onDownloadsStarted={(download) => onDownloadsStarted?.(download)}
+					onStarted={() => void onRefreshPairStatuses?.()}
+					onClose={() => setAddOpen(false)}
+				/>
+			)}
 		</section>
 	);
 }
@@ -90,11 +136,13 @@ function ModelRow({
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
+	onSelect,
 }: {
 	status: CatalogPairStatus;
 	onDeletePair: ModelsSectionProps['onDeletePair'];
 	onCancelPairDownload: ModelsSectionProps['onCancelPairDownload'];
 	onRefreshPairStatuses: ModelsSectionProps['onRefreshPairStatuses'];
+	onSelect: ModelsSectionProps['onSelect'];
 }) {
 	const [phase, setPhase] = useState<RowPhase>('idle');
 	const [message, setMessage] = useState<string | null>(null);
@@ -156,9 +204,22 @@ function ModelRow({
 
 	const busy = phase === 'pending';
 
+	function handleSelect() {
+		if (busy || onSelect === undefined) {
+			return;
+		}
+
+		onSelect(status.sourceLanguage, status.targetLanguage);
+	}
+
 	return (
 		<div className="gl-popup-section__row gl-popup-section__row--model">
-			<div className="gl-popup-section__row-text">
+			<button
+				type="button"
+				className="gl-popup-section__row-text gl-model-card__clickable"
+				disabled={busy || onSelect === undefined}
+				onClick={handleSelect}
+			>
 				<span className="gl-popup-section__row-title gl-model-card__direction">
 					{source}
 					<ArrowRight size={14} aria-hidden="true" />
@@ -196,23 +257,27 @@ function ModelRow({
 						{message}
 					</span>
 				)}
-			</div>
+			</button>
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
-					<Button
-						variant="danger"
+					<IconButton
+						label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
+						tone="danger"
 						className="gl-model-card__delete"
-						onClick={handleDelete}
 						disabled={busy}
-						aria-label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
-					>
-						<Trash2 size={16} aria-hidden="true" />
-					</Button>
+						onClick={handleDelete}
+						icon={<Trash2 size={16} aria-hidden="true" />}
+					/>
 				)}
 
 			{status.status === 'downloading' && onCancelPairDownload !== undefined && (
-				<Button variant="secondary" onClick={handleCancel} disabled={busy}>
+				<Button
+					variant="secondary"
+					className="gl-model-card__cancel"
+					onClick={handleCancel}
+					disabled={busy}
+				>
 					{phase === 'pending' ? 'Cancelling…' : 'Cancel'}
 				</Button>
 			)}

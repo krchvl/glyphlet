@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 
 import { cx } from '@/shared/ui';
 import type {
+	CatalogModelInfoResult,
 	CatalogPairStatus,
 	DictionaryRuleDeleteResult,
 	DictionaryRuleListResult,
@@ -17,12 +18,17 @@ import type {
 	UserDictionaryWordUpdateResult,
 	UserDictionaryWordDeleteResult,
 	ModelCancelPairDownloadResult,
+	ModelCheckResult,
 	ModelDeletePairResult,
+	ModelDownloadResult,
 } from '@/shared/messaging';
+import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { ThemePreference } from '@/shared/settings';
 
+import { ModelDetail } from './ModelDetail';
 import { ModelsSection } from './ModelsSection';
+import type { ModelDownloadStart } from './AddModelsDialog';
 import { BuiltinDictionaryDetail } from './BuiltinDictionaryDetail';
 import { DictionaryFlow } from './DictionaryFlow';
 import { UserDictionaryDetail } from './UserDictionaryDetail';
@@ -48,6 +54,10 @@ export interface PopupSectionsProps {
 		targetLanguage: string,
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
+	getModelInfo?: (modelId: string) => Promise<CatalogModelInfoResult>;
+	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
+	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
+	onModelDownloadsStarted?: (download: ModelDownloadStart) => void;
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
@@ -99,10 +109,18 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 	const visibleSection = props.section ?? props.renderedSection;
 	const [dictionaryDetail, setDictionaryDetail] = useState<DictionarySelection | null>(null);
 	const [renderedDetail, setRenderedDetail] = useState<DictionarySelection | null>(null);
+	const [modelDetail, setModelDetail] = useState<{
+		sourceLanguage: string;
+		targetLanguage: string;
+	} | null>(null);
+	const [renderedModelDetail, setRenderedModelDetail] = useState<{
+		sourceLanguage: string;
+		targetLanguage: string;
+	} | null>(null);
 	const [listRefreshToken, setListRefreshToken] = useState(0);
 	const detailCloseTimerRef = useRef<number | null>(null);
 	const { detailBackRef } = props;
-	const detailOpen = dictionaryDetail !== null;
+	const detailOpen = dictionaryDetail !== null || modelDetail !== null;
 	const userDetailReady =
 		props.getUserDictionaries !== undefined &&
 		props.toggleUserDictionary !== undefined &&
@@ -114,6 +132,13 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		props.saveDictionaryRule !== undefined &&
 		props.deleteDictionaryRule !== undefined &&
 		props.toggleDictionarySet !== undefined;
+	const modelDetailReady = props.getModelInfo !== undefined && props.checkModel !== undefined;
+	const renderedModelStatus =
+		renderedModelDetail === null
+			? undefined
+			: props.pairStatuses[
+					pairKey(renderedModelDetail.sourceLanguage, renderedModelDetail.targetLanguage)
+				];
 
 	const clearDetailCloseTimer = useCallback(() => {
 		if (detailCloseTimerRef.current !== null) {
@@ -141,6 +166,24 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		}, DETAIL_CLOSE_MS);
 	}, [clearDetailCloseTimer]);
 
+	const openModelDetail = useCallback(
+		(sourceLanguage: string, targetLanguage: string) => {
+			clearDetailCloseTimer();
+			setRenderedModelDetail({ sourceLanguage, targetLanguage });
+			setModelDetail({ sourceLanguage, targetLanguage });
+		},
+		[clearDetailCloseTimer],
+	);
+
+	const closeModelDetail = useCallback(() => {
+		clearDetailCloseTimer();
+		setModelDetail(null);
+		detailCloseTimerRef.current = window.setTimeout(() => {
+			setRenderedModelDetail(null);
+			detailCloseTimerRef.current = null;
+		}, DETAIL_CLOSE_MS);
+	}, [clearDetailCloseTimer]);
+
 	useEffect(() => clearDetailCloseTimer, [clearDetailCloseTimer]);
 
 	useEffect(() => {
@@ -148,22 +191,36 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 			return;
 		}
 
-		if (dictionaryDetail === null) {
-			detailBackRef.current = null;
+		if (dictionaryDetail !== null) {
+			detailBackRef.current = () => {
+				closeDictionaryDetail();
 
-			return;
+				return true;
+			};
+
+			return () => {
+				detailBackRef.current = null;
+			};
 		}
 
-		detailBackRef.current = () => {
-			closeDictionaryDetail();
+		if (modelDetail !== null) {
+			detailBackRef.current = () => {
+				closeModelDetail();
 
-			return true;
-		};
+				return true;
+			};
+
+			return () => {
+				detailBackRef.current = null;
+			};
+		}
+
+		detailBackRef.current = null;
 
 		return () => {
 			detailBackRef.current = null;
 		};
-	}, [detailBackRef, dictionaryDetail, closeDictionaryDetail]);
+	}, [detailBackRef, dictionaryDetail, modelDetail, closeDictionaryDetail, closeModelDetail]);
 
 	return (
 		<div
@@ -203,9 +260,14 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				{visibleSection === 'models' && (
 					<ModelsSection
 						pairStatuses={props.pairStatuses}
+						languageOptions={props.languageOptions}
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
 						onRefreshPairStatuses={props.onRefreshPairStatuses}
+						onSelect={modelDetailReady ? openModelDetail : undefined}
+						checkModel={props.checkModel}
+						downloadModel={props.downloadModel}
+						onDownloadsStarted={props.onModelDownloadsStarted}
 					/>
 				)}
 
@@ -250,6 +312,35 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 							toggleSet={props.toggleDictionarySet!}
 						/>
 					)}
+				</div>
+			)}
+
+			{visibleSection === 'models' && modelDetailReady && (
+				<div
+					className={cx(
+						'gl-popup-sections__detail',
+						modelDetail !== null && 'gl-popup-sections__detail--open',
+					)}
+					aria-hidden={modelDetail !== null ? undefined : true}
+					inert={modelDetail !== null ? undefined : true}
+				>
+					{renderedModelDetail !== null &&
+						props.getModelInfo !== undefined &&
+						props.checkModel !== undefined && (
+							<ModelDetail
+								key={pairKey(
+									renderedModelDetail.sourceLanguage,
+									renderedModelDetail.targetLanguage,
+								)}
+								sourceLanguage={renderedModelDetail.sourceLanguage}
+								targetLanguage={renderedModelDetail.targetLanguage}
+								modelIds={renderedModelStatus?.modelIds ?? []}
+								routeKind={renderedModelStatus?.viaLanguage !== undefined ? 'pivot' : 'direct'}
+								viaLanguage={renderedModelStatus?.viaLanguage}
+								getModelInfo={props.getModelInfo}
+								checkModel={props.checkModel}
+							/>
+						)}
 				</div>
 			)}
 		</div>

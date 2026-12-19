@@ -29,12 +29,19 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getLanguages: vi.fn(async () => ({ languages: ['de', 'en', 'es', 'ru'], pairs: PAIRS })),
 		getPairStatuses: vi.fn(async () => ({
 			statuses: [
-				{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' as const },
+				{
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					ready: true,
+					status: 'installed' as const,
+					modelIds: ['en-es'],
+				},
 				{
 					sourceLanguage: 'ru',
 					targetLanguage: 'en',
 					ready: false,
 					status: 'not_installed' as const,
+					modelIds: [],
 				},
 			],
 		})),
@@ -59,6 +66,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelPage: vi.fn(),
 		restorePage: vi.fn(),
 		downloadModel: vi.fn(),
+		getModelInfo: vi.fn(),
 		deletePair: vi.fn(async () => ({
 			deletedModelIds: [],
 			keptModelIds: [],
@@ -180,18 +188,31 @@ describe('usePopupSession', () => {
 		const { result } = await renderSession(backend);
 
 		expect(result.current.pairStatuses).toEqual({
-			'en>es': { sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' },
+			'en>es': {
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				ready: true,
+				status: 'installed',
+				modelIds: ['en-es'],
+			},
 			'ru>en': {
 				sourceLanguage: 'ru',
 				targetLanguage: 'en',
 				ready: false,
 				status: 'not_installed',
+				modelIds: [],
 			},
 		});
 
 		vi.mocked(backend.getPairStatuses).mockResolvedValue({
 			statuses: [
-				{ sourceLanguage: 'en', targetLanguage: 'es', ready: false, status: 'not_installed' },
+				{
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					ready: false,
+					status: 'not_installed',
+					modelIds: [],
+				},
 			],
 		});
 
@@ -208,6 +229,7 @@ describe('usePopupSession', () => {
 					targetLanguage: 'es',
 					ready: false,
 					status: 'not_installed',
+					modelIds: [],
 				},
 			});
 		});
@@ -291,6 +313,7 @@ describe('usePopupSession', () => {
 							targetLanguage: 'es',
 							ready: true,
 							status: 'installed' as const,
+							modelIds: ['en-es'],
 						},
 					],
 				};
@@ -306,7 +329,13 @@ describe('usePopupSession', () => {
 		await act(async () => {
 			releaseSecond({
 				statuses: [
-					{ sourceLanguage: 'ru', targetLanguage: 'en', ready: true, status: 'installed' as const },
+					{
+						sourceLanguage: 'ru',
+						targetLanguage: 'en',
+						ready: true,
+						status: 'installed' as const,
+						modelIds: ['ru-en'],
+					},
 				],
 			});
 			await stale;

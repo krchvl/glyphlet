@@ -34,6 +34,8 @@ import { createDictionaryService } from './dictionaries/dictionary-service';
 import type { DictionaryService } from './dictionaries/dictionary-service';
 import type {
 	CatalogLanguagesResult,
+	CatalogModelInfoPayload,
+	CatalogModelInfoResult,
 	CatalogPairStatus,
 	CatalogPairStatusState,
 	ModelCheckResult,
@@ -316,7 +318,14 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 					const models = routes[routeIndex]!;
 					const candidate = resolution.candidates[routeIndex]!;
 
-					const downloading = models.some((model) => model.status === 'downloading');
+					// A shared model can download for another pair while this route still misses a
+					// leg. Only a route whose remaining models are already prepared counts as being
+					// downloaded as a whole; otherwise the pair would appear merely because a model
+					// it shares with another route is in flight.
+					const allPrepared = models.every(
+						(model) => model.available || model.status === 'downloading',
+					);
+					const downloading = allPrepared && models.some((model) => model.status === 'downloading');
 					const allAvailable = models.every((model) => model.available);
 					const allLoaded =
 						allAvailable && models.every((model) => loadedModelIds.has(model.modelId));
@@ -333,11 +342,14 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 						pairStatus = 'not_installed';
 					}
 
+					const routeModelIds = candidateModelIds(candidate);
+
 					statuses.push({
 						sourceLanguage: pair.sourceLanguage,
 						targetLanguage: pair.targetLanguage,
 						ready: routes.some((candidates) => candidates.every((model) => model.available)),
 						status: pairStatus,
+						modelIds: routeModelIds,
 						...(candidate.kind === 'pivot'
 							? { viaLanguage: candidate.legs[0]!.targetLanguage }
 							: {}),
@@ -355,6 +367,51 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				}
 
 				return { statuses };
+			});
+
+			router.registerHandler('catalog.modelInfo', async (payload: CatalogModelInfoPayload) => {
+				const entry = catalog.data.findModel(payload.modelId);
+
+				if (entry === undefined) {
+					throw new Error(`Model ${payload.modelId} not found in catalog.`);
+				}
+
+				const result: CatalogModelInfoResult = {
+					id: entry.id,
+					revision: entry.revision,
+					name: entry.name,
+					sourceLanguage: entry.sourceLanguage,
+					targetLanguage: entry.targetLanguage,
+					architecture: entry.architecture,
+					upstreamVersion: entry.upstreamVersion,
+					runtimeCompatibility: {
+						modelFormatVersion: entry.runtimeCompatibility.modelFormatVersion,
+						gemmPrecision: entry.runtimeCompatibility.gemmPrecision,
+					},
+					files: entry.files.map((file) => ({
+						id: file.id,
+						role: file.role,
+						sizeBytes: file.sizeBytes,
+						sha256: file.sha256,
+						sources: file.sources.map((source) => ({
+							provider: source.provider,
+							url: source.url,
+							sizeBytes: source.sizeBytes,
+							sha256: source.sha256,
+							encoding: source.encoding,
+						})),
+						provenance: {
+							recordId: file.provenance.recordId,
+							lastModified: file.provenance.lastModified,
+						},
+					})),
+					license: {
+						spdxId: entry.license.spdxId,
+						url: entry.license.url,
+					},
+				};
+
+				return result;
 			});
 
 			createPageTranslationHandlerRegistration({

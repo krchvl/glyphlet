@@ -180,6 +180,7 @@ export type CatalogPairStatus = {
 	ready: boolean;
 	status: CatalogPairStatusState;
 	viaLanguage?: string;
+	modelIds: string[];
 	installedAt?: number;
 	installedBytes?: number;
 	downloadBytes?: number;
@@ -187,6 +188,40 @@ export type CatalogPairStatus = {
 
 export type CatalogPairStatusesResult = {
 	statuses: CatalogPairStatus[];
+};
+
+export type CatalogModelInfoPayload = {
+	modelId: string;
+};
+
+export type CatalogModelInfoFileSource = {
+	provider: string;
+	url: string;
+	sizeBytes: number;
+	sha256: string;
+	encoding: string;
+};
+
+export type CatalogModelInfoFile = {
+	id: string;
+	role: string;
+	sizeBytes: number;
+	sha256: string;
+	sources: CatalogModelInfoFileSource[];
+	provenance: { recordId: string; lastModified: number };
+};
+
+export type CatalogModelInfoResult = {
+	id: string;
+	revision: string;
+	name: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+	architecture: string;
+	upstreamVersion: string;
+	runtimeCompatibility: { modelFormatVersion: string; gemmPrecision: string };
+	files: CatalogModelInfoFile[];
+	license: { spdxId: string; url: string };
 };
 
 export type DictionaryStatePayload = Record<string, never>;
@@ -777,6 +812,7 @@ export const REQUEST_TYPES = [
 	'ui.page.sync',
 	'ui.page.teardown',
 	'catalog.languages',
+	'catalog.modelInfo',
 	'model.check',
 	'model.download',
 	'model.cancelDownload',
@@ -928,6 +964,11 @@ export type RequestMap = {
 	'catalog.pairStatuses': {
 		request: CatalogPairStatusesPayload;
 		response: CatalogPairStatusesResult;
+	};
+
+	'catalog.modelInfo': {
+		request: CatalogModelInfoPayload;
+		response: CatalogModelInfoResult;
 	};
 
 	'dictionary.state': {

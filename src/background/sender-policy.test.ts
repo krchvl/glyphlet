@@ -61,6 +61,7 @@ const INTERNAL_ONLY_TYPES = [
 const EXTENSION_CONTEXT_TYPES = [
 	'catalog.languages',
 	'catalog.pairStatuses',
+	'catalog.modelInfo',
 	'dictionary.state',
 	'translation.page.start',
 	'translation.page.prepare',
@@ -277,6 +278,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'ui.page.teardown': { tabId: 1 },
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
+	'catalog.modelInfo': { modelId: 'en-es' },
 	'dictionary.state': {},
 	'dictionary.rule.list': { sourceLanguage: 'en', targetLanguage: 'ru' },
 	'dictionary.rule.save': {
@@ -438,7 +440,30 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'es' }],
 	},
 	'catalog.pairStatuses': {
-		statuses: [{ sourceLanguage: 'en', targetLanguage: 'es', ready: true, status: 'installed' }],
+		statuses: [
+			{
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				ready: true,
+				status: 'installed',
+				modelIds: [],
+			},
+		],
+	},
+	'catalog.modelInfo': {
+		id: 'en-es',
+		revision: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b',
+		name: 'English to Spanish',
+		sourceLanguage: 'en',
+		targetLanguage: 'es',
+		architecture: 'base',
+		upstreamVersion: '3.0',
+		runtimeCompatibility: {
+			modelFormatVersion: '3.0',
+			gemmPrecision: 'int8shiftAlphaAll',
+		},
+		files: [],
+		license: { spdxId: 'MPL-2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
 	},
 	'dictionary.state': DICTIONARY_STATE_FIXTURE,
 	'dictionary.rule.list': {

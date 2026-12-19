@@ -1,21 +1,21 @@
-.gl-create-dictionary {
+.gl-popup-dialog {
 	position: fixed;
 	inset: 0;
 	z-index: 2147483647;
 }
 
-.gl-create-dictionary__backdrop {
+.gl-popup-dialog__backdrop {
 	position: fixed;
 	inset: 0;
 	background: color-mix(in srgb, var(--gl-dark-bg) 40%, transparent);
 	transition: opacity var(--gl-duration-base) var(--gl-ease);
 }
 
-.gl-create-dictionary__backdrop[data-closed] {
+.gl-popup-dialog__backdrop[data-closed] {
 	opacity: 0;
 }
 
-.gl-create-dictionary__panel {
+.gl-popup-dialog__panel {
 	position: fixed;
 	top: 50%;
 	left: 50%;
@@ -31,37 +31,37 @@
 		transform var(--gl-duration-base) var(--gl-ease);
 }
 
-.gl-create-dictionary__panel[data-closed] {
+.gl-popup-dialog__panel[data-closed] {
 	opacity: 0;
 	transform: translate(-50%, -50%) scale(0.97);
 }
 
-.gl-create-dictionary__title {
+.gl-popup-dialog__title {
 	font-size: var(--gl-text-md);
 	font-weight: var(--gl-weight-semibold);
 	line-height: var(--gl-leading-tight);
 	color: var(--gl-content-text);
 }
 
-.gl-create-dictionary__form {
+.gl-popup-dialog__form {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gl-space-3);
 	margin-top: var(--gl-space-3);
 }
 
-.gl-create-dictionary__field {
+.gl-popup-dialog__field {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gl-space-1);
 }
 
-.gl-create-dictionary__label {
+.gl-popup-dialog__label {
 	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-create-dictionary__input {
+.gl-popup-dialog__input {
 	padding: 9px 11px;
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-control);
@@ -70,24 +70,24 @@
 	font: inherit;
 }
 
-.gl-create-dictionary__error {
+.gl-popup-dialog__error {
 	font-size: var(--gl-text-xs);
 	color: var(--gl-error);
 }
 
-.gl-create-dictionary__actions {
+.gl-popup-dialog__actions {
 	display: flex;
 	justify-content: flex-end;
 	gap: var(--gl-space-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.gl-create-dictionary__backdrop,
-	.gl-create-dictionary__panel {
+	.gl-popup-dialog__backdrop,
+	.gl-popup-dialog__panel {
 		transition: none;
 	}
 
-	.gl-create-dictionary__panel[data-closed] {
+	.gl-popup-dialog__panel[data-closed] {
 		transform: translate(-50%, -50%);
 	}
 }

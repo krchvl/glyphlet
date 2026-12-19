@@ -25,6 +25,7 @@ import { usePopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
+import { useModelDownloadProgress } from './lib/use-model-download-progress';
 import { ProgressIsland } from '@/widgets/progress-island';
 import type { ModelDownloadProgress } from './lib/use-text-translation';
 
@@ -46,6 +47,7 @@ function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
 	const page = usePageControls(session.backend);
+	const modelDownloads = useModelDownloadProgress(session.backend);
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
@@ -337,6 +339,10 @@ function App({ backend }: AppProps) {
 						onDeletePair={session.backend.deletePair}
 						onCancelPairDownload={session.backend.cancelPairDownload}
 						onRefreshPairStatuses={session.refreshPairStatuses}
+						getModelInfo={session.backend.getModelInfo}
+						checkModel={session.backend.checkModel}
+						downloadModel={session.backend.downloadModel}
+						onModelDownloadsStarted={modelDownloads.track}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}
@@ -367,7 +373,10 @@ function App({ backend }: AppProps) {
 					pairStatuses={session.pairStatuses}
 				/>
 
-				<ProgressIsland textDownload={textDownloadProgress} pageProgress={pageProgress} />
+				<ProgressIsland
+					textDownload={textDownloadProgress ?? modelDownloads.progress}
+					pageProgress={pageProgress}
+				/>
 
 				{splashVisible && (
 					<div
