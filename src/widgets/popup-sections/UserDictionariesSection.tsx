@@ -1,6 +1,6 @@
+import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { FormEvent, KeyboardEvent } from 'react';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
@@ -15,6 +15,8 @@ import type {
 } from '@/shared/messaging';
 
 import { LanguagePicker } from '@/widgets/language-picker';
+
+import './create-dictionary-dialog.css';
 
 export type UserDictionariesSectionProps = {
 	languageOptions: LanguageOption[];
@@ -37,9 +39,11 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 	const [name, setName] = useState('');
 	const [sourceLanguage, setSourceLanguage] = useState('');
 	const [targetLanguage, setTargetLanguage] = useState('');
+	const [createOpen, setCreateOpen] = useState(false);
 	const [picker, setPicker] = useState<PickerSide | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [createError, setCreateError] = useState<string | null>(null);
 	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
@@ -71,20 +75,43 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 		targetLanguage !== '' &&
 		sourceLanguage !== targetLanguage;
 
+	function openCreateDialog() {
+		setCreateError(null);
+		setCreateOpen(true);
+	}
+
+	function closeCreateDialog() {
+		if (busy) return;
+
+		setPicker(null);
+		setCreateOpen(false);
+	}
+
+	function handleDialogClose() {
+		if (picker !== null) {
+			setPicker(null);
+
+			return;
+		}
+
+		closeCreateDialog();
+	}
+
 	async function createDictionary(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!canCreate) return;
 
 		setBusy(true);
-		setError(null);
+		setCreateError(null);
 		try {
 			const result = await props.create(name, sourceLanguage, targetLanguage);
 			setDictionaries((current) => [...current, result.dictionary]);
 			setName('');
 			setSourceLanguage('');
 			setTargetLanguage('');
+			setCreateOpen(false);
 		} catch {
-			setError('Couldn’t create this dictionary.');
+			setCreateError('Couldn’t create this dictionary.');
 		} finally {
 			setBusy(false);
 		}
@@ -145,48 +172,12 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 
 	return (
 		<>
-			<form
-				className="gl-keep-words__create gl-keep-words__create--stacked"
-				onSubmit={(event) => void createDictionary(event)}
-			>
-				<div className="gl-keep-words__pair">
-					<button
-						type="button"
-						className="gl-keep-words__pair-trigger"
-						disabled={busy}
-						onClick={() => setPicker('source')}
-					>
-						{sourceLabel ?? 'Source language'}
-					</button>
-					<span className="gl-keep-words__pair-arrow" aria-hidden="true">
-						→
-					</span>
-					<button
-						type="button"
-						className="gl-keep-words__pair-trigger"
-						disabled={busy}
-						onClick={() => setPicker('target')}
-					>
-						{targetLabel ?? 'Target language'}
-					</button>
-				</div>
-				<div className="gl-keep-words__create-row">
-					<label className="gl-keep-words__sr-only" htmlFor="gl-user-dictionary-name">
-						Dictionary name
-					</label>
-					<input
-						id="gl-user-dictionary-name"
-						value={name}
-						maxLength={DICTIONARY_NAME_MAX_LENGTH}
-						placeholder="Dictionary name"
-						onChange={(event) => setName(event.target.value)}
-						disabled={busy}
-					/>
-					<Button type="submit" aria-label="Create dictionary" disabled={busy || !canCreate}>
-						<Plus size={16} aria-hidden="true" />
-					</Button>
-				</div>
-			</form>
+			<div className="gl-keep-words__actions">
+				<Button variant="secondary" fullWidth onClick={openCreateDialog}>
+					<Plus size={16} aria-hidden="true" />
+					Create dictionary
+				</Button>
+			</div>
 			{error !== null && (
 				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
 					{error}
@@ -240,8 +231,85 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 				</article>
 			))}
 
-			{createPortal(
-				<div className="gl-keep-words__pickers" onKeyDown={handlePickerKeyDown}>
+			<Dialog
+				open={createOpen}
+				onClose={handleDialogClose}
+				className="gl-create-dictionary"
+				transition
+			>
+				<DialogBackdrop
+					className="gl-create-dictionary__backdrop"
+					transition
+					onClick={closeCreateDialog}
+				/>
+
+				<DialogPanel className="gl-create-dictionary__panel" transition>
+					<DialogTitle className="gl-create-dictionary__title">Create dictionary</DialogTitle>
+
+					<form
+						className="gl-create-dictionary__form"
+						onSubmit={(event) => void createDictionary(event)}
+					>
+						<div className="gl-create-dictionary__field">
+							<span className="gl-create-dictionary__label">Language pair</span>
+							<div className="gl-keep-words__pair">
+								<button
+									type="button"
+									className="gl-keep-words__pair-trigger"
+									disabled={busy}
+									onClick={() => setPicker('source')}
+								>
+									{sourceLabel ?? 'Source language'}
+								</button>
+								<span className="gl-keep-words__pair-arrow" aria-hidden="true">
+									→
+								</span>
+								<button
+									type="button"
+									className="gl-keep-words__pair-trigger"
+									disabled={busy}
+									onClick={() => setPicker('target')}
+								>
+									{targetLabel ?? 'Target language'}
+								</button>
+							</div>
+						</div>
+
+						<div className="gl-create-dictionary__field">
+							<label className="gl-create-dictionary__label" htmlFor="gl-create-dictionary-name">
+								Dictionary name
+							</label>
+							<input
+								id="gl-create-dictionary-name"
+								className="gl-create-dictionary__input"
+								value={name}
+								maxLength={DICTIONARY_NAME_MAX_LENGTH}
+								disabled={busy}
+								onChange={(event) => setName(event.target.value)}
+							/>
+						</div>
+
+						{createError !== null && (
+							<p className="gl-create-dictionary__error" role="alert">
+								{createError}
+							</p>
+						)}
+
+						<div className="gl-create-dictionary__actions">
+							<Button variant="secondary" type="button" disabled={busy} onClick={closeCreateDialog}>
+								Cancel
+							</Button>
+							<Button type="submit" disabled={busy || !canCreate}>
+								Create
+							</Button>
+						</div>
+					</form>
+				</DialogPanel>
+
+				<div
+					className="gl-keep-words__pickers gl-keep-words__pickers--overlay"
+					onKeyDown={handlePickerKeyDown}
+				>
 					<LanguagePicker
 						open={picker === 'source'}
 						value={sourceLanguage}
@@ -258,9 +326,8 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 						onClose={() => setPicker(null)}
 						ariaLabel="Choose dictionary target language"
 					/>
-				</div>,
-				document.body,
-			)}
+				</div>
+			</Dialog>
 		</>
 	);
 }

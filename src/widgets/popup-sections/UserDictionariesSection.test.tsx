@@ -102,16 +102,19 @@ describe('UserDictionariesSection', () => {
 		const backend = harness();
 		renderSection(backend);
 
-		fireEvent.click(screen.getByRole('button', { name: 'Source language' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Create dictionary' }));
+		const dialog = screen.getByRole('dialog', { name: 'Create dictionary' });
+
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Source language' }));
 		await pickLanguage('Choose dictionary source language', 'English');
 
-		fireEvent.click(screen.getByRole('button', { name: 'Target language' }));
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Target language' }));
 		await pickLanguage('Choose dictionary target language', 'Russian');
 
-		fireEvent.change(screen.getByLabelText('Dictionary name'), {
+		fireEvent.change(within(dialog).getByLabelText('Dictionary name'), {
 			target: { value: 'Product names' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Create dictionary' }));
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
 		const dictionaryButton = await screen.findByText('Product names');
 
