@@ -43,8 +43,16 @@ export type DictionaryRuleView = {
 	overriddenBuiltin: OverlayRule | null;
 };
 
+export type DictionaryBuiltinWordView = {
+	setId: string;
+	source: string;
+	target: string;
+	overriddenBy: OverlayRule | null;
+};
+
 export type DictionaryRuleList = {
 	sets: readonly DictionaryBuiltinSetEntry[];
+	words: readonly DictionaryBuiltinWordView[];
 	rules: readonly DictionaryRuleView[];
 	diagnostics: readonly string[];
 };
@@ -254,10 +262,21 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		}
 
 		const sets = setsOf(pair).map((set) => viewOf(set, disabled));
+		const words: DictionaryBuiltinWordView[] = [];
 		const views: DictionaryRuleView[] = [];
 		const builtinsByKey = new Map<string, OverlayRule>();
+		const userRulesByKey = new Map(userRules.map((rule) => [ruleKey(rule), rule]));
 
 		for (const set of setsOf(pair)) {
+			for (const rule of set.rules) {
+				words.push({
+					setId: set.id,
+					source: rule.source,
+					target: rule.target,
+					overriddenBy: userRulesByKey.get(ruleKey(rule)) ?? null,
+				});
+			}
+
 			if (disabled.has(set.id)) {
 				continue;
 			}
@@ -273,7 +292,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 		views.sort((left, right) => compareText(ruleKey(left.rule), ruleKey(right.rule)));
 
-		return { sets, rules: views, diagnostics };
+		return { sets, words, rules: views, diagnostics };
 	}
 
 	async function addRule(draft: DictionaryRuleDraft): Promise<OverlayRule> {

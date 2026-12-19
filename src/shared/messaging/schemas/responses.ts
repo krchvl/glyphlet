@@ -38,6 +38,7 @@ import type {
 	DictionaryRuleDeleteResult,
 	DictionaryRuleEntry,
 	DictionaryRuleListResult,
+	DictionaryBuiltinWord,
 	DictionaryRuleSaveResult,
 	DictionaryBuiltinSetEntry,
 	DictionarySetToggleResult,
@@ -506,13 +507,49 @@ function validateDictionaryBuiltinSetEntry(value: unknown): Result<DictionaryBui
 	});
 }
 
+function validateDictionaryBuiltinWord(value: unknown): Result<DictionaryBuiltinWord> {
+	if (!isRecord(value)) {
+		return invalidPayload('Each built-in word must be an object.');
+	}
+
+	if (
+		!isNonEmptyString(value.setId) ||
+		!isNonEmptyString(value.source) ||
+		!isNonEmptyString(value.target)
+	) {
+		return invalidPayload('Each built-in word must carry its set, source and target.');
+	}
+
+	if (value.overriddenBy === null) {
+		return createSuccessResult({
+			setId: value.setId,
+			source: value.source,
+			target: value.target,
+			overriddenBy: null,
+		});
+	}
+
+	const rule = validateDictionaryRuleEntry(value.overriddenBy);
+
+	if (!rule.success) {
+		return rule;
+	}
+
+	return createSuccessResult({
+		setId: value.setId,
+		source: value.source,
+		target: value.target,
+		overriddenBy: rule.data,
+	});
+}
+
 function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRuleListResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!Array.isArray(value.rules) || !Array.isArray(value.sets)) {
-		return invalidPayload('rules and sets must be arrays.');
+	if (!Array.isArray(value.rules) || !Array.isArray(value.sets) || !Array.isArray(value.words)) {
+		return invalidPayload('rules, sets and words must be arrays.');
 	}
 
 	if (!isNonEmptyStringArray(value.diagnostics)) {
@@ -521,6 +558,7 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 
 	const rules: DictionaryRuleEntry[] = [];
 	const sets: DictionaryBuiltinSetEntry[] = [];
+	const words: DictionaryBuiltinWord[] = [];
 
 	for (const item of value.rules) {
 		const rule = validateDictionaryRuleEntry(item);
@@ -542,6 +580,16 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 		sets.push(set.data);
 	}
 
+	for (const item of value.words) {
+		const word = validateDictionaryBuiltinWord(item);
+
+		if (!word.success) {
+			return word;
+		}
+
+		words.push(word.data);
+	}
+
 	const state = validateDictionaryStateResult(value.state);
 
 	if (!state.success) {
@@ -550,6 +598,7 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 
 	return createSuccessResult({
 		sets,
+		words,
 		rules,
 		diagnostics: value.diagnostics,
 		state: state.data,

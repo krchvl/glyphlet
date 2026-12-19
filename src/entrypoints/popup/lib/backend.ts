@@ -2,7 +2,10 @@ import type { PageControlPayload, PageControlStateResult } from '@/shared/messag
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
 	CatalogPairStatusesResult,
+	DictionaryRuleDeleteResult,
 	DictionaryRuleListResult,
+	DictionaryRuleSavePayload,
+	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
 	KeepDictionaryCreateResult,
@@ -43,13 +46,19 @@ export type PopupBackend = {
 	// Which terminology rules the background translates against; the popup re-reads it before it
 	// reuses a displayed output, so an edited rule cannot keep an old answer on screen.
 	getDictionaryState: () => Promise<DictionaryStateResult>;
-	// The shipped dictionaries of one pair plus any stored pair rules. Each answer carries the version
-	// the background now translates against.
+	// The shipped dictionaries of one pair, their shipped words and the stored pair rules. Each
+	// answer carries the version the background now translates against.
 	getDictionaryRules: (
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<DictionaryRuleListResult>;
-	// The one change a shipped dictionary accepts: the whole set on or off. Its answer carries the
+	saveDictionaryRule: (rule: DictionaryRuleSavePayload) => Promise<DictionaryRuleSaveResult>;
+	deleteDictionaryRule: (
+		sourceLanguage: string,
+		targetLanguage: string,
+		id: string,
+	) => Promise<DictionaryRuleDeleteResult>;
+	// The one change a shipped dictionary accepts as a whole: on or off. Its answer carries the
 	// sets of that pair and the revision the background now translates against.
 	toggleDictionarySet: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
 	getKeepDictionaries: () => Promise<KeepDictionaryListResult>;
@@ -102,6 +111,9 @@ export function createPopupBackend(): PopupBackend {
 		getDictionaryState: () => transport.send('dictionary.state', {}),
 		getDictionaryRules: (sourceLanguage, targetLanguage) =>
 			transport.send('dictionary.rule.list', { sourceLanguage, targetLanguage }),
+		saveDictionaryRule: (rule) => transport.send('dictionary.rule.save', rule),
+		deleteDictionaryRule: (sourceLanguage, targetLanguage, id) =>
+			transport.send('dictionary.rule.delete', { sourceLanguage, targetLanguage, id }),
 		toggleDictionarySet: (setId, enabled) =>
 			transport.send('dictionary.set.toggle', { setId, enabled }),
 		getKeepDictionaries: () => transport.send('dictionary.keep.list', {}),

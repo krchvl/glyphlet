@@ -204,8 +204,8 @@ export type DictionaryStateResult = {
 	canMapPartial: boolean;
 };
 
-// A shipped dictionary, stated as the unit the user actually controls: it is switched as a whole,
-// and its phrases are never writable, which is why no entry of it travels on this wire.
+// A shipped dictionary as the unit the user switches as a whole. Its shipped words are read-only
+// and travel separately as DictionaryBuiltinWord rows.
 export type DictionaryBuiltinSetEntry = {
 	id: string;
 	name: string;
@@ -230,6 +230,15 @@ export type DictionaryRuleEntry = {
 	overridesBuiltin: boolean;
 };
 
+// A shipped word as the editing surface lists it. The shipped wording is read-only; a saved user
+// rule with the same normalized source replaces it while it exists.
+export type DictionaryBuiltinWord = {
+	setId: string;
+	source: string;
+	target: string;
+	overriddenBy: DictionaryRuleEntry | null;
+};
+
 export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
 
 // A set id is a manifest identifier, not user text; the cap only stops an oversized payload from
@@ -246,6 +255,8 @@ export type DictionaryRuleListPayload = {
 export type DictionaryRuleListResult = {
 	// Only the sets of the requested direction, since a set is pair-scoped.
 	sets: DictionaryBuiltinSetEntry[];
+	// The shipped words of those sets, in manifest order, with the user rule overriding each one.
+	words: DictionaryBuiltinWord[];
 	rules: DictionaryRuleEntry[];
 	// Why a shipped set or a stored row could not be used, already phrased for the interface.
 	diagnostics: string[];

@@ -5,6 +5,7 @@ import { EVENT_TYPES, type EventPayload, type EventType } from './messages';
 import {
 	REQUEST_TYPES,
 	type DictionaryBuiltinSetEntry,
+	type DictionaryBuiltinWord,
 	type DictionaryRuleEntry,
 	type RequestPayload,
 	type RequestType,
@@ -798,6 +799,13 @@ const dictionaryRuleFixture: DictionaryRuleEntry = {
 	overridesBuiltin: true,
 };
 
+const dictionaryBuiltinWordFixture: DictionaryBuiltinWord = {
+	setId: 'glyphlet.en-ru.ui-phrases',
+	source: 'Skip',
+	target: 'Пропустить',
+	overriddenBy: dictionaryRuleFixture,
+};
+
 const keepDictionaryFixture = {
 	id: 'keep-1',
 	name: 'Global words',
@@ -914,6 +922,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'dictionary.state': dictionaryStateFixture,
 	'dictionary.rule.list': {
 		sets: [dictionaryBuiltinSetFixture],
+		words: [dictionaryBuiltinWordFixture],
 		rules: [dictionaryRuleFixture],
 		diagnostics: ['The built-in set fr → ru is not available.'],
 		state: dictionaryStateFixture,
@@ -1177,6 +1186,38 @@ describe('validateResponseData', () => {
 			'targetLanguage',
 			'version',
 		]);
+	});
+
+	it('validates built-in words and the optional user rule overriding each one', () => {
+		const answer = (word: unknown): boolean =>
+			validateResponseData('dictionary.rule.list', {
+				sets: [dictionaryBuiltinSetFixture],
+				words: [word],
+				rules: [dictionaryRuleFixture],
+				diagnostics: [],
+				state: dictionaryStateFixture,
+			}).success;
+
+		expect(answer(dictionaryBuiltinWordFixture)).toBe(true);
+		expect(answer({ ...dictionaryBuiltinWordFixture, overriddenBy: null })).toBe(true);
+		expect(answer({ ...dictionaryBuiltinWordFixture, setId: '' })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinWordFixture, source: '' })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinWordFixture, target: '' })).toBe(false);
+		expect(answer({ ...dictionaryBuiltinWordFixture, overriddenBy: undefined })).toBe(false);
+		expect(
+			answer({
+				...dictionaryBuiltinWordFixture,
+				overriddenBy: { ...dictionaryRuleFixture, id: '' },
+			}),
+		).toBe(false);
+		expect(
+			validateResponseData('dictionary.rule.list', {
+				sets: [dictionaryBuiltinSetFixture],
+				rules: [dictionaryRuleFixture],
+				diagnostics: [],
+				state: dictionaryStateFixture,
+			}).success,
+		).toBe(false);
 	});
 
 	it('rejects an oversized page segment and an oversized operation-id batch', () => {

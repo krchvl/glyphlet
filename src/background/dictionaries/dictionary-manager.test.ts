@@ -252,6 +252,31 @@ describe('dictionary manager', () => {
 		expect(list.rules.find((view) => view.rule.id === override.id)?.rule.origin).toBe('user');
 	});
 
+	it('lists the shipped words of a pair with the saved rule overriding each one', async () => {
+		const override = await manager.addRule({ ...EN_RU, source: 'Skip', target: 'Отложить' });
+
+		const list = await manager.listRules(EN_RU);
+
+		expect(list.words).toEqual([
+			{
+				setId: 'test.ui-phrases',
+				source: 'Skip',
+				target: 'Пропустить',
+				overriddenBy: expect.objectContaining({
+					id: override.id,
+					source: 'Skip',
+					target: 'Отложить',
+				}),
+			},
+			{
+				setId: 'test.ui-phrases',
+				source: 'Close',
+				target: 'Закрыть',
+				overriddenBy: null,
+			},
+		]);
+	});
+
 	it('lists only the rows and sets of the requested pair', async () => {
 		await manager.addRule({ ...EN_RU, source: 'Skip', target: 'Отложить' });
 
@@ -390,7 +415,11 @@ describe('dictionary manager', () => {
 		await manager.setSetEnabled({ setId: 'test.ui-phrases', enabled: false });
 
 		expect(manager.isOverridingBuiltin(override)).toBe(false);
-		expect((await manager.listRules(EN_RU)).rules[0]?.overriddenBuiltin).toBeNull();
+
+		const list = await manager.listRules(EN_RU);
+
+		expect(list.rules[0]?.overriddenBuiltin).toBeNull();
+		expect(list.words.find((word) => word.source === 'Skip')?.overriddenBy?.id).toBe(override.id);
 	});
 
 	it('ignores an earlier set-state read when remembering a newer dictionary switch', async () => {

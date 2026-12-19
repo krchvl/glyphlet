@@ -2,8 +2,12 @@ import { NO_DICTIONARY_RULES_FINGERPRINT } from '@/shared/messaging';
 import { vi } from 'vitest';
 import type {
 	DictionaryBuiltinSetEntry,
+	DictionaryBuiltinWord,
+	DictionaryRuleDeleteResult,
 	DictionaryRuleEntry,
 	DictionaryRuleListResult,
+	DictionaryRuleSavePayload,
+	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
 } from '@/shared/messaging';
@@ -60,14 +64,37 @@ export function dictionaryRuleEntry(
 // test that exercises one overrides the stub it needs. The shipped list is empty by default because a
 // dictionary row is only interesting to the screen that shows it.
 export function createDictionaryRuleBackendStub(
-	options: { sets?: DictionaryBuiltinSetEntry[] } = {},
+	options: { sets?: DictionaryBuiltinSetEntry[]; words?: DictionaryBuiltinWord[] } = {},
 ) {
 	const state = dictionaryState();
 	const sets = options.sets ?? [];
-	const list: DictionaryRuleListResult = { sets, rules: [], diagnostics: [], state };
+	const list: DictionaryRuleListResult = {
+		sets,
+		words: options.words ?? [],
+		rules: [],
+		diagnostics: [],
+		state,
+	};
 
 	return {
 		getDictionaryRules: vi.fn(async (): Promise<DictionaryRuleListResult> => list),
+		saveDictionaryRule: vi.fn(
+			async (rule: DictionaryRuleSavePayload): Promise<DictionaryRuleSaveResult> => ({
+				rule: dictionaryRuleEntry({
+					id: rule.id ?? 'rule-1',
+					sourceLanguage: rule.sourceLanguage,
+					targetLanguage: rule.targetLanguage,
+					source: rule.source,
+					target: rule.target,
+					enabled: rule.enabled ?? true,
+				}),
+				state,
+			}),
+		),
+		deleteDictionaryRule: vi.fn(async (): Promise<DictionaryRuleDeleteResult> => ({
+			deleted: true,
+			state,
+		})),
 		getKeepDictionaries: vi.fn(async () => ({ dictionaries: [], state })),
 		createKeepDictionary: vi.fn(async (name: string) => ({
 			dictionary: { id: 'keep-1', name, enabled: true, words: [] },

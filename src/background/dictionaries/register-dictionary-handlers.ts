@@ -66,6 +66,12 @@ export function createDictionaryHandlerRegistration(
 
 		return {
 			sets: listed.sets.map(toSetEntry),
+			words: listed.words.map((word) => ({
+				setId: word.setId,
+				source: word.source,
+				target: word.target,
+				overriddenBy: word.overriddenBy === null ? null : toEntry(word.overriddenBy, true),
+			})),
 			rules: listed.rules.map((view) => toEntry(view.rule, view.overriddenBuiltin !== null)),
 			diagnostics: [...listed.diagnostics],
 			state: await service.state(),

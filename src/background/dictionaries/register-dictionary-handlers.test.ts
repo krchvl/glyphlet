@@ -172,7 +172,11 @@ describe('dictionary rule handlers', () => {
 				enabled: true,
 			},
 		]);
-		// A shipped phrase is not an editable row, so it never travels on the rule wire.
+		// The shipped words are listed for the detail screen, without a writable row id of their own.
+		expect(listed.words).toEqual([
+			{ setId: 'test.ui-phrases', source: 'Skip', target: 'Пропустить', overriddenBy: null },
+			{ setId: 'test.ui-phrases', source: 'Close', target: 'Закрыть', overriddenBy: null },
+		]);
 		expect(listed.rules).toEqual([]);
 		expect(listed.diagnostics).toEqual([]);
 		// The version a page has to key its cache by is the same one dictionary.state answers.
@@ -185,6 +189,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list(DE_RU);
 
 		expect(listed.sets.map((set) => set.id)).toEqual(['test.de-ru']);
+		expect(listed.words.map((word) => word.source)).toEqual(['Start']);
 		expect(listed.rules).toEqual([]);
 	});
 
@@ -194,6 +199,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list({ sourceLanguage: 'es', targetLanguage: 'ru' });
 
 		expect(listed.sets).toEqual([]);
+		expect(listed.words).toEqual([]);
 		expect(listed.rules).toEqual([]);
 		expect(listed.state.ruleCount).toBe(3);
 	});
@@ -232,6 +238,11 @@ describe('dictionary rule handlers', () => {
 		expect(listed.rules.map((rule) => [rule.source, rule.overridesBuiltin])).toEqual([
 			['Skip', true],
 		]);
+		expect(listed.words.find((word) => word.source === 'Skip')?.overriddenBy).toMatchObject({
+			source: 'Skip',
+			target: 'Пропустить страницу',
+			overridesBuiltin: true,
+		});
 	});
 
 	it('hands the next translation the rules an edit just produced', async () => {
@@ -398,6 +409,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list();
 
 		expect(listed.sets.map((set) => set.id)).toEqual(['test.ui-phrases']);
+		expect(listed.words.map((word) => word.source)).toEqual(['Skip', 'Close']);
 		expect(listed.rules).toEqual([]);
 		expect(listed.diagnostics).toEqual(['The dictionary store is closed.']);
 	});

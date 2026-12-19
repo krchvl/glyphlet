@@ -432,6 +432,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'dictionary.state': DICTIONARY_STATE_FIXTURE,
 	'dictionary.rule.list': {
 		sets: [DICTIONARY_SET_FIXTURE],
+		words: [],
 		rules: [DICTIONARY_RULE_FIXTURE],
 		diagnostics: [],
 		state: DICTIONARY_STATE_FIXTURE,
