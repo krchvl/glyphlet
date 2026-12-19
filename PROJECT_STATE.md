@@ -21,7 +21,7 @@ Start with the [README](README.md), [usage guide](docs/usage.md), and [documenta
 | Model lifecycle     | Bundled catalog, direct/pivot routes, on-demand download, size/SHA-256 checks, staging-and-commit installation, operation recovery, deletion | [Models](docs/models.md)                                           |
 | Page translation    | Discovery, segmentation, bounded scheduling, mutation handling, stale-result rejection, structured rendering, conflict-aware restoration     | [Page translation](docs/page-translation.md)                       |
 | Frame coordination  | Aggregate tab controls over accessible child-document controllers, targeted injection and navigation/session checks                          | [Content](docs/content.md), [compatibility](docs/compatibility.md) |
-| Dictionaries        | Built-in pair sets, pair-specific replacement rules, and named global keep-word dictionaries with snapshot fingerprints                       | [Dictionaries](docs/dictionaries.md)                               |
+| Dictionaries        | Built-in pair sets, pair-specific replacement rules, named user dictionaries bound to one pair, snapshot fingerprints                          | [Dictionaries](docs/dictionaries.md)                               |
 | Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, and menu sections                                | [UI](docs/ui/README.md)                                            |
 | Security controls   | Message and sender validation, sanitizer allowlist, marker validation, DOM identity checks, pinned dependency and resource verification      | [Security](docs/security.md)                                       |
 
@@ -36,7 +36,7 @@ Chromium retains the lazy pool of up to two EngineHost Workers introduced on 202
 - An accepted successful manual site translation remembers its origin and pair. Later matching-language pages translate automatically; the per-site switch can store an explicit opt-out that later manual translation does not reverse.
 - Automatic-offer exclusions and site automatic translation are separate controls. Manual page translation remains available when offers are suppressed.
 - Missing language resources download when translation is requested. Changing a language preference alone starts no download. The Models section manages installed/downloading pairs; it has no advance-download catalog button.
-- Global dictionaries preserve a word as written for any pair when it is the entire translation segment. An enabled custom pair rule for that segment overrides the keep-word result. Words inside longer segments follow normal translation.
+- User dictionaries hold word → translation entries and are bound to a language pair chosen at creation, independent of the current translation pair; the section lists dictionaries of every pair. Their words apply only to that pair; switching a dictionary off removes its words from the active set without deleting them, and deleting it removes them.
 - Built-in dictionaries open into a word list where shipped words can be overridden and custom pair-specific words can be added, edited, or removed; removing an override restores the shipped wording.
 - Settings, Dictionary, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
 - System, Light, and Dark are implemented. Privacy provides separate confirmation actions for clearing page-translation preferences and saved typed text.
