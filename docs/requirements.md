@@ -93,7 +93,7 @@ The MVP must allow users to:
 - A user dictionary is bound to a language pair chosen explicitly at creation; this choice is independent of the translation pair currently selected in the popup.
 - The Dictionary section lists user dictionaries of every language pair, and each row identifies the pair it belongs to.
 - The user must be able to enable or disable a user dictionary as a whole and delete it, which removes its entries.
-- The user must be able to open a built-in dictionary to review its words and override, add, edit, remove, or restore their own pair-specific words, and remove or restore a shipped phrase so it stops being applied.
+- The user must be able to open a built-in dictionary to review its words and override, add, edit, remove, or restore their own pair-specific words, and remove a shipped phrase so it stops being applied.
 - The extension must define deterministic matching and conflict resolution rules.
 - User-created dictionary entries must persist between browser sessions.
 - Dictionary functionality must be integrated into the translation pipeline.
