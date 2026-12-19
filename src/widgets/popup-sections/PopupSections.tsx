@@ -2,11 +2,15 @@ import { memo } from 'react';
 import { cx } from '@/shared/ui';
 import type {
 	CatalogPairStatus,
-	DictionaryRuleDeleteResult,
 	DictionaryRuleListResult,
-	DictionaryRuleSavePayload,
-	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
+	KeepDictionaryCreateResult,
+	KeepDictionaryDeleteResult,
+	KeepDictionaryListResult,
+	KeepDictionaryToggleResult,
+	KeepWordAddResult,
+	KeepWordUpdateResult,
+	KeepWordDeleteResult,
 	ModelCancelPairDownloadResult,
 	ModelDeletePairResult,
 } from '@/shared/messaging';
@@ -18,6 +22,7 @@ import { DictionarySection } from './DictionarySection';
 import { AboutSection, HelpSection } from './InfoSections';
 import { PrivacySection } from './PrivacySection';
 import { SettingsSection } from './SettingsSection';
+import { KeepWordsSection } from './KeepWordsSection';
 
 import './popup-sections.css';
 
@@ -38,18 +43,22 @@ export interface PopupSectionsProps {
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
 	dictionaryPair: LanguagePair;
-	availablePairs: LanguagePair[];
 	getDictionaryRules?: (
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<DictionaryRuleListResult>;
-	saveDictionaryRule?: (payload: DictionaryRuleSavePayload) => Promise<DictionaryRuleSaveResult>;
-	deleteDictionaryRule?: (
-		sourceLanguage: string,
-		targetLanguage: string,
-		id: string,
-	) => Promise<DictionaryRuleDeleteResult>;
 	toggleDictionarySet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
+	getKeepDictionaries?: () => Promise<KeepDictionaryListResult>;
+	createKeepDictionary?: (name: string) => Promise<KeepDictionaryCreateResult>;
+	deleteKeepDictionary?: (id: string) => Promise<KeepDictionaryDeleteResult>;
+	toggleKeepDictionary?: (id: string, enabled: boolean) => Promise<KeepDictionaryToggleResult>;
+	addKeepWord?: (dictionaryId: string, word: string) => Promise<KeepWordAddResult>;
+	updateKeepWord?: (
+		dictionaryId: string,
+		id: string,
+		word: string,
+	) => Promise<KeepWordUpdateResult>;
+	deleteKeepWord?: (dictionaryId: string, id: string) => Promise<KeepWordDeleteResult>;
 	onClearBannerPreferences: () => Promise<void>;
 	onClearTypedText: () => void;
 }
@@ -73,15 +82,30 @@ export const PopupSections = memo(function PopupSections(props: PopupSectionsPro
 				)}
 
 				{props.section === 'dictionary' && (
-					<DictionarySection
-						currentPair={props.dictionaryPair}
-						availablePairs={props.availablePairs}
-						pairStatuses={props.pairStatuses}
-						loadRules={props.getDictionaryRules}
-						saveRule={props.saveDictionaryRule}
-						deleteRule={props.deleteDictionaryRule}
-						toggleSet={props.toggleDictionarySet}
-					/>
+					<>
+						{props.getKeepDictionaries !== undefined &&
+							props.createKeepDictionary !== undefined &&
+							props.deleteKeepDictionary !== undefined &&
+							props.toggleKeepDictionary !== undefined &&
+							props.addKeepWord !== undefined &&
+							props.updateKeepWord !== undefined &&
+							props.deleteKeepWord !== undefined && (
+								<KeepWordsSection
+									load={props.getKeepDictionaries}
+									create={props.createKeepDictionary}
+									remove={props.deleteKeepDictionary}
+									toggle={props.toggleKeepDictionary}
+									addWord={props.addKeepWord}
+									updateWord={props.updateKeepWord}
+									removeWord={props.deleteKeepWord}
+								/>
+							)}
+						<DictionarySection
+							currentPair={props.dictionaryPair}
+							loadRules={props.getDictionaryRules}
+							toggleSet={props.toggleDictionarySet}
+						/>
+					</>
 				)}
 
 				{props.section === 'models' && (

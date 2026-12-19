@@ -291,11 +291,15 @@ function App({ backend }: AppProps) {
 						onCancelPairDownload={session.backend.cancelPairDownload}
 						onRefreshPairStatuses={session.refreshPairStatuses}
 						dictionaryPair={dictionaryPair}
-						availablePairs={session.languagePairs}
 						getDictionaryRules={session.backend.getDictionaryRules}
-						saveDictionaryRule={session.backend.saveDictionaryRule}
-						deleteDictionaryRule={session.backend.deleteDictionaryRule}
 						toggleDictionarySet={session.backend.toggleDictionarySet}
+						getKeepDictionaries={session.backend.getKeepDictionaries}
+						createKeepDictionary={session.backend.createKeepDictionary}
+						deleteKeepDictionary={session.backend.deleteKeepDictionary}
+						toggleKeepDictionary={session.backend.toggleKeepDictionary}
+						addKeepWord={session.backend.addKeepWord}
+						updateKeepWord={session.backend.updateKeepWord}
+						deleteKeepWord={session.backend.deleteKeepWord}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 					/>

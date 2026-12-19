@@ -546,9 +546,8 @@ describe('App menu sections', () => {
 
 		fireEvent.click(menuButton);
 		fireEvent.click(screen.getByText('Dictionary'));
-		expect(within(sectionBody()).getByText('Language pair')).toBeInTheDocument();
 		await act(async () => {});
-		expect(within(sectionBody()).getByText('My phrases')).toBeInTheDocument();
+		expect(within(sectionBody()).getByText('Built-in dictionaries')).toBeInTheDocument();
 		backToMenu();
 
 		fireEvent.click(screen.getByText('About Glyphlet'));
@@ -562,7 +561,7 @@ describe('App menu sections', () => {
 		expect(within(sectionBody()).getByText('How does translation work?')).toBeInTheDocument();
 	});
 
-	it('edits the phrases of the pair the popup translates with through its own backend', async () => {
+	it('keeps built-in dictionary switches and removes pair phrase editing controls', async () => {
 		const esRuSet = dictionaryBuiltinSetEntry({
 			id: 'glyphlet.en-es.ui-phrases',
 			sourceLanguage: 'en',
@@ -594,29 +593,56 @@ describe('App menu sections', () => {
 		await act(async () => {});
 
 		expect(backend.getDictionaryRules).toHaveBeenCalledWith('en', 'es');
-		expect(screen.getByText('Destinations')).toBeInTheDocument();
+		expect(screen.queryByText('Destinations')).toBeNull();
 
-		// The shipped dictionary reaches the popup as one switch, and its write goes to the same
-		// backend the phrase rows use.
+		// Shipped dictionaries remain switchable, while pair-specific phrase editing is no longer
+		// part of this screen.
 		fireEvent.click(screen.getByRole('switch', { name: 'Glyphlet Surfing built-in dictionary' }));
 		await act(async () => {});
 
 		expect(backend.toggleDictionarySet).toHaveBeenCalledWith(esRuSet.id, false);
+		expect(screen.queryByRole('button', { name: 'Add phrase' })).toBeNull();
+	});
 
-		fireEvent.click(screen.getByRole('button', { name: 'Add phrase' }));
-		fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Skip' } });
-		fireEvent.change(screen.getByLabelText('Use this translation'), {
-			target: { value: 'Saltar' },
+	it('opens a global dictionary and edits its words through the popup backend', async () => {
+		const keep = {
+			id: 'keep-1',
+			name: 'Product names',
+			enabled: true,
+			words: [{ id: 'word-1', word: 'Glyphlet' }],
+		};
+		const { backend } = createBackend({
+			...createDictionaryRuleBackendStub(),
+			getKeepDictionaries: vi.fn(async () => ({
+				dictionaries: [keep],
+				state: dictionaryState(),
+			})),
+			updateKeepWord: vi.fn(async (dictionaryId: string, id: string, word: string) => ({
+				dictionary: { ...keep, id: dictionaryId, words: [{ id, word }] },
+				state: dictionaryState(),
+			})),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Dictionary'));
+		await act(async () => {});
+
+		expect(screen.getByText('Global dictionaries')).toBeInTheDocument();
+		fireEvent.click(screen.getByText('Product names').closest('button')!);
+		expect(screen.getByRole('button', { name: 'Edit Glyphlet' })).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Edit Glyphlet' }));
+		fireEvent.change(screen.getByLabelText('Edit Glyphlet'), {
+			target: { value: 'Glyphlet App' },
 		});
 		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 		await act(async () => {});
 
-		expect(backend.saveDictionaryRule).toHaveBeenCalledWith({
-			sourceLanguage: 'en',
-			targetLanguage: 'es',
-			source: 'Skip',
-			target: 'Saltar',
-		});
+		expect(backend.updateKeepWord).toHaveBeenCalledWith('keep-1', 'word-1', 'Glyphlet App');
+		expect(screen.getByRole('button', { name: 'Edit Glyphlet App' })).toBeInTheDocument();
 	});
 
 	it('switches the theme and persists the choice', async () => {

@@ -2,12 +2,16 @@ import type { PageControlPayload, PageControlStateResult } from '@/shared/messag
 import { createRuntimeChannel, createTransport } from '@/shared/transport';
 import type {
 	CatalogPairStatusesResult,
-	DictionaryRuleDeleteResult,
 	DictionaryRuleListResult,
-	DictionaryRuleSavePayload,
-	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
+	KeepDictionaryCreateResult,
+	KeepDictionaryDeleteResult,
+	KeepDictionaryListResult,
+	KeepDictionaryToggleResult,
+	KeepWordAddResult,
+	KeepWordUpdateResult,
+	KeepWordDeleteResult,
 	ModelCancelPairDownloadResult,
 	ModelCheckResult,
 	ModelDeletePairResult,
@@ -39,21 +43,22 @@ export type PopupBackend = {
 	// Which terminology rules the background translates against; the popup re-reads it before it
 	// reuses a displayed output, so an edited rule cannot keep an old answer on screen.
 	getDictionaryState: () => Promise<DictionaryStateResult>;
-	// The phrases of one pair, and the two ways to change them. Each answer carries the version the
-	// background now translates against, so a saved entry and a refreshed cache key arrive together.
+	// The shipped dictionaries of one pair plus any stored pair rules. Each answer carries the version
+	// the background now translates against.
 	getDictionaryRules: (
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<DictionaryRuleListResult>;
-	saveDictionaryRule: (rule: DictionaryRuleSavePayload) => Promise<DictionaryRuleSaveResult>;
-	deleteDictionaryRule: (
-		sourceLanguage: string,
-		targetLanguage: string,
-		id: string,
-	) => Promise<DictionaryRuleDeleteResult>;
 	// The one change a shipped dictionary accepts: the whole set on or off. Its answer carries the
 	// sets of that pair and the revision the background now translates against.
 	toggleDictionarySet: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
+	getKeepDictionaries: () => Promise<KeepDictionaryListResult>;
+	createKeepDictionary: (name: string) => Promise<KeepDictionaryCreateResult>;
+	deleteKeepDictionary: (id: string) => Promise<KeepDictionaryDeleteResult>;
+	toggleKeepDictionary: (id: string, enabled: boolean) => Promise<KeepDictionaryToggleResult>;
+	addKeepWord: (dictionaryId: string, word: string) => Promise<KeepWordAddResult>;
+	updateKeepWord: (dictionaryId: string, id: string, word: string) => Promise<KeepWordUpdateResult>;
+	deleteKeepWord: (dictionaryId: string, id: string) => Promise<KeepWordDeleteResult>;
 	onModelStatusChanged: (listener: (event: ModelStatusChangedEvent) => void) => () => void;
 	translateText: (
 		payload: TranslationTextStartPayload,
@@ -97,11 +102,19 @@ export function createPopupBackend(): PopupBackend {
 		getDictionaryState: () => transport.send('dictionary.state', {}),
 		getDictionaryRules: (sourceLanguage, targetLanguage) =>
 			transport.send('dictionary.rule.list', { sourceLanguage, targetLanguage }),
-		saveDictionaryRule: (rule) => transport.send('dictionary.rule.save', rule),
-		deleteDictionaryRule: (sourceLanguage, targetLanguage, id) =>
-			transport.send('dictionary.rule.delete', { sourceLanguage, targetLanguage, id }),
 		toggleDictionarySet: (setId, enabled) =>
 			transport.send('dictionary.set.toggle', { setId, enabled }),
+		getKeepDictionaries: () => transport.send('dictionary.keep.list', {}),
+		createKeepDictionary: (name) => transport.send('dictionary.keep.create', { name }),
+		deleteKeepDictionary: (id) => transport.send('dictionary.keep.delete', { id }),
+		toggleKeepDictionary: (id, enabled) =>
+			transport.send('dictionary.keep.toggle', { id, enabled }),
+		addKeepWord: (dictionaryId, word) =>
+			transport.send('dictionary.keep.word.add', { dictionaryId, word }),
+		updateKeepWord: (dictionaryId, id, word) =>
+			transport.send('dictionary.keep.word.update', { dictionaryId, id, word }),
+		deleteKeepWord: (dictionaryId, id) =>
+			transport.send('dictionary.keep.word.delete', { dictionaryId, id }),
 		onModelStatusChanged: (listener) => transport.onEvent('model.status.changed', listener),
 
 		translateText: (payload, requestId) =>

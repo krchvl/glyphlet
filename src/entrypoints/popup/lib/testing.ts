@@ -2,11 +2,8 @@ import { NO_DICTIONARY_RULES_FINGERPRINT } from '@/shared/messaging';
 import { vi } from 'vitest';
 import type {
 	DictionaryBuiltinSetEntry,
-	DictionaryRuleDeleteResult,
 	DictionaryRuleEntry,
 	DictionaryRuleListResult,
-	DictionaryRuleSavePayload,
-	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
 } from '@/shared/messaging';
@@ -71,21 +68,36 @@ export function createDictionaryRuleBackendStub(
 
 	return {
 		getDictionaryRules: vi.fn(async (): Promise<DictionaryRuleListResult> => list),
-		saveDictionaryRule: vi.fn(
-			async (rule: DictionaryRuleSavePayload): Promise<DictionaryRuleSaveResult> => ({
-				rule: dictionaryRuleEntry({
-					id: rule.id ?? 'rule-1',
-					sourceLanguage: rule.sourceLanguage,
-					targetLanguage: rule.targetLanguage,
-					source: rule.source,
-					target: rule.target,
-					enabled: rule.enabled ?? true,
-				}),
-				state,
-			}),
-		),
-		deleteDictionaryRule: vi.fn(async (): Promise<DictionaryRuleDeleteResult> => ({
-			deleted: true,
+		getKeepDictionaries: vi.fn(async () => ({ dictionaries: [], state })),
+		createKeepDictionary: vi.fn(async (name: string) => ({
+			dictionary: { id: 'keep-1', name, enabled: true, words: [] },
+			state,
+		})),
+		deleteKeepDictionary: vi.fn(async () => ({ deleted: true, state })),
+		toggleKeepDictionary: vi.fn(async (id: string, enabled: boolean) => ({
+			dictionary: { id, name: 'Global words', enabled, words: [] },
+			state,
+		})),
+		addKeepWord: vi.fn(async (dictionaryId: string, word: string) => ({
+			dictionary: {
+				id: dictionaryId,
+				name: 'Global words',
+				enabled: true,
+				words: [{ id: 'word-1', word }],
+			},
+			state,
+		})),
+		updateKeepWord: vi.fn(async (dictionaryId: string, id: string, word: string) => ({
+			dictionary: {
+				id: dictionaryId,
+				name: 'Global words',
+				enabled: true,
+				words: [{ id, word }],
+			},
+			state,
+		})),
+		deleteKeepWord: vi.fn(async (dictionaryId: string) => ({
+			dictionary: { id: dictionaryId, name: 'Global words', enabled: true, words: [] },
 			state,
 		})),
 		toggleDictionarySet: vi.fn(
