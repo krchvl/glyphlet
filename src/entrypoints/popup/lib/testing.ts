@@ -10,6 +10,7 @@ import type {
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
+	UserDictionaryEntry,
 } from '@/shared/messaging';
 
 // Popup tests fake the backend, and a reuse of a stored answer now asks which dictionary version the
@@ -55,7 +56,22 @@ export function dictionaryRuleEntry(
 		source: 'Skip',
 		target: 'Пропустить',
 		enabled: true,
+		dictionaryId: null,
 		overridesBuiltin: false,
+		...overrides,
+	};
+}
+
+export function userDictionaryEntry(
+	overrides: Partial<UserDictionaryEntry> = {},
+): UserDictionaryEntry {
+	return {
+		id: 'dict-1',
+		name: 'Product names',
+		enabled: true,
+		sourceLanguage: 'en',
+		targetLanguage: 'ru',
+		words: [],
 		...overrides,
 	};
 }
@@ -95,36 +111,36 @@ export function createDictionaryRuleBackendStub(
 			deleted: true,
 			state,
 		})),
-		getKeepDictionaries: vi.fn(async () => ({ dictionaries: [], state })),
-		createKeepDictionary: vi.fn(async (name: string) => ({
-			dictionary: { id: 'keep-1', name, enabled: true, words: [] },
+		getUserDictionaries: vi.fn(async () => ({ dictionaries: [], state })),
+		createUserDictionary: vi.fn(
+			async (name: string, sourceLanguage: string, targetLanguage: string) => ({
+				dictionary: userDictionaryEntry({ name, sourceLanguage, targetLanguage }),
+				state,
+			}),
+		),
+		deleteUserDictionary: vi.fn(async () => ({ deleted: true, state })),
+		toggleUserDictionary: vi.fn(async (id: string, enabled: boolean) => ({
+			dictionary: userDictionaryEntry({ id, enabled }),
 			state,
 		})),
-		deleteKeepDictionary: vi.fn(async () => ({ deleted: true, state })),
-		toggleKeepDictionary: vi.fn(async (id: string, enabled: boolean) => ({
-			dictionary: { id, name: 'Global words', enabled, words: [] },
-			state,
-		})),
-		addKeepWord: vi.fn(async (dictionaryId: string, word: string) => ({
-			dictionary: {
+		addUserDictionaryWord: vi.fn(async (dictionaryId: string, source: string, target: string) => ({
+			dictionary: userDictionaryEntry({
 				id: dictionaryId,
-				name: 'Global words',
-				enabled: true,
-				words: [{ id: 'word-1', word }],
-			},
+				words: [{ id: 'word-1', source, target, enabled: true }],
+			}),
 			state,
 		})),
-		updateKeepWord: vi.fn(async (dictionaryId: string, id: string, word: string) => ({
-			dictionary: {
-				id: dictionaryId,
-				name: 'Global words',
-				enabled: true,
-				words: [{ id, word }],
-			},
-			state,
-		})),
-		deleteKeepWord: vi.fn(async (dictionaryId: string) => ({
-			dictionary: { id: dictionaryId, name: 'Global words', enabled: true, words: [] },
+		updateUserDictionaryWord: vi.fn(
+			async (dictionaryId: string, id: string, source: string, target: string) => ({
+				dictionary: userDictionaryEntry({
+					id: dictionaryId,
+					words: [{ id, source, target, enabled: true }],
+				}),
+				state,
+			}),
+		),
+		deleteUserDictionaryWord: vi.fn(async (dictionaryId: string) => ({
+			dictionary: userDictionaryEntry({ id: dictionaryId }),
 			state,
 		})),
 		toggleDictionarySet: vi.fn(

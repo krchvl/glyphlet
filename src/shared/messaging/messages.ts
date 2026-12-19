@@ -199,7 +199,6 @@ export type DictionaryStateResult = {
 	revision: number;
 	ruleCount: number;
 	pairCount: number;
-	keepWordCount?: number;
 	mapperId: string;
 	canMapPartial: boolean;
 };
@@ -225,6 +224,8 @@ export type DictionaryRuleEntry = {
 	source: string;
 	target: string;
 	enabled: boolean;
+	// The user dictionary the row belongs to; null marks a free-standing override or custom word.
+	dictionaryId: string | null;
 	// Whether it stands in for a shipped phrase of an active set, which is what makes deleting it
 	// restore that phrase rather than remove the term.
 	overridesBuiltin: boolean;
@@ -244,8 +245,7 @@ export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
 // A set id is a manifest identifier, not user text; the cap only stops an oversized payload from
 // reaching a lookup that can never match one.
 export const DICTIONARY_SET_ID_MAX_LENGTH = 120;
-export const KEEP_DICTIONARY_NAME_MAX_LENGTH = 120;
-export const KEEP_WORD_MAX_LENGTH = 500;
+export const DICTIONARY_NAME_MAX_LENGTH = 120;
 
 export type DictionaryRuleListPayload = {
 	sourceLanguage: string;
@@ -299,42 +299,69 @@ export type DictionaryRuleDeleteResult = {
 	state: DictionaryStateResult;
 };
 
-export type KeepWordEntry = { id: string; word: string };
+export type UserDictionaryWordEntry = {
+	id: string;
+	source: string;
+	target: string;
+	enabled: boolean;
+};
 
-export type KeepDictionaryEntry = {
+// A dictionary the user created for one language pair. Its rows are ordinary pair rules, so a
+// translation behaves the same whether the wording came from here or from a free-standing rule.
+export type UserDictionaryEntry = {
 	id: string;
 	name: string;
 	enabled: boolean;
-	words: KeepWordEntry[];
+	sourceLanguage: string;
+	targetLanguage: string;
+	words: UserDictionaryWordEntry[];
 };
 
-export type KeepDictionaryListResult = {
-	dictionaries: KeepDictionaryEntry[];
+export type UserDictionaryListPayload = Record<string, never>;
+
+export type UserDictionaryListResult = {
+	dictionaries: UserDictionaryEntry[];
 	state: DictionaryStateResult;
 };
 
-export type KeepDictionaryCreatePayload = { name: string };
-export type KeepDictionaryCreateResult = {
-	dictionary: KeepDictionaryEntry;
+export type UserDictionaryCreatePayload = {
+	name: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+export type UserDictionaryCreateResult = {
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 };
-export type KeepDictionaryDeletePayload = { id: string };
-export type KeepDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
-export type KeepDictionaryTogglePayload = { id: string; enabled: boolean };
-export type KeepDictionaryToggleResult = {
-	dictionary: KeepDictionaryEntry;
+export type UserDictionaryDeletePayload = { id: string };
+export type UserDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+export type UserDictionaryTogglePayload = { id: string; enabled: boolean };
+export type UserDictionaryToggleResult = {
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 };
-export type KeepWordAddPayload = { dictionaryId: string; word: string };
-export type KeepWordAddResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
-export type KeepWordUpdatePayload = { dictionaryId: string; id: string; word: string };
-export type KeepWordUpdateResult = {
-	dictionary: KeepDictionaryEntry;
+export type UserDictionaryWordAddPayload = {
+	dictionaryId: string;
+	source: string;
+	target: string;
+};
+export type UserDictionaryWordAddResult = {
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 };
-export type KeepWordDeletePayload = { dictionaryId: string; id: string };
-export type KeepWordDeleteResult = {
-	dictionary: KeepDictionaryEntry;
+export type UserDictionaryWordUpdatePayload = {
+	dictionaryId: string;
+	id: string;
+	source: string;
+	target: string;
+};
+export type UserDictionaryWordUpdateResult = {
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type UserDictionaryWordDeletePayload = { dictionaryId: string; id: string };
+export type UserDictionaryWordDeleteResult = {
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 };
 
@@ -716,13 +743,13 @@ export const REQUEST_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
-	'dictionary.keep.list',
-	'dictionary.keep.create',
-	'dictionary.keep.delete',
-	'dictionary.keep.toggle',
-	'dictionary.keep.word.add',
-	'dictionary.keep.word.update',
-	'dictionary.keep.word.delete',
+	'dictionary.user.list',
+	'dictionary.user.create',
+	'dictionary.user.delete',
+	'dictionary.user.toggle',
+	'dictionary.user.word.add',
+	'dictionary.user.word.update',
+	'dictionary.user.word.delete',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -922,22 +949,34 @@ export type RequestMap = {
 		request: DictionarySetTogglePayload;
 		response: DictionarySetToggleResult;
 	};
-	'dictionary.keep.list': { request: Record<string, never>; response: KeepDictionaryListResult };
-	'dictionary.keep.create': {
-		request: KeepDictionaryCreatePayload;
-		response: KeepDictionaryCreateResult;
+	'dictionary.user.list': {
+		request: UserDictionaryListPayload;
+		response: UserDictionaryListResult;
 	};
-	'dictionary.keep.delete': {
-		request: KeepDictionaryDeletePayload;
-		response: KeepDictionaryDeleteResult;
+	'dictionary.user.create': {
+		request: UserDictionaryCreatePayload;
+		response: UserDictionaryCreateResult;
 	};
-	'dictionary.keep.toggle': {
-		request: KeepDictionaryTogglePayload;
-		response: KeepDictionaryToggleResult;
+	'dictionary.user.delete': {
+		request: UserDictionaryDeletePayload;
+		response: UserDictionaryDeleteResult;
 	};
-	'dictionary.keep.word.add': { request: KeepWordAddPayload; response: KeepWordAddResult };
-	'dictionary.keep.word.update': { request: KeepWordUpdatePayload; response: KeepWordUpdateResult };
-	'dictionary.keep.word.delete': { request: KeepWordDeletePayload; response: KeepWordDeleteResult };
+	'dictionary.user.toggle': {
+		request: UserDictionaryTogglePayload;
+		response: UserDictionaryToggleResult;
+	};
+	'dictionary.user.word.add': {
+		request: UserDictionaryWordAddPayload;
+		response: UserDictionaryWordAddResult;
+	};
+	'dictionary.user.word.update': {
+		request: UserDictionaryWordUpdatePayload;
+		response: UserDictionaryWordUpdateResult;
+	};
+	'dictionary.user.word.delete': {
+		request: UserDictionaryWordDeletePayload;
+		response: UserDictionaryWordDeleteResult;
+	};
 
 	'model.check': {
 		request: ModelCheckPayload;

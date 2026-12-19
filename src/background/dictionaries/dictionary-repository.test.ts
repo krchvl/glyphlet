@@ -326,59 +326,101 @@ describe('dictionary repository', () => {
 		);
 	});
 
-	it('stores global dictionaries and their words with revision changes', async () => {
-		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
-		const word = await repository.addKeepWord({
-			id: 'word-1',
-			dictionaryId: dictionary.id,
-			word: 'Glyphlet',
+	it('stores user dictionaries with revision changes', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
 		});
 
-		expect(await repository.listKeepDictionaries()).toMatchObject([
-			{ id: 'keep-1', name: 'Names', enabled: true },
+		expect(await repository.listUserDictionaries()).toMatchObject([
+			{
+				id: 'dict-1',
+				name: 'Names',
+				enabled: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
 		]);
-		expect(await repository.listKeepWords(dictionary.id)).toMatchObject([
-			{ id: 'word-1', word: 'Glyphlet', normalizedWord: 'glyphlet' },
+		expect(await repository.readMeta()).toMatchObject({ revision: 1 });
+
+		await repository.setUserDictionaryEnabled(dictionary.id, false);
+		expect(await repository.listUserDictionaries()).toMatchObject([
+			{ id: 'dict-1', enabled: false },
 		]);
 		expect(await repository.readMeta()).toMatchObject({ revision: 2 });
-		await repository.updateKeepWord(dictionary.id, word.id, 'Glyphlet App');
-		expect(await repository.listKeepWords(dictionary.id)).toMatchObject([
-			{ id: 'word-1', word: 'Glyphlet App', normalizedWord: 'glyphlet app' },
-		]);
 
-		await repository.setKeepDictionaryEnabled(dictionary.id, false);
-		await repository.deleteKeepWord(dictionary.id, word.id);
-		expect(await repository.deleteKeepDictionary(dictionary.id)).toBe(true);
-		expect(await repository.listKeepDictionaries()).toEqual([]);
-		expect(await repository.readMeta()).toMatchObject({ revision: 6 });
-	});
-
-	it('rejects duplicate edited words without advancing the revision', async () => {
-		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
-		await repository.addKeepWord({ id: 'word-1', dictionaryId: dictionary.id, word: 'Glyphlet' });
-		await repository.addKeepWord({ id: 'word-2', dictionaryId: dictionary.id, word: 'Browser' });
-
-		await expectStorageError(
-			repository.updateKeepWord(dictionary.id, 'word-2', ' glyphlet '),
-			'rule-exists',
-		);
+		expect(await repository.deleteUserDictionary(dictionary.id)).toBe(true);
+		expect(await repository.listUserDictionaries()).toEqual([]);
 		expect(await repository.readMeta()).toMatchObject({ revision: 3 });
 	});
 
-	it('rejects duplicate global words without advancing the revision', async () => {
-		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
-		await repository.addKeepWord({ id: 'word-1', dictionaryId: dictionary.id, word: 'Glyphlet' });
+	it('deletes the rules a user dictionary owns and keeps free-standing rules', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+
+		await repository.saveRule({
+			rule: createTestRule('u1', 'Glyphlet', 'Глифлет'),
+			dictionaryId: dictionary.id,
+		});
+		await repository.saveRule({ rule: createTestRule('u2', 'Skip', 'Пропустить') });
+
+		expect(await repository.deleteUserDictionary(dictionary.id)).toBe(true);
+		expect((await storedRows()).map((row) => row.id)).toEqual(['u2']);
+	});
+
+	it('stores the dictionary a rule belongs to', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+		const { rule } = await repository.saveRule({
+			rule: createTestRule('u1', 'Glyphlet', 'Глифлет'),
+			dictionaryId: dictionary.id,
+		});
+
+		expect(rule.dictionaryId).toBe('dict-1');
+		expect((await repository.getRuleById('u1'))?.dictionaryId).toBe('dict-1');
+		expect((await storedRows())[0]?.dictionaryId).toBe('dict-1');
+	});
+
+	it('refuses a rule for a dictionary of another language pair', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'de',
+			targetLanguage: 'ru',
+		});
 
 		await expectStorageError(
-			repository.addKeepWord({ id: 'word-2', dictionaryId: dictionary.id, word: ' glyphlet ' }),
-			'rule-exists',
+			repository.saveRule({
+				rule: createTestRule('u1', 'Skip', 'Пропустить'),
+				dictionaryId: dictionary.id,
+			}),
+			'invalid-argument',
 		);
-		expect(await repository.readMeta()).toMatchObject({ revision: 2 });
+	});
+
+	it('refuses a rule for a dictionary that no longer exists', async () => {
+		await expectStorageError(
+			repository.saveRule({
+				rule: createTestRule('u1', 'Skip', 'Пропустить'),
+				dictionaryId: 'absent',
+			}),
+			'invalid-argument',
+		);
 	});
 });
 
 describe('dictionary repository on a migrated database', () => {
-	it('adds global dictionary stores without changing pair-specific user rules', async () => {
+	it('adds user dictionaries without changing pair-specific user rules', async () => {
 		const previous = await createPreKeepDictionaryDatabase();
 		const name = previous.name;
 		const previousRepository = createDictionaryRepository(previous);
@@ -394,8 +436,13 @@ describe('dictionary repository on a migrated database', () => {
 		const repository = createDictionaryRepository(migrated);
 
 		expect((await repository.listRules()).rules.map((rule) => rule.source)).toEqual(['Glyphlet']);
-		expect(await repository.listKeepDictionaries()).toEqual([]);
-		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Global' });
+		expect(await repository.listUserDictionaries()).toEqual([]);
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
 		expect(dictionary.enabled).toBe(true);
 
 		migrated.close();

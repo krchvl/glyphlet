@@ -138,13 +138,22 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	},
 	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
 	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
-	'dictionary.keep.list': {},
-	'dictionary.keep.create': { name: 'Global words' },
-	'dictionary.keep.delete': { id: 'keep-1' },
-	'dictionary.keep.toggle': { id: 'keep-1', enabled: false },
-	'dictionary.keep.word.add': { dictionaryId: 'keep-1', word: 'Glyphlet' },
-	'dictionary.keep.word.update': { dictionaryId: 'keep-1', id: 'word-1', word: 'Glyphlet App' },
-	'dictionary.keep.word.delete': { dictionaryId: 'keep-1', id: 'word-1' },
+	'dictionary.user.list': {},
+	'dictionary.user.create': {
+		name: 'Product names',
+		sourceLanguage: 'en',
+		targetLanguage: 'ru',
+	},
+	'dictionary.user.delete': { id: 'dict-1' },
+	'dictionary.user.toggle': { id: 'dict-1', enabled: false },
+	'dictionary.user.word.add': { dictionaryId: 'dict-1', source: 'Glyphlet', target: 'Глифлет' },
+	'dictionary.user.word.update': {
+		dictionaryId: 'dict-1',
+		id: 'word-1',
+		source: 'Glyphlet',
+		target: 'Глифлет App',
+	},
+	'dictionary.user.word.delete': { dictionaryId: 'dict-1', id: 'word-1' },
 	'model.check': {
 		modelId: 'deen',
 	},
@@ -796,6 +805,7 @@ const dictionaryRuleFixture: DictionaryRuleEntry = {
 	source: 'Skip',
 	target: 'Пропустить',
 	enabled: true,
+	dictionaryId: null,
 	overridesBuiltin: true,
 };
 
@@ -806,11 +816,13 @@ const dictionaryBuiltinWordFixture: DictionaryBuiltinWord = {
 	overriddenBy: dictionaryRuleFixture,
 };
 
-const keepDictionaryFixture = {
-	id: 'keep-1',
-	name: 'Global words',
+const userDictionaryFixture = {
+	id: 'dict-1',
+	name: 'Product names',
 	enabled: true,
-	words: [{ id: 'word-1', word: 'Glyphlet' }],
+	sourceLanguage: 'en',
+	targetLanguage: 'ru',
+	words: [{ id: 'word-1', source: 'Glyphlet', target: 'Глифлет', enabled: true }],
 };
 
 const validResponseData: { [T in RequestType]: ResponseData<T> } = {
@@ -933,20 +945,23 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 		sets: [{ ...dictionaryBuiltinSetFixture, enabled: false }],
 		state: dictionaryStateFixture,
 	},
-	'dictionary.keep.list': { dictionaries: [keepDictionaryFixture], state: dictionaryStateFixture },
-	'dictionary.keep.create': { dictionary: keepDictionaryFixture, state: dictionaryStateFixture },
-	'dictionary.keep.delete': { deleted: true, state: dictionaryStateFixture },
-	'dictionary.keep.toggle': {
-		dictionary: { ...keepDictionaryFixture, enabled: false },
+	'dictionary.user.list': { dictionaries: [userDictionaryFixture], state: dictionaryStateFixture },
+	'dictionary.user.create': { dictionary: userDictionaryFixture, state: dictionaryStateFixture },
+	'dictionary.user.delete': { deleted: true, state: dictionaryStateFixture },
+	'dictionary.user.toggle': {
+		dictionary: { ...userDictionaryFixture, enabled: false },
 		state: dictionaryStateFixture,
 	},
-	'dictionary.keep.word.add': { dictionary: keepDictionaryFixture, state: dictionaryStateFixture },
-	'dictionary.keep.word.update': {
-		dictionary: keepDictionaryFixture,
+	'dictionary.user.word.add': {
+		dictionary: userDictionaryFixture,
 		state: dictionaryStateFixture,
 	},
-	'dictionary.keep.word.delete': {
-		dictionary: keepDictionaryFixture,
+	'dictionary.user.word.update': {
+		dictionary: userDictionaryFixture,
+		state: dictionaryStateFixture,
+	},
+	'dictionary.user.word.delete': {
+		dictionary: userDictionaryFixture,
 		state: dictionaryStateFixture,
 	},
 	'model.download': { operationId: 'op-1', status: 'accepted' },

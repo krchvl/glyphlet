@@ -32,22 +32,17 @@ function stubRepository(overrides: Partial<DictionaryRepository> = {}): Dictiona
 	return {
 		listRules: async () => ({ rules: [], rejected: [] }),
 		getRule: async () => null,
+		getRuleById: async () => null,
 		readMeta: async () => null,
 		listSetStates: async () => [],
-		listKeepDictionaries: async () => [],
-		listKeepWords: async () => [],
-		createKeepDictionary: async () => {
+		listUserDictionaries: async () => [],
+		createUserDictionary: async () => {
 			throw new Error('The service never writes through this repository.');
 		},
-		deleteKeepDictionary: async () => false,
-		setKeepDictionaryEnabled: async () => {
+		deleteUserDictionary: async () => false,
+		setUserDictionaryEnabled: async () => {
 			throw new Error('The service never writes through this repository.');
 		},
-		addKeepWord: async () => {
-			throw new Error('The service never writes through this repository.');
-		},
-		updateKeepWord: async () => true,
-		deleteKeepWord: async () => false,
 		setSetEnabled: async () => {
 			throw new Error('The service never writes through this repository.');
 		},
@@ -92,12 +87,18 @@ describe('dictionary service', () => {
 			repository: stubRepository({
 				listRules: async () => ({
 					rules: [
-						createTestRule('u-retry', 'Retry', 'Повторить'),
-						createTestRule('u-off', 'Dark mode', 'Тёмная тема', { enabled: false }),
-						createTestRule('u-de', 'Start', 'Anfangen', {
-							sourceLanguage: 'de',
-							targetLanguage: 'ru',
-						}),
+						{ ...createTestRule('u-retry', 'Retry', 'Повторить'), dictionaryId: null },
+						{
+							...createTestRule('u-off', 'Dark mode', 'Тёмная тема', { enabled: false }),
+							dictionaryId: null,
+						},
+						{
+							...createTestRule('u-de', 'Start', 'Anfangen', {
+								sourceLanguage: 'de',
+								targetLanguage: 'ru',
+							}),
+							dictionaryId: null,
+						},
 					],
 					rejected: [],
 				}),
@@ -123,43 +124,49 @@ describe('dictionary service', () => {
 		});
 	});
 
-	it('counts enabled global keep words and leaves the count out when there are none', async () => {
+	it('leaves out the rules of a switched-off user dictionary', async () => {
 		const service = createDictionaryService({
 			repository: stubRepository({
-				listKeepDictionaries: async () => [
-					{ id: 'keep-on', name: 'Names', enabled: true, createdAt: 1, updatedAt: 1 },
-					{ id: 'keep-off', name: 'Off', enabled: false, createdAt: 1, updatedAt: 1 },
+				listRules: async () => ({
+					rules: [
+						{ ...createTestRule('u-1', 'Glyphlet', 'Глифлет'), dictionaryId: 'dict-on' },
+						{ ...createTestRule('u-2', 'Browser', 'Браузер'), dictionaryId: 'dict-off' },
+					],
+					rejected: [],
+				}),
+				listUserDictionaries: async () => [
+					{
+						id: 'dict-on',
+						name: 'On',
+						sourceLanguage: 'en',
+						targetLanguage: 'ru',
+						enabled: true,
+						createdAt: 1,
+						updatedAt: 1,
+					},
+					{
+						id: 'dict-off',
+						name: 'Off',
+						sourceLanguage: 'en',
+						targetLanguage: 'ru',
+						enabled: false,
+						createdAt: 1,
+						updatedAt: 1,
+					},
 				],
-				listKeepWords: async (dictionaryId) =>
-					dictionaryId === 'keep-on'
-						? [
-								{
-									dictionaryId: 'keep-on',
-									normalizedWord: 'glyphlet',
-									id: 'word-1',
-									word: 'Glyphlet',
-									createdAt: 1,
-								},
-							]
-						: [],
 			}),
 			builtinValues: builtinValues(),
 		});
 
 		const state = await service.state();
+		const snapshot = await service.manager.snapshot();
+		const sources = snapshot.rules.map((rule) => rule.source);
 
-		expect(state.keepWordCount).toBe(1);
-		expect((await service.manager.snapshot()).keepWords).toHaveLength(1);
+		expect(sources).toContain('Glyphlet');
+		expect(sources).not.toContain('Browser');
+		expect(state.ruleCount).toBe(4);
 
 		service.close();
-
-		const empty = createDictionaryService({
-			repository: stubRepository(),
-			builtinValues: builtinValues(),
-		});
-
-		expect(await empty.state()).not.toHaveProperty('keepWordCount');
-		empty.close();
 	});
 
 	it('names the mapper the translation path will use', async () => {

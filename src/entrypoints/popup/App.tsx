@@ -103,6 +103,16 @@ function App({ backend }: AppProps) {
 		() => ({ sourceLanguage: session.sourceLanguage, targetLanguage: session.targetLanguage }),
 		[session.sourceLanguage, session.targetLanguage],
 	);
+	const dictionaryLanguageOptions = useMemo(() => {
+		const codes = new Set<string>();
+
+		for (const pair of session.languagePairs) {
+			codes.add(pair.sourceLanguage);
+			codes.add(pair.targetLanguage);
+		}
+
+		return buildLanguageOptions([...codes]);
+	}, [session.languagePairs]);
 
 	useEffect(() => {
 		if (!session.hydrated || splashHidden) {
@@ -326,17 +336,18 @@ function App({ backend }: AppProps) {
 						onCancelPairDownload={session.backend.cancelPairDownload}
 						onRefreshPairStatuses={session.refreshPairStatuses}
 						dictionaryPair={dictionaryPair}
+						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}
 						saveDictionaryRule={session.backend.saveDictionaryRule}
 						deleteDictionaryRule={session.backend.deleteDictionaryRule}
 						toggleDictionarySet={session.backend.toggleDictionarySet}
-						getKeepDictionaries={session.backend.getKeepDictionaries}
-						createKeepDictionary={session.backend.createKeepDictionary}
-						deleteKeepDictionary={session.backend.deleteKeepDictionary}
-						toggleKeepDictionary={session.backend.toggleKeepDictionary}
-						addKeepWord={session.backend.addKeepWord}
-						updateKeepWord={session.backend.updateKeepWord}
-						deleteKeepWord={session.backend.deleteKeepWord}
+						getUserDictionaries={session.backend.getUserDictionaries}
+						createUserDictionary={session.backend.createUserDictionary}
+						deleteUserDictionary={session.backend.deleteUserDictionary}
+						toggleUserDictionary={session.backend.toggleUserDictionary}
+						addUserDictionaryWord={session.backend.addUserDictionaryWord}
+						updateUserDictionaryWord={session.backend.updateUserDictionaryWord}
+						deleteUserDictionaryWord={session.backend.deleteUserDictionaryWord}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 						detailBackRef={detailBackRef}

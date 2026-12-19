@@ -1,7 +1,7 @@
 import { normalizeRuleSource } from './normalize';
 import { selectEligibleRules } from './selector';
 import type { LanguagePair } from './selector';
-import type { KeepWord, OverlayRule, OverlaySnapshot } from './types';
+import type { OverlayRule, OverlaySnapshot } from './types';
 
 export type ExactSegmentLookup = {
 	readonly text: string;
@@ -37,41 +37,10 @@ export function findExactUserSegmentRule(input: ExactSegmentLookup): OverlayRule
 	return findExactSegmentRule({ ...input, snapshot: { ...input.snapshot, rules: userRules } });
 }
 
-export function findExactKeepWord(text: string, snapshot: OverlaySnapshot): KeepWord | null {
-	const normalized = normalizeRuleSource(text).toLowerCase();
-
-	return snapshot.keepWords.find((word) => word.normalizedWord === normalized) ?? null;
-}
-
 export function visibleTextOfHtmlSegment(html: string): string {
 	return textPartsOfHtml(html)
 		.map((part) => decodeHtmlText(part))
 		.join('');
-}
-
-export function replaceSingleHtmlTextPart(html: string, replacement: string): string | null {
-	const parts = html.split(/(<[^>]*>)/gu);
-	let contentIndex = -1;
-
-	for (let index = 0; index < parts.length; index += 1) {
-		const part = parts[index] ?? '';
-		if (part.startsWith('<') && part.endsWith('>')) continue;
-
-		const decoded = decodeHtmlText(part);
-		if (decoded.trim().length === 0) continue;
-		if (contentIndex !== -1) return null;
-
-		contentIndex = index;
-	}
-
-	if (contentIndex === -1) return null;
-
-	const sourcePart = parts[contentIndex] ?? '';
-	const leading = sourcePart.match(/^\s*/u)?.[0] ?? '';
-	const trailing = sourcePart.match(/\s*$/u)?.[0] ?? '';
-	parts[contentIndex] = `${leading}${encodeHtmlText(replacement)}${trailing}`;
-
-	return parts.join('');
 }
 
 function textPartsOfHtml(html: string): string[] {
@@ -85,15 +54,6 @@ function decodeHtmlText(text: string): string {
 		.replace(/&quot;/gu, '"')
 		.replace(/&#39;/gu, "'")
 		.replace(/&amp;/gu, '&');
-}
-
-function encodeHtmlText(text: string): string {
-	return text
-		.replace(/&/gu, '&amp;')
-		.replace(/</gu, '&lt;')
-		.replace(/>/gu, '&gt;')
-		.replace(/"/gu, '&quot;')
-		.replace(/'/gu, '&#39;');
 }
 
 function coversSegment(rule: OverlayRule, normalized: string, folded: string): boolean {

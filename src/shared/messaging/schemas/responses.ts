@@ -22,9 +22,8 @@ import { createErrorResult, createSuccessResult, isSupportedProtocolVersion } fr
 import type { ResponseMessage, Result } from '../protocol';
 import {
 	CATALOG_PAIR_STATUSES,
+	DICTIONARY_NAME_MAX_LENGTH,
 	DICTIONARY_RULE_TEXT_MAX_LENGTH,
-	KEEP_DICTIONARY_NAME_MAX_LENGTH,
-	KEEP_WORD_MAX_LENGTH,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
 	OPERATION_STATUSES,
@@ -43,14 +42,9 @@ import type {
 	DictionaryBuiltinSetEntry,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
-	KeepDictionaryCreateResult,
-	KeepDictionaryDeleteResult,
-	KeepDictionaryEntry,
-	KeepDictionaryListResult,
-	KeepDictionaryToggleResult,
-	KeepWordAddResult,
-	KeepWordUpdateResult,
-	KeepWordDeleteResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryEntry,
+	UserDictionaryListResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -405,7 +399,7 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 		return invalidPayload('revision must be a non-negative integer.');
 	}
 
-	const { ruleCount, pairCount, keepWordCount } = value;
+	const { ruleCount, pairCount } = value;
 
 	if (!isNonNegativeInteger(ruleCount)) {
 		return invalidPayload('ruleCount must be a non-negative integer.');
@@ -413,9 +407,6 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 
 	if (!isNonNegativeInteger(pairCount)) {
 		return invalidPayload('pairCount must be a non-negative integer.');
-	}
-	if (keepWordCount !== undefined && !isNonNegativeInteger(keepWordCount)) {
-		return invalidPayload('keepWordCount must be a non-negative integer.');
 	}
 
 	return createSuccessResult({
@@ -426,7 +417,6 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 		pairCount,
 		mapperId: value.mapperId,
 		canMapPartial: value.canMapPartial,
-		...(keepWordCount === undefined ? {} : { keepWordCount }),
 	});
 }
 
@@ -464,6 +454,10 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		return invalidPayload('Each rule must carry its enabled and override flags.');
 	}
 
+	if (!isNullableString(value.dictionaryId)) {
+		return invalidPayload('dictionaryId must be a string or null.');
+	}
+
 	return createSuccessResult({
 		id,
 		sourceLanguage,
@@ -471,6 +465,7 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		source,
 		target,
 		enabled: value.enabled,
+		dictionaryId: value.dictionaryId,
 		overridesBuiltin: value.overridesBuiltin,
 	});
 }
@@ -673,83 +668,107 @@ function validateDictionarySetToggleResult(value: unknown): Result<DictionarySet
 	return createSuccessResult({ sets, state: state.data });
 }
 
-function validateKeepDictionaryEntry(value: unknown): Result<KeepDictionaryEntry> {
-	if (!isRecord(value) || !isNonEmptyString(value.id) || !isNonEmptyString(value.name)) {
-		return invalidPayload('Each global dictionary must have an id and name.');
+function validateUserDictionaryEntry(value: unknown): Result<UserDictionaryEntry> {
+	if (
+		!isRecord(value) ||
+		!isNonEmptyString(value.id) ||
+		!isNonEmptyString(value.name) ||
+		!isNonEmptyString(value.sourceLanguage) ||
+		!isNonEmptyString(value.targetLanguage)
+	) {
+		return invalidPayload('Each dictionary must have an id, a name and a language pair.');
 	}
-	if (value.name.length > KEEP_DICTIONARY_NAME_MAX_LENGTH || !isBoolean(value.enabled)) {
-		return invalidPayload('Each global dictionary must have a valid name and enabled flag.');
+
+	if (value.name.length > DICTIONARY_NAME_MAX_LENGTH || !isBoolean(value.enabled)) {
+		return invalidPayload('Each dictionary must have a valid name and enabled flag.');
 	}
+
 	if (!Array.isArray(value.words)) {
-		return invalidPayload('Each global dictionary must have a words array.');
+		return invalidPayload('Each dictionary must have a words array.');
 	}
 
-	const words: KeepDictionaryEntry['words'] = [];
+	const words: UserDictionaryEntry['words'] = [];
+
 	for (const item of value.words) {
-		if (!isRecord(item) || !isNonEmptyString(item.id) || !isNonEmptyString(item.word)) {
-			return invalidPayload('Each kept word must have an id and word.');
+		if (
+			!isRecord(item) ||
+			!isNonEmptyString(item.id) ||
+			!isNonEmptyString(item.source) ||
+			!isNonEmptyString(item.target) ||
+			!isBoolean(item.enabled)
+		) {
+			return invalidPayload('Each word must have an id, source, target and enabled flag.');
 		}
-		if (item.word.length > KEEP_WORD_MAX_LENGTH) {
-			return invalidPayload(`Each kept word must be at most ${KEEP_WORD_MAX_LENGTH} characters.`);
+
+		if (
+			item.source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH ||
+			item.target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH
+		) {
+			return invalidPayload(
+				`Word text must stay within ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+			);
 		}
-		words.push({ id: item.id, word: item.word });
+
+		words.push({
+			id: item.id,
+			source: item.source,
+			target: item.target,
+			enabled: item.enabled,
+		});
 	}
 
-	return createSuccessResult({ id: value.id, name: value.name, enabled: value.enabled, words });
+	return createSuccessResult({
+		id: value.id,
+		name: value.name,
+		enabled: value.enabled,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		words,
+	});
 }
 
-function validateKeepDictionaryListResult(value: unknown): Result<KeepDictionaryListResult> {
+function validateUserDictionaryListResult(value: unknown): Result<UserDictionaryListResult> {
 	if (!isRecord(value) || !Array.isArray(value.dictionaries)) {
 		return invalidPayload('dictionaries must be an array.');
 	}
-	const dictionaries: KeepDictionaryEntry[] = [];
+
+	const dictionaries: UserDictionaryEntry[] = [];
+
 	for (const item of value.dictionaries) {
-		const dictionary = validateKeepDictionaryEntry(item);
+		const dictionary = validateUserDictionaryEntry(item);
 		if (!dictionary.success) return dictionary;
 		dictionaries.push(dictionary.data);
 	}
+
 	const state = validateDictionaryStateResult(value.state);
 	if (!state.success) return state;
+
 	return createSuccessResult({ dictionaries, state: state.data });
 }
 
-function validateKeepDictionaryCreateResult(value: unknown): Result<KeepDictionaryCreateResult> {
-	return validateKeepDictionaryMutationResult(value);
-}
-
-function validateKeepDictionaryToggleResult(value: unknown): Result<KeepDictionaryToggleResult> {
-	return validateKeepDictionaryMutationResult(value);
-}
-
-function validateKeepWordAddResult(value: unknown): Result<KeepWordAddResult> {
-	return validateKeepDictionaryMutationResult(value);
-}
-
-function validateKeepWordUpdateResult(value: unknown): Result<KeepWordUpdateResult> {
-	return validateKeepDictionaryMutationResult(value);
-}
-
-function validateKeepWordDeleteResult(value: unknown): Result<KeepWordDeleteResult> {
-	return validateKeepDictionaryMutationResult(value);
-}
-
-function validateKeepDictionaryMutationResult(value: unknown): Result<{
-	dictionary: KeepDictionaryEntry;
+function validateUserDictionaryMutationResult(value: unknown): Result<{
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 }> {
 	if (!isRecord(value)) return invalidPayload('Result data must be an object.');
-	const dictionary = validateKeepDictionaryEntry(value.dictionary);
+
+	const dictionary = validateUserDictionaryEntry(value.dictionary);
 	if (!dictionary.success) return dictionary;
+
 	const state = validateDictionaryStateResult(value.state);
 	if (!state.success) return state;
+
 	return createSuccessResult({ dictionary: dictionary.data, state: state.data });
 }
 
-function validateKeepDictionaryDeleteResult(value: unknown): Result<KeepDictionaryDeleteResult> {
-	if (!isRecord(value) || !isBoolean(value.deleted))
+function validateUserDictionaryDeleteResult(value: unknown): Result<UserDictionaryDeleteResult> {
+	if (!isRecord(value) || !isBoolean(value.deleted)) {
 		return invalidPayload('deleted must be a boolean.');
+	}
+
 	const state = validateDictionaryStateResult(value.state);
 	if (!state.success) return state;
+
 	return createSuccessResult({ deleted: value.deleted, state: state.data });
 }
 
@@ -1592,13 +1611,13 @@ const RESPONSE_DATA_VALIDATORS: {
 	'dictionary.rule.save': validateDictionaryRuleSaveResult,
 	'dictionary.rule.delete': validateDictionaryRuleDeleteResult,
 	'dictionary.set.toggle': validateDictionarySetToggleResult,
-	'dictionary.keep.list': validateKeepDictionaryListResult,
-	'dictionary.keep.create': validateKeepDictionaryCreateResult,
-	'dictionary.keep.delete': validateKeepDictionaryDeleteResult,
-	'dictionary.keep.toggle': validateKeepDictionaryToggleResult,
-	'dictionary.keep.word.add': validateKeepWordAddResult,
-	'dictionary.keep.word.update': validateKeepWordUpdateResult,
-	'dictionary.keep.word.delete': validateKeepWordDeleteResult,
+	'dictionary.user.list': validateUserDictionaryListResult,
+	'dictionary.user.create': validateUserDictionaryMutationResult,
+	'dictionary.user.delete': validateUserDictionaryDeleteResult,
+	'dictionary.user.toggle': validateUserDictionaryMutationResult,
+	'dictionary.user.word.add': validateUserDictionaryMutationResult,
+	'dictionary.user.word.update': validateUserDictionaryMutationResult,
+	'dictionary.user.word.delete': validateUserDictionaryMutationResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,

@@ -142,19 +142,16 @@
 .gl-keep-words {
 	gap: var(--gl-space-2);
 	padding-bottom: var(--gl-space-3);
-	border-bottom: 1px solid var(--gl-card-border);
 }
 
-.gl-keep-words__create,
-.gl-keep-words__add {
+.gl-keep-words__create {
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-2);
 	padding: 0 var(--gl-space-5);
 }
 
-.gl-keep-words__create input,
-.gl-keep-words__add input {
+.gl-keep-words__create input {
 	min-width: 0;
 	flex: 1;
 	padding: 9px 11px;
@@ -165,16 +162,72 @@
 	font: inherit;
 }
 
-.gl-keep-words__create input::placeholder,
-.gl-keep-words__add input::placeholder {
+.gl-keep-words__create input::placeholder {
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-keep-words__create .gl-button,
-.gl-builtin-words__add .gl-button {
+.gl-keep-words__create .gl-button {
 	width: 40px;
 	padding: 0;
 	flex-shrink: 0;
+}
+
+.gl-keep-words__create--stacked {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.gl-keep-words__create-row {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+}
+
+.gl-keep-words__pair {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+}
+
+.gl-keep-words__pair-trigger {
+	flex: 1;
+	min-width: 0;
+	height: 34px;
+	padding: 0 11px;
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-card-bg);
+	color: var(--gl-content-text);
+	font: inherit;
+	font-size: var(--gl-text-sm);
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-keep-words__pair-trigger:hover:not(:disabled) {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-keep-words__pair-trigger:disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.gl-keep-words__pair-arrow {
+	flex-shrink: 0;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-keep-words__pickers {
+	display: contents;
+}
+
+.gl-keep-words__add-actions {
+	padding: var(--gl-space-2) var(--gl-space-5);
 }
 
 .gl-keep-words__dictionary {
@@ -348,7 +401,12 @@
 	color: var(--gl-content-text-secondary);
 }
 
+.gl-keep-words__word-target {
+	color: var(--gl-content-text-secondary);
+}
+
 .gl-keep-words__dictionary.gl-popup-section__row--muted .gl-keep-words__open,
+.gl-keep-words__word.gl-popup-section__row--muted .gl-keep-words__word-open,
 .gl-keep-words__word.gl-popup-section__row--muted .gl-keep-words__word-text {
 	opacity: 0.6;
 }

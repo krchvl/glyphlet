@@ -1,6 +1,5 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import { DICTIONARY_RULE_TEXT_MAX_LENGTH } from '@/shared/messaging';
@@ -63,10 +62,9 @@ export function BuiltinDictionaryDetail({
 	const [pendingId, setPendingId] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [editing, setEditing] = useState<EditorDraft | null>(null);
+	const [editorMode, setEditorMode] = useState<'add' | 'edit'>('edit');
 	const [editError, setEditError] = useState<string | null>(null);
 	const [editorOpen, setEditorOpen] = useState(false);
-	const [newSource, setNewSource] = useState('');
-	const [newTarget, setNewTarget] = useState('');
 	const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -98,7 +96,8 @@ export function BuiltinDictionaryDetail({
 	const set = sets.find((s) => s.id === setId) ?? null;
 	const selectedWords = words.filter((word) => word.setId === setId);
 	const customRules = rules.filter(
-		(rule) => !words.some((word) => word.overriddenBy?.id === rule.id),
+		(rule) =>
+			rule.dictionaryId === null && !words.some((word) => word.overriddenBy?.id === rule.id),
 	);
 
 	async function refresh() {
@@ -128,11 +127,27 @@ export function BuiltinDictionaryDetail({
 		}
 	}
 
+	function startAdding() {
+		setActionError(null);
+		setEditError(null);
+		setConfirmDeleteKey(null);
+		setEditorMode('add');
+		setEditing({
+			rowKey: 'new',
+			id: null,
+			source: '',
+			target: '',
+			lockedSource: false,
+		});
+		setEditorOpen(true);
+	}
+
 	function startEditing(word: DictionaryBuiltinWord) {
 		const override = word.overriddenBy;
 		setActionError(null);
 		setEditError(null);
 		setConfirmDeleteKey(null);
+		setEditorMode('edit');
 		setEditing(
 			override === null
 				? {
@@ -157,6 +172,7 @@ export function BuiltinDictionaryDetail({
 		setActionError(null);
 		setEditError(null);
 		setConfirmDeleteKey(null);
+		setEditorMode('edit');
 		setEditing({
 			rowKey: ruleRowKey(rule),
 			id: rule.id,
@@ -171,38 +187,6 @@ export function BuiltinDictionaryDetail({
 		if (pendingId !== null) return;
 
 		setEditorOpen(false);
-	}
-
-	async function saveNew(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		if (pendingId !== null) return;
-
-		const source = newSource.trim();
-		const target = newTarget.trim();
-
-		if (source.length === 0 || target.length === 0) {
-			setActionError('Enter both the word and its translation.');
-			return;
-		}
-
-		setActionError(null);
-		setPendingId('new');
-
-		try {
-			await saveRule({
-				sourceLanguage: currentPair.sourceLanguage,
-				targetLanguage: currentPair.targetLanguage,
-				source,
-				target,
-			});
-			setNewSource('');
-			setNewTarget('');
-			await refresh();
-		} catch {
-			setActionError('Couldn’t save this word.');
-		} finally {
-			setPendingId(null);
-		}
 	}
 
 	async function saveEdit() {
@@ -291,43 +275,11 @@ export function BuiltinDictionaryDetail({
 				/>
 			</div>
 
-			<form
-				className="gl-keep-words__add gl-builtin-words__add"
-				onSubmit={(event) => void saveNew(event)}
-			>
-				<label className="gl-keep-words__sr-only" htmlFor="gl-detail-word-new">
-					Word
-				</label>
-				<input
-					id="gl-detail-word-new"
-					value={newSource}
-					maxLength={DICTIONARY_RULE_TEXT_MAX_LENGTH}
-					placeholder="Word"
-					onChange={(event) => setNewSource(event.target.value)}
-					disabled={pendingId !== null}
-				/>
-				<label className="gl-keep-words__sr-only" htmlFor="gl-detail-translation-new">
-					Translation
-				</label>
-				<input
-					id="gl-detail-translation-new"
-					value={newTarget}
-					maxLength={DICTIONARY_RULE_TEXT_MAX_LENGTH}
-					placeholder="Translation"
-					onChange={(event) => setNewTarget(event.target.value)}
-					disabled={pendingId !== null}
-				/>
-				<Button
-					type="submit"
-					variant="secondary"
-					aria-label="Add word"
-					disabled={
-						pendingId !== null || newSource.trim().length === 0 || newTarget.trim().length === 0
-					}
-				>
-					<Plus size={16} aria-hidden="true" />
+			<div className="gl-keep-words__add-actions">
+				<Button variant="secondary" fullWidth disabled={pendingId !== null} onClick={startAdding}>
+					<Plus size={16} aria-hidden="true" /> Add word
 				</Button>
-			</form>
+			</div>
 
 			{actionError !== null && (
 				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
@@ -463,7 +415,13 @@ export function BuiltinDictionaryDetail({
 
 			<WordEditDialog
 				open={editorOpen}
-				title={editing?.lockedSource === true ? 'Override word' : 'Edit word'}
+				title={
+					editorMode === 'add'
+						? 'Add word'
+						: editing?.lockedSource === true
+							? 'Override word'
+							: 'Edit word'
+				}
 				fields={
 					editing === null
 						? []

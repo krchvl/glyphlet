@@ -19,10 +19,9 @@ import {
 import { createSuccessResult, isSupportedProtocolVersion } from '../protocol';
 import type { Result } from '../protocol';
 import {
+	DICTIONARY_NAME_MAX_LENGTH,
 	DICTIONARY_RULE_TEXT_MAX_LENGTH,
 	DICTIONARY_SET_ID_MAX_LENGTH,
-	KEEP_DICTIONARY_NAME_MAX_LENGTH,
-	KEEP_WORD_MAX_LENGTH,
 	ENGINE_DISPOSE_REASONS,
 	REQUEST_TYPES,
 	TEXT_TRANSLATION_MAX_LENGTH,
@@ -37,12 +36,13 @@ import type {
 	DictionaryRuleSavePayload,
 	DictionarySetTogglePayload,
 	DictionaryStatePayload,
-	KeepDictionaryCreatePayload,
-	KeepDictionaryDeletePayload,
-	KeepDictionaryTogglePayload,
-	KeepWordAddPayload,
-	KeepWordUpdatePayload,
-	KeepWordDeletePayload,
+	UserDictionaryCreatePayload,
+	UserDictionaryDeletePayload,
+	UserDictionaryListPayload,
+	UserDictionaryTogglePayload,
+	UserDictionaryWordAddPayload,
+	UserDictionaryWordDeletePayload,
+	UserDictionaryWordUpdatePayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -1022,7 +1022,7 @@ function validateDictionarySetTogglePayload(value: unknown): Result<DictionarySe
 	return createSuccessResult({ setId: value.setId, enabled: value.enabled });
 }
 
-function validateKeepDictionaryListPayload(value: unknown): Result<Record<string, never>> {
+function validateUserDictionaryListPayload(value: unknown): Result<UserDictionaryListPayload> {
 	if (!isRecord(value) || Object.keys(value).length > 0) {
 		return invalidPayload('Payload must be empty.');
 	}
@@ -1030,20 +1030,34 @@ function validateKeepDictionaryListPayload(value: unknown): Result<Record<string
 	return createSuccessResult({});
 }
 
-function validateKeepDictionaryCreatePayload(value: unknown): Result<KeepDictionaryCreatePayload> {
-	if (!isRecord(value) || !isNonEmptyString(value.name)) {
+function validateUserDictionaryCreatePayload(value: unknown): Result<UserDictionaryCreatePayload> {
+	if (!isRecord(value)) {
+		return invalidPayload('Payload must be an object.');
+	}
+
+	const pair = validateDictionaryRulePair(value);
+
+	if (!pair.success) {
+		return pair;
+	}
+
+	if (!isNonEmptyString(value.name)) {
 		return invalidPayload('name must be a non-empty string.');
 	}
 
 	const name = value.name.trim();
-	if (name.length === 0 || name.length > KEEP_DICTIONARY_NAME_MAX_LENGTH) {
-		return invalidPayload(`name must contain 1 to ${KEEP_DICTIONARY_NAME_MAX_LENGTH} characters.`);
+	if (name.length === 0 || name.length > DICTIONARY_NAME_MAX_LENGTH) {
+		return invalidPayload(`name must contain 1 to ${DICTIONARY_NAME_MAX_LENGTH} characters.`);
 	}
 
-	return createSuccessResult({ name });
+	return createSuccessResult({
+		name,
+		sourceLanguage: pair.data.source,
+		targetLanguage: pair.data.target,
+	});
 }
 
-function validateKeepDictionaryDeletePayload(value: unknown): Result<KeepDictionaryDeletePayload> {
+function validateUserDictionaryDeletePayload(value: unknown): Result<UserDictionaryDeletePayload> {
 	if (!isRecord(value) || !isNonEmptyString(value.id)) {
 		return invalidPayload('id must be a non-empty string.');
 	}
@@ -1051,7 +1065,7 @@ function validateKeepDictionaryDeletePayload(value: unknown): Result<KeepDiction
 	return createSuccessResult({ id: value.id });
 }
 
-function validateKeepDictionaryTogglePayload(value: unknown): Result<KeepDictionaryTogglePayload> {
+function validateUserDictionaryTogglePayload(value: unknown): Result<UserDictionaryTogglePayload> {
 	if (!isRecord(value) || !isNonEmptyString(value.id) || !isBoolean(value.enabled)) {
 		return invalidPayload('id and enabled are required.');
 	}
@@ -1059,20 +1073,39 @@ function validateKeepDictionaryTogglePayload(value: unknown): Result<KeepDiction
 	return createSuccessResult({ id: value.id, enabled: value.enabled });
 }
 
-function validateKeepWordAddPayload(value: unknown): Result<KeepWordAddPayload> {
-	if (!isRecord(value) || !isNonEmptyString(value.dictionaryId) || !isNonEmptyString(value.word)) {
-		return invalidPayload('dictionaryId and word are required.');
+function validateUserDictionaryWordAddPayload(
+	value: unknown,
+): Result<UserDictionaryWordAddPayload> {
+	if (
+		!isRecord(value) ||
+		!isNonEmptyString(value.dictionaryId) ||
+		!isNonEmptyString(value.source) ||
+		!isNonEmptyString(value.target)
+	) {
+		return invalidPayload('dictionaryId, source, and target are required.');
 	}
 
-	const word = value.word.trim();
-	if (word.length === 0 || word.length > KEEP_WORD_MAX_LENGTH) {
-		return invalidPayload(`word must contain 1 to ${KEEP_WORD_MAX_LENGTH} characters.`);
+	const source = value.source.trim();
+	const target = value.target.trim();
+
+	if (source.length === 0 || source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`source must contain 1 to ${DICTIONARY_RULE_TEXT_MAX_LENGTH} characters.`,
+		);
 	}
 
-	return createSuccessResult({ dictionaryId: value.dictionaryId, word });
+	if (target.length === 0 || target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`target must contain 1 to ${DICTIONARY_RULE_TEXT_MAX_LENGTH} characters.`,
+		);
+	}
+
+	return createSuccessResult({ dictionaryId: value.dictionaryId, source, target });
 }
 
-function validateKeepWordDeletePayload(value: unknown): Result<KeepWordDeletePayload> {
+function validateUserDictionaryWordDeletePayload(
+	value: unknown,
+): Result<UserDictionaryWordDeletePayload> {
 	if (!isRecord(value) || !isNonEmptyString(value.dictionaryId) || !isNonEmptyString(value.id)) {
 		return invalidPayload('dictionaryId and id are required.');
 	}
@@ -1080,22 +1113,40 @@ function validateKeepWordDeletePayload(value: unknown): Result<KeepWordDeletePay
 	return createSuccessResult({ dictionaryId: value.dictionaryId, id: value.id });
 }
 
-function validateKeepWordUpdatePayload(value: unknown): Result<KeepWordUpdatePayload> {
+function validateUserDictionaryWordUpdatePayload(
+	value: unknown,
+): Result<UserDictionaryWordUpdatePayload> {
 	if (
 		!isRecord(value) ||
 		!isNonEmptyString(value.dictionaryId) ||
 		!isNonEmptyString(value.id) ||
-		!isNonEmptyString(value.word)
+		!isNonEmptyString(value.source) ||
+		!isNonEmptyString(value.target)
 	) {
-		return invalidPayload('dictionaryId, id, and word are required.');
+		return invalidPayload('dictionaryId, id, source, and target are required.');
 	}
 
-	const word = value.word.trim();
-	if (word.length === 0 || word.length > KEEP_WORD_MAX_LENGTH) {
-		return invalidPayload(`word must contain 1 to ${KEEP_WORD_MAX_LENGTH} characters.`);
+	const source = value.source.trim();
+	const target = value.target.trim();
+
+	if (source.length === 0 || source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`source must contain 1 to ${DICTIONARY_RULE_TEXT_MAX_LENGTH} characters.`,
+		);
 	}
 
-	return createSuccessResult({ dictionaryId: value.dictionaryId, id: value.id, word });
+	if (target.length === 0 || target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH) {
+		return invalidPayload(
+			`target must contain 1 to ${DICTIONARY_RULE_TEXT_MAX_LENGTH} characters.`,
+		);
+	}
+
+	return createSuccessResult({
+		dictionaryId: value.dictionaryId,
+		id: value.id,
+		source,
+		target,
+	});
 }
 
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
@@ -1740,71 +1791,71 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
-		case 'dictionary.keep.list': {
-			const payload = validateKeepDictionaryListPayload(value.payload);
+		case 'dictionary.user.list': {
+			const payload = validateUserDictionaryListPayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.list',
+				type: 'dictionary.user.list',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.create': {
-			const payload = validateKeepDictionaryCreatePayload(value.payload);
+		case 'dictionary.user.create': {
+			const payload = validateUserDictionaryCreatePayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.create',
+				type: 'dictionary.user.create',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.delete': {
-			const payload = validateKeepDictionaryDeletePayload(value.payload);
+		case 'dictionary.user.delete': {
+			const payload = validateUserDictionaryDeletePayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.delete',
+				type: 'dictionary.user.delete',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.toggle': {
-			const payload = validateKeepDictionaryTogglePayload(value.payload);
+		case 'dictionary.user.toggle': {
+			const payload = validateUserDictionaryTogglePayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.toggle',
+				type: 'dictionary.user.toggle',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.word.add': {
-			const payload = validateKeepWordAddPayload(value.payload);
+		case 'dictionary.user.word.add': {
+			const payload = validateUserDictionaryWordAddPayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.word.add',
+				type: 'dictionary.user.word.add',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.word.update': {
-			const payload = validateKeepWordUpdatePayload(value.payload);
+		case 'dictionary.user.word.update': {
+			const payload = validateUserDictionaryWordUpdatePayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.word.update',
+				type: 'dictionary.user.word.update',
 				payload: payload.data,
 				requestId: value.requestId,
 			});
 		}
 
-		case 'dictionary.keep.word.delete': {
-			const payload = validateKeepWordDeletePayload(value.payload);
+		case 'dictionary.user.word.delete': {
+			const payload = validateUserDictionaryWordDeletePayload(value.payload);
 			if (!payload.success) return payload;
 			return createSuccessResult({
-				type: 'dictionary.keep.word.delete',
+				type: 'dictionary.user.word.delete',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

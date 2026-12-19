@@ -3,20 +3,18 @@ import { openDatabase } from '@/background/storage/model-database';
 import type { OverlayBoundary, OverlayTargetCase } from '@/overlay/types';
 
 export const DICTIONARY_DB_NAME = 'glyphlet-dictionaries';
-export const DICTIONARY_DB_VERSION = 3;
+export const DICTIONARY_DB_VERSION = 4;
 
 export const DICTIONARY_RULE_STORE = 'dictionaryRules';
 export const DICTIONARY_META_STORE = 'dictionaryMeta';
 export const DICTIONARY_SET_STORE = 'dictionarySetStates';
-export const KEEP_DICTIONARY_STORE = 'keepDictionaries';
-export const KEEP_WORD_STORE = 'keepWords';
+export const USER_DICTIONARY_STORE = 'userDictionaries';
 
 export const DICTIONARY_DB_STORES = [
 	DICTIONARY_RULE_STORE,
 	DICTIONARY_META_STORE,
 	DICTIONARY_SET_STORE,
-	KEEP_DICTIONARY_STORE,
-	KEEP_WORD_STORE,
+	USER_DICTIONARY_STORE,
 ] as const;
 
 // Keeping user rules in their own database means a failed dictionary migration cannot stop the
@@ -40,6 +38,7 @@ export type DictionaryRuleRecord = {
 	targetCase: OverlayTargetCase;
 	enabled: boolean;
 	priority: number;
+	dictionaryId: string | null;
 	createdAt: number;
 	updatedAt: number;
 };
@@ -60,27 +59,25 @@ export type DictionarySetRecord = {
 	updatedAt: number;
 };
 
-export type KeepDictionaryRecord = {
+export type UserDictionaryRecord = {
 	id: string;
 	name: string;
+	sourceLanguage: string;
+	targetLanguage: string;
 	enabled: boolean;
 	createdAt: number;
 	updatedAt: number;
-};
-
-export type KeepWordRecord = {
-	dictionaryId: string;
-	normalizedWord: string;
-	id: string;
-	word: string;
-	createdAt: number;
 };
 
 export const DICTIONARY_META_SCOPE = 'user';
 
 // Sequential versioned migrations, in the same shape as the model database: a connection at any
 // older version reaches the current one inside a single upgrade transaction.
-export function upgradeDictionaryDatabase(database: IDBDatabase, oldVersion: number): void {
+export function upgradeDictionaryDatabase(
+	database: IDBDatabase,
+	oldVersion: number,
+	transaction: IDBTransaction,
+): void {
 	if (oldVersion < 1) {
 		const rules = database.createObjectStore(DICTIONARY_RULE_STORE, {
 			keyPath: ['sourceLanguage', 'targetLanguage', 'normalizedSource'],
@@ -101,14 +98,24 @@ export function upgradeDictionaryDatabase(database: IDBDatabase, oldVersion: num
 		database.createObjectStore(DICTIONARY_SET_STORE, { keyPath: 'setId' });
 	}
 
-	if (!database.objectStoreNames.contains(KEEP_DICTIONARY_STORE)) {
-		database.createObjectStore(KEEP_DICTIONARY_STORE, { keyPath: 'id' });
+	const rules = transaction.objectStore(DICTIONARY_RULE_STORE);
+
+	if (!rules.indexNames.contains('dictionaryId')) {
+		rules.createIndex('dictionaryId', 'dictionaryId');
 	}
 
-	if (!database.objectStoreNames.contains(KEEP_WORD_STORE)) {
-		database.createObjectStore(KEEP_WORD_STORE, {
-			keyPath: ['dictionaryId', 'normalizedWord'],
-		});
+	if (!database.objectStoreNames.contains(USER_DICTIONARY_STORE)) {
+		const dictionaries = database.createObjectStore(USER_DICTIONARY_STORE, { keyPath: 'id' });
+
+		dictionaries.createIndex('pair', ['sourceLanguage', 'targetLanguage']);
+	}
+
+	// Version 4 replaces pair-independent keep words with pair-bound user dictionaries. Keep entries
+	// have no target text, so they cannot be converted into pair rules and the stores are dropped.
+	for (const legacyStore of ['keepDictionaries', 'keepWords']) {
+		if (database.objectStoreNames.contains(legacyStore)) {
+			database.deleteObjectStore(legacyStore);
+		}
 	}
 }
 

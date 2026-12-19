@@ -9,23 +9,23 @@ import type {
 	DictionaryRuleSavePayload,
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
-	KeepDictionaryCreateResult,
-	KeepDictionaryDeleteResult,
-	KeepDictionaryListResult,
-	KeepDictionaryToggleResult,
-	KeepWordAddResult,
-	KeepWordUpdateResult,
-	KeepWordDeleteResult,
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordUpdateResult,
+	UserDictionaryWordDeleteResult,
 	ModelCancelPairDownloadResult,
 	ModelDeletePairResult,
 } from '@/shared/messaging';
-import type { LanguagePair } from '@/shared/languages';
+import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { ThemePreference } from '@/shared/settings';
 
 import { ModelsSection } from './ModelsSection';
 import { BuiltinDictionaryDetail } from './BuiltinDictionaryDetail';
 import { DictionaryFlow } from './DictionaryFlow';
-import { GlobalDictionaryDetail } from './GlobalDictionaryDetail';
+import { UserDictionaryDetail } from './UserDictionaryDetail';
 import { AboutSection, HelpSection } from './InfoSections';
 import { PrivacySection } from './PrivacySection';
 import { SettingsSection } from './SettingsSection';
@@ -49,6 +49,7 @@ export interface PopupSectionsProps {
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
 	dictionaryPair: LanguagePair;
+	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -60,24 +61,36 @@ export interface PopupSectionsProps {
 		id: string,
 	) => Promise<DictionaryRuleDeleteResult>;
 	toggleDictionarySet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
-	getKeepDictionaries?: () => Promise<KeepDictionaryListResult>;
-	createKeepDictionary?: (name: string) => Promise<KeepDictionaryCreateResult>;
-	deleteKeepDictionary?: (id: string) => Promise<KeepDictionaryDeleteResult>;
-	toggleKeepDictionary?: (id: string, enabled: boolean) => Promise<KeepDictionaryToggleResult>;
-	addKeepWord?: (dictionaryId: string, word: string) => Promise<KeepWordAddResult>;
-	updateKeepWord?: (
+	getUserDictionaries?: () => Promise<UserDictionaryListResult>;
+	createUserDictionary?: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryCreateResult>;
+	deleteUserDictionary?: (id: string) => Promise<UserDictionaryDeleteResult>;
+	toggleUserDictionary?: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
+	addUserDictionaryWord?: (
+		dictionaryId: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordAddResult>;
+	updateUserDictionaryWord?: (
 		dictionaryId: string,
 		id: string,
-		word: string,
-	) => Promise<KeepWordUpdateResult>;
-	deleteKeepWord?: (dictionaryId: string, id: string) => Promise<KeepWordDeleteResult>;
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordUpdateResult>;
+	deleteUserDictionaryWord?: (
+		dictionaryId: string,
+		id: string,
+	) => Promise<UserDictionaryWordDeleteResult>;
 	onClearBannerPreferences: () => Promise<void>;
 	onClearTypedText: () => void;
 	detailBackRef?: RefObject<(() => boolean) | null>;
 	renderedSection: PopupSectionId | null;
 }
 
-type DictionarySelection = { kind: 'global' | 'builtin'; id: string };
+type DictionarySelection = { kind: 'user' | 'builtin'; id: string };
 
 const DETAIL_CLOSE_MS = 320;
 
@@ -89,12 +102,12 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 	const detailCloseTimerRef = useRef<number | null>(null);
 	const { detailBackRef } = props;
 	const detailOpen = dictionaryDetail !== null;
-	const keepDetailReady =
-		props.getKeepDictionaries !== undefined &&
-		props.toggleKeepDictionary !== undefined &&
-		props.addKeepWord !== undefined &&
-		props.updateKeepWord !== undefined &&
-		props.deleteKeepWord !== undefined;
+	const userDetailReady =
+		props.getUserDictionaries !== undefined &&
+		props.toggleUserDictionary !== undefined &&
+		props.addUserDictionaryWord !== undefined &&
+		props.updateUserDictionaryWord !== undefined &&
+		props.deleteUserDictionaryWord !== undefined;
 	const builtinDetailReady =
 		props.getDictionaryRules !== undefined &&
 		props.saveDictionaryRule !== undefined &&
@@ -172,13 +185,14 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				{visibleSection === 'dictionary' && (
 					<DictionaryFlow
 						dictionaryPair={props.dictionaryPair}
+						languageOptions={props.languageOptions}
 						getDictionaryRules={props.getDictionaryRules}
 						toggleDictionarySet={props.toggleDictionarySet}
-						getKeepDictionaries={props.getKeepDictionaries}
-						createKeepDictionary={props.createKeepDictionary}
-						deleteKeepDictionary={props.deleteKeepDictionary}
-						toggleKeepDictionary={props.toggleKeepDictionary}
-						onSelectGlobal={(id) => openDictionaryDetail({ kind: 'global', id })}
+						getUserDictionaries={props.getUserDictionaries}
+						createUserDictionary={props.createUserDictionary}
+						deleteUserDictionary={props.deleteUserDictionary}
+						toggleUserDictionary={props.toggleUserDictionary}
+						onSelectUser={(id) => openDictionaryDetail({ kind: 'user', id })}
 						onSelectBuiltin={(id) => openDictionaryDetail({ kind: 'builtin', id })}
 					/>
 				)}
@@ -213,14 +227,14 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					aria-hidden={detailOpen ? undefined : true}
 					inert={detailOpen ? undefined : true}
 				>
-					{renderedDetail?.kind === 'global' && keepDetailReady && (
-						<GlobalDictionaryDetail
+					{renderedDetail?.kind === 'user' && userDetailReady && (
+						<UserDictionaryDetail
 							id={renderedDetail.id}
-							load={props.getKeepDictionaries!}
-							toggle={props.toggleKeepDictionary!}
-							addWord={props.addKeepWord!}
-							updateWord={props.updateKeepWord!}
-							removeWord={props.deleteKeepWord!}
+							load={props.getUserDictionaries!}
+							toggle={props.toggleUserDictionary!}
+							addWord={props.addUserDictionaryWord!}
+							updateWord={props.updateUserDictionaryWord!}
+							removeWord={props.deleteUserDictionaryWord!}
 						/>
 					)}
 					{renderedDetail?.kind === 'builtin' && builtinDetailReady && (

@@ -8,13 +8,13 @@ import type {
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
-	KeepDictionaryCreateResult,
-	KeepDictionaryDeleteResult,
-	KeepDictionaryListResult,
-	KeepDictionaryToggleResult,
-	KeepWordAddResult,
-	KeepWordUpdateResult,
-	KeepWordDeleteResult,
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordUpdateResult,
+	UserDictionaryWordDeleteResult,
 	ModelCancelPairDownloadResult,
 	ModelCheckResult,
 	ModelDeletePairResult,
@@ -61,13 +61,29 @@ export type PopupBackend = {
 	// The one change a shipped dictionary accepts as a whole: on or off. Its answer carries the
 	// sets of that pair and the revision the background now translates against.
 	toggleDictionarySet: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
-	getKeepDictionaries: () => Promise<KeepDictionaryListResult>;
-	createKeepDictionary: (name: string) => Promise<KeepDictionaryCreateResult>;
-	deleteKeepDictionary: (id: string) => Promise<KeepDictionaryDeleteResult>;
-	toggleKeepDictionary: (id: string, enabled: boolean) => Promise<KeepDictionaryToggleResult>;
-	addKeepWord: (dictionaryId: string, word: string) => Promise<KeepWordAddResult>;
-	updateKeepWord: (dictionaryId: string, id: string, word: string) => Promise<KeepWordUpdateResult>;
-	deleteKeepWord: (dictionaryId: string, id: string) => Promise<KeepWordDeleteResult>;
+	getUserDictionaries: () => Promise<UserDictionaryListResult>;
+	createUserDictionary: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryCreateResult>;
+	deleteUserDictionary: (id: string) => Promise<UserDictionaryDeleteResult>;
+	toggleUserDictionary: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
+	addUserDictionaryWord: (
+		dictionaryId: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordAddResult>;
+	updateUserDictionaryWord: (
+		dictionaryId: string,
+		id: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordUpdateResult>;
+	deleteUserDictionaryWord: (
+		dictionaryId: string,
+		id: string,
+	) => Promise<UserDictionaryWordDeleteResult>;
 	onModelStatusChanged: (listener: (event: ModelStatusChangedEvent) => void) => () => void;
 	translateText: (
 		payload: TranslationTextStartPayload,
@@ -116,17 +132,18 @@ export function createPopupBackend(): PopupBackend {
 			transport.send('dictionary.rule.delete', { sourceLanguage, targetLanguage, id }),
 		toggleDictionarySet: (setId, enabled) =>
 			transport.send('dictionary.set.toggle', { setId, enabled }),
-		getKeepDictionaries: () => transport.send('dictionary.keep.list', {}),
-		createKeepDictionary: (name) => transport.send('dictionary.keep.create', { name }),
-		deleteKeepDictionary: (id) => transport.send('dictionary.keep.delete', { id }),
-		toggleKeepDictionary: (id, enabled) =>
-			transport.send('dictionary.keep.toggle', { id, enabled }),
-		addKeepWord: (dictionaryId, word) =>
-			transport.send('dictionary.keep.word.add', { dictionaryId, word }),
-		updateKeepWord: (dictionaryId, id, word) =>
-			transport.send('dictionary.keep.word.update', { dictionaryId, id, word }),
-		deleteKeepWord: (dictionaryId, id) =>
-			transport.send('dictionary.keep.word.delete', { dictionaryId, id }),
+		getUserDictionaries: () => transport.send('dictionary.user.list', {}),
+		createUserDictionary: (name, sourceLanguage, targetLanguage) =>
+			transport.send('dictionary.user.create', { name, sourceLanguage, targetLanguage }),
+		deleteUserDictionary: (id) => transport.send('dictionary.user.delete', { id }),
+		toggleUserDictionary: (id, enabled) =>
+			transport.send('dictionary.user.toggle', { id, enabled }),
+		addUserDictionaryWord: (dictionaryId, source, target) =>
+			transport.send('dictionary.user.word.add', { dictionaryId, source, target }),
+		updateUserDictionaryWord: (dictionaryId, id, source, target) =>
+			transport.send('dictionary.user.word.update', { dictionaryId, id, source, target }),
+		deleteUserDictionaryWord: (dictionaryId, id) =>
+			transport.send('dictionary.user.word.delete', { dictionaryId, id }),
 		onModelStatusChanged: (listener) => transport.onEvent('model.status.changed', listener),
 
 		translateText: (payload, requestId) =>

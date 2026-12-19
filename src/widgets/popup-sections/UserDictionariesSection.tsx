@@ -1,0 +1,266 @@
+import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { FormEvent, KeyboardEvent } from 'react';
+
+import { Button, IconButton, Switch, cx } from '@/shared/ui';
+import { DICTIONARY_NAME_MAX_LENGTH } from '@/shared/messaging';
+import type { LanguageOption } from '@/shared/languages';
+import type {
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryEntry,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
+} from '@/shared/messaging';
+
+import { LanguagePicker } from '@/widgets/language-picker';
+
+export type UserDictionariesSectionProps = {
+	languageOptions: LanguageOption[];
+	load: () => Promise<UserDictionaryListResult>;
+	create: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryCreateResult>;
+	remove: (id: string) => Promise<UserDictionaryDeleteResult>;
+	toggle: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
+	onSelect: (id: string) => void;
+};
+
+type PickerSide = 'source' | 'target';
+
+export function UserDictionariesSection(props: UserDictionariesSectionProps) {
+	const { languageOptions, load } = props;
+	const [dictionaries, setDictionaries] = useState<UserDictionaryEntry[]>([]);
+	const [name, setName] = useState('');
+	const [sourceLanguage, setSourceLanguage] = useState('');
+	const [targetLanguage, setTargetLanguage] = useState('');
+	const [picker, setPicker] = useState<PickerSide | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
+
+	useEffect(() => {
+		let alive = true;
+
+		void load().then(
+			(result) => {
+				if (alive) {
+					setDictionaries(result.dictionaries);
+					setLoaded(true);
+				}
+			},
+			() => {
+				if (alive) {
+					setError('Couldn’t load your dictionaries. Try again.');
+					setLoaded(true);
+				}
+			},
+		);
+
+		return () => {
+			alive = false;
+		};
+	}, [load]);
+
+	const canCreate =
+		name.trim().length > 0 &&
+		sourceLanguage !== '' &&
+		targetLanguage !== '' &&
+		sourceLanguage !== targetLanguage;
+
+	async function createDictionary(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (!canCreate) return;
+
+		setBusy(true);
+		setError(null);
+		try {
+			const result = await props.create(name, sourceLanguage, targetLanguage);
+			setDictionaries((current) => [...current, result.dictionary]);
+			setName('');
+			setSourceLanguage('');
+			setTargetLanguage('');
+		} catch {
+			setError('Couldn’t create this dictionary.');
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function removeDictionary(id: string) {
+		setBusy(true);
+		setError(null);
+		try {
+			await props.remove(id);
+			setDictionaries((current) => current.filter((entry) => entry.id !== id));
+		} catch {
+			setError('Couldn’t delete this dictionary.');
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function toggleDictionary(dictionary: UserDictionaryEntry, enabled: boolean) {
+		setBusy(true);
+		setError(null);
+		try {
+			const result = await props.toggle(dictionary.id, enabled);
+			setDictionaries((current) =>
+				current.map((entry) => (entry.id === dictionary.id ? result.dictionary : entry)),
+			);
+		} catch {
+			setError('Couldn’t change this dictionary.');
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	function handlePickerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+		if (event.key === 'Escape') {
+			setPicker(null);
+			event.stopPropagation();
+		}
+	}
+
+	function pickSourceLanguage(code: string) {
+		setSourceLanguage(code);
+
+		if (code === targetLanguage) {
+			setTargetLanguage('');
+		}
+
+		setPicker(null);
+	}
+
+	function pickTargetLanguage(code: string) {
+		setTargetLanguage(code);
+		setPicker(null);
+	}
+
+	const sourceLabel = languageOptions.find((option) => option.value === sourceLanguage)?.label;
+	const targetLabel = languageOptions.find((option) => option.value === targetLanguage)?.label;
+
+	return (
+		<>
+			<form
+				className="gl-keep-words__create gl-keep-words__create--stacked"
+				onSubmit={(event) => void createDictionary(event)}
+			>
+				<div className="gl-keep-words__pair">
+					<button
+						type="button"
+						className="gl-keep-words__pair-trigger"
+						disabled={busy}
+						onClick={() => setPicker('source')}
+					>
+						{sourceLabel ?? 'Source language'}
+					</button>
+					<span className="gl-keep-words__pair-arrow" aria-hidden="true">
+						→
+					</span>
+					<button
+						type="button"
+						className="gl-keep-words__pair-trigger"
+						disabled={busy}
+						onClick={() => setPicker('target')}
+					>
+						{targetLabel ?? 'Target language'}
+					</button>
+				</div>
+				<div className="gl-keep-words__create-row">
+					<label className="gl-keep-words__sr-only" htmlFor="gl-user-dictionary-name">
+						Dictionary name
+					</label>
+					<input
+						id="gl-user-dictionary-name"
+						value={name}
+						maxLength={DICTIONARY_NAME_MAX_LENGTH}
+						placeholder="Dictionary name"
+						onChange={(event) => setName(event.target.value)}
+						disabled={busy}
+					/>
+					<Button type="submit" aria-label="Create dictionary" disabled={busy || !canCreate}>
+						<Plus size={16} aria-hidden="true" />
+					</Button>
+				</div>
+			</form>
+			{error !== null && (
+				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
+					{error}
+				</p>
+			)}
+			{!loaded && <p className="gl-popup-section__empty">Loading your dictionaries…</p>}
+			{loaded && error === null && dictionaries.length === 0 && (
+				<p className="gl-popup-section__empty">
+					Create a dictionary to add your own words and translations.
+				</p>
+			)}
+			{dictionaries.map((dictionary) => (
+				<article
+					className={cx(
+						'gl-keep-words__dictionary',
+						!dictionary.enabled && 'gl-popup-section__row--muted',
+					)}
+					key={dictionary.id}
+				>
+					<div className="gl-keep-words__heading">
+						<button
+							className="gl-keep-words__open"
+							type="button"
+							onClick={() => {
+								props.onSelect(dictionary.id);
+							}}
+						>
+							<div>
+								<strong>{dictionary.name}</strong>
+								<span>
+									{dictionary.sourceLanguage.toUpperCase()} →{' '}
+									{dictionary.targetLanguage.toUpperCase()} · {dictionary.words.length}{' '}
+									{dictionary.words.length === 1 ? 'word' : 'words'}
+								</span>
+							</div>
+						</button>
+						<Switch
+							checked={dictionary.enabled}
+							label={`${dictionary.name} dictionary`}
+							disabled={busy}
+							onChange={(enabled) => void toggleDictionary(dictionary, enabled)}
+						/>
+						<IconButton
+							label={`Delete ${dictionary.name}`}
+							tone="danger"
+							disabled={busy}
+							onClick={() => void removeDictionary(dictionary.id)}
+							icon={<Trash2 size={16} aria-hidden="true" />}
+						/>
+					</div>
+				</article>
+			))}
+
+			{createPortal(
+				<div className="gl-keep-words__pickers" onKeyDown={handlePickerKeyDown}>
+					<LanguagePicker
+						open={picker === 'source'}
+						value={sourceLanguage}
+						options={languageOptions}
+						onPick={pickSourceLanguage}
+						onClose={() => setPicker(null)}
+						ariaLabel="Choose dictionary source language"
+					/>
+					<LanguagePicker
+						open={picker === 'target'}
+						value={targetLanguage}
+						options={languageOptions.filter((option) => option.value !== sourceLanguage)}
+						onPick={pickTargetLanguage}
+						onClose={() => setPicker(null)}
+						ariaLabel="Choose dictionary target language"
+					/>
+				</div>,
+				document.body,
+			)}
+		</>
+	);
+}

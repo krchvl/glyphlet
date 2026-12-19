@@ -123,25 +123,48 @@ describe('dictionary manager', () => {
 		expect((await manager.snapshot()).fingerprint).not.toBe(after.fingerprint);
 	});
 
-	it('adds enabled global keep words to a pair-independent snapshot', async () => {
-		const dictionary = await manager.createKeepDictionary('Names');
-		const added = await manager.addKeepWord(dictionary.id, 'Glyphlet');
-		const updated = await manager.updateKeepWord(dictionary.id, added.words[0]!.id, 'Glyphlet App');
+	it('applies the rules of enabled user dictionaries and hides them when switched off', async () => {
+		const dictionary = await manager.createUserDictionary('Names', 'en', 'ru');
+		const added = await manager.addUserDictionaryWord(dictionary.id, 'Glyphlet', 'Глифлет');
+		const updated = await manager.updateUserDictionaryWord(
+			dictionary.id,
+			added.words[0]!.id,
+			'Glyphlet App',
+			'Глифлет App',
+		);
 		const snapshot = await manager.snapshot();
 
-		expect(updated.words).toEqual([{ id: expect.any(String), word: 'Glyphlet App' }]);
-		expect(snapshot.keepWords).toEqual([
+		expect(updated.words).toEqual([
 			{
 				id: expect.any(String),
-				word: 'Glyphlet App',
-				normalizedWord: 'glyphlet app',
+				source: 'Glyphlet App',
+				target: 'Глифлет App',
 				enabled: true,
 			},
 		]);
+		expect(snapshot.rules.filter((rule) => rule.source === 'Glyphlet App')).toMatchObject([
+			{ origin: 'user', target: 'Глифлет App' },
+		]);
 		expect(snapshot.fingerprint).not.toBe(EMPTY_SNAPSHOT.fingerprint);
 
-		await manager.setKeepDictionaryEnabled(dictionary.id, false);
-		expect((await manager.snapshot()).keepWords).toEqual([]);
+		await manager.setUserDictionaryEnabled(dictionary.id, false);
+
+		expect(
+			(await manager.snapshot()).rules.filter((rule) => rule.source === 'Glyphlet App'),
+		).toEqual([]);
+	});
+
+	it('lists user dictionaries of every pair with their words', async () => {
+		const names = await manager.createUserDictionary('Names', 'en', 'ru');
+		await manager.createUserDictionary('German names', 'de', 'ru');
+		await manager.addUserDictionaryWord(names.id, 'Glyphlet', 'Глифлет');
+
+		const all = await manager.listUserDictionaries();
+
+		expect(all.map((dictionary) => dictionary.name)).toEqual(['German names', 'Names']);
+		expect(all.find((dictionary) => dictionary.id === names.id)?.words).toMatchObject([
+			{ source: 'Glyphlet', target: 'Глифлет' },
+		]);
 	});
 
 	it('reuses one snapshot until the stored rules change', async () => {

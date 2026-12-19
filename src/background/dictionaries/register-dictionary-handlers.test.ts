@@ -18,10 +18,10 @@ import type {
 	DictionaryRuleListResult,
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
-	KeepDictionaryCreateResult,
-	KeepDictionaryListResult,
-	KeepWordAddResult,
-	KeepWordUpdateResult,
+	UserDictionaryCreateResult,
+	UserDictionaryListResult,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordUpdateResult,
 	RequestType,
 } from '@/shared/messaging';
 
@@ -133,27 +133,33 @@ function targetOf(snapshot: OverlaySnapshot, source: string): string | undefined
 }
 
 describe('dictionary rule handlers', () => {
-	it('creates a global dictionary and keeps its words active for every pair', async () => {
+	it('creates a user dictionary and keeps its words active for its pair', async () => {
 		const harness = await createHarness();
-		const created = await harness.call<KeepDictionaryCreateResult>('dictionary.keep.create', {
+		const created = await harness.call<UserDictionaryCreateResult>('dictionary.user.create', {
+			...EN_RU,
 			name: 'Product names',
 		});
-		const added = await harness.call<KeepWordAddResult>('dictionary.keep.word.add', {
+		const added = await harness.call<UserDictionaryWordAddResult>('dictionary.user.word.add', {
 			dictionaryId: created.dictionary.id,
-			word: 'Glyphlet',
+			source: 'Glyphlet',
+			target: 'Глифлет',
 		});
-		const updated = await harness.call<KeepWordUpdateResult>('dictionary.keep.word.update', {
-			dictionaryId: created.dictionary.id,
-			id: added.dictionary.words[0]!.id,
-			word: 'Glyphlet App',
-		});
-		const listed = await harness.call<KeepDictionaryListResult>('dictionary.keep.list', {});
+		const updated = await harness.call<UserDictionaryWordUpdateResult>(
+			'dictionary.user.word.update',
+			{
+				dictionaryId: created.dictionary.id,
+				id: added.dictionary.words[0]!.id,
+				source: 'Glyphlet App',
+				target: 'Глифлет App',
+			},
+		);
+		const listed = await harness.call<UserDictionaryListResult>('dictionary.user.list', {});
 
-		expect(updated.dictionary.words).toEqual([{ id: expect.any(String), word: 'Glyphlet App' }]);
-		expect(listed.dictionaries).toEqual([updated.dictionary]);
-		expect((await activeSnapshot(harness)).keepWords).toMatchObject([
-			{ word: 'Glyphlet App', normalizedWord: 'glyphlet app', enabled: true },
+		expect(updated.dictionary.words).toEqual([
+			{ id: expect.any(String), source: 'Glyphlet App', target: 'Глифлет App', enabled: true },
 		]);
+		expect(listed.dictionaries).toEqual([updated.dictionary]);
+		expect(targetOf(await activeSnapshot(harness), 'Glyphlet App')).toBe('Глифлет App');
 	});
 
 	it('lists the shipped dictionaries of a pair as switchable rows', async () => {

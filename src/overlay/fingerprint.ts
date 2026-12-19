@@ -1,7 +1,7 @@
 import { sha256HexOfJson } from '@/models/canonical-json';
 
 import { ruleKey } from './selector';
-import type { KeepWord, OverlayRule } from './types';
+import type { OverlayRule } from './types';
 import { OVERLAY_SCHEMA_VERSION } from './types';
 
 const FINGERPRINT_LENGTH = 16;
@@ -9,18 +9,11 @@ const FINGERPRINT_LENGTH = 16;
 // Translation caches must key on the rule set that produced a result, so the fingerprint is a
 // deterministic hash of every field that can change an outcome, independent of rule order
 // (dictionaries.md §11).
-export function fingerprintOf(
-	rules: readonly OverlayRule[],
-	revision: number,
-	keepWords: readonly KeepWord[] = [],
-): string {
+export function fingerprintOf(rules: readonly OverlayRule[], revision: number): string {
 	return sha256HexOfJson({
 		schemaVersion: OVERLAY_SCHEMA_VERSION,
 		revision,
 		rules: rules.map(canonicalProjection).sort(compareText),
-		keepWords: keepWords
-			.map((word) => JSON.stringify([word.id, word.normalizedWord]))
-			.sort(compareText),
 	}).slice(0, FINGERPRINT_LENGTH);
 }
 

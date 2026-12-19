@@ -63,6 +63,9 @@
 }
 
 .gl-button__label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gl-space-2);
 	white-space: nowrap;
 }
 

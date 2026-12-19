@@ -75,10 +75,7 @@ export function DictionarySection({
 	}
 
 	return (
-		<section className="gl-popup-section" aria-labelledby="gl-dictionary-title">
-			<h2 className="gl-popup-section__title" id="gl-dictionary-title">
-				Built-in dictionaries
-			</h2>
+		<>
 			{loadError !== null && (
 				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
 					{loadError}
@@ -105,8 +102,8 @@ export function DictionarySection({
 							<div>
 								<strong>{set.name}</strong>
 								<span>
-									{set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()} ·{' '}
-									{set.entryCount} {set.entryCount === 1 ? 'word' : 'words'}
+									Built-in · {set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()}{' '}
+									· {set.entryCount} {set.entryCount === 1 ? 'word' : 'words'}
 								</span>
 							</div>
 						</button>
@@ -130,6 +127,6 @@ export function DictionarySection({
 					A built-in dictionary could not be read, so its phrases are not applied.
 				</p>
 			)}
-		</section>
+		</>
 	);
 }

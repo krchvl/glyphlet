@@ -1,44 +1,56 @@
 import type {
 	DictionaryRuleListResult,
 	DictionarySetToggleResult,
-	KeepDictionaryCreateResult,
-	KeepDictionaryDeleteResult,
-	KeepDictionaryListResult,
-	KeepDictionaryToggleResult,
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
 } from '@/shared/messaging';
-import type { LanguagePair } from '@/shared/languages';
+import type { LanguageOption, LanguagePair } from '@/shared/languages';
 
 import { DictionarySection } from './DictionarySection';
-import { KeepWordsSection } from './KeepWordsSection';
+import { UserDictionariesSection } from './UserDictionariesSection';
 
 export type DictionaryFlowProps = {
 	dictionaryPair: LanguagePair;
+	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
 		sourceLanguage: string,
 		targetLanguage: string,
 	) => Promise<DictionaryRuleListResult>;
 	toggleDictionarySet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
-	getKeepDictionaries?: () => Promise<KeepDictionaryListResult>;
-	createKeepDictionary?: (name: string) => Promise<KeepDictionaryCreateResult>;
-	deleteKeepDictionary?: (id: string) => Promise<KeepDictionaryDeleteResult>;
-	toggleKeepDictionary?: (id: string, enabled: boolean) => Promise<KeepDictionaryToggleResult>;
-	onSelectGlobal: (id: string) => void;
+	getUserDictionaries?: () => Promise<UserDictionaryListResult>;
+	createUserDictionary?: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryCreateResult>;
+	deleteUserDictionary?: (id: string) => Promise<UserDictionaryDeleteResult>;
+	toggleUserDictionary?: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
+	onSelectUser: (id: string) => void;
 	onSelectBuiltin: (id: string) => void;
 };
 
 export function DictionaryFlow(props: DictionaryFlowProps) {
 	return (
-		<>
-			{props.getKeepDictionaries !== undefined &&
-				props.createKeepDictionary !== undefined &&
-				props.deleteKeepDictionary !== undefined &&
-				props.toggleKeepDictionary !== undefined && (
-					<KeepWordsSection
-						load={props.getKeepDictionaries}
-						create={props.createKeepDictionary}
-						remove={props.deleteKeepDictionary}
-						toggle={props.toggleKeepDictionary}
-						onSelect={props.onSelectGlobal}
+		<section className="gl-popup-section gl-keep-words" aria-labelledby="gl-dictionaries-title">
+			<h2 className="gl-popup-section__title" id="gl-dictionaries-title">
+				Dictionaries
+			</h2>
+			<p className="gl-popup-section__text">
+				Your own word translations and the built-in word lists for the current language pair.
+			</p>
+			{props.getUserDictionaries !== undefined &&
+				props.createUserDictionary !== undefined &&
+				props.deleteUserDictionary !== undefined &&
+				props.toggleUserDictionary !== undefined && (
+					<UserDictionariesSection
+						languageOptions={props.languageOptions}
+						load={props.getUserDictionaries}
+						create={props.createUserDictionary}
+						remove={props.deleteUserDictionary}
+						toggle={props.toggleUserDictionary}
+						onSelect={props.onSelectUser}
 					/>
 				)}
 			<DictionarySection
@@ -48,6 +60,6 @@ export function DictionaryFlow(props: DictionaryFlowProps) {
 				toggleSet={props.toggleDictionarySet}
 				onSelectBuiltin={props.onSelectBuiltin}
 			/>
-		</>
+		</section>
 	);
 }

@@ -75,6 +75,7 @@ function createHarness(
 			source: payload.source,
 			target: payload.target,
 			enabled: payload.enabled ?? true,
+			dictionaryId: null,
 			overridesBuiltin: baseWords.some((word) => word.source === payload.source),
 		};
 
@@ -133,18 +134,41 @@ describe('BuiltinDictionaryDetail', () => {
 					source: 'Destinations',
 					target: 'Пункты назначения',
 					enabled: true,
+					dictionaryId: null,
 					overridesBuiltin: false,
 				},
 			],
 		});
 		renderDetail(backend);
 
-		expect(await screen.findByLabelText('Word')).toBeInTheDocument();
+		expect(await screen.findByRole('button', { name: 'Add word' })).toBeInTheDocument();
 		expect(screen.getByText('Skip')).toBeInTheDocument();
 		expect(screen.getByText('Пропустить')).toBeInTheDocument();
 		expect(screen.getByText('Custom words')).toBeInTheDocument();
 		expect(screen.getByText('Destinations')).toBeInTheDocument();
 		expect(screen.getByText('Пункты назначения')).toBeInTheDocument();
+	});
+
+	it('keeps words of user dictionaries out of the custom words list', async () => {
+		const backend = createHarness({
+			rules: [
+				{
+					id: 'rule-1',
+					sourceLanguage: 'en',
+					targetLanguage: 'ru',
+					source: 'Destinations',
+					target: 'Пункты назначения',
+					enabled: true,
+					dictionaryId: 'dict-1',
+					overridesBuiltin: false,
+				},
+			],
+		});
+		renderDetail(backend);
+
+		expect(await screen.findByRole('button', { name: 'Add word' })).toBeInTheDocument();
+		expect(screen.queryByText('Custom words')).toBeNull();
+		expect(screen.queryByText('Destinations')).toBeNull();
 	});
 
 	it('overrides a shipped word, edits the override, and removes it to restore the shipped wording', async () => {
@@ -205,10 +229,14 @@ describe('BuiltinDictionaryDetail', () => {
 		const backend = createHarness();
 		renderDetail(backend);
 
-		await screen.findByLabelText('Word');
-		fireEvent.change(screen.getByLabelText('Word'), { target: { value: 'Later' } });
-		fireEvent.change(screen.getByLabelText('Translation'), { target: { value: 'Позже' } });
+		await screen.findByRole('button', { name: 'Add word' });
 		fireEvent.click(screen.getByRole('button', { name: 'Add word' }));
+		const addDialog = screen.getByRole('dialog', { name: 'Add word' });
+		fireEvent.change(within(addDialog).getByLabelText('Word'), { target: { value: 'Later' } });
+		fireEvent.change(within(addDialog).getByLabelText('Translation'), {
+			target: { value: 'Позже' },
+		});
+		fireEvent.click(within(addDialog).getByRole('button', { name: 'Save' }));
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenCalledWith({
