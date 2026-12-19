@@ -217,7 +217,9 @@ function ModelRow({
 					)}
 				</span>
 
-				<Info size={16} aria-hidden="true" className="gl-model-card__info" />
+				<span className="gl-model-card__info">
+					<Info size={16} aria-hidden="true" />
+				</span>
 			</button>
 
 			{(status.status === 'installed' || status.status === 'loaded') &&

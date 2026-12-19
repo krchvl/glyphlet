@@ -877,8 +877,12 @@
 }
 
 .gl-model-card__info {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--gl-icon-btn-size);
+	height: var(--gl-icon-btn-size);
 	flex-shrink: 0;
-	margin-top: 1px;
 	color: var(--gl-content-text-secondary);
 	transition: color var(--gl-duration-base) var(--gl-ease);
 }
