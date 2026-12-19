@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Check, HardDrive, Info, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, HardDrive, Plus, Trash2 } from 'lucide-react';
 
 import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
@@ -214,49 +214,43 @@ function ModelRow({
 				disabled={busy || onSelect === undefined}
 				onClick={handleSelect}
 			>
-				<span className="gl-model-card__body">
-					<span className="gl-popup-section__row-title gl-model-card__direction">
-						{source}
-						<ArrowRight size={14} aria-hidden="true" />
-						{target}
-					</span>
+				<span className="gl-popup-section__row-title gl-model-card__direction">
+					{source}
+					<ArrowRight size={14} aria-hidden="true" />
+					{target}
+				</span>
 
-					<span className={`gl-model-card__status gl-model-card__status--${status.status}`}>
-						{status.status === 'loaded' ? (
-							<Check size={12} aria-hidden="true" />
-						) : (
-							<HardDrive size={12} aria-hidden="true" />
-						)}
-						{status.status === 'loaded'
-							? 'Ready'
-							: status.status === 'downloading'
-								? 'Downloading'
-								: 'Installed'}
-					</span>
-					<div className="gl-model-card__meta">
-						{modelRowMeta(status)
-							.filter((line) => !['Loaded', 'Installed', 'Downloading…'].includes(line))
-							.map((line) => (
-								<span key={line} className="gl-popup-section__row-meta">
-									{line}
-								</span>
-							))}
-					</div>
-
-					{message !== null && (
-						<span
-							className={
-								phase === 'error' ? 'gl-popup-section__row-error' : 'gl-popup-section__row-meta'
-							}
-						>
-							{message}
-						</span>
+				<span className={`gl-model-card__status gl-model-card__status--${status.status}`}>
+					{status.status === 'loaded' ? (
+						<Check size={12} aria-hidden="true" />
+					) : (
+						<HardDrive size={12} aria-hidden="true" />
 					)}
+					{status.status === 'loaded'
+						? 'Ready'
+						: status.status === 'downloading'
+							? 'Downloading'
+							: 'Installed'}
 				</span>
+				<div className="gl-model-card__meta">
+					{modelRowMeta(status)
+						.filter((line) => !['Loaded', 'Installed', 'Downloading…'].includes(line))
+						.map((line) => (
+							<span key={line} className="gl-popup-section__row-meta">
+								{line}
+							</span>
+						))}
+				</div>
 
-				<span className="gl-model-card__info">
-					<Info size={16} aria-hidden="true" />
-				</span>
+				{message !== null && (
+					<span
+						className={
+							phase === 'error' ? 'gl-popup-section__row-error' : 'gl-popup-section__row-meta'
+						}
+					>
+						{message}
+					</span>
+				)}
 			</button>
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
