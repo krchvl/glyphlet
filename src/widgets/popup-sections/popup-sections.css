@@ -315,6 +315,10 @@
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
 }
 
+.gl-keep-words__word + .gl-keep-words__word {
+	margin-top: var(--gl-space-2);
+}
+
 .gl-keep-words__word:hover {
 	background: var(--gl-content-option-bg-hover);
 }
