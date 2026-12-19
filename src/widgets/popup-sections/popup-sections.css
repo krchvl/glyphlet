@@ -571,11 +571,7 @@
 }
 
 .gl-model-card__cancel {
-	height: 28px;
-	padding: 0 var(--gl-space-3);
-	border-radius: var(--gl-radius-control);
-	font-size: var(--gl-text-sm);
-	font-weight: var(--gl-weight-medium);
+	align-self: center;
 }
 
 .gl-model-actions {
