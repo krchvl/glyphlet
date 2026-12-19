@@ -89,11 +89,13 @@ The MVP must allow users to:
 - Dictionary entries must define source and target terms.
 - Dictionary entries must be associated with a specific source and target language pair.
 - Dictionary matching must respect the selected translation language pair.
+- The user must be able to create global dictionaries of words that stay in their source form across all language pairs.
+- A global keep word applies only when it matches the complete translation segment. An enabled custom pair rule for the same whole segment takes precedence.
 - The extension must define deterministic matching and conflict resolution rules.
 - User-created dictionary entries must persist between browser sessions.
 - Dictionary functionality must be integrated into the translation pipeline.
 
-Dictionaries are intended for terminology control and consistent translation of specific terms. They do not replace translation models or provide general-purpose machine translation.
+Dictionaries are intended for terminology control and consistent translation of specific terms. Global keep dictionaries also let users preserve words as written. They do not replace translation models or provide general-purpose machine translation.
 
 The matching algorithm and integration points are defined in [dictionaries.md](dictionaries.md).
 

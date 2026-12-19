@@ -53,7 +53,7 @@ Use **Privacy → Clear page-translation preferences** and confirm to reset site
 ## Appearance, Dictionaries, and Resources
 
 - **Settings:** choose System, Light, or Dark and a default target language. System follows the browser's preferred color scheme.
-- **Dictionary:** toggle built-in sets and add, edit, disable, or remove saved phrases for a language pair. Current replacements require a supported whole-segment or whole-sentence match; a word inside a longer sentence is not replaced. Import/export is not implemented.
+- **Dictionary:** create a global dictionary, select it to view its words, then add, edit, or remove entries. Enabled global entries remain unchanged when they fill a whole translation segment, for every language pair. An enabled custom pair rule for the same segment takes precedence. Built-in dictionaries can be switched on or off. A global keep word inside a longer segment follows normal translation. Import/export is not implemented.
 - **Models:** inspect installed or downloading language pairs, cancel downloads, or remove resources. Files shared by other pairs require a separate confirmation before forced deletion. This section does not offer advance downloads of uninstalled pairs.
 
 Model binaries and dictionary data are stored in extension-owned IndexedDB; preferences and saved popup text use local extension storage. Page text and typed text are not sent to a remote translation service. Resource downloads use the configured Mozilla CDN and require a network connection; see [security](security.md) and [models](models.md).

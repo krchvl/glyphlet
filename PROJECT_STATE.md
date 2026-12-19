@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## 1. Current Product
 
@@ -21,7 +21,7 @@ Start with the [README](README.md), [usage guide](docs/usage.md), and [documenta
 | Model lifecycle     | Bundled catalog, direct/pivot routes, on-demand download, size/SHA-256 checks, staging-and-commit installation, operation recovery, deletion | [Models](docs/models.md)                                           |
 | Page translation    | Discovery, segmentation, bounded scheduling, mutation handling, stale-result rejection, structured rendering, conflict-aware restoration     | [Page translation](docs/page-translation.md)                       |
 | Frame coordination  | Aggregate tab controls over accessible child-document controllers, targeted injection and navigation/session checks                          | [Content](docs/content.md), [compatibility](docs/compatibility.md) |
-| Dictionaries        | Built-in set switches and custom rules, pair-specific snapshots and fingerprints, supported whole-segment/sentence replacement               | [Dictionaries](docs/dictionaries.md)                               |
+| Dictionaries        | Built-in pair sets, pair-specific replacement rules, and named global keep-word dictionaries with snapshot fingerprints                       | [Dictionaries](docs/dictionaries.md)                               |
 | Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, and menu sections                                | [UI](docs/ui/README.md)                                            |
 | Security controls   | Message and sender validation, sanitizer allowlist, marker validation, DOM identity checks, pinned dependency and resource verification      | [Security](docs/security.md)                                       |
 
@@ -36,6 +36,7 @@ Chromium retains the lazy pool of up to two EngineHost Workers introduced on 202
 - An accepted successful manual site translation remembers its origin and pair. Later matching-language pages translate automatically; the per-site switch can store an explicit opt-out that later manual translation does not reverse.
 - Automatic-offer exclusions and site automatic translation are separate controls. Manual page translation remains available when offers are suppressed.
 - Missing language resources download when translation is requested. Changing a language preference alone starts no download. The Models section manages installed/downloading pairs; it has no advance-download catalog button.
+- Global dictionaries preserve a word as written for any pair when it is the entire translation segment. An enabled custom pair rule for that segment overrides the keep-word result. Words inside longer segments follow normal translation.
 - Settings, Dictionary, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
 - System, Light, and Dark are implemented. Privacy provides separate confirmation actions for clearing page-translation preferences and saved typed text.
 
@@ -65,7 +66,7 @@ Detailed evidence and dated limitations belong in [compatibility](docs/compatibi
 - Ambiguous blocks stay original; restoration must not overwrite unrelated page or user changes.
 - Resource installation uses staging-and-commit. Download resumability is not guaranteed; interrupted operations may restart from the beginning.
 - Content-based language detection, selected-text interaction, Shadow DOM translation, remote catalog refresh, and a configured mirror remain future work.
-- Dictionary replacement inside partially matching sentences, HTML dictionary application, import/export, and user-defined dictionary containers remain unimplemented.
+- Pair-specific dictionary replacement inside partially matching sentences, HTML dictionary application, and dictionary import/export remain unimplemented.
 - Chromium depends on a CDN-specific User-Agent request-header rule for Mozilla resource downloads; the distribution risk remains documented in R-17.
 - Glyphlet's own application code is MIT-licensed, except where a file states otherwise. Third-party license obligations and bundled notices remain mandatory.
 

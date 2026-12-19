@@ -941,6 +941,7 @@ type DictionaryStateResult = {
   revision: number;             // bumped by every user write, including a dictionary switch
   ruleCount: number;
   pairCount: number;
+  keepWordCount?: number;      // number of enabled global keep words, omitted when zero
   mapperId: string;             // which mechanism maps a match to a target range
   canMapPartial: boolean;       // whether it can rewrite inside a sentence
 };
@@ -997,6 +998,27 @@ type DictionarySetToggleResult = {
   sets: DictionaryBuiltinSetEntry[];  // the switched dictionary's own direction
   state: DictionaryStateResult;
 };
+
+type KeepWordEntry = { id: string; word: string };
+type KeepDictionaryEntry = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  words: KeepWordEntry[];
+};
+type KeepDictionaryListResult = { dictionaries: KeepDictionaryEntry[]; state: DictionaryStateResult };
+type KeepDictionaryCreatePayload = { name: string };
+type KeepDictionaryCreateResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
+type KeepDictionaryDeletePayload = { id: string };
+type KeepDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+type KeepDictionaryTogglePayload = { id: string; enabled: boolean };
+type KeepDictionaryToggleResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
+type KeepWordAddPayload = { dictionaryId: string; word: string };
+type KeepWordAddResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
+type KeepWordUpdatePayload = { dictionaryId: string; id: string; word: string };
+type KeepWordUpdateResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
+type KeepWordDeletePayload = { dictionaryId: string; id: string };
+type KeepWordDeleteResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
 ```
 
 Rules and semantics:
@@ -1006,11 +1028,12 @@ Rules and semantics:
 - `dictionary.rule.list` answers with the dictionaries of the pair and the user's phrases, and never with the phrases inside a dictionary: a shipped word has no row, no id and no writable state on this wire, which is what keeps the contract unable to express an edit the layer would have to refuse. `overridesBuiltin` on a user row is computed against the dictionaries that are switched on, so the same row is an override or a phrase of its own depending on that switch.
 - A row addressed to a built-in phrase is refused: an edit or delete naming a built-in rule id fails with `INVALID_PAYLOAD` and a message that says so, because saving the same wording as a user row is the supported way to change it — which is also what makes deleting that row restore the built-in wording.
 - `dictionary.set.toggle` is the only write a built-in dictionary accepts. It names the set and the position the user moved the switch to, answers with the resulting set list and the version the change produced, and is refused with `INVALID_PAYLOAD` for a set id the build does not ship. A request that repeats the stored position bumps no revision.
+- `dictionary.keep.*` manages user-created global dictionaries, independent of the selected language pair. Word entries have no target text; they preserve their original spelling only when the complete text segment matches. Pair-specific user rules override that pass-through. Create, delete, switch, add, edit, and remove operations update the same fingerprint used by page and text translation caches.
 - Deleting a row that is already gone answers `deleted: false` instead of failing: two open windows can offer the same delete, and the second one has the outcome it asked for.
 - A storage problem is reported as a protocol error on the editing requests only: `RESOURCE_UNAVAILABLE` for a quota or unavailable store, `INVALID_PAYLOAD` for a rejected row or an unknown dictionary, and the translation path never sees any of them — an unreadable rule set is an empty one there (`dictionaries.md` §10).
 - `mapperId` and `canMapPartial` describe what the active mapping mechanism can do, so the interface states its limitation from the reported capability instead of from a constant (`dictionaries.md` §8, `technical-risks.md` R-33).
 - Starting a page run carries the version to the content runtime through the inner `translation.startPage` request (background→content, §6.6), which is what lets the page key its output cache by the rules in force at the time (§6.1). A dictionary layer that cannot be read leaves the field out and the page runs on `"none"`.
-- Sender policy (`background.md` §3): `dictionary.state` is allowed for extension-internal contexts and content-script senders, because a translated page must know the version its outputs are keyed by; `dictionary.rule.list`, `dictionary.rule.save`, `dictionary.rule.delete` and `dictionary.set.toggle` are extension-internal only — a script running in a page must not be able to write the rules, or the dictionaries, that decide its own text. A test asserts every `REQUEST_TYPES` entry has an explicit policy row.
+- Sender policy (`background.md` §3): `dictionary.state` is allowed for extension-internal contexts and content-script senders, because a translated page must know the version its outputs are keyed by; all `dictionary.rule.*`, `dictionary.set.toggle`, and `dictionary.keep.*` editing requests are extension-internal only — a script running in a page must not be able to write the dictionaries that decide its own text. A test asserts every `REQUEST_TYPES` entry has an explicit policy row.
 
 ## 7. Events
 
