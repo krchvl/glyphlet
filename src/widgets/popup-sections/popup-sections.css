@@ -799,6 +799,11 @@
 	word-break: break-all;
 }
 
+.gl-model-detail__file-updated {
+	font-size: var(--gl-text-2xs);
+	color: var(--gl-content-text-secondary);
+}
+
 .gl-model-detail__sources {
 	display: flex;
 	flex-direction: column;

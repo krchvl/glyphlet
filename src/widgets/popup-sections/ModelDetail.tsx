@@ -210,7 +210,7 @@ function ModelCard({ model }: { model: ModelMeta }) {
 							<span className="gl-model-detail__mono">{file.sha256}</span>
 						</div>
 						{file.provenance.lastModified > 0 && (
-							<div className="gl-model-detail__file-meta">
+							<div className="gl-model-detail__file-meta gl-model-detail__file-updated">
 								Source updated {formatInstalledDate(file.provenance.lastModified)}
 							</div>
 						)}
