@@ -128,6 +128,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		props.saveDictionaryRule !== undefined &&
 		props.deleteDictionaryRule !== undefined &&
 		props.toggleDictionarySet !== undefined;
+	const modelDetailReady = props.getModelInfo !== undefined && props.checkModel !== undefined;
 	const renderedModelStatus =
 		renderedModelDetail === null
 			? undefined
@@ -258,7 +259,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
 						onRefreshPairStatuses={props.onRefreshPairStatuses}
-						onSelect={openModelDetail}
+						onSelect={modelDetailReady ? openModelDetail : undefined}
 					/>
 				)}
 
