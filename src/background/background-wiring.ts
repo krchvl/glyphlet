@@ -318,7 +318,14 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 					const models = routes[routeIndex]!;
 					const candidate = resolution.candidates[routeIndex]!;
 
-					const downloading = models.some((model) => model.status === 'downloading');
+					// A shared model can download for another pair while this route still misses a
+					// leg. Only a route whose remaining models are already prepared counts as being
+					// downloaded as a whole; otherwise the pair would appear merely because a model
+					// it shares with another route is in flight.
+					const allPrepared = models.every(
+						(model) => model.available || model.status === 'downloading',
+					);
+					const downloading = allPrepared && models.some((model) => model.status === 'downloading');
 					const allAvailable = models.every((model) => model.available);
 					const allLoaded =
 						allAvailable && models.every((model) => loadedModelIds.has(model.modelId));
