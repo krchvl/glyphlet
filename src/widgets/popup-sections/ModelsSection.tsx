@@ -262,6 +262,7 @@ function ModelRow({
 					<IconButton
 						label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
 						tone="danger"
+						className="gl-model-card__delete"
 						disabled={busy}
 						onClick={handleDelete}
 						icon={<Trash2 size={16} aria-hidden="true" />}
