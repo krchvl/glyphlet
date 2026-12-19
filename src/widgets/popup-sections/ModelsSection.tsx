@@ -269,7 +269,12 @@ function ModelRow({
 				)}
 
 			{status.status === 'downloading' && onCancelPairDownload !== undefined && (
-				<Button variant="secondary" onClick={handleCancel} disabled={busy}>
+				<Button
+					variant="secondary"
+					className="gl-model-card__cancel"
+					onClick={handleCancel}
+					disabled={busy}
+				>
 					{phase === 'pending' ? 'Cancelling…' : 'Cancel'}
 				</Button>
 			)}

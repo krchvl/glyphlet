@@ -564,6 +564,20 @@
 	background: var(--gl-content-option-bg-hover);
 }
 
+/* The secondary hover fill matches the tinted row, so the button would read as a
+ * bare outline while the pointer is on it. Keep the row untinted in that case. */
+.gl-popup-section__row--model:has(.gl-model-card__cancel:hover) {
+	background: var(--gl-card-bg);
+}
+
+.gl-model-card__cancel {
+	height: 28px;
+	padding: 0 var(--gl-space-3);
+	border-radius: var(--gl-radius-control);
+	font-size: var(--gl-text-sm);
+	font-weight: var(--gl-weight-medium);
+}
+
 .gl-model-actions {
 	margin-top: var(--gl-space-1);
 	margin-bottom: var(--gl-space-2);
