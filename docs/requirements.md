@@ -91,6 +91,7 @@ The MVP must allow users to:
 - Dictionary matching must respect the selected translation language pair.
 - The user must be able to create global dictionaries of words that stay in their source form across all language pairs.
 - A global keep word applies only when it matches the complete translation segment. An enabled custom pair rule for the same whole segment takes precedence.
+- The user must be able to open a built-in dictionary to review its words and override, add, edit, or remove their own pair-specific words.
 - The extension must define deterministic matching and conflict resolution rules.
 - User-created dictionary entries must persist between browser sessions.
 - Dictionary functionality must be integrated into the translation pipeline.

@@ -37,6 +37,7 @@ Chromium retains the lazy pool of up to two EngineHost Workers introduced on 202
 - Automatic-offer exclusions and site automatic translation are separate controls. Manual page translation remains available when offers are suppressed.
 - Missing language resources download when translation is requested. Changing a language preference alone starts no download. The Models section manages installed/downloading pairs; it has no advance-download catalog button.
 - Global dictionaries preserve a word as written for any pair when it is the entire translation segment. An enabled custom pair rule for that segment overrides the keep-word result. Words inside longer segments follow normal translation.
+- Built-in dictionaries open into a word list where shipped words can be overridden and custom pair-specific words can be added, edited, or removed; removing an override restores the shipped wording.
 - Settings, Dictionary, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
 - System, Light, and Dark are implemented. Privacy provides separate confirmation actions for clearing page-translation preferences and saved typed text.
 
