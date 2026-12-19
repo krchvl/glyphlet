@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.3.0](https://github.com/krchvl/glyphlet/compare/glyphlet-v0.2.0...glyphlet-v0.3.0) (2026-12-19)
+
+
+### Features
+
+* **dictionary:** add global keep-word dictionaries ([a19433d](https://github.com/krchvl/glyphlet/commit/a19433d8bd3b8e55655bc76d202a7c6f71ef3f8b))
+* **dictionary:** expose built-in words and per-set detail data ([c28cea1](https://github.com/krchvl/glyphlet/commit/c28cea1dd0a0d95cb233160aba4ff4259decd462))
+* **dictionary:** remove shipped phrases from built-in dictionaries ([5b39e23](https://github.com/krchvl/glyphlet/commit/5b39e2397eef9cf6f5655929f253efec7240e99e))
+* **popup:** add an explicit model download action to the Models section ([fb7b40d](https://github.com/krchvl/glyphlet/commit/fb7b40d76161332a11cb92438b28ede854804a41))
+* **popup:** add animated progress island ([7e1a8c1](https://github.com/krchvl/glyphlet/commit/7e1a8c16bc7e8672217ff3e3d2214b6ce1904a42))
+* **popup:** add animated progress island ([d474d94](https://github.com/krchvl/glyphlet/commit/d474d940c35c17fea1c0a03126561e66efe8d39a))
+* **popup:** add dictionary detail screens with animated navigation ([777a775](https://github.com/krchvl/glyphlet/commit/777a7755bef174d9d2196c277e1f55b45a7ea9dd))
+* **popup:** auto-open page offer until dismissed ([f5d0a77](https://github.com/krchvl/glyphlet/commit/f5d0a771f1a3731451e661f208d1fc0a425b1365))
+* **popup:** collapse completed island to dot ([92bbc3c](https://github.com/krchvl/glyphlet/commit/92bbc3cc63bfd12958ceff17f037aa68fb36ca3a))
+* **popup:** collapse island on pointer inactivity ([1a30180](https://github.com/krchvl/glyphlet/commit/1a30180b0fceed184959e6b9664504251a1d20aa))
+* **popup:** create dictionaries in a dialog ([2f7b15c](https://github.com/krchvl/glyphlet/commit/2f7b15c912d898c8994bd3a0305781f2c98fad3a))
+* **popup:** describe the Models section ([678675b](https://github.com/krchvl/glyphlet/commit/678675b9620ca176f9547b007341c2a7062b2ee1))
+* **popup:** edit dictionary words in a dialog ([5dca2e1](https://github.com/krchvl/glyphlet/commit/5dca2e1f8906b0215a022c28acf830662d1e5716))
+* **popup:** link the Mozilla source provider to the Firefox models page ([4796251](https://github.com/krchvl/glyphlet/commit/4796251b51cf36a085fc36aebc815a0f8221d624))
+* **popup:** manage global keep dictionaries ([6e38b3c](https://github.com/krchvl/glyphlet/commit/6e38b3c18c02325a875e785d9d0f6fc401645606))
+* **popup:** manage pair-bound user dictionaries ([de94f71](https://github.com/krchvl/glyphlet/commit/de94f7192c3d7c8e8ac5399322f2ef95dcd7bb65))
+* **popup:** model details and explicit model downloads ([6ee28e3](https://github.com/krchvl/glyphlet/commit/6ee28e30ded041ca21c123cea91cb62b6ef8d80e))
+* **popup:** open a model detail panel from the Models section ([bdf062d](https://github.com/krchvl/glyphlet/commit/bdf062d5b2acc9f27463c520e90f9deee21011df))
+* **popup:** redesign model management ([93f95ef](https://github.com/krchvl/glyphlet/commit/93f95efb6dfb9f7f1fef44d38bc8e642ea73a488))
+* **popup:** redesign model management ([166af6e](https://github.com/krchvl/glyphlet/commit/166af6ee51bd94985168030a8c52d906d35c912a))
+* **popup:** show Add models downloads in the progress island ([3eac531](https://github.com/krchvl/glyphlet/commit/3eac53165ac4f744d1371e52b8a5d192d34d7529))
+* **popup:** show an info icon on model rows ([0d75e56](https://github.com/krchvl/glyphlet/commit/0d75e56c81fb3e21071fa5d9236c7a22a9aec8e8))
+
+
+### Bug Fixes
+
+* **background:** report a pair downloading only when its whole route is in flight ([18dd0ac](https://github.com/krchvl/glyphlet/commit/18dd0acfc3f6b06056d3257d2e80c8106a1c482a))
+* **popup:** align the model info icon with the delete button ([7a083ff](https://github.com/krchvl/glyphlet/commit/7a083ff25ffabcc3e25e7d4e89bb98ec4093d611))
+* **popup:** animate the model detail slide-in like the dictionary detail ([d43ae26](https://github.com/krchvl/glyphlet/commit/d43ae26a659fcab07096b035e1f1c2fec3049676))
+* **popup:** count only applied words in the built-in list ([6cfdeb0](https://github.com/krchvl/glyphlet/commit/6cfdeb0c235f146e38647220db1bc86ac8e69775))
+* **popup:** delete dictionary words on the first click ([6503503](https://github.com/krchvl/glyphlet/commit/65035037842b4133b1aa6732a7b9be54f5a816b1))
+* **popup:** expand island for new processes ([0ab44d0](https://github.com/krchvl/glyphlet/commit/0ab44d0b241a0c1a50590e677729facb35a942ea))
+* **popup:** hide removed shipped words from the detail list ([ad9c8c7](https://github.com/krchvl/glyphlet/commit/ad9c8c7ac1b1585900ee9549595563dbdcfcb758))
+* **popup:** keep collapsed island visible ([9386e90](https://github.com/krchvl/glyphlet/commit/9386e902d465ed8f4e1baccfbe78b1b7a4bd023c))
+* **popup:** keep model rows inert when the detail surface is unavailable ([4b2ca5c](https://github.com/krchvl/glyphlet/commit/4b2ca5c5b960316ebe21f9e045576d9be2c52548))
+* **popup:** reload the dictionary list after closing a detail ([032ad3c](https://github.com/krchvl/glyphlet/commit/032ad3ccd7298fc4e6decaf82e9c9e423054d40f))
+* **popup:** remember dismissed page offers ([dc3b6e5](https://github.com/krchvl/glyphlet/commit/dc3b6e5c8852b5423ab68a8311504e998017f9ed))
+* **popup:** remember dismissed page offers ([e84d968](https://github.com/krchvl/glyphlet/commit/e84d968859dcb16f68286e82061ead55e7454e38))
+* **popup:** show full revision and checksum in the model detail ([1af087a](https://github.com/krchvl/glyphlet/commit/1af087a4427dade88d32839f2417094f38662f53))
+* **popup:** smooth island collapse animation ([ae4c154](https://github.com/krchvl/glyphlet/commit/ae4c154032528f59694dc79f962638b36ee79839))
+* **popup:** space dictionary word rows apart ([36a635d](https://github.com/krchvl/glyphlet/commit/36a635d180e870ba92863732e00be34109d3a63c))
+* **popup:** tighten dictionary section heading spacing ([c131bee](https://github.com/krchvl/glyphlet/commit/c131bee0c3a389ba5325de0ab6248c279824dcdc))
+* preserve page translation offer when popup is open ([27f17db](https://github.com/krchvl/glyphlet/commit/27f17db29c9bef2c80c1c13aff68b5ee6e1cdf5a))
+* preserve page translation offer when popup is open ([0d8e2d2](https://github.com/krchvl/glyphlet/commit/0d8e2d24dc9df8dc774dfd0495d06b65690730b5))
+* **privacy:** clear dismissed page offer preference ([5648a85](https://github.com/krchvl/glyphlet/commit/5648a85a384d2af2c16cc2677f58f51f003c1982))
+* **protocol:** validate model info and pair model ids strictly ([d7236ef](https://github.com/krchvl/glyphlet/commit/d7236ef07dda0cdeb471e4dc4fe855f9f89e3742))
+
+
+### Performance Improvements
+
+* **popup:** avoid redundant page control renders ([c1d70f3](https://github.com/krchvl/glyphlet/commit/c1d70f3a815ca21eefefb292aae75cde2034126c))
+* **popup:** debounce stored result cleanup ([9ef53b4](https://github.com/krchvl/glyphlet/commit/9ef53b4b26ff0793673e59a32d6a94b9cf2043ef))
+* **popup:** isolate text input rerenders ([cfa5c1c](https://github.com/krchvl/glyphlet/commit/cfa5c1cedb40bcaa7ae6cd9b081a8c7ca8486b7a))
+* **popup:** precompute installed picker languages ([f478342](https://github.com/krchvl/glyphlet/commit/f478342ccaf95846ce46a607b2ec569e8d95723c))
+* **popup:** reduce renders during model downloads ([6bb938b](https://github.com/krchvl/glyphlet/commit/6bb938bfc027156bd551feb0d561133d140b2bf8))
+* **popup:** reduce repeated render work ([4886fa6](https://github.com/krchvl/glyphlet/commit/4886fa66d3898545840af048e0779665754a14c8))
+* **popup:** stabilize progress island props ([4647835](https://github.com/krchvl/glyphlet/commit/46478356c323c85164de6fe0a76c521fb3922dd9))
+
+
+### Reverts
+
+* **popup:** drop the info icon from model rows ([9c82e76](https://github.com/krchvl/glyphlet/commit/9c82e7692a5ad8b6144b3250c99ed442e13a02a4))
+
 ## [0.2.0](https://github.com/krchvl/glyphlet/compare/glyphlet-v0.1.1...glyphlet-v0.2.0) (2026-12-17)
 
 
