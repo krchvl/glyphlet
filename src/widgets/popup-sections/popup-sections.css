@@ -854,8 +854,9 @@
 
 .gl-model-card__clickable {
 	display: flex;
-	flex-direction: column;
-	gap: var(--gl-space-1);
+	flex-direction: row;
+	align-items: flex-start;
+	gap: var(--gl-space-2);
 	flex: 1;
 	min-width: 0;
 	padding: 0;
@@ -865,6 +866,29 @@
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
+}
+
+.gl-model-card__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+	flex: 1;
+	min-width: 0;
+}
+
+.gl-model-card__info {
+	flex-shrink: 0;
+	margin-top: 1px;
+	color: var(--gl-content-text-secondary);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-model-card__clickable:hover .gl-model-card__info {
+	color: var(--gl-accent);
+}
+
+.gl-model-card__clickable:disabled .gl-model-card__info {
+	opacity: 0.55;
 }
 
 .gl-model-card__clickable:disabled {
