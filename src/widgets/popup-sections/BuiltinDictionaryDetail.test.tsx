@@ -223,11 +223,12 @@ describe('BuiltinDictionaryDetail', () => {
 		expect(screen.getByText('Пропустить')).toBeInTheDocument();
 	});
 
-	it('removes a shipped word and restores it', async () => {
+	it('removes a shipped word from the list', async () => {
 		const backend = createHarness();
 		renderDetail(backend);
 
-		fireEvent.click(await screen.findByRole('button', { name: 'Remove Skip' }));
+		expect(await screen.findByText('Skip')).toBeInTheDocument();
+		fireEvent.click(screen.getByRole('button', { name: 'Remove Skip' }));
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenCalledWith({
@@ -238,14 +239,9 @@ describe('BuiltinDictionaryDetail', () => {
 				suppressed: true,
 			}),
 		);
-		expect(await screen.findByText('Removed')).toBeInTheDocument();
+		await waitFor(() => expect(screen.queryByText('Skip')).toBeNull());
 		expect(screen.queryByRole('button', { name: 'Override Skip' })).toBeNull();
-
-		fireEvent.click(screen.getByRole('button', { name: 'Restore Skip' }));
-
-		await waitFor(() => expect(backend.deleteRule).toHaveBeenCalledWith('en', 'ru', 'rule-1'));
-		expect(await screen.findByRole('button', { name: 'Override Skip' })).toBeInTheDocument();
-		expect(screen.getByText('Пропустить')).toBeInTheDocument();
+		expect(screen.queryByText('Removed')).toBeNull();
 	});
 
 	it('adds a custom word and edits and removes it', async () => {

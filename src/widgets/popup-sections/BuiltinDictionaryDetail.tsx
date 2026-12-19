@@ -1,4 +1,4 @@
-import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
@@ -93,7 +93,9 @@ export function BuiltinDictionaryDetail({
 	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules]);
 
 	const set = sets.find((s) => s.id === setId) ?? null;
-	const selectedWords = words.filter((word) => word.setId === setId);
+	const selectedWords = words.filter(
+		(word) => word.setId === setId && word.overriddenBy?.suppressed !== true,
+	);
 	const customRules = rules.filter(
 		(rule) =>
 			rule.dictionaryId === null && !words.some((word) => word.overriddenBy?.id === rule.id),
@@ -310,52 +312,35 @@ export function BuiltinDictionaryDetail({
 
 			{selectedWords.map((word) => {
 				const override = word.overriddenBy;
-				const removed = override?.suppressed === true;
 				const key = wordRowKey(word);
 				const isPending = override !== null && pendingId === override.id;
 
 				return (
-					<div
-						className={cx('gl-keep-words__word', removed && 'gl-popup-section__row--muted')}
-						key={key}
-					>
+					<div className="gl-keep-words__word" key={key}>
 						<button
 							type="button"
 							className="gl-keep-words__word-text"
 							aria-label={override === null ? `Override ${word.source}` : `Edit ${word.source}`}
-							disabled={removed || pendingId !== null || isPending}
+							disabled={pendingId !== null || isPending}
 							onClick={() => startEditing(word)}
 						>
 							<span className="gl-keep-words__word-copy">
 								<span>{word.source}</span>
 								<span className="gl-keep-words__word-meta">
-									{removed
-										? 'Removed'
-										: override === null
-											? word.target
-											: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
+									{override === null
+										? word.target
+										: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
 								</span>
 							</span>
 							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 						</button>
-						{removed && override !== null ? (
-							<IconButton
-								label={`Restore ${word.source}`}
-								disabled={pendingId !== null}
-								onClick={() => void removeEntry(override)}
-								icon={<RotateCcw size={16} aria-hidden="true" />}
-							/>
-						) : (
-							<IconButton
-								label={`Remove ${word.source}`}
-								tone="danger"
-								disabled={pendingId !== null || isPending}
-								onClick={() =>
-									void (override === null ? suppressWord(word) : removeEntry(override))
-								}
-								icon={<Trash2 size={16} aria-hidden="true" />}
-							/>
-						)}
+						<IconButton
+							label={`Remove ${word.source}`}
+							tone="danger"
+							disabled={pendingId !== null || isPending}
+							onClick={() => void (override === null ? suppressWord(word) : removeEntry(override))}
+							icon={<Trash2 size={16} aria-hidden="true" />}
+						/>
 					</div>
 				);
 			})}
