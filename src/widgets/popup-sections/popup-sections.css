@@ -140,8 +140,14 @@
 }
 
 .gl-keep-words {
-	gap: var(--gl-space-2);
 	padding-bottom: var(--gl-space-3);
+}
+
+.gl-keep-words__list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	margin-top: var(--gl-space-2);
 }
 
 .gl-keep-words__create {

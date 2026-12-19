@@ -40,26 +40,28 @@ export function DictionaryFlow(props: DictionaryFlowProps) {
 			<p className="gl-popup-section__text">
 				Your own word translations and the built-in word lists for the current language pair.
 			</p>
-			{props.getUserDictionaries !== undefined &&
-				props.createUserDictionary !== undefined &&
-				props.deleteUserDictionary !== undefined &&
-				props.toggleUserDictionary !== undefined && (
-					<UserDictionariesSection
-						languageOptions={props.languageOptions}
-						load={props.getUserDictionaries}
-						create={props.createUserDictionary}
-						remove={props.deleteUserDictionary}
-						toggle={props.toggleUserDictionary}
-						onSelect={props.onSelectUser}
-					/>
-				)}
-			<DictionarySection
-				key={`${props.dictionaryPair.sourceLanguage}:${props.dictionaryPair.targetLanguage}`}
-				currentPair={props.dictionaryPair}
-				loadRules={props.getDictionaryRules}
-				toggleSet={props.toggleDictionarySet}
-				onSelectBuiltin={props.onSelectBuiltin}
-			/>
+			<div className="gl-keep-words__list">
+				{props.getUserDictionaries !== undefined &&
+					props.createUserDictionary !== undefined &&
+					props.deleteUserDictionary !== undefined &&
+					props.toggleUserDictionary !== undefined && (
+						<UserDictionariesSection
+							languageOptions={props.languageOptions}
+							load={props.getUserDictionaries}
+							create={props.createUserDictionary}
+							remove={props.deleteUserDictionary}
+							toggle={props.toggleUserDictionary}
+							onSelect={props.onSelectUser}
+						/>
+					)}
+				<DictionarySection
+					key={`${props.dictionaryPair.sourceLanguage}:${props.dictionaryPair.targetLanguage}`}
+					currentPair={props.dictionaryPair}
+					loadRules={props.getDictionaryRules}
+					toggleSet={props.toggleDictionarySet}
+					onSelectBuiltin={props.onSelectBuiltin}
+				/>
+			</div>
 		</section>
 	);
 }
