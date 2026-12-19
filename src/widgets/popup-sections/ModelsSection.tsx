@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check, HardDrive, Trash2 } from 'lucide-react';
 
-import { Button } from '@/shared/ui';
+import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
 import type { CatalogPairStatus, ModelCancelPairDownloadResult } from '@/shared/messaging';
@@ -218,15 +218,13 @@ function ModelRow({
 
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
-					<Button
-						variant="danger"
-						className="gl-model-card__delete"
-						onClick={handleDelete}
+					<IconButton
+						label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
+						tone="danger"
 						disabled={busy}
-						aria-label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
-					>
-						<Trash2 size={16} aria-hidden="true" />
-					</Button>
+						onClick={handleDelete}
+						icon={<Trash2 size={16} aria-hidden="true" />}
+					/>
 				)}
 
 			{status.status === 'downloading' && onCancelPairDownload !== undefined && (

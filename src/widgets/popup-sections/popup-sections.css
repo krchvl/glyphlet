@@ -597,13 +597,6 @@
 	gap: var(--gl-space-2);
 }
 
-.gl-model-card__delete {
-	flex: 0 0 32px;
-	width: 32px;
-	min-height: 32px;
-	padding: 0;
-}
-
 .gl-popup-section__row-text {
 	display: flex;
 	flex-direction: column;
