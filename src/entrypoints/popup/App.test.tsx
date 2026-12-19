@@ -959,6 +959,11 @@ describe('App menu sections', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
 		fireEvent.click(screen.getByText('Models'));
 
+		const closedDetail = document.querySelector<HTMLElement>('.gl-popup-sections__detail');
+
+		expect(closedDetail).not.toBeNull();
+		expect(closedDetail?.classList.contains('gl-popup-sections__detail--open')).toBe(false);
+
 		fireEvent.click(within(sectionBody()).getByRole('button', { name: /English.*Spanish/ }));
 
 		await flushEffects();

@@ -307,30 +307,34 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				</div>
 			)}
 
-			{visibleSection === 'models' &&
-				renderedModelDetail !== null &&
-				props.getModelInfo !== undefined &&
-				props.checkModel !== undefined && (
-					<div
-						className={cx(
-							'gl-popup-sections__detail',
-							modelDetail !== null && 'gl-popup-sections__detail--open',
+			{visibleSection === 'models' && modelDetailReady && (
+				<div
+					className={cx(
+						'gl-popup-sections__detail',
+						modelDetail !== null && 'gl-popup-sections__detail--open',
+					)}
+					aria-hidden={modelDetail !== null ? undefined : true}
+					inert={modelDetail !== null ? undefined : true}
+				>
+					{renderedModelDetail !== null &&
+						props.getModelInfo !== undefined &&
+						props.checkModel !== undefined && (
+							<ModelDetail
+								key={pairKey(
+									renderedModelDetail.sourceLanguage,
+									renderedModelDetail.targetLanguage,
+								)}
+								sourceLanguage={renderedModelDetail.sourceLanguage}
+								targetLanguage={renderedModelDetail.targetLanguage}
+								modelIds={renderedModelStatus?.modelIds ?? []}
+								routeKind={renderedModelStatus?.viaLanguage !== undefined ? 'pivot' : 'direct'}
+								viaLanguage={renderedModelStatus?.viaLanguage}
+								getModelInfo={props.getModelInfo}
+								checkModel={props.checkModel}
+							/>
 						)}
-						aria-hidden={modelDetail !== null ? undefined : true}
-						inert={modelDetail !== null ? undefined : true}
-					>
-						<ModelDetail
-							key={pairKey(renderedModelDetail.sourceLanguage, renderedModelDetail.targetLanguage)}
-							sourceLanguage={renderedModelDetail.sourceLanguage}
-							targetLanguage={renderedModelDetail.targetLanguage}
-							modelIds={renderedModelStatus?.modelIds ?? []}
-							routeKind={renderedModelStatus?.viaLanguage !== undefined ? 'pivot' : 'direct'}
-							viaLanguage={renderedModelStatus?.viaLanguage}
-							getModelInfo={props.getModelInfo}
-							checkModel={props.checkModel}
-						/>
-					</div>
-				)}
+				</div>
+			)}
 		</div>
 	);
 };
