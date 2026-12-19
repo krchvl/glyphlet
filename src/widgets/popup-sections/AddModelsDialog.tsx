@@ -8,12 +8,19 @@ import type { LanguageOption } from '@/shared/languages';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
 import { LanguagePicker } from '@/widgets/language-picker';
 
+export type ModelDownloadStart = {
+	sourceLanguage: string;
+	targetLanguage: string;
+	operations: { operationId: string; modelId: string }[];
+};
+
 export interface AddModelsDialogProps {
 	open: boolean;
 	pairStatuses: Record<string, CatalogPairStatus>;
 	languageOptions: LanguageOption[];
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
+	onDownloadsStarted: (download: ModelDownloadStart) => void;
 	onStarted: () => void;
 	onClose: () => void;
 }
@@ -26,6 +33,7 @@ export function AddModelsDialog({
 	languageOptions,
 	checkModel,
 	downloadModel,
+	onDownloadsStarted,
 	onStarted,
 	onClose,
 }: AddModelsDialogProps) {
@@ -115,7 +123,21 @@ export function AddModelsDialog({
 				return;
 			}
 
-			await Promise.all(missingModelIds.map((modelId) => downloadModel(modelId)));
+			const started = await Promise.all(
+				missingModelIds.map(async (modelId) => ({
+					modelId,
+					result: await downloadModel(modelId),
+				})),
+			);
+
+			onDownloadsStarted({
+				sourceLanguage,
+				targetLanguage,
+				operations: started.map(({ modelId, result }) => ({
+					modelId,
+					operationId: result.operationId,
+				})),
+			});
 			onStarted();
 			reset();
 			onClose();

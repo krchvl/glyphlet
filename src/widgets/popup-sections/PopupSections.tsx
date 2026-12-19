@@ -28,6 +28,7 @@ import type { ThemePreference } from '@/shared/settings';
 
 import { ModelDetail } from './ModelDetail';
 import { ModelsSection } from './ModelsSection';
+import type { ModelDownloadStart } from './AddModelsDialog';
 import { BuiltinDictionaryDetail } from './BuiltinDictionaryDetail';
 import { DictionaryFlow } from './DictionaryFlow';
 import { UserDictionaryDetail } from './UserDictionaryDetail';
@@ -56,6 +57,7 @@ export interface PopupSectionsProps {
 	getModelInfo?: (modelId: string) => Promise<CatalogModelInfoResult>;
 	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
+	onModelDownloadsStarted?: (download: ModelDownloadStart) => void;
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
@@ -265,6 +267,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 						onSelect={modelDetailReady ? openModelDetail : undefined}
 						checkModel={props.checkModel}
 						downloadModel={props.downloadModel}
+						onDownloadsStarted={props.onModelDownloadsStarted}
 					/>
 				)}
 

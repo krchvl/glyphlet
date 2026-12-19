@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AddModelsDialog } from './AddModelsDialog';
+import type { ModelDownloadStart } from './AddModelsDialog';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
 
 beforeAll(() => {
@@ -49,6 +50,7 @@ function renderDialog(options: {
 	statuses: CatalogPairStatus[];
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
+	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 	onStarted?: () => void;
 	onClose?: () => void;
 }) {
@@ -63,6 +65,7 @@ function renderDialog(options: {
 			languageOptions={LANGUAGE_OPTIONS}
 			checkModel={options.checkModel}
 			downloadModel={options.downloadModel}
+			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
 			onStarted={options.onStarted ?? vi.fn()}
 			onClose={options.onClose ?? vi.fn()}
 		/>,
@@ -97,10 +100,18 @@ describe('AddModelsDialog', () => {
 			operationId: `op-${modelId}`,
 			status: 'accepted' as const,
 		}));
+		const onDownloadsStarted = vi.fn();
 		const onStarted = vi.fn();
 		const onClose = vi.fn();
 
-		renderDialog({ statuses: [pairStatus()], checkModel, downloadModel, onStarted, onClose });
+		renderDialog({
+			statuses: [pairStatus()],
+			checkModel,
+			downloadModel,
+			onDownloadsStarted,
+			onStarted,
+			onClose,
+		});
 
 		const dialog = screen.getByRole('dialog', { name: 'Add models' });
 
@@ -110,6 +121,11 @@ describe('AddModelsDialog', () => {
 		await waitFor(() => expect(downloadModel).toHaveBeenCalledWith('en-ru'));
 
 		expect(checkModel).toHaveBeenCalledWith('en-ru');
+		expect(onDownloadsStarted).toHaveBeenCalledWith({
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			operations: [{ modelId: 'en-ru', operationId: 'op-en-ru' }],
+		});
 		expect(onStarted).toHaveBeenCalledTimes(1);
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});

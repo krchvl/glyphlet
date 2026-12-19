@@ -14,6 +14,7 @@ import type {
 } from '@/shared/messaging';
 
 import { AddModelsDialog } from './AddModelsDialog';
+import type { ModelDownloadStart } from './AddModelsDialog';
 
 export interface ModelsSectionProps {
 	pairStatuses: Record<string, CatalogPairStatus>;
@@ -31,6 +32,7 @@ export interface ModelsSectionProps {
 	onSelect?: (sourceLanguage: string, targetLanguage: string) => void;
 	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
+	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 }
 
 type RowPhase = 'idle' | 'pending' | 'error';
@@ -47,6 +49,7 @@ export function ModelsSection({
 	onSelect,
 	checkModel,
 	downloadModel,
+	onDownloadsStarted,
 }: ModelsSectionProps) {
 	const [addOpen, setAddOpen] = useState(false);
 	const rows = Object.values(pairStatuses).filter(
@@ -95,6 +98,7 @@ export function ModelsSection({
 					languageOptions={languageOptions}
 					checkModel={checkModel}
 					downloadModel={downloadModel}
+					onDownloadsStarted={(download) => onDownloadsStarted?.(download)}
 					onStarted={() => void onRefreshPairStatuses?.()}
 					onClose={() => setAddOpen(false)}
 				/>
