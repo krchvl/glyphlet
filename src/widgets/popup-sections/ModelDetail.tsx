@@ -1,7 +1,6 @@
 import { ArrowRight, Check, HardDrive, Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { cx } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo } from '@/shared/languages';
 import type { CatalogModelInfoResult, ModelCheckResult } from '@/shared/messaging';
@@ -134,12 +133,7 @@ function ModelCard({ model }: { model: ModelMeta }) {
 		<article className="gl-model-detail__card">
 			<div className="gl-model-detail__card-header">
 				<strong className="gl-model-detail__card-title">{info.name}</strong>
-				<span
-					className={cx(
-						'gl-model-card__status',
-						status.status === 'installed' && 'gl-model-card__status--loaded',
-					)}
-				>
+				<span className="gl-model-card__status">
 					{status.status === 'installed' ? (
 						<Check size={12} aria-hidden="true" />
 					) : status.status === 'downloading' ? (
