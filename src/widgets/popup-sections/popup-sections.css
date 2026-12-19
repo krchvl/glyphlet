@@ -681,7 +681,16 @@
 }
 
 .gl-model-detail__heading {
-	padding: 0 var(--gl-space-5) var(--gl-space-2);
+	padding: 0 var(--gl-space-4) var(--gl-space-2);
+}
+
+.gl-model-detail__heading .gl-popup-section__title,
+.gl-model-detail__heading .gl-popup-section__text {
+	padding: 0;
+}
+
+.gl-model-detail__heading .gl-popup-section__text {
+	margin: 2px 0 0;
 }
 
 .gl-model-detail__direction {
