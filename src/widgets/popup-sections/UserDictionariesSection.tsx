@@ -20,6 +20,7 @@ import './create-dictionary-dialog.css';
 
 export type UserDictionariesSectionProps = {
 	languageOptions: LanguageOption[];
+	refreshToken?: number;
 	load: () => Promise<UserDictionaryListResult>;
 	create: (
 		name: string,
@@ -34,7 +35,7 @@ export type UserDictionariesSectionProps = {
 type PickerSide = 'source' | 'target';
 
 export function UserDictionariesSection(props: UserDictionariesSectionProps) {
-	const { languageOptions, load } = props;
+	const { languageOptions, load, refreshToken } = props;
 	const [dictionaries, setDictionaries] = useState<UserDictionaryEntry[]>([]);
 	const [name, setName] = useState('');
 	const [sourceLanguage, setSourceLanguage] = useState('');
@@ -67,7 +68,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 		return () => {
 			alive = false;
 		};
-	}, [load]);
+	}, [load, refreshToken]);
 
 	const canCreate =
 		name.trim().length > 0 &&

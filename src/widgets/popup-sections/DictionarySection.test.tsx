@@ -89,4 +89,46 @@ describe('DictionarySection', () => {
 		fireEvent.click(await screen.findByText('English interface'));
 		expect(onSelectBuiltin).toHaveBeenCalledWith('builtin-en-ru');
 	});
+
+	it('reloads the sets when the refresh token changes', async () => {
+		const loadRules = vi.fn(async () => ({
+			sets: [
+				{
+					id: 'builtin-en-ru',
+					name: 'English interface',
+					version: '1',
+					sourceLanguage: 'en',
+					targetLanguage: 'ru',
+					entryCount: 2,
+					enabled: true,
+				},
+			],
+			words: [],
+			rules: [],
+			diagnostics: [],
+			state: {} as never,
+		}));
+		const onSelectBuiltin = vi.fn();
+		const { rerender } = render(
+			<DictionarySection
+				currentPair={{ sourceLanguage: 'en', targetLanguage: 'ru' }}
+				refreshToken={0}
+				loadRules={loadRules}
+				onSelectBuiltin={onSelectBuiltin}
+			/>,
+		);
+
+		await waitFor(() => expect(loadRules).toHaveBeenCalledTimes(1));
+
+		rerender(
+			<DictionarySection
+				currentPair={{ sourceLanguage: 'en', targetLanguage: 'ru' }}
+				refreshToken={1}
+				loadRules={loadRules}
+				onSelectBuiltin={onSelectBuiltin}
+			/>,
+		);
+
+		await waitFor(() => expect(loadRules).toHaveBeenCalledTimes(2));
+	});
 });

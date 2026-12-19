@@ -10,6 +10,7 @@ import type {
 
 export interface DictionarySectionProps {
 	currentPair: LanguagePair;
+	refreshToken?: number;
 	loadRules?: (sourceLanguage: string, targetLanguage: string) => Promise<DictionaryRuleListResult>;
 	toggleSet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
 	onSelectBuiltin: (setId: string) => void;
@@ -17,6 +18,7 @@ export interface DictionarySectionProps {
 
 export function DictionarySection({
 	currentPair,
+	refreshToken,
 	loadRules,
 	toggleSet,
 	onSelectBuiltin,
@@ -57,7 +59,7 @@ export function DictionarySection({
 		return () => {
 			alive = false;
 		};
-	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules]);
+	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules, refreshToken]);
 
 	async function toggleDictionary(set: DictionaryBuiltinSetEntry, enabled: boolean) {
 		if (toggleSet === undefined || pendingId !== null) return;

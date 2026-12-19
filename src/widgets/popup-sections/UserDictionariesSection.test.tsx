@@ -155,4 +155,30 @@ describe('UserDictionariesSection', () => {
 		await waitFor(() => expect(backend.remove).toHaveBeenCalledWith('dict-1'));
 		expect(screen.queryByText('Names')).toBeNull();
 	});
+
+	it('reloads the list when the refresh token changes', async () => {
+		const backend = harness([dictionary()]);
+		const onSelect = vi.fn();
+		const { rerender } = render(
+			<UserDictionariesSection
+				languageOptions={LANGUAGE_OPTIONS}
+				refreshToken={0}
+				{...backend}
+				onSelect={onSelect}
+			/>,
+		);
+
+		await waitFor(() => expect(backend.load).toHaveBeenCalledTimes(1));
+
+		rerender(
+			<UserDictionariesSection
+				languageOptions={LANGUAGE_OPTIONS}
+				refreshToken={1}
+				{...backend}
+				onSelect={onSelect}
+			/>,
+		);
+
+		await waitFor(() => expect(backend.load).toHaveBeenCalledTimes(2));
+	});
 });

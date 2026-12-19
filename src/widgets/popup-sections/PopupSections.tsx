@@ -99,6 +99,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 	const visibleSection = props.section ?? props.renderedSection;
 	const [dictionaryDetail, setDictionaryDetail] = useState<DictionarySelection | null>(null);
 	const [renderedDetail, setRenderedDetail] = useState<DictionarySelection | null>(null);
+	const [listRefreshToken, setListRefreshToken] = useState(0);
 	const detailCloseTimerRef = useRef<number | null>(null);
 	const { detailBackRef } = props;
 	const detailOpen = dictionaryDetail !== null;
@@ -133,6 +134,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 	const closeDictionaryDetail = useCallback(() => {
 		clearDetailCloseTimer();
 		setDictionaryDetail(null);
+		setListRefreshToken((current) => current + 1);
 		detailCloseTimerRef.current = window.setTimeout(() => {
 			setRenderedDetail(null);
 			detailCloseTimerRef.current = null;
@@ -186,6 +188,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<DictionaryFlow
 						dictionaryPair={props.dictionaryPair}
 						languageOptions={props.languageOptions}
+						refreshToken={listRefreshToken}
 						getDictionaryRules={props.getDictionaryRules}
 						toggleDictionarySet={props.toggleDictionarySet}
 						getUserDictionaries={props.getUserDictionaries}
