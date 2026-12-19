@@ -4,6 +4,7 @@ import { Switch, cx } from '@/shared/ui';
 import type { LanguagePair } from '@/shared/languages';
 import type {
 	DictionaryBuiltinSetEntry,
+	DictionaryBuiltinWord,
 	DictionaryRuleListResult,
 	DictionarySetToggleResult,
 } from '@/shared/messaging';
@@ -24,6 +25,7 @@ export function DictionarySection({
 	onSelectBuiltin,
 }: DictionarySectionProps) {
 	const [sets, setSets] = useState<DictionaryBuiltinSetEntry[]>([]);
+	const [words, setWords] = useState<DictionaryBuiltinWord[]>([]);
 	const [diagnostics, setDiagnostics] = useState<string[]>([]);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [pendingId, setPendingId] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export function DictionarySection({
 			(result) => {
 				if (alive) {
 					setSets(result.sets);
+					setWords(result.words);
 					setDiagnostics(result.diagnostics);
 					setLoadError(null);
 					setLoaded(true);
@@ -76,6 +79,16 @@ export function DictionarySection({
 		}
 	}
 
+	function visibleWordCount(set: DictionaryBuiltinSetEntry): number {
+		const setWords = words.filter((word) => word.setId === set.id);
+
+		if (setWords.length === 0) {
+			return set.entryCount;
+		}
+
+		return setWords.filter((word) => word.overriddenBy?.suppressed !== true).length;
+	}
+
 	return (
 		<>
 			{loadError !== null && (
@@ -87,38 +100,43 @@ export function DictionarySection({
 			{loaded && sets.length === 0 && loadError === null && (
 				<p className="gl-popup-section__empty">No built-in dictionaries for this language pair.</p>
 			)}
-			{sets.map((set) => (
-				<article
-					className={cx(
-						'gl-keep-words__dictionary',
-						!set.enabled && 'gl-popup-section__row--muted',
-					)}
-					key={set.id}
-				>
-					<div className="gl-keep-words__heading">
-						<button
-							className="gl-keep-words__open"
-							type="button"
-							onClick={() => onSelectBuiltin(set.id)}
-						>
-							<div>
-								<strong>{set.name}</strong>
-								<span>
-									Built-in · {set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()}{' '}
-									· {set.entryCount} {set.entryCount === 1 ? 'word' : 'words'}
-								</span>
-							</div>
-						</button>
-						<Switch
-							checked={set.enabled}
-							label={`${set.name} built-in dictionary`}
-							disabled={toggleSet === undefined}
-							busy={pendingId === set.id || pendingId !== null}
-							onChange={(enabled) => void toggleDictionary(set, enabled)}
-						/>
-					</div>
-				</article>
-			))}
+			{sets.map((set) => {
+				const wordCount = visibleWordCount(set);
+
+				return (
+					<article
+						className={cx(
+							'gl-keep-words__dictionary',
+							!set.enabled && 'gl-popup-section__row--muted',
+						)}
+						key={set.id}
+					>
+						<div className="gl-keep-words__heading">
+							<button
+								className="gl-keep-words__open"
+								type="button"
+								onClick={() => onSelectBuiltin(set.id)}
+							>
+								<div>
+									<strong>{set.name}</strong>
+									<span>
+										Built-in · {set.sourceLanguage.toUpperCase()} →{' '}
+										{set.targetLanguage.toUpperCase()} · {wordCount}{' '}
+										{wordCount === 1 ? 'word' : 'words'}
+									</span>
+								</div>
+							</button>
+							<Switch
+								checked={set.enabled}
+								label={`${set.name} built-in dictionary`}
+								disabled={toggleSet === undefined}
+								busy={pendingId === set.id || pendingId !== null}
+								onChange={(enabled) => void toggleDictionary(set, enabled)}
+							/>
+						</div>
+					</article>
+				);
+			})}
 			{actionError !== null && (
 				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
 					{actionError}

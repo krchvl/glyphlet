@@ -90,6 +90,59 @@ describe('DictionarySection', () => {
 		expect(onSelectBuiltin).toHaveBeenCalledWith('builtin-en-ru');
 	});
 
+	it('counts only the shipped words that are still applied', async () => {
+		const loadRules = vi.fn(async () => ({
+			sets: [
+				{
+					id: 'builtin-en-ru',
+					name: 'English interface',
+					version: '1',
+					sourceLanguage: 'en',
+					targetLanguage: 'ru',
+					entryCount: 2,
+					enabled: true,
+				},
+			],
+			words: [
+				{
+					setId: 'builtin-en-ru',
+					source: 'Skip',
+					target: 'Пропустить',
+					overriddenBy: {
+						id: 'rule-1',
+						sourceLanguage: 'en',
+						targetLanguage: 'ru',
+						source: 'Skip',
+						target: 'Пропустить',
+						enabled: true,
+						suppressed: true,
+						dictionaryId: null,
+						overridesBuiltin: true,
+					},
+				},
+				{
+					setId: 'builtin-en-ru',
+					source: 'Close',
+					target: 'Закрыть',
+					overriddenBy: null,
+				},
+			],
+			rules: [],
+			diagnostics: [],
+			state: {} as never,
+		}));
+
+		render(
+			<DictionarySection
+				currentPair={{ sourceLanguage: 'en', targetLanguage: 'ru' }}
+				loadRules={loadRules}
+				onSelectBuiltin={vi.fn()}
+			/>,
+		);
+
+		expect(await screen.findByText('Built-in · EN → RU · 1 word')).toBeInTheDocument();
+	});
+
 	it('reloads the sets when the refresh token changes', async () => {
 		const loadRules = vi.fn(async () => ({
 			sets: [
