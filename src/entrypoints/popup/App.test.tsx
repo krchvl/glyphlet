@@ -661,10 +661,11 @@ describe('App menu sections', () => {
 		expect(document.querySelector('.gl-popup-sections__body--pushed')).not.toBeNull();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Edit Glyphlet' }));
-		fireEvent.change(screen.getByLabelText('Edit Glyphlet'), {
+		const dialog = screen.getByRole('dialog', { name: 'Edit word' });
+		fireEvent.change(within(dialog).getByLabelText('Word'), {
 			target: { value: 'Glyphlet App' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 		await act(async () => {});
 
 		expect(backend.updateKeepWord).toHaveBeenCalledWith('keep-1', 'word-1', 'Glyphlet App');

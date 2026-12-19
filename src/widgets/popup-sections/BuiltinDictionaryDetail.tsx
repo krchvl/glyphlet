@@ -16,6 +16,8 @@ import type {
 	DictionarySetToggleResult,
 } from '@/shared/messaging';
 
+import { WordEditDialog } from './WordEditDialog';
+
 export type BuiltinDictionaryDetailProps = {
 	setId: string;
 	currentPair: LanguagePair;
@@ -61,6 +63,8 @@ export function BuiltinDictionaryDetail({
 	const [pendingId, setPendingId] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [editing, setEditing] = useState<EditorDraft | null>(null);
+	const [editError, setEditError] = useState<string | null>(null);
+	const [editorOpen, setEditorOpen] = useState(false);
 	const [newSource, setNewSource] = useState('');
 	const [newTarget, setNewTarget] = useState('');
 	const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -127,6 +131,7 @@ export function BuiltinDictionaryDetail({
 	function startEditing(word: DictionaryBuiltinWord) {
 		const override = word.overriddenBy;
 		setActionError(null);
+		setEditError(null);
 		setConfirmDeleteKey(null);
 		setEditing(
 			override === null
@@ -145,10 +150,12 @@ export function BuiltinDictionaryDetail({
 						lockedSource: true,
 					},
 		);
+		setEditorOpen(true);
 	}
 
 	function startEditingRule(rule: DictionaryRuleEntry) {
 		setActionError(null);
+		setEditError(null);
 		setConfirmDeleteKey(null);
 		setEditing({
 			rowKey: ruleRowKey(rule),
@@ -157,11 +164,13 @@ export function BuiltinDictionaryDetail({
 			target: rule.target,
 			lockedSource: false,
 		});
+		setEditorOpen(true);
 	}
 
 	function cancelEditing() {
-		setEditing(null);
-		setActionError(null);
+		if (pendingId !== null) return;
+
+		setEditorOpen(false);
 	}
 
 	async function saveNew(event: FormEvent<HTMLFormElement>) {
@@ -196,19 +205,18 @@ export function BuiltinDictionaryDetail({
 		}
 	}
 
-	async function saveEdit(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
+	async function saveEdit() {
 		if (pendingId !== null || editing === null) return;
 
 		const source = editing.source.trim();
 		const target = editing.target.trim();
 
 		if (source.length === 0 || target.length === 0) {
-			setActionError('Enter both the word and its translation.');
+			setEditError('Enter both the word and its translation.');
 			return;
 		}
 
-		setActionError(null);
+		setEditError(null);
 		setPendingId(editing.id ?? editing.rowKey);
 
 		try {
@@ -219,10 +227,10 @@ export function BuiltinDictionaryDetail({
 				source,
 				target,
 			});
-			setEditing(null);
+			setEditorOpen(false);
 			await refresh();
 		} catch {
-			setActionError('Couldn’t save this word.');
+			setEditError('Couldn’t save this word.');
 		} finally {
 			setPendingId(null);
 		}
@@ -243,53 +251,6 @@ export function BuiltinDictionaryDetail({
 		} finally {
 			setPendingId(null);
 		}
-	}
-
-	function renderEditor(labelSource: string, lockedSource: boolean) {
-		const draft = editing;
-
-		if (draft === null) return null;
-
-		return (
-			<form className="gl-keep-words__edit" onSubmit={(event) => void saveEdit(event)}>
-				<label className="gl-keep-words__sr-only" htmlFor="gl-detail-word-edit-source">
-					Edit {labelSource}
-				</label>
-				<input
-					id="gl-detail-word-edit-source"
-					value={draft.source}
-					maxLength={DICTIONARY_RULE_TEXT_MAX_LENGTH}
-					readOnly={lockedSource}
-					onChange={(event) =>
-						setEditing((prev) => (prev === null ? prev : { ...prev, source: event.target.value }))
-					}
-					disabled={pendingId !== null}
-				/>
-				<label className="gl-keep-words__sr-only" htmlFor="gl-detail-word-edit-target">
-					Translation for {labelSource}
-				</label>
-				<input
-					id="gl-detail-word-edit-target"
-					value={draft.target}
-					maxLength={DICTIONARY_RULE_TEXT_MAX_LENGTH}
-					onChange={(event) =>
-						setEditing((prev) => (prev === null ? prev : { ...prev, target: event.target.value }))
-					}
-					disabled={pendingId !== null}
-				/>
-				<Button type="submit" disabled={pendingId !== null}>
-					Save
-				</Button>
-				<Button
-					type="button"
-					variant="secondary"
-					disabled={pendingId !== null}
-					onClick={cancelEditing}
-				>
-					Cancel
-				</Button>
-			</form>
-		);
 	}
 
 	if (!loaded) {
@@ -381,71 +342,59 @@ export function BuiltinDictionaryDetail({
 			{selectedWords.map((word) => {
 				const override = word.overriddenBy;
 				const key = wordRowKey(word);
-				const isEditing = editing?.rowKey === key;
 				const isPending =
 					override !== null && (pendingId === override.id || confirmDeleteKey === key);
 
 				return (
-					<div
-						className={cx('gl-keep-words__word', isEditing && 'gl-keep-words__word--editing')}
-						key={key}
-					>
-						{isEditing ? (
-							renderEditor(override?.source ?? word.source, true)
-						) : (
-							<>
-								<button
-									type="button"
-									className="gl-keep-words__word-text"
-									aria-label={override === null ? `Override ${word.source}` : `Edit ${word.source}`}
-									disabled={pendingId !== null || isPending}
-									onClick={() => startEditing(word)}
+					<div className="gl-keep-words__word" key={key}>
+						<button
+							type="button"
+							className="gl-keep-words__word-text"
+							aria-label={override === null ? `Override ${word.source}` : `Edit ${word.source}`}
+							disabled={pendingId !== null || isPending}
+							onClick={() => startEditing(word)}
+						>
+							<span className="gl-keep-words__word-copy">
+								<span>{word.source}</span>
+								<span className="gl-keep-words__word-meta">
+									{override === null
+										? word.target
+										: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
+								</span>
+							</span>
+							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
+						</button>
+						{confirmDeleteKey === key && override !== null ? (
+							<div
+								className="gl-keep-words__confirm"
+								role="group"
+								aria-label={`Remove ${word.source}`}
+							>
+								<Button
+									variant="secondary"
+									disabled={pendingId !== null}
+									onClick={() => setConfirmDeleteKey(null)}
 								>
-									<span className="gl-keep-words__word-copy">
-										<span>{word.source}</span>
-										<span className="gl-keep-words__word-meta">
-											{override === null
-												? word.target
-												: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
-										</span>
-									</span>
-									<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
-								</button>
-								{confirmDeleteKey === key && override !== null ? (
-									<div
-										className="gl-keep-words__confirm"
-										role="group"
-										aria-label={`Remove ${word.source}`}
-									>
-										<Button
-											variant="secondary"
-											disabled={pendingId !== null}
-											onClick={() => setConfirmDeleteKey(null)}
-										>
-											Cancel
-										</Button>
-										<Button
-											variant="danger"
-											disabled={pendingId !== null}
-											onClick={() => void removeEntry(override)}
-										>
-											Delete
-										</Button>
-									</div>
-								) : (
-									<>
-										{override !== null && (
-											<IconButton
-												label={`Remove ${word.source}`}
-												tone="danger"
-												disabled={pendingId !== null || isPending}
-												onClick={() => setConfirmDeleteKey(key)}
-												icon={<Trash2 size={16} aria-hidden="true" />}
-											/>
-										)}
-									</>
-								)}
-							</>
+									Cancel
+								</Button>
+								<Button
+									variant="danger"
+									disabled={pendingId !== null}
+									onClick={() => void removeEntry(override)}
+								>
+									Delete
+								</Button>
+							</div>
+						) : (
+							override !== null && (
+								<IconButton
+									label={`Remove ${word.source}`}
+									tone="danger"
+									disabled={pendingId !== null || isPending}
+									onClick={() => setConfirmDeleteKey(key)}
+									icon={<Trash2 size={16} aria-hidden="true" />}
+								/>
+							)
 						)}
 					</div>
 				);
@@ -455,75 +404,97 @@ export function BuiltinDictionaryDetail({
 
 			{customRules.map((rule) => {
 				const key = ruleRowKey(rule);
-				const isEditing = editing?.rowKey === key;
 				const isPending = pendingId === rule.id || confirmDeleteKey === key;
 
 				return (
 					<div
-						className={cx(
-							'gl-keep-words__word',
-							!rule.enabled && 'gl-popup-section__row--muted',
-							isEditing && 'gl-keep-words__word--editing',
-						)}
+						className={cx('gl-keep-words__word', !rule.enabled && 'gl-popup-section__row--muted')}
 						key={key}
 					>
-						{isEditing ? (
-							renderEditor(rule.source, false)
-						) : (
-							<>
-								<button
-									type="button"
-									className="gl-keep-words__word-text"
-									aria-label={`Edit ${rule.source}`}
-									disabled={pendingId !== null || isPending}
-									onClick={() => startEditingRule(rule)}
+						<button
+							type="button"
+							className="gl-keep-words__word-text"
+							aria-label={`Edit ${rule.source}`}
+							disabled={pendingId !== null || isPending}
+							onClick={() => startEditingRule(rule)}
+						>
+							<span className="gl-keep-words__word-copy">
+								<span>{rule.source}</span>
+								<span className="gl-keep-words__word-meta">
+									{rule.target}
+									{rule.enabled ? '' : ' · Turned off'}
+								</span>
+							</span>
+							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
+						</button>
+						{confirmDeleteKey === key ? (
+							<div
+								className="gl-keep-words__confirm"
+								role="group"
+								aria-label={`Remove ${rule.source}`}
+							>
+								<Button
+									variant="secondary"
+									disabled={pendingId !== null}
+									onClick={() => setConfirmDeleteKey(null)}
 								>
-									<span className="gl-keep-words__word-copy">
-										<span>{rule.source}</span>
-										<span className="gl-keep-words__word-meta">
-											{rule.target}
-											{rule.enabled ? '' : ' · Turned off'}
-										</span>
-									</span>
-									<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
-								</button>
-								{confirmDeleteKey === key ? (
-									<div
-										className="gl-keep-words__confirm"
-										role="group"
-										aria-label={`Remove ${rule.source}`}
-									>
-										<Button
-											variant="secondary"
-											disabled={pendingId !== null}
-											onClick={() => setConfirmDeleteKey(null)}
-										>
-											Cancel
-										</Button>
-										<Button
-											variant="danger"
-											disabled={pendingId !== null}
-											onClick={() => void removeEntry(rule)}
-										>
-											Delete
-										</Button>
-									</div>
-								) : (
-									<>
-										<IconButton
-											label={`Remove ${rule.source}`}
-											tone="danger"
-											disabled={pendingId !== null || isPending}
-											onClick={() => setConfirmDeleteKey(key)}
-											icon={<Trash2 size={16} aria-hidden="true" />}
-										/>
-									</>
-								)}
-							</>
+									Cancel
+								</Button>
+								<Button
+									variant="danger"
+									disabled={pendingId !== null}
+									onClick={() => void removeEntry(rule)}
+								>
+									Delete
+								</Button>
+							</div>
+						) : (
+							<IconButton
+								label={`Remove ${rule.source}`}
+								tone="danger"
+								disabled={pendingId !== null || isPending}
+								onClick={() => setConfirmDeleteKey(key)}
+								icon={<Trash2 size={16} aria-hidden="true" />}
+							/>
 						)}
 					</div>
 				);
 			})}
+
+			<WordEditDialog
+				open={editorOpen}
+				title={editing?.lockedSource === true ? 'Override word' : 'Edit word'}
+				fields={
+					editing === null
+						? []
+						: [
+								{
+									id: 'gl-detail-word-edit-source',
+									label: 'Word',
+									value: editing.source,
+									maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
+									readOnly: editing.lockedSource,
+									onChange: (value) =>
+										setEditing((prev) => (prev === null ? prev : { ...prev, source: value })),
+								},
+								{
+									id: 'gl-detail-word-edit-target',
+									label: 'Translation',
+									value: editing.target,
+									maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
+									onChange: (value) =>
+										setEditing((prev) => (prev === null ? prev : { ...prev, target: value })),
+								},
+							]
+				}
+				error={editError}
+				busy={pendingId !== null}
+				canSubmit={
+					editing !== null && editing.source.trim().length > 0 && editing.target.trim().length > 0
+				}
+				onSubmit={() => void saveEdit()}
+				onClose={cancelEditing}
+			/>
 		</section>
 	);
 }

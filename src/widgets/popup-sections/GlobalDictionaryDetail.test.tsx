@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GlobalDictionaryDetail } from './GlobalDictionaryDetail';
@@ -79,10 +79,11 @@ describe('GlobalDictionaryDetail', () => {
 		expect(await screen.findByText('Browser')).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Edit Glyphlet' }));
-		fireEvent.change(screen.getByLabelText('Edit Glyphlet'), {
+		const dialog = screen.getByRole('dialog', { name: 'Edit word' });
+		fireEvent.change(within(dialog).getByLabelText('Word'), {
 			target: { value: 'Glyphlet App' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 		expect(await screen.findByText('Glyphlet App')).toBeInTheDocument();
 		expect(backend.updateWord).toHaveBeenCalledWith('keep-1', 'word-1', 'Glyphlet App');
 

@@ -13,6 +13,8 @@ import type {
 	KeepWordUpdateResult,
 } from '@/shared/messaging';
 
+import { WordEditDialog } from './WordEditDialog';
+
 export type GlobalDictionaryDetailProps = {
 	id: string;
 	load: () => Promise<KeepDictionaryListResult>;
@@ -29,6 +31,8 @@ export function GlobalDictionaryDetail(props: GlobalDictionaryDetailProps) {
 	const [newWord, setNewWord] = useState('');
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [editingWord, setEditingWord] = useState('');
+	const [editError, setEditError] = useState<string | null>(null);
+	const [editorOpen, setEditorOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const { id, load } = props;
 
@@ -101,19 +105,30 @@ export function GlobalDictionaryDetail(props: GlobalDictionaryDetailProps) {
 		}
 	}
 
-	async function handleUpdateWord(event: FormEvent<HTMLFormElement>, id: string) {
-		event.preventDefault();
-		if (editingWord.trim().length === 0) return;
+	function openEditor(entry: KeepDictionaryEntry['words'][number]) {
+		setEditError(null);
+		setEditingId(entry.id);
+		setEditingWord(entry.word);
+		setEditorOpen(true);
+	}
+
+	function closeEditor() {
+		if (busy) return;
+
+		setEditorOpen(false);
+	}
+
+	async function handleUpdateWord() {
+		if (editingId === null || editingWord.trim().length === 0) return;
 
 		setBusy(true);
-		setError(null);
+		setEditError(null);
 		try {
-			const result = await props.updateWord(dict.id, id, editingWord);
+			const result = await props.updateWord(dict.id, editingId, editingWord);
 			setDictionary(result.dictionary);
-			setEditingId(null);
-			setEditingWord('');
+			setEditorOpen(false);
 		} catch {
-			setError('Couldn’t update this word. It may already be in the dictionary.');
+			setEditError('Couldn’t update this word. It may already be in the dictionary.');
 		} finally {
 			setBusy(false);
 		}
@@ -178,59 +193,44 @@ export function GlobalDictionaryDetail(props: GlobalDictionaryDetailProps) {
 
 			{dict.words.map((entry) => (
 				<div className="gl-keep-words__word" key={entry.id}>
-					{editingId === entry.id ? (
-						<form
-							className="gl-keep-words__edit"
-							onSubmit={(event) => void handleUpdateWord(event, entry.id)}
-						>
-							<label className="gl-keep-words__sr-only" htmlFor={`gl-keep-word-edit-${entry.id}`}>
-								Edit {entry.word}
-							</label>
-							<input
-								id={`gl-keep-word-edit-${entry.id}`}
-								value={editingWord}
-								maxLength={KEEP_WORD_MAX_LENGTH}
-								onChange={(event) => setEditingWord(event.target.value)}
-								disabled={busy}
-							/>
-							<Button type="submit" disabled={busy || editingWord.trim().length === 0}>
-								Save
-							</Button>
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={busy}
-								onClick={() => setEditingId(null)}
-							>
-								Cancel
-							</Button>
-						</form>
-					) : (
-						<>
-							<button
-								type="button"
-								className="gl-keep-words__word-open"
-								aria-label={`Edit ${entry.word}`}
-								disabled={busy}
-								onClick={() => {
-									setEditingId(entry.id);
-									setEditingWord(entry.word);
-								}}
-							>
-								<span>{entry.word}</span>
-								<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
-							</button>
-							<IconButton
-								label={`Remove ${entry.word}`}
-								tone="danger"
-								disabled={busy}
-								onClick={() => void handleRemoveWord(entry.id)}
-								icon={<Trash2 size={16} aria-hidden="true" />}
-							/>
-						</>
-					)}
+					<button
+						type="button"
+						className="gl-keep-words__word-open"
+						aria-label={`Edit ${entry.word}`}
+						disabled={busy}
+						onClick={() => openEditor(entry)}
+					>
+						<span>{entry.word}</span>
+						<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
+					</button>
+					<IconButton
+						label={`Remove ${entry.word}`}
+						tone="danger"
+						disabled={busy}
+						onClick={() => void handleRemoveWord(entry.id)}
+						icon={<Trash2 size={16} aria-hidden="true" />}
+					/>
 				</div>
 			))}
+
+			<WordEditDialog
+				open={editorOpen}
+				title="Edit word"
+				fields={[
+					{
+						id: 'gl-keep-word-edit',
+						label: 'Word',
+						value: editingWord,
+						maxLength: KEEP_WORD_MAX_LENGTH,
+						onChange: setEditingWord,
+					},
+				]}
+				error={editError}
+				busy={busy}
+				canSubmit={editingWord.trim().length > 0}
+				onSubmit={() => void handleUpdateWord()}
+				onClose={closeEditor}
+			/>
 		</section>
 	);
 }

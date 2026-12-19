@@ -153,12 +153,13 @@ describe('BuiltinDictionaryDetail', () => {
 
 		expect(await screen.findByRole('button', { name: 'Override Skip' })).toBeInTheDocument();
 		fireEvent.click(screen.getByRole('button', { name: 'Override Skip' }));
-		expect(screen.getByLabelText('Edit Skip')).toHaveAttribute('readonly');
-		expect(screen.getByLabelText('Translation for Skip')).toHaveValue('Пропустить');
-		fireEvent.change(screen.getByLabelText('Translation for Skip'), {
+		const overrideDialog = screen.getByRole('dialog', { name: 'Override word' });
+		expect(within(overrideDialog).getByLabelText('Word')).toHaveAttribute('readonly');
+		expect(within(overrideDialog).getByLabelText('Translation')).toHaveValue('Пропустить');
+		fireEvent.change(within(overrideDialog).getByLabelText('Translation'), {
 			target: { value: 'Отложить' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		fireEvent.click(within(overrideDialog).getByRole('button', { name: 'Save' }));
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenCalledWith({
@@ -172,10 +173,11 @@ describe('BuiltinDictionaryDetail', () => {
 		expect(screen.getByText('Отложить')).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Edit Skip' }));
-		fireEvent.change(screen.getByLabelText('Translation for Skip'), {
+		const editOverrideDialog = screen.getByRole('dialog', { name: 'Override word' });
+		fireEvent.change(within(editOverrideDialog).getByLabelText('Translation'), {
 			target: { value: 'Перенести' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		fireEvent.click(within(editOverrideDialog).getByRole('button', { name: 'Save' }));
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenLastCalledWith({
@@ -220,11 +222,12 @@ describe('BuiltinDictionaryDetail', () => {
 		expect(screen.getByText('Custom words')).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Edit Later' }));
-		expect(screen.getByLabelText('Edit Later')).not.toHaveAttribute('readonly');
-		fireEvent.change(screen.getByLabelText('Translation for Later'), {
+		const customDialog = screen.getByRole('dialog', { name: 'Edit word' });
+		expect(within(customDialog).getByLabelText('Word')).not.toHaveAttribute('readonly');
+		fireEvent.change(within(customDialog).getByLabelText('Translation'), {
 			target: { value: 'Попозже' },
 		});
-		fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		fireEvent.click(within(customDialog).getByRole('button', { name: 'Save' }));
 
 		await waitFor(() =>
 			expect(backend.saveRule).toHaveBeenLastCalledWith({

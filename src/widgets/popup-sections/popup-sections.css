@@ -166,8 +166,7 @@
 }
 
 .gl-keep-words__create input::placeholder,
-.gl-keep-words__add input::placeholder,
-.gl-keep-words__edit input::placeholder {
+.gl-keep-words__add input::placeholder {
 	color: var(--gl-content-text-secondary);
 }
 
@@ -352,24 +351,6 @@
 .gl-keep-words__dictionary.gl-popup-section__row--muted .gl-keep-words__open,
 .gl-keep-words__word.gl-popup-section__row--muted .gl-keep-words__word-text {
 	opacity: 0.6;
-}
-
-.gl-keep-words__edit {
-	display: flex;
-	flex: 1;
-	align-items: center;
-	gap: var(--gl-space-1);
-}
-
-.gl-keep-words__edit input {
-	min-width: 0;
-	flex: 1;
-	padding: 8px 10px;
-	border: 1px solid var(--gl-card-border);
-	border-radius: var(--gl-radius-control);
-	background: var(--gl-content-bg);
-	color: var(--gl-content-text);
-	font: inherit;
 }
 
 .gl-keep-words__error {

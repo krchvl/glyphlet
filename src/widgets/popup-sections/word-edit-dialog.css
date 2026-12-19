@@ -1,0 +1,97 @@
+.gl-word-dialog {
+	position: fixed;
+	inset: 0;
+	z-index: 2147483647;
+}
+
+.gl-word-dialog__backdrop {
+	position: fixed;
+	inset: 0;
+	background: color-mix(in srgb, var(--gl-dark-bg) 40%, transparent);
+	transition: opacity var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-word-dialog__backdrop[data-closed] {
+	opacity: 0;
+}
+
+.gl-word-dialog__panel {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	width: min(360px, calc(100vw - var(--gl-space-8)));
+	padding: var(--gl-space-4);
+	border-radius: var(--gl-radius-card);
+	background: var(--gl-content-bg);
+	box-shadow: var(--gl-shadow-popover);
+	transform: translate(-50%, -50%);
+	transform-origin: center;
+	transition:
+		opacity var(--gl-duration-base) var(--gl-ease),
+		transform var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-word-dialog__panel[data-closed] {
+	opacity: 0;
+	transform: translate(-50%, -50%) scale(0.97);
+}
+
+.gl-word-dialog__title {
+	font-size: var(--gl-text-md);
+	font-weight: var(--gl-weight-semibold);
+	line-height: var(--gl-leading-tight);
+	color: var(--gl-content-text);
+}
+
+.gl-word-dialog__form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-3);
+	margin-top: var(--gl-space-3);
+}
+
+.gl-word-dialog__field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-1);
+}
+
+.gl-word-dialog__label {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-word-dialog__input {
+	padding: 9px 11px;
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-content-bg);
+	color: var(--gl-content-text);
+	font: inherit;
+}
+
+.gl-word-dialog__input[readonly] {
+	background: var(--gl-card-bg);
+}
+
+.gl-word-dialog__error {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-error);
+}
+
+.gl-word-dialog__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--gl-space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gl-word-dialog__backdrop,
+	.gl-word-dialog__panel {
+		transition: none;
+	}
+
+	.gl-word-dialog__panel[data-closed] {
+		transform: translate(-50%, -50%);
+	}
+}
