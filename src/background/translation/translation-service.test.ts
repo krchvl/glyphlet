@@ -866,6 +866,97 @@ describe('createTranslationService', () => {
 });
 
 describe('translation overlay seam', () => {
+	it('keeps a global word unchanged before route resolution when no pair override exists', async () => {
+		const snapshot = composeSnapshot({
+			builtins: [],
+			userRules: [],
+			keepWords: [{ id: 'keep-1', word: 'Glyphlet', normalizedWord: 'glyphlet', enabled: true }],
+			revision: 1,
+		});
+		const { service, engineAdapter, modelManager } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		const result = await service.start(
+			startPayload({ sourceLanguage: 'en', targetLanguage: 'xx', text: 'GLYPHLET' }),
+			{ requestId: 'req-keep' },
+		);
+
+		expect(result).toMatchObject({
+			translatedText: 'GLYPHLET',
+			route: { languages: ['en', 'xx'], modelIds: [] },
+			dictionaryFingerprint: snapshot.fingerprint,
+			overlaySource: 'rule',
+		});
+		expect(engineAdapter.translate).not.toHaveBeenCalled();
+		expect(modelManager.checkModel).not.toHaveBeenCalled();
+	});
+
+	it('lets a pair-specific custom rule override a global kept word', async () => {
+		const override = createTestRule('u-keep', 'Glyphlet', 'Глифлет', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const snapshot = composeSnapshot({
+			builtins: [],
+			userRules: [override],
+			keepWords: [{ id: 'keep-1', word: 'Glyphlet', normalizedWord: 'glyphlet', enabled: true }],
+			revision: 2,
+		});
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		const result = await service.start(startPayload({ text: 'Glyphlet' }), {
+			requestId: 'req-override',
+		});
+
+		expect(result.translatedText).toBe('Глифлет');
+		expect(engineAdapter.translate).not.toHaveBeenCalled();
+	});
+
+	it('preserves the marker structure when a global word with a custom override is html-wrapped', async () => {
+		const override = createTestRule('u-keep', 'Glyphlet', 'Глифлет', {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+		});
+		const snapshot = composeSnapshot({
+			builtins: [],
+			userRules: [override],
+			keepWords: [{ id: 'keep-1', word: 'Glyphlet', normalizedWord: 'glyphlet', enabled: true }],
+			revision: 2,
+		});
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+		const html = '<a data-glyphlet-ref="1">Glyphlet</a>';
+
+		const result = await service.start(startPayload({ text: html, format: 'html' }), {
+			requestId: 'req-keep-html',
+		});
+
+		expect(result.translatedText).toBe('<a data-glyphlet-ref="1">Глифлет</a>');
+		expect(engineAdapter.translate).not.toHaveBeenCalled();
+	});
+
+	it('does not apply a global kept word inside a longer segment', async () => {
+		const snapshot = composeSnapshot({
+			builtins: [],
+			userRules: [],
+			keepWords: [{ id: 'keep-1', word: 'Glyphlet', normalizedWord: 'glyphlet', enabled: true }],
+			revision: 1,
+		});
+		const { service, engineAdapter } = createHarness({
+			overlay: { snapshot: async () => snapshot, mapper: SENTENCE_SPANS_MAPPER },
+		});
+
+		await service.start(startPayload({ text: 'Translate Glyphlet now.' }), {
+			requestId: 'req-partial',
+		});
+
+		expect(engineAdapter.translate).toHaveBeenCalledOnce();
+	});
+
 	it('answers a full-segment rule without initializing the engine or leasing a model', async () => {
 		const rule = createTestRule('u-hello', 'Hello, world!', '¡Hola, mundo!', {
 			sourceLanguage: 'en',
@@ -1182,7 +1273,7 @@ describe('translation overlay seam', () => {
 		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
 	});
 
-	it('leaves identity and unsupported requests untouched by the overlay', async () => {
+	it('reads the global dictionary before identity and unsupported route checks', async () => {
 		const snapshot = vi.fn(async () => EMPTY_SNAPSHOT);
 		const { service } = createHarness({ overlay: { snapshot, mapper: SENTENCE_SPANS_MAPPER } });
 
@@ -1193,6 +1284,6 @@ describe('translation overlay seam', () => {
 			}),
 		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
 
-		expect(snapshot).not.toHaveBeenCalled();
+		expect(snapshot).toHaveBeenCalledOnce();
 	});
 });

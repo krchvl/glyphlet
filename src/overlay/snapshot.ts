@@ -6,6 +6,7 @@ import type { OverlayRule, OverlaySnapshot } from './types';
 
 export const EMPTY_SNAPSHOT: OverlaySnapshot = Object.freeze({
 	rules: Object.freeze([]) as readonly OverlayRule[],
+	keepWords: Object.freeze([]),
 	revision: 0,
 	fingerprint: NO_DICTIONARY_RULES_FINGERPRINT,
 	builtinDigest: NO_DICTIONARY_RULES_FINGERPRINT,
@@ -14,6 +15,7 @@ export const EMPTY_SNAPSHOT: OverlaySnapshot = Object.freeze({
 export type ComposeSnapshotInput = {
 	readonly builtins: readonly OverlayRule[];
 	readonly userRules: readonly OverlayRule[];
+	readonly keepWords?: readonly import('./types').KeepWord[];
 	readonly revision: number;
 };
 
@@ -45,12 +47,19 @@ export function composeSnapshot(input: ComposeSnapshotInput): OverlaySnapshot {
 			.map((rule) => Object.freeze(rule))
 			.sort((left, right) => compareText(ruleKey(left), ruleKey(right))),
 	);
+	const keepWords = Object.freeze(
+		(input.keepWords ?? [])
+			.filter((word) => word.enabled)
+			.map((word) => Object.freeze({ ...word }))
+			.sort((left, right) => compareText(left.normalizedWord, right.normalizedWord)),
+	);
 	const revision = input.revision;
 
 	return Object.freeze({
 		rules,
+		keepWords,
 		revision,
-		fingerprint: fingerprintOf(rules, revision),
+		fingerprint: fingerprintOf(rules, revision, keepWords),
 		builtinDigest: builtinDigestOf(rules),
 	});
 }

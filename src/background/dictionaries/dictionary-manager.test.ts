@@ -123,6 +123,27 @@ describe('dictionary manager', () => {
 		expect((await manager.snapshot()).fingerprint).not.toBe(after.fingerprint);
 	});
 
+	it('adds enabled global keep words to a pair-independent snapshot', async () => {
+		const dictionary = await manager.createKeepDictionary('Names');
+		const added = await manager.addKeepWord(dictionary.id, 'Glyphlet');
+		const updated = await manager.updateKeepWord(dictionary.id, added.words[0]!.id, 'Glyphlet App');
+		const snapshot = await manager.snapshot();
+
+		expect(updated.words).toEqual([{ id: expect.any(String), word: 'Glyphlet App' }]);
+		expect(snapshot.keepWords).toEqual([
+			{
+				id: expect.any(String),
+				word: 'Glyphlet App',
+				normalizedWord: 'glyphlet app',
+				enabled: true,
+			},
+		]);
+		expect(snapshot.fingerprint).not.toBe(EMPTY_SNAPSHOT.fingerprint);
+
+		await manager.setKeepDictionaryEnabled(dictionary.id, false);
+		expect((await manager.snapshot()).keepWords).toEqual([]);
+	});
+
 	it('reuses one snapshot until the stored rules change', async () => {
 		const first = await manager.snapshot();
 

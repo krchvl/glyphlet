@@ -46,6 +46,13 @@ const INTERNAL_ONLY_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
+	'dictionary.keep.list',
+	'dictionary.keep.create',
+	'dictionary.keep.delete',
+	'dictionary.keep.toggle',
+	'dictionary.keep.word.add',
+	'dictionary.keep.word.update',
+	'dictionary.keep.word.delete',
 	'translation.page.controlState',
 	'translation.page.control',
 	'ui.page.sync',
@@ -280,6 +287,13 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
 	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
+	'dictionary.keep.list': {},
+	'dictionary.keep.create': { name: 'Global words' },
+	'dictionary.keep.delete': { id: 'keep-1' },
+	'dictionary.keep.toggle': { id: 'keep-1', enabled: false },
+	'dictionary.keep.word.add': { dictionaryId: 'keep-1', word: 'Glyphlet' },
+	'dictionary.keep.word.update': { dictionaryId: 'keep-1', id: 'word-1', word: 'Glyphlet App' },
+	'dictionary.keep.word.delete': { dictionaryId: 'keep-1', id: 'word-1' },
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
 };
@@ -426,6 +440,38 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'dictionary.rule.delete': { deleted: true, state: DICTIONARY_STATE_FIXTURE },
 	'dictionary.set.toggle': {
 		sets: [{ ...DICTIONARY_SET_FIXTURE, enabled: false }],
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.keep.list': { dictionaries: [], state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.keep.create': {
+		dictionary: { id: 'keep-1', name: 'Global words', enabled: true, words: [] },
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.keep.delete': { deleted: true, state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.keep.toggle': {
+		dictionary: { id: 'keep-1', name: 'Global words', enabled: false, words: [] },
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.keep.word.add': {
+		dictionary: {
+			id: 'keep-1',
+			name: 'Global words',
+			enabled: true,
+			words: [{ id: 'word-1', word: 'Glyphlet' }],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.keep.word.update': {
+		dictionary: {
+			id: 'keep-1',
+			name: 'Global words',
+			enabled: true,
+			words: [{ id: 'word-1', word: 'Glyphlet App' }],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.keep.word.delete': {
+		dictionary: { id: 'keep-1', name: 'Global words', enabled: true, words: [] },
 		state: DICTIONARY_STATE_FIXTURE,
 	},
 };

@@ -77,6 +77,17 @@ export function createDictionaryService(options: DictionaryServiceOptions = {}):
 		getRule: async (pair, normalizedSource) => (await repository()).getRule(pair, normalizedSource),
 		readMeta: async () => (await repository()).readMeta(),
 		listSetStates: async () => (await repository()).listSetStates(),
+		listKeepDictionaries: async () => (await repository()).listKeepDictionaries(),
+		listKeepWords: async (dictionaryId) => (await repository()).listKeepWords(dictionaryId),
+		createKeepDictionary: async (input) => (await repository()).createKeepDictionary(input),
+		deleteKeepDictionary: async (id) => (await repository()).deleteKeepDictionary(id),
+		setKeepDictionaryEnabled: async (id, enabled) =>
+			(await repository()).setKeepDictionaryEnabled(id, enabled),
+		addKeepWord: async (input) => (await repository()).addKeepWord(input),
+		updateKeepWord: async (dictionaryId, id, word) =>
+			(await repository()).updateKeepWord(dictionaryId, id, word),
+		deleteKeepWord: async (dictionaryId, id) =>
+			(await repository()).deleteKeepWord(dictionaryId, id),
 		setSetEnabled: async (input) => (await repository()).setSetEnabled(input),
 		saveRule: async (input) => (await repository()).saveRule(input),
 		deleteRule: async (input) => (await repository()).deleteRule(input),
@@ -98,12 +109,15 @@ export function createDictionaryService(options: DictionaryServiceOptions = {}):
 		const snapshot = await manager.snapshot();
 		const enabled = active(snapshot.rules);
 
+		const keepWordCount = snapshot.keepWords.length;
+
 		return {
 			fingerprint: snapshot.fingerprint,
 			builtinDigest: snapshot.builtinDigest,
 			revision: snapshot.revision,
 			ruleCount: enabled.length,
 			pairCount: new Set(enabled.map((rule) => pairKey(rule))).size,
+			...(keepWordCount === 0 ? {} : { keepWordCount }),
 			mapperId: mapper.id,
 			canMapPartial: mapper.canMapPartial,
 		};

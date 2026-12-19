@@ -12,6 +12,14 @@ import type {
 	DictionaryRuleSaveResult,
 	DictionarySetTogglePayload,
 	DictionarySetToggleResult,
+	KeepDictionaryEntry,
+	KeepDictionaryListResult,
+	KeepDictionaryCreateResult,
+	KeepDictionaryDeleteResult,
+	KeepDictionaryToggleResult,
+	KeepWordAddResult,
+	KeepWordUpdateResult,
+	KeepWordDeleteResult,
 } from '@/shared/messaging';
 import type { LanguagePair } from '@/overlay/selector';
 import type { OverlayRule } from '@/overlay/types';
@@ -131,12 +139,71 @@ export function createDictionaryHandlerRegistration(
 		return { sets: sets.map(toSetEntry), state: await service.state() };
 	}
 
+	async function listKeepDictionaries(): Promise<KeepDictionaryListResult> {
+		const dictionaries = await manager.listKeepDictionaries();
+		return { dictionaries: dictionaries.map(toKeepEntry), state: await service.state() };
+	}
+
+	async function createKeepDictionary(name: string): Promise<KeepDictionaryCreateResult> {
+		const dictionary = await runEditing(() => manager.createKeepDictionary(name));
+		return { dictionary: toKeepEntry(dictionary), state: await service.state() };
+	}
+
+	async function deleteKeepDictionary(id: string): Promise<KeepDictionaryDeleteResult> {
+		const deleted = await runEditing(() => manager.deleteKeepDictionary(id));
+		return { deleted, state: await service.state() };
+	}
+
+	async function toggleKeepDictionary(
+		id: string,
+		enabled: boolean,
+	): Promise<KeepDictionaryToggleResult> {
+		const dictionary = await runEditing(() => manager.setKeepDictionaryEnabled(id, enabled));
+		return { dictionary: toKeepEntry(dictionary), state: await service.state() };
+	}
+
+	async function addKeepWord(dictionaryId: string, word: string): Promise<KeepWordAddResult> {
+		const dictionary = await runEditing(() => manager.addKeepWord(dictionaryId, word));
+		return { dictionary: toKeepEntry(dictionary), state: await service.state() };
+	}
+
+	async function updateKeepWord(
+		dictionaryId: string,
+		id: string,
+		word: string,
+	): Promise<KeepWordUpdateResult> {
+		const dictionary = await runEditing(() => manager.updateKeepWord(dictionaryId, id, word));
+		return { dictionary: toKeepEntry(dictionary), state: await service.state() };
+	}
+
+	async function deleteKeepWord(dictionaryId: string, id: string): Promise<KeepWordDeleteResult> {
+		const dictionary = await runEditing(() => manager.deleteKeepWord(dictionaryId, id));
+		return { dictionary: toKeepEntry(dictionary), state: await service.state() };
+	}
+
 	return (router: MessageRouter): void => {
 		router.registerHandler('dictionary.state', () => service.state());
 		router.registerHandler('dictionary.rule.list', (payload) => listRules(payload));
 		router.registerHandler('dictionary.rule.save', (payload) => saveRule(payload));
 		router.registerHandler('dictionary.rule.delete', (payload) => deleteRule(payload));
 		router.registerHandler('dictionary.set.toggle', (payload) => toggleSet(payload));
+		router.registerHandler('dictionary.keep.list', () => listKeepDictionaries());
+		router.registerHandler('dictionary.keep.create', (payload) =>
+			createKeepDictionary(payload.name),
+		);
+		router.registerHandler('dictionary.keep.delete', (payload) => deleteKeepDictionary(payload.id));
+		router.registerHandler('dictionary.keep.toggle', (payload) =>
+			toggleKeepDictionary(payload.id, payload.enabled),
+		);
+		router.registerHandler('dictionary.keep.word.add', (payload) =>
+			addKeepWord(payload.dictionaryId, payload.word),
+		);
+		router.registerHandler('dictionary.keep.word.update', (payload) =>
+			updateKeepWord(payload.dictionaryId, payload.id, payload.word),
+		);
+		router.registerHandler('dictionary.keep.word.delete', (payload) =>
+			deleteKeepWord(payload.dictionaryId, payload.id),
+		);
 	};
 }
 
@@ -153,6 +220,17 @@ function toEntry(rule: OverlayRule, overridesBuiltin: boolean): DictionaryRuleEn
 		target: rule.target,
 		enabled: rule.enabled,
 		overridesBuiltin,
+	};
+}
+
+function toKeepEntry(
+	dictionary: import('./dictionary-manager').KeepDictionaryView,
+): KeepDictionaryEntry {
+	return {
+		id: dictionary.id,
+		name: dictionary.name,
+		enabled: dictionary.enabled,
+		words: dictionary.words.map((word) => ({ ...word })),
 	};
 }
 

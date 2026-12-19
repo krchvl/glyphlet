@@ -5,6 +5,7 @@ import {
 	DICTIONARY_DB_VERSION,
 	DICTIONARY_META_STORE,
 	DICTIONARY_RULE_STORE,
+	DICTIONARY_SET_STORE,
 	upgradeDictionaryDatabase,
 } from './dictionary-database';
 
@@ -44,6 +45,18 @@ export function createLegacyDictionaryDatabase(): Promise<IDBDatabase> {
 		LEGACY_DICTIONARY_DB_VERSION,
 		upgradeBeforeSetSwitch,
 	);
+}
+
+export function createPreKeepDictionaryDatabase(): Promise<IDBDatabase> {
+	nextDatabaseId += 1;
+
+	return openDatabase(`${DICTIONARY_DB_NAME}-test-${nextDatabaseId}`, 2, (database, oldVersion) => {
+		upgradeBeforeSetSwitch(database, oldVersion);
+
+		if (!database.objectStoreNames.contains(DICTIONARY_SET_STORE)) {
+			database.createObjectStore(DICTIONARY_SET_STORE, { keyPath: 'setId' });
+		}
+	});
 }
 
 export function createTestBuiltinManifest(

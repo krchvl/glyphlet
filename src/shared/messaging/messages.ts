@@ -199,6 +199,7 @@ export type DictionaryStateResult = {
 	revision: number;
 	ruleCount: number;
 	pairCount: number;
+	keepWordCount?: number;
 	mapperId: string;
 	canMapPartial: boolean;
 };
@@ -234,6 +235,8 @@ export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
 // A set id is a manifest identifier, not user text; the cap only stops an oversized payload from
 // reaching a lookup that can never match one.
 export const DICTIONARY_SET_ID_MAX_LENGTH = 120;
+export const KEEP_DICTIONARY_NAME_MAX_LENGTH = 120;
+export const KEEP_WORD_MAX_LENGTH = 500;
 
 export type DictionaryRuleListPayload = {
 	sourceLanguage: string;
@@ -282,6 +285,45 @@ export type DictionaryRuleDeletePayload = {
 
 export type DictionaryRuleDeleteResult = {
 	deleted: boolean;
+	state: DictionaryStateResult;
+};
+
+export type KeepWordEntry = { id: string; word: string };
+
+export type KeepDictionaryEntry = {
+	id: string;
+	name: string;
+	enabled: boolean;
+	words: KeepWordEntry[];
+};
+
+export type KeepDictionaryListResult = {
+	dictionaries: KeepDictionaryEntry[];
+	state: DictionaryStateResult;
+};
+
+export type KeepDictionaryCreatePayload = { name: string };
+export type KeepDictionaryCreateResult = {
+	dictionary: KeepDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type KeepDictionaryDeletePayload = { id: string };
+export type KeepDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+export type KeepDictionaryTogglePayload = { id: string; enabled: boolean };
+export type KeepDictionaryToggleResult = {
+	dictionary: KeepDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type KeepWordAddPayload = { dictionaryId: string; word: string };
+export type KeepWordAddResult = { dictionary: KeepDictionaryEntry; state: DictionaryStateResult };
+export type KeepWordUpdatePayload = { dictionaryId: string; id: string; word: string };
+export type KeepWordUpdateResult = {
+	dictionary: KeepDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type KeepWordDeletePayload = { dictionaryId: string; id: string };
+export type KeepWordDeleteResult = {
+	dictionary: KeepDictionaryEntry;
 	state: DictionaryStateResult;
 };
 
@@ -663,6 +705,13 @@ export const REQUEST_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
+	'dictionary.keep.list',
+	'dictionary.keep.create',
+	'dictionary.keep.delete',
+	'dictionary.keep.toggle',
+	'dictionary.keep.word.add',
+	'dictionary.keep.word.update',
+	'dictionary.keep.word.delete',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -862,6 +911,22 @@ export type RequestMap = {
 		request: DictionarySetTogglePayload;
 		response: DictionarySetToggleResult;
 	};
+	'dictionary.keep.list': { request: Record<string, never>; response: KeepDictionaryListResult };
+	'dictionary.keep.create': {
+		request: KeepDictionaryCreatePayload;
+		response: KeepDictionaryCreateResult;
+	};
+	'dictionary.keep.delete': {
+		request: KeepDictionaryDeletePayload;
+		response: KeepDictionaryDeleteResult;
+	};
+	'dictionary.keep.toggle': {
+		request: KeepDictionaryTogglePayload;
+		response: KeepDictionaryToggleResult;
+	};
+	'dictionary.keep.word.add': { request: KeepWordAddPayload; response: KeepWordAddResult };
+	'dictionary.keep.word.update': { request: KeepWordUpdatePayload; response: KeepWordUpdateResult };
+	'dictionary.keep.word.delete': { request: KeepWordDeletePayload; response: KeepWordDeleteResult };
 
 	'model.check': {
 		request: ModelCheckPayload;

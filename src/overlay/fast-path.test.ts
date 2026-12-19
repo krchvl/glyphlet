@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { findExactSegmentRule } from './fast-path';
+import {
+	findExactKeepWord,
+	findExactSegmentRule,
+	replaceSingleHtmlTextPart,
+	visibleTextOfHtmlSegment,
+} from './fast-path';
 import { composeSnapshot } from './snapshot';
 import { createTestRule } from './testing';
 import type { OverlayRule, OverlaySnapshot } from './types';
@@ -102,5 +107,35 @@ describe('findExactSegmentRule', () => {
 		);
 
 		expect(lookup('Skip', snapshot)).toBeNull();
+	});
+});
+
+describe('global keep-word helpers', () => {
+	const snapshot = composeSnapshot({
+		builtins: [],
+		userRules: [],
+		keepWords: [{ id: 'keep-1', word: 'Glyphlet', normalizedWord: 'glyphlet', enabled: true }],
+		revision: 1,
+	});
+
+	it('matches a complete segment case-insensitively and ignores languages', () => {
+		expect(findExactKeepWord('  GLYPHLET  ', snapshot)?.id).toBe('keep-1');
+		expect(findExactKeepWord('Translate Glyphlet', snapshot)).toBeNull();
+	});
+
+	it('reads visible text from validated marked segments and preserves their markup', () => {
+		const source = '<a data-glyphlet-ref="1">Glyphlet</a>';
+
+		expect(visibleTextOfHtmlSegment(source)).toBe('Glyphlet');
+		expect(replaceSingleHtmlTextPart(source, 'Глифлет')).toBe(
+			'<a data-glyphlet-ref="1">Глифлет</a>',
+		);
+	});
+
+	it('refuses to move a replacement across several visible text parts', () => {
+		const source = '<b data-glyphlet-ref="1">Glyph</b><i data-glyphlet-ref="2">let</i>';
+
+		expect(visibleTextOfHtmlSegment(source)).toBe('Glyphlet');
+		expect(replaceSingleHtmlTextPart(source, 'Глифлет')).toBeNull();
 	});
 });

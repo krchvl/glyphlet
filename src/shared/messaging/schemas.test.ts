@@ -137,6 +137,13 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	},
 	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
 	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
+	'dictionary.keep.list': {},
+	'dictionary.keep.create': { name: 'Global words' },
+	'dictionary.keep.delete': { id: 'keep-1' },
+	'dictionary.keep.toggle': { id: 'keep-1', enabled: false },
+	'dictionary.keep.word.add': { dictionaryId: 'keep-1', word: 'Glyphlet' },
+	'dictionary.keep.word.update': { dictionaryId: 'keep-1', id: 'word-1', word: 'Glyphlet App' },
+	'dictionary.keep.word.delete': { dictionaryId: 'keep-1', id: 'word-1' },
 	'model.check': {
 		modelId: 'deen',
 	},
@@ -791,6 +798,13 @@ const dictionaryRuleFixture: DictionaryRuleEntry = {
 	overridesBuiltin: true,
 };
 
+const keepDictionaryFixture = {
+	id: 'keep-1',
+	name: 'Global words',
+	enabled: true,
+	words: [{ id: 'word-1', word: 'Glyphlet' }],
+};
+
 const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'translation.start': {
 		translatedText: 'Hallo',
@@ -908,6 +922,22 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'dictionary.rule.delete': { deleted: true, state: dictionaryStateFixture },
 	'dictionary.set.toggle': {
 		sets: [{ ...dictionaryBuiltinSetFixture, enabled: false }],
+		state: dictionaryStateFixture,
+	},
+	'dictionary.keep.list': { dictionaries: [keepDictionaryFixture], state: dictionaryStateFixture },
+	'dictionary.keep.create': { dictionary: keepDictionaryFixture, state: dictionaryStateFixture },
+	'dictionary.keep.delete': { deleted: true, state: dictionaryStateFixture },
+	'dictionary.keep.toggle': {
+		dictionary: { ...keepDictionaryFixture, enabled: false },
+		state: dictionaryStateFixture,
+	},
+	'dictionary.keep.word.add': { dictionary: keepDictionaryFixture, state: dictionaryStateFixture },
+	'dictionary.keep.word.update': {
+		dictionary: keepDictionaryFixture,
+		state: dictionaryStateFixture,
+	},
+	'dictionary.keep.word.delete': {
+		dictionary: keepDictionaryFixture,
 		state: dictionaryStateFixture,
 	},
 	'model.download': { operationId: 'op-1', status: 'accepted' },

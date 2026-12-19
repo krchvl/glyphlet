@@ -5,13 +5,14 @@ import { OVERLAY_SCHEMA_VERSION } from '@/overlay/types';
 import { loadBuiltinOverlays } from '@/overlay/builtin/registry';
 import type { DictionaryBuiltinSetEntry } from '@/shared/messaging';
 import type { BuiltinSetRecord } from '@/overlay/builtin/registry';
-import type { DictionaryRepository } from './dictionary-repository';
+import type { DictionaryRepository, KeepDictionaryDraft } from './dictionary-repository';
 import type { LanguagePair } from '@/overlay/selector';
 import type {
 	OverlayBoundary,
 	OverlayRule,
 	OverlaySnapshot,
 	OverlayTargetCase,
+	KeepWord,
 } from '@/overlay/types';
 
 import { generateIdentifier } from '@/shared/messaging';
@@ -48,6 +49,13 @@ export type DictionaryRuleList = {
 	diagnostics: readonly string[];
 };
 
+export type KeepDictionaryView = {
+	id: string;
+	name: string;
+	enabled: boolean;
+	words: readonly Pick<KeepWord, 'id' | 'word'>[];
+};
+
 export type DictionaryManager = {
 	// Never rejects: the translation path awaits this on every request, and a dictionary problem
 	// must not cost the user a translation (dictionaries.md §10).
@@ -70,6 +78,17 @@ export type DictionaryManager = {
 		setId: string;
 		enabled: boolean;
 	}) => Promise<DictionaryBuiltinSetEntry[]>;
+	listKeepDictionaries: () => Promise<KeepDictionaryView[]>;
+	createKeepDictionary: (name: string) => Promise<KeepDictionaryView>;
+	deleteKeepDictionary: (id: string) => Promise<boolean>;
+	setKeepDictionaryEnabled: (id: string, enabled: boolean) => Promise<KeepDictionaryView>;
+	addKeepWord: (dictionaryId: string, word: string) => Promise<KeepDictionaryView>;
+	updateKeepWord: (
+		dictionaryId: string,
+		wordId: string,
+		word: string,
+	) => Promise<KeepDictionaryView>;
+	deleteKeepWord: (dictionaryId: string, wordId: string) => Promise<KeepDictionaryView>;
 };
 
 export type DictionaryManagerOptions = {
@@ -136,12 +155,27 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 	async function load(): Promise<OverlaySnapshot> {
 		const disabled = await disabledSetIds();
-		const { rules } = await repository.listRules();
-		const meta = await repository.readMeta();
+		const [ruleRead, meta, dictionaries] = await Promise.all([
+			repository.listRules(),
+			repository.readMeta(),
+			repository.listKeepDictionaries(),
+		]);
+		const wordReads = await Promise.all(
+			dictionaries
+				.filter((dictionary) => dictionary.enabled)
+				.map((dictionary) => repository.listKeepWords(dictionary.id)),
+		);
+		const keepWords: KeepWord[] = wordReads.flat().map((word) => ({
+			id: word.id,
+			word: word.word,
+			normalizedWord: word.normalizedWord,
+			enabled: true,
+		}));
 
 		return composeSnapshot({
 			builtins: rulesOfActiveSets(disabled),
-			userRules: rules,
+			userRules: ruleRead.rules,
+			keepWords,
 			revision: meta?.revision ?? 0,
 		});
 	}
@@ -347,6 +381,106 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		return listSets({ sourceLanguage: set.sourceLanguage, targetLanguage: set.targetLanguage });
 	}
 
+	async function keepDictionaryView(id: string): Promise<KeepDictionaryView> {
+		const dictionaries = await repository.listKeepDictionaries();
+		const dictionary = dictionaries.find((entry) => entry.id === id);
+
+		if (dictionary === undefined) {
+			throw createStorageError('invalid-argument', 'That dictionary no longer exists.');
+		}
+
+		const words = await repository.listKeepWords(dictionary.id);
+
+		return {
+			id: dictionary.id,
+			name: dictionary.name,
+			enabled: dictionary.enabled,
+			words: words.map((word) => ({ id: word.id, word: word.word })),
+		};
+	}
+
+	async function listKeepDictionaries(): Promise<KeepDictionaryView[]> {
+		const [dictionaries, words] = await Promise.all([
+			repository.listKeepDictionaries(),
+			repository.listKeepWords(),
+		]);
+
+		return dictionaries.map((dictionary) => ({
+			id: dictionary.id,
+			name: dictionary.name,
+			enabled: dictionary.enabled,
+			words: words
+				.filter((word) => word.dictionaryId === dictionary.id)
+				.map((word) => ({ id: word.id, word: word.word })),
+		}));
+	}
+
+	async function createKeepDictionary(name: string): Promise<KeepDictionaryView> {
+		const draft: KeepDictionaryDraft = { id: generateIdentifier(), name };
+		const dictionary = await repository.createKeepDictionary(draft);
+		invalidate();
+
+		return {
+			id: dictionary.id,
+			name: dictionary.name,
+			enabled: dictionary.enabled,
+			words: [],
+		};
+	}
+
+	async function deleteKeepDictionary(id: string): Promise<boolean> {
+		const deleted = await repository.deleteKeepDictionary(id);
+
+		if (deleted) {
+			invalidate();
+		}
+
+		return deleted;
+	}
+
+	async function setKeepDictionaryEnabled(
+		id: string,
+		enabled: boolean,
+	): Promise<KeepDictionaryView> {
+		const dictionary = await repository.setKeepDictionaryEnabled(id, enabled);
+		invalidate();
+
+		return {
+			id: dictionary.id,
+			name: dictionary.name,
+			enabled: dictionary.enabled,
+			words: (await repository.listKeepWords(dictionary.id)).map((word) => ({
+				id: word.id,
+				word: word.word,
+			})),
+		};
+	}
+
+	async function addKeepWord(dictionaryId: string, word: string): Promise<KeepDictionaryView> {
+		await repository.addKeepWord({ id: generateIdentifier(), dictionaryId, word });
+		invalidate();
+
+		return keepDictionaryView(dictionaryId);
+	}
+
+	async function updateKeepWord(
+		dictionaryId: string,
+		wordId: string,
+		word: string,
+	): Promise<KeepDictionaryView> {
+		await repository.updateKeepWord(dictionaryId, wordId, word);
+		invalidate();
+
+		return keepDictionaryView(dictionaryId);
+	}
+
+	async function deleteKeepWord(dictionaryId: string, wordId: string): Promise<KeepDictionaryView> {
+		await repository.deleteKeepWord(dictionaryId, wordId);
+		invalidate();
+
+		return keepDictionaryView(dictionaryId);
+	}
+
 	function isOverridingBuiltin(rule: OverlayRule): boolean {
 		return rule.origin === 'user' && activeBuiltinKeys().has(ruleKey(rule));
 	}
@@ -386,6 +520,13 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		ownsBuiltinRule,
 		listSets,
 		setSetEnabled,
+		listKeepDictionaries,
+		createKeepDictionary,
+		deleteKeepDictionary,
+		setKeepDictionaryEnabled,
+		addKeepWord,
+		updateKeepWord,
+		deleteKeepWord,
 	};
 }
 

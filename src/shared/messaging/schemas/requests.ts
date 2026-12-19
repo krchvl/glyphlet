@@ -21,6 +21,8 @@ import type { Result } from '../protocol';
 import {
 	DICTIONARY_RULE_TEXT_MAX_LENGTH,
 	DICTIONARY_SET_ID_MAX_LENGTH,
+	KEEP_DICTIONARY_NAME_MAX_LENGTH,
+	KEEP_WORD_MAX_LENGTH,
 	ENGINE_DISPOSE_REASONS,
 	REQUEST_TYPES,
 	TEXT_TRANSLATION_MAX_LENGTH,
@@ -35,6 +37,12 @@ import type {
 	DictionaryRuleSavePayload,
 	DictionarySetTogglePayload,
 	DictionaryStatePayload,
+	KeepDictionaryCreatePayload,
+	KeepDictionaryDeletePayload,
+	KeepDictionaryTogglePayload,
+	KeepWordAddPayload,
+	KeepWordUpdatePayload,
+	KeepWordDeletePayload,
 	EngineCancelTranslationPayload,
 	EngineDisposePayload,
 	EngineInitializePayload,
@@ -1014,6 +1022,82 @@ function validateDictionarySetTogglePayload(value: unknown): Result<DictionarySe
 	return createSuccessResult({ setId: value.setId, enabled: value.enabled });
 }
 
+function validateKeepDictionaryListPayload(value: unknown): Result<Record<string, never>> {
+	if (!isRecord(value) || Object.keys(value).length > 0) {
+		return invalidPayload('Payload must be empty.');
+	}
+
+	return createSuccessResult({});
+}
+
+function validateKeepDictionaryCreatePayload(value: unknown): Result<KeepDictionaryCreatePayload> {
+	if (!isRecord(value) || !isNonEmptyString(value.name)) {
+		return invalidPayload('name must be a non-empty string.');
+	}
+
+	const name = value.name.trim();
+	if (name.length === 0 || name.length > KEEP_DICTIONARY_NAME_MAX_LENGTH) {
+		return invalidPayload(`name must contain 1 to ${KEEP_DICTIONARY_NAME_MAX_LENGTH} characters.`);
+	}
+
+	return createSuccessResult({ name });
+}
+
+function validateKeepDictionaryDeletePayload(value: unknown): Result<KeepDictionaryDeletePayload> {
+	if (!isRecord(value) || !isNonEmptyString(value.id)) {
+		return invalidPayload('id must be a non-empty string.');
+	}
+
+	return createSuccessResult({ id: value.id });
+}
+
+function validateKeepDictionaryTogglePayload(value: unknown): Result<KeepDictionaryTogglePayload> {
+	if (!isRecord(value) || !isNonEmptyString(value.id) || !isBoolean(value.enabled)) {
+		return invalidPayload('id and enabled are required.');
+	}
+
+	return createSuccessResult({ id: value.id, enabled: value.enabled });
+}
+
+function validateKeepWordAddPayload(value: unknown): Result<KeepWordAddPayload> {
+	if (!isRecord(value) || !isNonEmptyString(value.dictionaryId) || !isNonEmptyString(value.word)) {
+		return invalidPayload('dictionaryId and word are required.');
+	}
+
+	const word = value.word.trim();
+	if (word.length === 0 || word.length > KEEP_WORD_MAX_LENGTH) {
+		return invalidPayload(`word must contain 1 to ${KEEP_WORD_MAX_LENGTH} characters.`);
+	}
+
+	return createSuccessResult({ dictionaryId: value.dictionaryId, word });
+}
+
+function validateKeepWordDeletePayload(value: unknown): Result<KeepWordDeletePayload> {
+	if (!isRecord(value) || !isNonEmptyString(value.dictionaryId) || !isNonEmptyString(value.id)) {
+		return invalidPayload('dictionaryId and id are required.');
+	}
+
+	return createSuccessResult({ dictionaryId: value.dictionaryId, id: value.id });
+}
+
+function validateKeepWordUpdatePayload(value: unknown): Result<KeepWordUpdatePayload> {
+	if (
+		!isRecord(value) ||
+		!isNonEmptyString(value.dictionaryId) ||
+		!isNonEmptyString(value.id) ||
+		!isNonEmptyString(value.word)
+	) {
+		return invalidPayload('dictionaryId, id, and word are required.');
+	}
+
+	const word = value.word.trim();
+	if (word.length === 0 || word.length > KEEP_WORD_MAX_LENGTH) {
+		return invalidPayload(`word must contain 1 to ${KEEP_WORD_MAX_LENGTH} characters.`);
+	}
+
+	return createSuccessResult({ dictionaryId: value.dictionaryId, id: value.id, word });
+}
+
 function validateCatalogLanguagesPayload(value: unknown): Result<CatalogLanguagesPayload> {
 	if (!isRecord(value)) {
 		return invalidPayload('Payload must be an object.');
@@ -1651,6 +1735,76 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'dictionary.set.toggle',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.list': {
+			const payload = validateKeepDictionaryListPayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.list',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.create': {
+			const payload = validateKeepDictionaryCreatePayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.create',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.delete': {
+			const payload = validateKeepDictionaryDeletePayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.delete',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.toggle': {
+			const payload = validateKeepDictionaryTogglePayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.toggle',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.word.add': {
+			const payload = validateKeepWordAddPayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.word.add',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.word.update': {
+			const payload = validateKeepWordUpdatePayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.word.update',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'dictionary.keep.word.delete': {
+			const payload = validateKeepWordDeletePayload(value.payload);
+			if (!payload.success) return payload;
+			return createSuccessResult({
+				type: 'dictionary.keep.word.delete',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

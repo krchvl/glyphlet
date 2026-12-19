@@ -34,6 +34,20 @@ function stubRepository(overrides: Partial<DictionaryRepository> = {}): Dictiona
 		getRule: async () => null,
 		readMeta: async () => null,
 		listSetStates: async () => [],
+		listKeepDictionaries: async () => [],
+		listKeepWords: async () => [],
+		createKeepDictionary: async () => {
+			throw new Error('The service never writes through this repository.');
+		},
+		deleteKeepDictionary: async () => false,
+		setKeepDictionaryEnabled: async () => {
+			throw new Error('The service never writes through this repository.');
+		},
+		addKeepWord: async () => {
+			throw new Error('The service never writes through this repository.');
+		},
+		updateKeepWord: async () => true,
+		deleteKeepWord: async () => false,
 		setSetEnabled: async () => {
 			throw new Error('The service never writes through this repository.');
 		},
@@ -107,6 +121,45 @@ describe('dictionary service', () => {
 			mapperId: 'sentence-spans',
 			canMapPartial: false,
 		});
+	});
+
+	it('counts enabled global keep words and leaves the count out when there are none', async () => {
+		const service = createDictionaryService({
+			repository: stubRepository({
+				listKeepDictionaries: async () => [
+					{ id: 'keep-on', name: 'Names', enabled: true, createdAt: 1, updatedAt: 1 },
+					{ id: 'keep-off', name: 'Off', enabled: false, createdAt: 1, updatedAt: 1 },
+				],
+				listKeepWords: async (dictionaryId) =>
+					dictionaryId === 'keep-on'
+						? [
+								{
+									dictionaryId: 'keep-on',
+									normalizedWord: 'glyphlet',
+									id: 'word-1',
+									word: 'Glyphlet',
+									createdAt: 1,
+								},
+							]
+						: [],
+			}),
+			builtinValues: builtinValues(),
+		});
+
+		const state = await service.state();
+
+		expect(state.keepWordCount).toBe(1);
+		expect((await service.manager.snapshot()).keepWords).toHaveLength(1);
+
+		service.close();
+
+		const empty = createDictionaryService({
+			repository: stubRepository(),
+			builtinValues: builtinValues(),
+		});
+
+		expect(await empty.state()).not.toHaveProperty('keepWordCount');
+		empty.close();
 	});
 
 	it('names the mapper the translation path will use', async () => {

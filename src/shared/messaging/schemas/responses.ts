@@ -23,6 +23,8 @@ import type { ResponseMessage, Result } from '../protocol';
 import {
 	CATALOG_PAIR_STATUSES,
 	DICTIONARY_RULE_TEXT_MAX_LENGTH,
+	KEEP_DICTIONARY_NAME_MAX_LENGTH,
+	KEEP_WORD_MAX_LENGTH,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
 	OPERATION_STATUSES,
@@ -40,6 +42,14 @@ import type {
 	DictionaryBuiltinSetEntry,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
+	KeepDictionaryCreateResult,
+	KeepDictionaryDeleteResult,
+	KeepDictionaryEntry,
+	KeepDictionaryListResult,
+	KeepDictionaryToggleResult,
+	KeepWordAddResult,
+	KeepWordUpdateResult,
+	KeepWordDeleteResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -394,7 +404,7 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 		return invalidPayload('revision must be a non-negative integer.');
 	}
 
-	const { ruleCount, pairCount } = value;
+	const { ruleCount, pairCount, keepWordCount } = value;
 
 	if (!isNonNegativeInteger(ruleCount)) {
 		return invalidPayload('ruleCount must be a non-negative integer.');
@@ -402,6 +412,9 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 
 	if (!isNonNegativeInteger(pairCount)) {
 		return invalidPayload('pairCount must be a non-negative integer.');
+	}
+	if (keepWordCount !== undefined && !isNonNegativeInteger(keepWordCount)) {
+		return invalidPayload('keepWordCount must be a non-negative integer.');
 	}
 
 	return createSuccessResult({
@@ -412,6 +425,7 @@ function validateDictionaryStateResult(value: unknown): Result<DictionaryStateRe
 		pairCount,
 		mapperId: value.mapperId,
 		canMapPartial: value.canMapPartial,
+		...(keepWordCount === undefined ? {} : { keepWordCount }),
 	});
 }
 
@@ -608,6 +622,86 @@ function validateDictionarySetToggleResult(value: unknown): Result<DictionarySet
 	}
 
 	return createSuccessResult({ sets, state: state.data });
+}
+
+function validateKeepDictionaryEntry(value: unknown): Result<KeepDictionaryEntry> {
+	if (!isRecord(value) || !isNonEmptyString(value.id) || !isNonEmptyString(value.name)) {
+		return invalidPayload('Each global dictionary must have an id and name.');
+	}
+	if (value.name.length > KEEP_DICTIONARY_NAME_MAX_LENGTH || !isBoolean(value.enabled)) {
+		return invalidPayload('Each global dictionary must have a valid name and enabled flag.');
+	}
+	if (!Array.isArray(value.words)) {
+		return invalidPayload('Each global dictionary must have a words array.');
+	}
+
+	const words: KeepDictionaryEntry['words'] = [];
+	for (const item of value.words) {
+		if (!isRecord(item) || !isNonEmptyString(item.id) || !isNonEmptyString(item.word)) {
+			return invalidPayload('Each kept word must have an id and word.');
+		}
+		if (item.word.length > KEEP_WORD_MAX_LENGTH) {
+			return invalidPayload(`Each kept word must be at most ${KEEP_WORD_MAX_LENGTH} characters.`);
+		}
+		words.push({ id: item.id, word: item.word });
+	}
+
+	return createSuccessResult({ id: value.id, name: value.name, enabled: value.enabled, words });
+}
+
+function validateKeepDictionaryListResult(value: unknown): Result<KeepDictionaryListResult> {
+	if (!isRecord(value) || !Array.isArray(value.dictionaries)) {
+		return invalidPayload('dictionaries must be an array.');
+	}
+	const dictionaries: KeepDictionaryEntry[] = [];
+	for (const item of value.dictionaries) {
+		const dictionary = validateKeepDictionaryEntry(item);
+		if (!dictionary.success) return dictionary;
+		dictionaries.push(dictionary.data);
+	}
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+	return createSuccessResult({ dictionaries, state: state.data });
+}
+
+function validateKeepDictionaryCreateResult(value: unknown): Result<KeepDictionaryCreateResult> {
+	return validateKeepDictionaryMutationResult(value);
+}
+
+function validateKeepDictionaryToggleResult(value: unknown): Result<KeepDictionaryToggleResult> {
+	return validateKeepDictionaryMutationResult(value);
+}
+
+function validateKeepWordAddResult(value: unknown): Result<KeepWordAddResult> {
+	return validateKeepDictionaryMutationResult(value);
+}
+
+function validateKeepWordUpdateResult(value: unknown): Result<KeepWordUpdateResult> {
+	return validateKeepDictionaryMutationResult(value);
+}
+
+function validateKeepWordDeleteResult(value: unknown): Result<KeepWordDeleteResult> {
+	return validateKeepDictionaryMutationResult(value);
+}
+
+function validateKeepDictionaryMutationResult(value: unknown): Result<{
+	dictionary: KeepDictionaryEntry;
+	state: DictionaryStateResult;
+}> {
+	if (!isRecord(value)) return invalidPayload('Result data must be an object.');
+	const dictionary = validateKeepDictionaryEntry(value.dictionary);
+	if (!dictionary.success) return dictionary;
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+	return createSuccessResult({ dictionary: dictionary.data, state: state.data });
+}
+
+function validateKeepDictionaryDeleteResult(value: unknown): Result<KeepDictionaryDeleteResult> {
+	if (!isRecord(value) || !isBoolean(value.deleted))
+		return invalidPayload('deleted must be a boolean.');
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+	return createSuccessResult({ deleted: value.deleted, state: state.data });
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -1449,6 +1543,13 @@ const RESPONSE_DATA_VALIDATORS: {
 	'dictionary.rule.save': validateDictionaryRuleSaveResult,
 	'dictionary.rule.delete': validateDictionaryRuleDeleteResult,
 	'dictionary.set.toggle': validateDictionarySetToggleResult,
+	'dictionary.keep.list': validateKeepDictionaryListResult,
+	'dictionary.keep.create': validateKeepDictionaryCreateResult,
+	'dictionary.keep.delete': validateKeepDictionaryDeleteResult,
+	'dictionary.keep.toggle': validateKeepDictionaryToggleResult,
+	'dictionary.keep.word.add': validateKeepWordAddResult,
+	'dictionary.keep.word.update': validateKeepWordUpdateResult,
+	'dictionary.keep.word.delete': validateKeepWordDeleteResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,

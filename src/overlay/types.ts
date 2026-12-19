@@ -27,9 +27,17 @@ export type OverlayRule = {
 
 export type OverlaySnapshot = {
 	readonly rules: readonly OverlayRule[];
+	readonly keepWords: readonly KeepWord[];
 	readonly revision: number;
 	readonly fingerprint: string;
 	readonly builtinDigest: string;
+};
+
+export type KeepWord = {
+	readonly id: string;
+	readonly word: string;
+	readonly normalizedWord: string;
+	readonly enabled: boolean;
 };
 
 export type OverlayMatch = {

@@ -3,16 +3,20 @@ import { openDatabase } from '@/background/storage/model-database';
 import type { OverlayBoundary, OverlayTargetCase } from '@/overlay/types';
 
 export const DICTIONARY_DB_NAME = 'glyphlet-dictionaries';
-export const DICTIONARY_DB_VERSION = 2;
+export const DICTIONARY_DB_VERSION = 3;
 
 export const DICTIONARY_RULE_STORE = 'dictionaryRules';
 export const DICTIONARY_META_STORE = 'dictionaryMeta';
 export const DICTIONARY_SET_STORE = 'dictionarySetStates';
+export const KEEP_DICTIONARY_STORE = 'keepDictionaries';
+export const KEEP_WORD_STORE = 'keepWords';
 
 export const DICTIONARY_DB_STORES = [
 	DICTIONARY_RULE_STORE,
 	DICTIONARY_META_STORE,
 	DICTIONARY_SET_STORE,
+	KEEP_DICTIONARY_STORE,
+	KEEP_WORD_STORE,
 ] as const;
 
 // Keeping user rules in their own database means a failed dictionary migration cannot stop the
@@ -56,6 +60,22 @@ export type DictionarySetRecord = {
 	updatedAt: number;
 };
 
+export type KeepDictionaryRecord = {
+	id: string;
+	name: string;
+	enabled: boolean;
+	createdAt: number;
+	updatedAt: number;
+};
+
+export type KeepWordRecord = {
+	dictionaryId: string;
+	normalizedWord: string;
+	id: string;
+	word: string;
+	createdAt: number;
+};
+
 export const DICTIONARY_META_SCOPE = 'user';
 
 // Sequential versioned migrations, in the same shape as the model database: a connection at any
@@ -79,6 +99,16 @@ export function upgradeDictionaryDatabase(database: IDBDatabase, oldVersion: num
 	// database that already has it is left alone instead of failing the open with a ConstraintError.
 	if (!database.objectStoreNames.contains(DICTIONARY_SET_STORE)) {
 		database.createObjectStore(DICTIONARY_SET_STORE, { keyPath: 'setId' });
+	}
+
+	if (!database.objectStoreNames.contains(KEEP_DICTIONARY_STORE)) {
+		database.createObjectStore(KEEP_DICTIONARY_STORE, { keyPath: 'id' });
+	}
+
+	if (!database.objectStoreNames.contains(KEEP_WORD_STORE)) {
+		database.createObjectStore(KEEP_WORD_STORE, {
+			keyPath: ['dictionaryId', 'normalizedWord'],
+		});
 	}
 }
 

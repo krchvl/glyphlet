@@ -18,6 +18,10 @@ import type {
 	DictionaryRuleListResult,
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
+	KeepDictionaryCreateResult,
+	KeepDictionaryListResult,
+	KeepWordAddResult,
+	KeepWordUpdateResult,
 	RequestType,
 } from '@/shared/messaging';
 
@@ -129,6 +133,29 @@ function targetOf(snapshot: OverlaySnapshot, source: string): string | undefined
 }
 
 describe('dictionary rule handlers', () => {
+	it('creates a global dictionary and keeps its words active for every pair', async () => {
+		const harness = await createHarness();
+		const created = await harness.call<KeepDictionaryCreateResult>('dictionary.keep.create', {
+			name: 'Product names',
+		});
+		const added = await harness.call<KeepWordAddResult>('dictionary.keep.word.add', {
+			dictionaryId: created.dictionary.id,
+			word: 'Glyphlet',
+		});
+		const updated = await harness.call<KeepWordUpdateResult>('dictionary.keep.word.update', {
+			dictionaryId: created.dictionary.id,
+			id: added.dictionary.words[0]!.id,
+			word: 'Glyphlet App',
+		});
+		const listed = await harness.call<KeepDictionaryListResult>('dictionary.keep.list', {});
+
+		expect(updated.dictionary.words).toEqual([{ id: expect.any(String), word: 'Glyphlet App' }]);
+		expect(listed.dictionaries).toEqual([updated.dictionary]);
+		expect((await activeSnapshot(harness)).keepWords).toMatchObject([
+			{ word: 'Glyphlet App', normalizedWord: 'glyphlet app', enabled: true },
+		]);
+	});
+
 	it('lists the shipped dictionaries of a pair as switchable rows', async () => {
 		const harness = await createHarness();
 

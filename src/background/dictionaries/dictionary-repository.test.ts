@@ -18,7 +18,11 @@ import {
 	requestToPromise,
 	transactionDone,
 } from '@/background/storage/model-database';
-import { createLegacyDictionaryDatabase, createTestDictionaryDatabase } from './testing';
+import {
+	createLegacyDictionaryDatabase,
+	createPreKeepDictionaryDatabase,
+	createTestDictionaryDatabase,
+} from './testing';
 import { expectStorageError, withQuotaAbort } from '@/background/storage/testing';
 
 const PAIR = { sourceLanguage: 'en', targetLanguage: 'ru' };
@@ -321,9 +325,82 @@ describe('dictionary repository', () => {
 			'invalid-argument',
 		);
 	});
+
+	it('stores global dictionaries and their words with revision changes', async () => {
+		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
+		const word = await repository.addKeepWord({
+			id: 'word-1',
+			dictionaryId: dictionary.id,
+			word: 'Glyphlet',
+		});
+
+		expect(await repository.listKeepDictionaries()).toMatchObject([
+			{ id: 'keep-1', name: 'Names', enabled: true },
+		]);
+		expect(await repository.listKeepWords(dictionary.id)).toMatchObject([
+			{ id: 'word-1', word: 'Glyphlet', normalizedWord: 'glyphlet' },
+		]);
+		expect(await repository.readMeta()).toMatchObject({ revision: 2 });
+		await repository.updateKeepWord(dictionary.id, word.id, 'Glyphlet App');
+		expect(await repository.listKeepWords(dictionary.id)).toMatchObject([
+			{ id: 'word-1', word: 'Glyphlet App', normalizedWord: 'glyphlet app' },
+		]);
+
+		await repository.setKeepDictionaryEnabled(dictionary.id, false);
+		await repository.deleteKeepWord(dictionary.id, word.id);
+		expect(await repository.deleteKeepDictionary(dictionary.id)).toBe(true);
+		expect(await repository.listKeepDictionaries()).toEqual([]);
+		expect(await repository.readMeta()).toMatchObject({ revision: 6 });
+	});
+
+	it('rejects duplicate edited words without advancing the revision', async () => {
+		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
+		await repository.addKeepWord({ id: 'word-1', dictionaryId: dictionary.id, word: 'Glyphlet' });
+		await repository.addKeepWord({ id: 'word-2', dictionaryId: dictionary.id, word: 'Browser' });
+
+		await expectStorageError(
+			repository.updateKeepWord(dictionary.id, 'word-2', ' glyphlet '),
+			'rule-exists',
+		);
+		expect(await repository.readMeta()).toMatchObject({ revision: 3 });
+	});
+
+	it('rejects duplicate global words without advancing the revision', async () => {
+		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Names' });
+		await repository.addKeepWord({ id: 'word-1', dictionaryId: dictionary.id, word: 'Glyphlet' });
+
+		await expectStorageError(
+			repository.addKeepWord({ id: 'word-2', dictionaryId: dictionary.id, word: ' glyphlet ' }),
+			'rule-exists',
+		);
+		expect(await repository.readMeta()).toMatchObject({ revision: 2 });
+	});
 });
 
 describe('dictionary repository on a migrated database', () => {
+	it('adds global dictionary stores without changing pair-specific user rules', async () => {
+		const previous = await createPreKeepDictionaryDatabase();
+		const name = previous.name;
+		const previousRepository = createDictionaryRepository(previous);
+		await previousRepository.saveRule({
+			rule: createTestRule('user-rule', 'Glyphlet', 'Глифлет', {
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			}),
+		});
+		previous.close();
+
+		const migrated = await openDatabase(name, DICTIONARY_DB_VERSION, upgradeDictionaryDatabase);
+		const repository = createDictionaryRepository(migrated);
+
+		expect((await repository.listRules()).rules.map((rule) => rule.source)).toEqual(['Glyphlet']);
+		expect(await repository.listKeepDictionaries()).toEqual([]);
+		const dictionary = await repository.createKeepDictionary({ id: 'keep-1', name: 'Global' });
+		expect(dictionary.enabled).toBe(true);
+
+		migrated.close();
+	});
+
 	it('switches a dictionary on a database that gained the set store by migration', async () => {
 		const legacy = await createLegacyDictionaryDatabase();
 		const name = legacy.name;

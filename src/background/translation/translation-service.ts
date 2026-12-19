@@ -13,7 +13,13 @@ import { EMPTY_SNAPSHOT } from '@/overlay/snapshot';
 import { applyOverlayToSegment } from '@/overlay/pipeline';
 import { composePivotSentenceRanges } from '@/overlay/pivot-ranges';
 import { verifyHtmlStructure } from './html-structure';
-import { findExactSegmentRule } from '@/overlay/fast-path';
+import {
+	findExactKeepWord,
+	findExactSegmentRule,
+	findExactUserSegmentRule,
+	replaceSingleHtmlTextPart,
+	visibleTextOfHtmlSegment,
+} from '@/overlay/fast-path';
 import { renderOverlayTarget } from '@/overlay/target-case';
 import type { LanguagePair } from '@/overlay/selector';
 import type { EngineSentenceRange } from '@/overlay/mapping';
@@ -153,6 +159,41 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			};
 		}
 
+		const snapshot = await overlaySnapshot();
+		const keepText =
+			payload.format === 'html' ? visibleTextOfHtmlSegment(payload.text) : payload.text;
+		const htmlIsValid =
+			payload.format !== 'html' || verifyHtmlStructure(payload.text, payload.text).valid;
+		const keepWord = htmlIsValid ? findExactKeepWord(keepText, snapshot) : null;
+
+		if (keepWord !== null) {
+			const pair = overlayPair(payload);
+			const override = findExactUserSegmentRule({ text: keepText, snapshot, pair });
+			const target =
+				override === null
+					? null
+					: renderOverlayTarget(
+							override,
+							payload.format === 'html' ? keepText.trim() : payload.text,
+						);
+			const translatedText =
+				target === null
+					? payload.text
+					: payload.format === 'html'
+						? (replaceSingleHtmlTextPart(payload.text, target) ?? payload.text)
+						: target;
+
+			return {
+				translatedText,
+				sourceLanguage: payload.sourceLanguage,
+				targetLanguage: payload.targetLanguage,
+				route: { languages: [payload.sourceLanguage, payload.targetLanguage], modelIds: [] },
+				dictionaryFingerprint: snapshot.fingerprint,
+				overlayAppliedCount: 1,
+				overlaySource: 'rule',
+			};
+		}
+
 		if (resolution.status === 'unsupported') {
 			throw unsupportedLanguagePair(payload.sourceLanguage, payload.targetLanguage);
 		}
@@ -174,7 +215,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 
 		// One snapshot per request: rules edited while the engine is busy must not change the text a
 		// request is answered with, and the fingerprint the response echoes has to be the one applied.
-		const snapshot = await overlaySnapshot();
 		const pair = overlayPair(payload);
 		const fastPath = fastPathResult(payload, pair, snapshot);
 
@@ -866,7 +906,7 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 
 		// The fingerprint is echoed only while rules were in play, so a request that ran without an
 		// overlay keeps the exact wire shape the caches and the older builds already understand.
-		if (snapshot.rules.length === 0) {
+		if (snapshot.rules.length === 0 && snapshot.keepWords.length === 0) {
 			return result;
 		}
 
