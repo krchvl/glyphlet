@@ -8,7 +8,7 @@ import { DictionarySection } from './DictionarySection';
 describe('DictionarySection', () => {
 	afterEach(() => cleanup());
 
-	it('keeps built-in dictionary switches and removes phrase creation controls', async () => {
+	it('switches built-in dictionaries from the list', async () => {
 		const toggleSet = vi.fn(async (_id: string, enabled: boolean) => ({
 			sets: [
 				{
@@ -35,22 +35,58 @@ describe('DictionarySection', () => {
 					enabled: true,
 				},
 			],
+			words: [],
 			rules: [],
 			diagnostics: [],
 			state: {} as never,
 		}));
+		const onSelectBuiltin = vi.fn();
 
 		render(
 			<DictionarySection
 				currentPair={{ sourceLanguage: 'en', targetLanguage: 'ru' }}
 				loadRules={loadRules}
 				toggleSet={toggleSet}
+				onSelectBuiltin={onSelectBuiltin}
 			/>,
 		);
 
 		expect(await screen.findByText('English interface')).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'Add phrase' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Add word' })).toBeNull();
+
 		fireEvent.click(screen.getByRole('switch', { name: 'English interface built-in dictionary' }));
 		await waitFor(() => expect(toggleSet).toHaveBeenCalledWith('builtin-en-ru', false));
+	});
+
+	it('calls onSelectBuiltin when clicking a dictionary row', async () => {
+		const loadRules = vi.fn(async () => ({
+			sets: [
+				{
+					id: 'builtin-en-ru',
+					name: 'English interface',
+					version: '1',
+					sourceLanguage: 'en',
+					targetLanguage: 'ru',
+					entryCount: 2,
+					enabled: true,
+				},
+			],
+			words: [],
+			rules: [],
+			diagnostics: [],
+			state: {} as never,
+		}));
+		const onSelectBuiltin = vi.fn();
+
+		render(
+			<DictionarySection
+				currentPair={{ sourceLanguage: 'en', targetLanguage: 'ru' }}
+				loadRules={loadRules}
+				onSelectBuiltin={onSelectBuiltin}
+			/>,
+		);
+
+		fireEvent.click(await screen.findByText('English interface'));
+		expect(onSelectBuiltin).toHaveBeenCalledWith('builtin-en-ru');
 	});
 });

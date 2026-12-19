@@ -561,7 +561,7 @@ describe('App menu sections', () => {
 		expect(within(sectionBody()).getByText('How does translation work?')).toBeInTheDocument();
 	});
 
-	it('keeps built-in dictionary switches and removes pair phrase editing controls', async () => {
+	it('opens a built-in dictionary and edits its words through the popup backend', async () => {
 		const esRuSet = dictionaryBuiltinSetEntry({
 			id: 'glyphlet.en-es.ui-phrases',
 			sourceLanguage: 'en',
@@ -571,6 +571,14 @@ describe('App menu sections', () => {
 			...createDictionaryRuleBackendStub({ sets: [esRuSet] }),
 			getDictionaryRules: vi.fn(async () => ({
 				sets: [esRuSet],
+				words: [
+					{
+						setId: esRuSet.id,
+						source: 'Skip',
+						target: 'Пропустить',
+						overriddenBy: null,
+					},
+				],
 				rules: [
 					dictionaryRuleEntry({
 						id: 'user-1',
@@ -594,14 +602,29 @@ describe('App menu sections', () => {
 
 		expect(backend.getDictionaryRules).toHaveBeenCalledWith('en', 'es');
 		expect(screen.queryByText('Destinations')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Add word' })).toBeNull();
 
-		// Shipped dictionaries remain switchable, while pair-specific phrase editing is no longer
-		// part of this screen.
+		fireEvent.click(screen.getByText('Glyphlet Surfing').closest('button')!);
+		await act(async () => {});
+		expect(screen.getByText('Destinations')).toBeInTheDocument();
+		expect(screen.getByText('Skip')).toBeInTheDocument();
+
 		fireEvent.click(screen.getByRole('switch', { name: 'Glyphlet Surfing built-in dictionary' }));
 		await act(async () => {});
 
 		expect(backend.toggleDictionarySet).toHaveBeenCalledWith(esRuSet.id, false);
-		expect(screen.queryByRole('button', { name: 'Add phrase' })).toBeNull();
+
+		fireEvent.change(screen.getByLabelText('Word'), { target: { value: 'Destinations' } });
+		fireEvent.change(screen.getByLabelText('Translation'), { target: { value: 'Направления' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Add word' }));
+		await act(async () => {});
+
+		expect(backend.saveDictionaryRule).toHaveBeenCalledWith({
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			source: 'Destinations',
+			target: 'Направления',
+		});
 	});
 
 	it('opens a global dictionary and edits its words through the popup backend', async () => {
@@ -632,7 +655,10 @@ describe('App menu sections', () => {
 
 		expect(screen.getByText('Global dictionaries')).toBeInTheDocument();
 		fireEvent.click(screen.getByText('Product names').closest('button')!);
+		await act(async () => {});
 		expect(screen.getByRole('button', { name: 'Edit Glyphlet' })).toBeInTheDocument();
+		expect(document.querySelector('.gl-popup-sections__detail--open')).not.toBeNull();
+		expect(document.querySelector('.gl-popup-sections__body--pushed')).not.toBeNull();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Edit Glyphlet' }));
 		fireEvent.change(screen.getByLabelText('Edit Glyphlet'), {
@@ -643,6 +669,18 @@ describe('App menu sections', () => {
 
 		expect(backend.updateKeepWord).toHaveBeenCalledWith('keep-1', 'word-1', 'Glyphlet App');
 		expect(screen.getByRole('button', { name: 'Edit Glyphlet App' })).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		await act(async () => {});
+
+		expect(sectionState().open).toBe(true);
+		expect(within(sectionBody()).getByText('Global dictionaries')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Edit Glyphlet App' })).toBeNull();
+		expect(document.querySelector('.gl-popup-sections__detail--open')).toBeNull();
+		expect(document.querySelector('.gl-popup-sections__body--pushed')).toBeNull();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+		expect(sectionState().open).toBe(false);
 	});
 
 	it('switches the theme and persists the choice', async () => {
@@ -938,6 +976,10 @@ describe('App menu sections', () => {
 
 		fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
-		expect(document.activeElement).toBe(screen.getByText('Settings').closest('button'));
+		const menuItem = within(document.querySelector('.gl-popup-menu') as HTMLElement).getByText(
+			'Settings',
+		);
+
+		expect(document.activeElement).toBe(menuItem.closest('button'));
 	});
 });

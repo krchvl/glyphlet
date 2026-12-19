@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { Switch } from '@/shared/ui';
+import { Switch, cx } from '@/shared/ui';
 import type { LanguagePair } from '@/shared/languages';
 import type {
 	DictionaryBuiltinSetEntry,
@@ -12,35 +12,43 @@ export interface DictionarySectionProps {
 	currentPair: LanguagePair;
 	loadRules?: (sourceLanguage: string, targetLanguage: string) => Promise<DictionaryRuleListResult>;
 	toggleSet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
+	onSelectBuiltin: (setId: string) => void;
 }
 
-export function DictionarySection({ currentPair, loadRules, toggleSet }: DictionarySectionProps) {
+export function DictionarySection({
+	currentPair,
+	loadRules,
+	toggleSet,
+	onSelectBuiltin,
+}: DictionarySectionProps) {
 	const [sets, setSets] = useState<DictionaryBuiltinSetEntry[]>([]);
 	const [diagnostics, setDiagnostics] = useState<string[]>([]);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [pendingId, setPendingId] = useState<string | null>(null);
-	const [toggleError, setToggleError] = useState<string | null>(null);
-	const [loaded, setLoaded] = useState(false);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(loadRules === undefined);
 
 	useEffect(() => {
 		let alive = true;
-		const request =
-			loadRules === undefined
-				? Promise.resolve(null)
-				: loadRules(currentPair.sourceLanguage, currentPair.targetLanguage);
 
-		void request.then(
+		if (loadRules === undefined) {
+			return () => {
+				alive = false;
+			};
+		}
+
+		void loadRules(currentPair.sourceLanguage, currentPair.targetLanguage).then(
 			(result) => {
 				if (alive) {
-					setSets(result?.sets ?? []);
-					setDiagnostics(result?.diagnostics ?? []);
+					setSets(result.sets);
+					setDiagnostics(result.diagnostics);
 					setLoadError(null);
 					setLoaded(true);
 				}
 			},
 			() => {
 				if (alive) {
-					setLoadError('Couldn’t load the built-in dictionaries. Try again.');
+					setLoadError('Couldn’t load the dictionaries. Try again.');
 					setLoaded(true);
 				}
 			},
@@ -54,13 +62,13 @@ export function DictionarySection({ currentPair, loadRules, toggleSet }: Diction
 	async function toggleDictionary(set: DictionaryBuiltinSetEntry, enabled: boolean) {
 		if (toggleSet === undefined || pendingId !== null) return;
 
-		setToggleError(null);
+		setActionError(null);
 		setPendingId(set.id);
 		try {
 			const result = await toggleSet(set.id, enabled);
 			setSets(result.sets);
 		} catch {
-			setToggleError('Couldn’t change this dictionary. Try again.');
+			setActionError('Couldn’t change this dictionary. Try again.');
 		} finally {
 			setPendingId(null);
 		}
@@ -72,7 +80,7 @@ export function DictionarySection({ currentPair, loadRules, toggleSet }: Diction
 				Built-in dictionaries
 			</h2>
 			{loadError !== null && (
-				<p className="gl-popup-section__row-error" role="alert">
+				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
 					{loadError}
 				</p>
 			)}
@@ -81,26 +89,40 @@ export function DictionarySection({ currentPair, loadRules, toggleSet }: Diction
 				<p className="gl-popup-section__empty">No built-in dictionaries for this language pair.</p>
 			)}
 			{sets.map((set) => (
-				<div className="gl-popup-section__row" key={set.id}>
-					<span className="gl-popup-section__row-text">
-						<span className="gl-popup-section__row-title">{set.name}</span>
-						<span className="gl-popup-section__row-meta">
-							{set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()} ·{' '}
-							{set.entryCount} {set.entryCount === 1 ? 'phrase' : 'phrases'}
-						</span>
-					</span>
-					<Switch
-						checked={set.enabled}
-						label={`${set.name} built-in dictionary`}
-						disabled={toggleSet === undefined}
-						busy={pendingId === set.id || pendingId !== null}
-						onChange={(enabled) => void toggleDictionary(set, enabled)}
-					/>
-				</div>
+				<article
+					className={cx(
+						'gl-keep-words__dictionary',
+						!set.enabled && 'gl-popup-section__row--muted',
+					)}
+					key={set.id}
+				>
+					<div className="gl-keep-words__heading">
+						<button
+							className="gl-keep-words__open"
+							type="button"
+							onClick={() => onSelectBuiltin(set.id)}
+						>
+							<div>
+								<strong>{set.name}</strong>
+								<span>
+									{set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()} ·{' '}
+									{set.entryCount} {set.entryCount === 1 ? 'word' : 'words'}
+								</span>
+							</div>
+						</button>
+						<Switch
+							checked={set.enabled}
+							label={`${set.name} built-in dictionary`}
+							disabled={toggleSet === undefined}
+							busy={pendingId === set.id || pendingId !== null}
+							onChange={(enabled) => void toggleDictionary(set, enabled)}
+						/>
+					</div>
+				</article>
 			))}
-			{toggleError !== null && (
-				<p className="gl-popup-section__row-error" role="alert">
-					{toggleError}
+			{actionError !== null && (
+				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
+					{actionError}
 				</p>
 			)}
 			{diagnostics.length > 0 && (

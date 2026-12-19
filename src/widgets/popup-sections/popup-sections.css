@@ -20,12 +20,29 @@
 		visibility 0s;
 }
 
+@media (prefers-reduced-motion: reduce) {
+	.gl-popup-sections {
+		transition: none;
+	}
+}
+
 .gl-popup-sections__body {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	overflow-y: auto;
 	padding: var(--gl-space-2) 0 var(--gl-space-3);
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu-close) var(--gl-ease-menu);
+}
+
+.gl-popup-sections__body--pushed {
+	transform: translateX(-22%);
+	opacity: 0.45;
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu) var(--gl-ease-menu);
 }
 
 .gl-popup-sections__body::-webkit-scrollbar {
@@ -37,6 +54,53 @@
 @supports not selector(::-webkit-scrollbar) {
 	.gl-popup-sections__body {
 		scrollbar-width: thin;
+	}
+}
+
+.gl-popup-sections__detail {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	padding: var(--gl-space-2) 0 var(--gl-space-3);
+	background: var(--gl-content-bg);
+	visibility: hidden;
+	pointer-events: none;
+	transform: translateX(102%);
+	opacity: 0;
+	transition:
+		transform var(--gl-duration-menu-close) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu-close) var(--gl-ease-menu),
+		visibility 0s linear var(--gl-duration-menu-close);
+}
+
+.gl-popup-sections__detail--open {
+	visibility: visible;
+	pointer-events: auto;
+	transform: translateX(0%);
+	opacity: 1;
+	transition:
+		transform var(--gl-duration-menu) var(--gl-ease-menu),
+		opacity var(--gl-duration-menu) var(--gl-ease-menu),
+		visibility 0s;
+}
+
+.gl-popup-sections__detail::-webkit-scrollbar {
+	width: var(--gl-scrollbar-size-thin);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	.gl-popup-sections__detail {
+		scrollbar-width: thin;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gl-popup-sections__body,
+	.gl-popup-sections__detail {
+		transition: none;
 	}
 }
 
@@ -107,7 +171,8 @@
 	color: var(--gl-content-text-secondary);
 }
 
-.gl-keep-words__create .gl-button {
+.gl-keep-words__create .gl-button,
+.gl-builtin-words__add .gl-button {
 	width: 40px;
 	padding: 0;
 	flex-shrink: 0;
@@ -122,6 +187,11 @@
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-card);
 	background: var(--gl-card-bg);
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-keep-words__dictionary:hover {
+	background: var(--gl-content-option-bg-hover);
 }
 
 .gl-keep-words__heading {
@@ -214,14 +284,74 @@
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-card-bg);
 	color: var(--gl-content-text);
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
 }
 
-.gl-keep-words__word > span {
+.gl-keep-words__word:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-keep-words__word-open,
+.gl-keep-words__word-text {
+	display: flex;
 	flex: 1;
 	min-width: 0;
-	padding-left: var(--gl-space-1);
+	align-items: center;
+	gap: var(--gl-space-2);
+	padding: 0 0 0 var(--gl-space-1);
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.gl-keep-words__word-open > span {
+	flex: 1;
+	min-width: 0;
 	font-size: var(--gl-text-sm);
 	word-break: break-word;
+}
+
+.gl-keep-words__word-copy {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+.gl-keep-words__word-copy > span {
+	font-size: var(--gl-text-sm);
+	word-break: break-word;
+}
+
+.gl-keep-words__word-open:disabled,
+.gl-keep-words__word-text:disabled {
+	cursor: default;
+}
+
+.gl-keep-words__word-edit-icon {
+	flex-shrink: 0;
+	color: var(--gl-content-text-secondary);
+	transition: color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-keep-words__word-open:hover .gl-keep-words__word-edit-icon,
+.gl-keep-words__word-text:hover .gl-keep-words__word-edit-icon {
+	color: var(--gl-accent);
+}
+
+.gl-keep-words__word-meta {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-keep-words__dictionary.gl-popup-section__row--muted .gl-keep-words__open,
+.gl-keep-words__word.gl-popup-section__row--muted .gl-keep-words__word-text {
+	opacity: 0.6;
 }
 
 .gl-keep-words__edit {
