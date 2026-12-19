@@ -182,7 +182,7 @@ See `design-system.md` for exact color and component tokens.
 
 - Page translation is the primary popup action.
 - Page content and selected text must remain on-device; do not introduce cloud translation.
-- Do not expose model names, WASM, engine internals, or technical download progress. The one deliberate exception is inline download progress (§2.6), which shows the pair's progress without model identifiers.
+- Do not expose model names, WASM, engine internals, or technical download progress. Deliberate exceptions are the Models detail panel, which shows the selected pair's catalog metadata on request, and inline download progress (§2.6), which shows the pair's progress without model identifiers.
 - Do not trigger model downloads when the user changes a language.
 - Avoid history, analytics, telemetry, and unnecessary navigation elements.
 - Preserve the user's original page and expose Restore original after a successful translation.

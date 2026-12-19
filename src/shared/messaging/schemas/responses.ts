@@ -340,17 +340,19 @@ function validateCatalogPairStatusesResult(value: unknown): Result<CatalogPairSt
 			return invalidPayload('Each pair status must carry two languages, ready and status flags.');
 		}
 
+		const modelIds = item.modelIds;
+
+		if (!isNonEmptyStringArray(modelIds)) {
+			return invalidPayload('modelIds must be an array of non-empty strings.');
+		}
+
 		const status: CatalogPairStatus = {
 			sourceLanguage: item.sourceLanguage,
 			targetLanguage: item.targetLanguage,
 			ready: item.ready,
 			status: item.status,
-			modelIds: [],
+			modelIds,
 		};
-
-		if (Array.isArray(item.modelIds)) {
-			status.modelIds = item.modelIds.filter((id: unknown): id is string => typeof id === 'string');
-		}
 
 		if (item.viaLanguage !== undefined) {
 			if (!isNonEmptyString(item.viaLanguage)) {
@@ -788,97 +790,149 @@ function validateCatalogModelInfoResult(value: unknown): Result<CatalogModelInfo
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!isNonEmptyString(value.id)) {
-		return invalidPayload('id must be a non-empty string.');
+	const id = value.id;
+	const revision = value.revision;
+	const name = value.name;
+	const sourceLanguage = value.sourceLanguage;
+	const targetLanguage = value.targetLanguage;
+	const architecture = value.architecture;
+	const upstreamVersion = value.upstreamVersion;
+
+	if (
+		!isNonEmptyString(id) ||
+		!isNonEmptyString(revision) ||
+		!isNonEmptyString(name) ||
+		!isNonEmptyString(sourceLanguage) ||
+		!isNonEmptyString(targetLanguage) ||
+		!isNonEmptyString(architecture) ||
+		!isNonEmptyString(upstreamVersion)
+	) {
+		return invalidPayload(
+			'Model info must carry id, revision, name, both languages, architecture and version.',
+		);
 	}
 
-	if (!isNonEmptyString(value.revision)) {
-		return invalidPayload('revision must be a non-empty string.');
-	}
+	const runtime = value.runtimeCompatibility;
 
-	if (!isNonEmptyString(value.name)) {
-		return invalidPayload('name must be a non-empty string.');
-	}
-
-	if (!isNonEmptyString(value.sourceLanguage)) {
-		return invalidPayload('sourceLanguage must be a non-empty string.');
-	}
-
-	if (!isNonEmptyString(value.targetLanguage)) {
-		return invalidPayload('targetLanguage must be a non-empty string.');
-	}
-
-	if (!isNonEmptyString(value.architecture)) {
-		return invalidPayload('architecture must be a non-empty string.');
-	}
-
-	if (!isNonEmptyString(value.upstreamVersion)) {
-		return invalidPayload('upstreamVersion must be a non-empty string.');
-	}
-
-	if (!isRecord(value.runtimeCompatibility)) {
+	if (!isRecord(runtime)) {
 		return invalidPayload('runtimeCompatibility must be an object.');
 	}
 
-	if (!isNonEmptyString(value.runtimeCompatibility.modelFormatVersion)) {
-		return invalidPayload('runtimeCompatibility.modelFormatVersion must be a non-empty string.');
-	}
+	const modelFormatVersion = runtime.modelFormatVersion;
+	const gemmPrecision = runtime.gemmPrecision;
 
-	if (!isNonEmptyString(value.runtimeCompatibility.gemmPrecision)) {
-		return invalidPayload('runtimeCompatibility.gemmPrecision must be a non-empty string.');
+	if (!isNonEmptyString(modelFormatVersion) || !isNonEmptyString(gemmPrecision)) {
+		return invalidPayload('runtimeCompatibility must carry the format version and precision.');
 	}
 
 	if (!Array.isArray(value.files)) {
 		return invalidPayload('files must be an array.');
 	}
 
+	const files: CatalogModelInfoResult['files'] = [];
+
+	for (const file of value.files) {
+		if (!isRecord(file)) {
+			return invalidPayload('Each file must be an object.');
+		}
+
+		const fileId = file.id;
+		const role = file.role;
+		const sizeBytes = file.sizeBytes;
+		const sha256 = file.sha256;
+
+		if (
+			!isNonEmptyString(fileId) ||
+			!isNonEmptyString(role) ||
+			!isNonNegativeInteger(sizeBytes) ||
+			!isNonEmptyString(sha256)
+		) {
+			return invalidPayload('Each file must carry id, role, sizeBytes and sha256.');
+		}
+
+		if (!Array.isArray(file.sources)) {
+			return invalidPayload('file.sources must be an array.');
+		}
+
+		const sources: CatalogModelInfoResult['files'][number]['sources'] = [];
+
+		for (const source of file.sources) {
+			if (!isRecord(source)) {
+				return invalidPayload('Each source must be an object.');
+			}
+
+			const provider = source.provider;
+			const url = source.url;
+			const sourceSizeBytes = source.sizeBytes;
+			const sourceSha256 = source.sha256;
+			const encoding = source.encoding;
+
+			if (
+				!isNonEmptyString(provider) ||
+				!isNonEmptyString(url) ||
+				!isNonNegativeInteger(sourceSizeBytes) ||
+				!isNonEmptyString(sourceSha256) ||
+				!isNonEmptyString(encoding)
+			) {
+				return invalidPayload(
+					'Each source must carry provider, url, sizeBytes, sha256 and encoding.',
+				);
+			}
+
+			sources.push({
+				provider,
+				url,
+				sizeBytes: sourceSizeBytes,
+				sha256: sourceSha256,
+				encoding,
+			});
+		}
+
+		const provenance = file.provenance;
+
+		if (!isRecord(provenance)) {
+			return invalidPayload('file.provenance must be an object.');
+		}
+
+		const recordId = provenance.recordId;
+		const lastModified = provenance.lastModified;
+
+		if (!isNonEmptyString(recordId) || !isNonNegativeInteger(lastModified)) {
+			return invalidPayload('file.provenance must carry recordId and lastModified.');
+		}
+
+		files.push({
+			id: fileId,
+			role,
+			sizeBytes,
+			sha256,
+			sources,
+			provenance: { recordId, lastModified },
+		});
+	}
+
 	if (!isRecord(value.license)) {
 		return invalidPayload('license must be an object.');
 	}
 
-	if (!isNonEmptyString(value.license.spdxId)) {
-		return invalidPayload('license.spdxId must be a non-empty string.');
-	}
+	const spdxId = value.license.spdxId;
+	const licenseUrl = value.license.url;
 
-	if (!isNonEmptyString(value.license.url)) {
-		return invalidPayload('license.url must be a non-empty string.');
+	if (!isNonEmptyString(spdxId) || !isNonEmptyString(licenseUrl)) {
+		return invalidPayload('license must carry spdxId and url.');
 	}
 
 	return createSuccessResult({
-		id: value.id as string,
-		revision: value.revision as string,
-		name: value.name as string,
-		sourceLanguage: value.sourceLanguage as string,
-		targetLanguage: value.targetLanguage as string,
-		architecture: value.architecture as string,
-		upstreamVersion: value.upstreamVersion as string,
-		runtimeCompatibility: {
-			modelFormatVersion: String(value.runtimeCompatibility.modelFormatVersion),
-			gemmPrecision: String(value.runtimeCompatibility.gemmPrecision),
-		},
-		files: value.files.map((file: Record<string, unknown>) => ({
-			id: String(file.id ?? ''),
-			role: String(file.role ?? ''),
-			sizeBytes: Number(file.sizeBytes ?? 0),
-			sha256: String(file.sha256 ?? ''),
-			sources: Array.isArray(file.sources)
-				? file.sources.map((source: Record<string, unknown>) => ({
-						provider: String(source.provider ?? ''),
-						url: String(source.url ?? ''),
-						sizeBytes: Number(source.sizeBytes ?? 0),
-						sha256: String(source.sha256 ?? ''),
-						encoding: String(source.encoding ?? ''),
-					}))
-				: [],
-			provenance: {
-				recordId: String(isRecord(file.provenance) ? (file.provenance.recordId ?? '') : ''),
-				lastModified: Number(isRecord(file.provenance) ? (file.provenance.lastModified ?? 0) : 0),
-			},
-		})),
-		license: {
-			spdxId: String(value.license.spdxId),
-			url: String(value.license.url),
-		},
+		id,
+		revision,
+		name,
+		sourceLanguage,
+		targetLanguage,
+		architecture,
+		upstreamVersion,
+		runtimeCompatibility: { modelFormatVersion, gemmPrecision },
+		files,
+		license: { spdxId, url: licenseUrl },
 	});
 }
 

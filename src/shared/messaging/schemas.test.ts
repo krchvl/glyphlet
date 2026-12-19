@@ -1343,6 +1343,39 @@ describe('validateResponseData', () => {
 		expect(result.success).toBe(false);
 	});
 
+	it('rejects a pair status answer without model ids', () => {
+		const result = validateResponseData('catalog.pairStatuses', {
+			statuses: [{ sourceLanguage: 'en', targetLanguage: 'de', ready: true, status: 'installed' }],
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects a model info answer whose file misses its checksum', () => {
+		const result = validateResponseData('catalog.modelInfo', {
+			id: 'en-de',
+			revision: 'rev-1',
+			name: 'English to German',
+			sourceLanguage: 'en',
+			targetLanguage: 'de',
+			architecture: 'base',
+			upstreamVersion: '3.0',
+			runtimeCompatibility: { modelFormatVersion: '3.0', gemmPrecision: 'int8shiftAlphaAll' },
+			files: [
+				{
+					id: 'model.ende.intgemm.alphas.bin',
+					role: 'model',
+					sizeBytes: 10,
+					sources: [],
+					provenance: { recordId: 'record-1', lastModified: 1 },
+				},
+			],
+			license: { spdxId: 'MPL-2.0', url: 'https://www.mozilla.org/MPL/2.0/' },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
 	it('rejects an unexpected acceptance status for model.download', () => {
 		const result = validateResponseData('model.download', {
 			operationId: 'op-1',
