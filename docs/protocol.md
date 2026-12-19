@@ -930,7 +930,7 @@ The obsolete `ui.banner.show` and `ui.banner.reveal` requests were removed. No p
 
 ### 6.9. Dictionary Messages
 
-The terminology layer (`dictionaries.md`) is addressed through five request types. They carry phrase rules, the built-in dictionaries they can override, and the version of the active rule set; nothing about the engine, its ranges or its build is expressible in this contract, which is why the same messages serve whichever mapping mechanism is active.
+The terminology layer (`dictionaries.md`) is addressed through the dictionary request types below. They carry phrase rules, the built-in dictionaries and shipped words they can override, user dictionaries bound to a language pair, and the version of the active rule set; nothing about the engine, its ranges or its build is expressible in this contract, which is why the same messages serve whichever mapping mechanism is active.
 
 ```ts
 type DictionaryStatePayload = Record<string, never>;   // payload must be empty
@@ -947,14 +947,14 @@ type DictionaryStateResult = {
 
 type DictionaryRuleListPayload = { sourceLanguage: string; targetLanguage: string };
 
-// A shipped dictionary as the interface controls it: switched as a whole, with its words inside it.
+// A shipped dictionary as the interface switches it: the whole set on or off.
 type DictionaryBuiltinSetEntry = {
   id: string;
   name: string;
   version: string;
   sourceLanguage: string;
   targetLanguage: string;
-  entryCount: number;           // how many phrases it holds, stated rather than listed
+  entryCount: number;           // how many shipped words the set holds
   enabled: boolean;
 };
 
@@ -965,11 +965,23 @@ type DictionaryRuleEntry = {
   source: string;
   target: string;
   enabled: boolean;
+  suppressed: boolean;          // a row that removes a shipped phrase; it is never applied
+  dictionaryId: string | null;  // the user dictionary the row belongs to; null = free-standing
   overridesBuiltin: boolean;    // deleting this row restores a built-in phrase
+};
+
+// A shipped word as the detail screen lists it. The shipped wording has no writable row id; a
+// saved user rule with the same normalized source replaces it while it exists.
+type DictionaryBuiltinWord = {
+  setId: string;
+  source: string;
+  target: string;
+  overriddenBy: DictionaryRuleEntry | null;
 };
 
 type DictionaryRuleListResult = {
   sets: DictionaryBuiltinSetEntry[];  // only the sets of the requested direction
+  words: DictionaryBuiltinWord[];     // the shipped words of those sets, in manifest order
   rules: DictionaryRuleEntry[];       // the user's own phrases only
   diagnostics: string[];        // phrased for the interface, never a stack or a page text
   state: DictionaryStateResult;
@@ -982,6 +994,7 @@ type DictionaryRuleSavePayload = {
   source: string;               // 1–500 UTF-16 code units
   target: string;               // 1–500 UTF-16 code units
   enabled?: boolean;            // defaults to true
+  suppressed?: boolean;         // saves a row that removes the shipped phrase instead of replacing it
 };
 
 type DictionaryRuleSaveResult = { rule: DictionaryRuleEntry; state: DictionaryStateResult };
@@ -997,20 +1010,85 @@ type DictionarySetToggleResult = {
   sets: DictionaryBuiltinSetEntry[];  // the switched dictionary's own direction
   state: DictionaryStateResult;
 };
+
+type UserDictionaryWordEntry = {
+  id: string;
+  source: string;               // 1–500 UTF-16 code units
+  target: string;               // 1–500 UTF-16 code units
+  enabled: boolean;
+};
+
+type UserDictionaryEntry = {
+  id: string;
+  name: string;                 // 1–120 UTF-16 code units
+  enabled: boolean;
+  sourceLanguage: string;
+  targetLanguage: string;
+  words: UserDictionaryWordEntry[];
+};
+
+type UserDictionaryListPayload = Record<string, never>;
+type UserDictionaryListResult = {
+  dictionaries: UserDictionaryEntry[];  // dictionaries of every language pair
+  state: DictionaryStateResult;
+};
+type UserDictionaryCreatePayload = {
+  name: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+};
+type UserDictionaryCreateResult = {
+  dictionary: UserDictionaryEntry;
+  state: DictionaryStateResult;
+};
+type UserDictionaryDeletePayload = { id: string };
+type UserDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+type UserDictionaryTogglePayload = { id: string; enabled: boolean };
+type UserDictionaryToggleResult = {
+  dictionary: UserDictionaryEntry;
+  state: DictionaryStateResult;
+};
+type UserDictionaryWordAddPayload = {
+  dictionaryId: string;
+  source: string;
+  target: string;
+};
+type UserDictionaryWordAddResult = {
+  dictionary: UserDictionaryEntry;
+  state: DictionaryStateResult;
+};
+type UserDictionaryWordUpdatePayload = {
+  dictionaryId: string;
+  id: string;
+  source: string;
+  target: string;
+};
+type UserDictionaryWordUpdateResult = {
+  dictionary: UserDictionaryEntry;
+  state: DictionaryStateResult;
+};
+type UserDictionaryWordDeletePayload = { dictionaryId: string; id: string };
+type UserDictionaryWordDeleteResult = {
+  dictionary: UserDictionaryEntry;
+  state: DictionaryStateResult;
+};
 ```
 
 Rules and semantics:
 
 - Language tags are resolved by the handler with the same catalog rule the translation path uses (exact tag, then primary subtag), and a payload whose two languages resolve to one language is rejected with `INVALID_PAYLOAD`. A row stored under a tag no request resolves to is a row nothing reads, so the editing surface cannot create one.
 - `dictionary.state` is the version a cache keys on (§6.1). It answers for the empty rule set as well, with `fingerprint: "none"`, and it is read before a stored answer is reused rather than pushed: there is no dictionary event type.
-- `dictionary.rule.list` answers with the dictionaries of the pair and the user's phrases, and never with the phrases inside a dictionary: a shipped word has no row, no id and no writable state on this wire, which is what keeps the contract unable to express an edit the layer would have to refuse. `overridesBuiltin` on a user row is computed against the dictionaries that are switched on, so the same row is an override or a phrase of its own depending on that switch.
-- A row addressed to a built-in phrase is refused: an edit or delete naming a built-in rule id fails with `INVALID_PAYLOAD` and a message that says so, because saving the same wording as a user row is the supported way to change it — which is also what makes deleting that row restore the built-in wording.
+- `dictionary.rule.list` answers with the dictionaries of the pair, their shipped words, and the user's phrases. A shipped word has no writable row id on this wire; it names the user rule overriding it, if any, and `overriddenBy` is computed independently of the set's switch so the detail screen can show overrides on a disabled dictionary. `overridesBuiltin` on a user row is computed against the dictionaries that are switched on, so the same row is an override or a phrase of its own depending on that switch.
+- A row addressed to a built-in phrase is refused: an edit or delete naming a built-in rule id fails with `INVALID_PAYLOAD` and a message that says so, because saving the same wording as a user row is the supported way to change it — which is also what makes deleting that row restore the built-in wording. Adding or editing a user rule with a shipped word's source creates or updates the override listed in `words`.
+- A save carrying `suppressed: true` stores a row that removes the shipped phrase instead of replacing its wording: the row is listed on that word with `suppressed: true`, the snapshot leaves both the row and the built-in phrase out, and deleting the row restores the phrase. The stored target is the shipped wording, so the row can be listed without a separate text field.
 - `dictionary.set.toggle` is the only write a built-in dictionary accepts. It names the set and the position the user moved the switch to, answers with the resulting set list and the version the change produced, and is refused with `INVALID_PAYLOAD` for a set id the build does not ship. A request that repeats the stored position bumps no revision.
+- `dictionary.user.*` manages user-created dictionaries bound to one language pair. A dictionary is created with a name and a pair chosen explicitly at creation, its words are `source → target` entries, and the list request has an empty payload and answers with the dictionaries of every pair. A word is stored as an ordinary pair rule carrying the dictionary's id, so it is matched by the same pipeline as any other rule; switching the dictionary off takes its words out of the active set without deleting them, and deleting the dictionary removes its rules in the same transaction. Creating or toggling a dictionary, and adding, editing, or removing a word, update the same fingerprint used by page and text translation caches.
+- A word write for a dictionary of another pair, or for one that no longer exists, is refused with `INVALID_PAYLOAD`; a source already present in the pair is reported as `INVALID_PAYLOAD` with the duplicate message, because the flat rule key allows one rule per normalized source per pair.
 - Deleting a row that is already gone answers `deleted: false` instead of failing: two open windows can offer the same delete, and the second one has the outcome it asked for.
 - A storage problem is reported as a protocol error on the editing requests only: `RESOURCE_UNAVAILABLE` for a quota or unavailable store, `INVALID_PAYLOAD` for a rejected row or an unknown dictionary, and the translation path never sees any of them — an unreadable rule set is an empty one there (`dictionaries.md` §10).
 - `mapperId` and `canMapPartial` describe what the active mapping mechanism can do, so the interface states its limitation from the reported capability instead of from a constant (`dictionaries.md` §8, `technical-risks.md` R-33).
 - Starting a page run carries the version to the content runtime through the inner `translation.startPage` request (background→content, §6.6), which is what lets the page key its output cache by the rules in force at the time (§6.1). A dictionary layer that cannot be read leaves the field out and the page runs on `"none"`.
-- Sender policy (`background.md` §3): `dictionary.state` is allowed for extension-internal contexts and content-script senders, because a translated page must know the version its outputs are keyed by; `dictionary.rule.list`, `dictionary.rule.save`, `dictionary.rule.delete` and `dictionary.set.toggle` are extension-internal only — a script running in a page must not be able to write the rules, or the dictionaries, that decide its own text. A test asserts every `REQUEST_TYPES` entry has an explicit policy row.
+- Sender policy (`background.md` §3): `dictionary.state` is allowed for extension-internal contexts and content-script senders, because a translated page must know the version its outputs are keyed by; all `dictionary.rule.*`, `dictionary.set.toggle`, and `dictionary.user.*` editing requests are extension-internal only — a script running in a page must not be able to write the dictionaries that decide its own text. A test asserts every `REQUEST_TYPES` entry has an explicit policy row.
 
 ## 7. Events
 

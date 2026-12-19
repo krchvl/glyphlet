@@ -203,8 +203,8 @@ export type DictionaryStateResult = {
 	canMapPartial: boolean;
 };
 
-// A shipped dictionary, stated as the unit the user actually controls: it is switched as a whole,
-// and its phrases are never writable, which is why no entry of it travels on this wire.
+// A shipped dictionary as the unit the user switches as a whole. Its shipped words are read-only
+// and travel separately as DictionaryBuiltinWord rows.
 export type DictionaryBuiltinSetEntry = {
 	id: string;
 	name: string;
@@ -224,9 +224,23 @@ export type DictionaryRuleEntry = {
 	source: string;
 	target: string;
 	enabled: boolean;
+	// A row saved to remove a shipped phrase: it is not applied and is listed on the shipped word
+	// it removes, so deleting it restores that phrase.
+	suppressed: boolean;
+	// The user dictionary the row belongs to; null marks a free-standing override or custom word.
+	dictionaryId: string | null;
 	// Whether it stands in for a shipped phrase of an active set, which is what makes deleting it
 	// restore that phrase rather than remove the term.
 	overridesBuiltin: boolean;
+};
+
+// A shipped word as the editing surface lists it. The shipped wording is read-only; a saved user
+// rule with the same normalized source replaces it while it exists.
+export type DictionaryBuiltinWord = {
+	setId: string;
+	source: string;
+	target: string;
+	overriddenBy: DictionaryRuleEntry | null;
 };
 
 export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
@@ -234,6 +248,7 @@ export const DICTIONARY_RULE_TEXT_MAX_LENGTH = 500;
 // A set id is a manifest identifier, not user text; the cap only stops an oversized payload from
 // reaching a lookup that can never match one.
 export const DICTIONARY_SET_ID_MAX_LENGTH = 120;
+export const DICTIONARY_NAME_MAX_LENGTH = 120;
 
 export type DictionaryRuleListPayload = {
 	sourceLanguage: string;
@@ -243,6 +258,8 @@ export type DictionaryRuleListPayload = {
 export type DictionaryRuleListResult = {
 	// Only the sets of the requested direction, since a set is pair-scoped.
 	sets: DictionaryBuiltinSetEntry[];
+	// The shipped words of those sets, in manifest order, with the user rule overriding each one.
+	words: DictionaryBuiltinWord[];
 	rules: DictionaryRuleEntry[];
 	// Why a shipped set or a stored row could not be used, already phrased for the interface.
 	diagnostics: string[];
@@ -267,6 +284,8 @@ export type DictionaryRuleSavePayload = {
 	source: string;
 	target: string;
 	enabled?: boolean;
+	// Saves a row that removes a shipped phrase instead of replacing its wording.
+	suppressed?: boolean;
 };
 
 export type DictionaryRuleSaveResult = {
@@ -282,6 +301,72 @@ export type DictionaryRuleDeletePayload = {
 
 export type DictionaryRuleDeleteResult = {
 	deleted: boolean;
+	state: DictionaryStateResult;
+};
+
+export type UserDictionaryWordEntry = {
+	id: string;
+	source: string;
+	target: string;
+	enabled: boolean;
+};
+
+// A dictionary the user created for one language pair. Its rows are ordinary pair rules, so a
+// translation behaves the same whether the wording came from here or from a free-standing rule.
+export type UserDictionaryEntry = {
+	id: string;
+	name: string;
+	enabled: boolean;
+	sourceLanguage: string;
+	targetLanguage: string;
+	words: UserDictionaryWordEntry[];
+};
+
+export type UserDictionaryListPayload = Record<string, never>;
+
+export type UserDictionaryListResult = {
+	dictionaries: UserDictionaryEntry[];
+	state: DictionaryStateResult;
+};
+
+export type UserDictionaryCreatePayload = {
+	name: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+export type UserDictionaryCreateResult = {
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type UserDictionaryDeletePayload = { id: string };
+export type UserDictionaryDeleteResult = { deleted: boolean; state: DictionaryStateResult };
+export type UserDictionaryTogglePayload = { id: string; enabled: boolean };
+export type UserDictionaryToggleResult = {
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type UserDictionaryWordAddPayload = {
+	dictionaryId: string;
+	source: string;
+	target: string;
+};
+export type UserDictionaryWordAddResult = {
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type UserDictionaryWordUpdatePayload = {
+	dictionaryId: string;
+	id: string;
+	source: string;
+	target: string;
+};
+export type UserDictionaryWordUpdateResult = {
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+};
+export type UserDictionaryWordDeletePayload = { dictionaryId: string; id: string };
+export type UserDictionaryWordDeleteResult = {
+	dictionary: UserDictionaryEntry;
 	state: DictionaryStateResult;
 };
 
@@ -663,6 +748,13 @@ export const REQUEST_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
+	'dictionary.user.list',
+	'dictionary.user.create',
+	'dictionary.user.delete',
+	'dictionary.user.toggle',
+	'dictionary.user.word.add',
+	'dictionary.user.word.update',
+	'dictionary.user.word.delete',
 	'translation.restore',
 	'translation.resolveSource',
 	'translation.startPage',
@@ -861,6 +953,34 @@ export type RequestMap = {
 	'dictionary.set.toggle': {
 		request: DictionarySetTogglePayload;
 		response: DictionarySetToggleResult;
+	};
+	'dictionary.user.list': {
+		request: UserDictionaryListPayload;
+		response: UserDictionaryListResult;
+	};
+	'dictionary.user.create': {
+		request: UserDictionaryCreatePayload;
+		response: UserDictionaryCreateResult;
+	};
+	'dictionary.user.delete': {
+		request: UserDictionaryDeletePayload;
+		response: UserDictionaryDeleteResult;
+	};
+	'dictionary.user.toggle': {
+		request: UserDictionaryTogglePayload;
+		response: UserDictionaryToggleResult;
+	};
+	'dictionary.user.word.add': {
+		request: UserDictionaryWordAddPayload;
+		response: UserDictionaryWordAddResult;
+	};
+	'dictionary.user.word.update': {
+		request: UserDictionaryWordUpdatePayload;
+		response: UserDictionaryWordUpdateResult;
+	};
+	'dictionary.user.word.delete': {
+		request: UserDictionaryWordDeletePayload;
+		response: UserDictionaryWordDeleteResult;
 	};
 
 	'model.check': {

@@ -5,6 +5,7 @@ import {
 	DICTIONARY_DB_VERSION,
 	DICTIONARY_META_STORE,
 	DICTIONARY_RULE_STORE,
+	DICTIONARY_SET_STORE,
 	upgradeDictionaryDatabase,
 } from './dictionary-database';
 
@@ -44,6 +45,40 @@ export function createLegacyDictionaryDatabase(): Promise<IDBDatabase> {
 		LEGACY_DICTIONARY_DB_VERSION,
 		upgradeBeforeSetSwitch,
 	);
+}
+
+export function createPreKeepDictionaryDatabase(): Promise<IDBDatabase> {
+	nextDatabaseId += 1;
+
+	return openDatabase(`${DICTIONARY_DB_NAME}-test-${nextDatabaseId}`, 2, (database, oldVersion) => {
+		upgradeBeforeSetSwitch(database, oldVersion);
+
+		if (!database.objectStoreNames.contains(DICTIONARY_SET_STORE)) {
+			database.createObjectStore(DICTIONARY_SET_STORE, { keyPath: 'setId' });
+		}
+	});
+}
+
+// The schema as it shipped with global keep dictionaries: pair-independent word lists that version 4
+// replaces with pair-bound user dictionaries.
+export function createKeepDictionaryDatabase(): Promise<IDBDatabase> {
+	nextDatabaseId += 1;
+
+	return openDatabase(`${DICTIONARY_DB_NAME}-test-${nextDatabaseId}`, 3, (database, oldVersion) => {
+		upgradeBeforeSetSwitch(database, oldVersion);
+
+		if (!database.objectStoreNames.contains(DICTIONARY_SET_STORE)) {
+			database.createObjectStore(DICTIONARY_SET_STORE, { keyPath: 'setId' });
+		}
+
+		if (!database.objectStoreNames.contains('keepDictionaries')) {
+			database.createObjectStore('keepDictionaries', { keyPath: 'id' });
+		}
+
+		if (!database.objectStoreNames.contains('keepWords')) {
+			database.createObjectStore('keepWords', { keyPath: ['dictionaryId', 'normalizedWord'] });
+		}
+	});
 }
 
 export function createTestBuiltinManifest(

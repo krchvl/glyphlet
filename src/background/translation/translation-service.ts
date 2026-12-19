@@ -153,6 +153,8 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 			};
 		}
 
+		const snapshot = await overlaySnapshot();
+
 		if (resolution.status === 'unsupported') {
 			throw unsupportedLanguagePair(payload.sourceLanguage, payload.targetLanguage);
 		}
@@ -174,7 +176,6 @@ export function createTranslationService(options: TranslationServiceOptions): Tr
 
 		// One snapshot per request: rules edited while the engine is busy must not change the text a
 		// request is answered with, and the fingerprint the response echoes has to be the one applied.
-		const snapshot = await overlaySnapshot();
 		const pair = overlayPair(payload);
 		const fastPath = fastPathResult(payload, pair, snapshot);
 

@@ -1182,7 +1182,7 @@ describe('translation overlay seam', () => {
 		expect(engineAdapter.translate).toHaveBeenCalledTimes(1);
 	});
 
-	it('leaves identity and unsupported requests untouched by the overlay', async () => {
+	it('reads the dictionary snapshot before unsupported route checks', async () => {
 		const snapshot = vi.fn(async () => EMPTY_SNAPSHOT);
 		const { service } = createHarness({ overlay: { snapshot, mapper: SENTENCE_SPANS_MAPPER } });
 
@@ -1193,6 +1193,6 @@ describe('translation overlay seam', () => {
 			}),
 		).rejects.toMatchObject({ code: 'UNSUPPORTED_LANGUAGE_PAIR' });
 
-		expect(snapshot).not.toHaveBeenCalled();
+		expect(snapshot).toHaveBeenCalledOnce();
 	});
 });

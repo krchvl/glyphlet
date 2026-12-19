@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findExactSegmentRule } from './fast-path';
+import { findExactSegmentRule, visibleTextOfHtmlSegment } from './fast-path';
 import { composeSnapshot } from './snapshot';
 import { createTestRule } from './testing';
 import type { OverlayRule, OverlaySnapshot } from './types';
@@ -102,5 +102,19 @@ describe('findExactSegmentRule', () => {
 		);
 
 		expect(lookup('Skip', snapshot)).toBeNull();
+	});
+});
+
+describe('visibleTextOfHtmlSegment', () => {
+	it('reads the visible text of a marked segment', () => {
+		const source = '<a data-glyphlet-ref="1">Glyphlet</a>';
+
+		expect(visibleTextOfHtmlSegment(source)).toBe('Glyphlet');
+	});
+
+	it('joins several text parts', () => {
+		const source = '<b data-glyphlet-ref="1">Glyph</b><i data-glyphlet-ref="2">let</i>';
+
+		expect(visibleTextOfHtmlSegment(source)).toBe('Glyphlet');
 	});
 });

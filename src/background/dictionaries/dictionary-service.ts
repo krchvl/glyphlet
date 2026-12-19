@@ -75,8 +75,14 @@ export function createDictionaryService(options: DictionaryServiceOptions = {}):
 	const lazyRepository: DictionaryRepository = options.repository ?? {
 		listRules: async (pair) => (await repository()).listRules(pair),
 		getRule: async (pair, normalizedSource) => (await repository()).getRule(pair, normalizedSource),
+		getRuleById: async (id) => (await repository()).getRuleById(id),
 		readMeta: async () => (await repository()).readMeta(),
 		listSetStates: async () => (await repository()).listSetStates(),
+		listUserDictionaries: async () => (await repository()).listUserDictionaries(),
+		createUserDictionary: async (input) => (await repository()).createUserDictionary(input),
+		deleteUserDictionary: async (id) => (await repository()).deleteUserDictionary(id),
+		setUserDictionaryEnabled: async (id, enabled) =>
+			(await repository()).setUserDictionaryEnabled(id, enabled),
 		setSetEnabled: async (input) => (await repository()).setSetEnabled(input),
 		saveRule: async (input) => (await repository()).saveRule(input),
 		deleteRule: async (input) => (await repository()).deleteRule(input),

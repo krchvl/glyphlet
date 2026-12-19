@@ -53,6 +53,27 @@ describe('dictionary manager', () => {
 		expect(snapshot.rules.every((rule) => rule.origin === 'builtin')).toBe(true);
 	});
 
+	it('removes a shipped phrase while a suppressed rule stands for it', async () => {
+		const rule = await manager.addRule({
+			...EN_RU,
+			source: 'Skip',
+			target: 'Пропустить',
+			suppressed: true,
+		});
+
+		expect((await manager.snapshot()).rules.map((entry) => entry.source)).toEqual([
+			'Start',
+			'Close',
+		]);
+		await manager.removeRule(rule);
+
+		expect((await manager.snapshot()).rules.map((entry) => entry.source).sort()).toEqual([
+			'Close',
+			'Skip',
+			'Start',
+		]);
+	});
+
 	it('reports each shipped set of a pair as one switchable row', async () => {
 		const sets = await manager.listSets(EN_RU);
 
@@ -121,6 +142,50 @@ describe('dictionary manager', () => {
 		await manager.editRule(override, { target: 'Перенести' });
 
 		expect((await manager.snapshot()).fingerprint).not.toBe(after.fingerprint);
+	});
+
+	it('applies the rules of enabled user dictionaries and hides them when switched off', async () => {
+		const dictionary = await manager.createUserDictionary('Names', 'en', 'ru');
+		const added = await manager.addUserDictionaryWord(dictionary.id, 'Glyphlet', 'Глифлет');
+		const updated = await manager.updateUserDictionaryWord(
+			dictionary.id,
+			added.words[0]!.id,
+			'Glyphlet App',
+			'Глифлет App',
+		);
+		const snapshot = await manager.snapshot();
+
+		expect(updated.words).toEqual([
+			{
+				id: expect.any(String),
+				source: 'Glyphlet App',
+				target: 'Глифлет App',
+				enabled: true,
+			},
+		]);
+		expect(snapshot.rules.filter((rule) => rule.source === 'Glyphlet App')).toMatchObject([
+			{ origin: 'user', target: 'Глифлет App' },
+		]);
+		expect(snapshot.fingerprint).not.toBe(EMPTY_SNAPSHOT.fingerprint);
+
+		await manager.setUserDictionaryEnabled(dictionary.id, false);
+
+		expect(
+			(await manager.snapshot()).rules.filter((rule) => rule.source === 'Glyphlet App'),
+		).toEqual([]);
+	});
+
+	it('lists user dictionaries of every pair with their words', async () => {
+		const names = await manager.createUserDictionary('Names', 'en', 'ru');
+		await manager.createUserDictionary('German names', 'de', 'ru');
+		await manager.addUserDictionaryWord(names.id, 'Glyphlet', 'Глифлет');
+
+		const all = await manager.listUserDictionaries();
+
+		expect(all.map((dictionary) => dictionary.name)).toEqual(['German names', 'Names']);
+		expect(all.find((dictionary) => dictionary.id === names.id)?.words).toMatchObject([
+			{ source: 'Glyphlet', target: 'Глифлет' },
+		]);
 	});
 
 	it('reuses one snapshot until the stored rules change', async () => {
@@ -229,6 +294,31 @@ describe('dictionary manager', () => {
 			['Skip', 'Пропустить'],
 		]);
 		expect(list.rules.find((view) => view.rule.id === override.id)?.rule.origin).toBe('user');
+	});
+
+	it('lists the shipped words of a pair with the saved rule overriding each one', async () => {
+		const override = await manager.addRule({ ...EN_RU, source: 'Skip', target: 'Отложить' });
+
+		const list = await manager.listRules(EN_RU);
+
+		expect(list.words).toEqual([
+			{
+				setId: 'test.ui-phrases',
+				source: 'Skip',
+				target: 'Пропустить',
+				overriddenBy: expect.objectContaining({
+					id: override.id,
+					source: 'Skip',
+					target: 'Отложить',
+				}),
+			},
+			{
+				setId: 'test.ui-phrases',
+				source: 'Close',
+				target: 'Закрыть',
+				overriddenBy: null,
+			},
+		]);
 	});
 
 	it('lists only the rows and sets of the requested pair', async () => {
@@ -369,7 +459,11 @@ describe('dictionary manager', () => {
 		await manager.setSetEnabled({ setId: 'test.ui-phrases', enabled: false });
 
 		expect(manager.isOverridingBuiltin(override)).toBe(false);
-		expect((await manager.listRules(EN_RU)).rules[0]?.overriddenBuiltin).toBeNull();
+
+		const list = await manager.listRules(EN_RU);
+
+		expect(list.rules[0]?.overriddenBuiltin).toBeNull();
+		expect(list.words.find((word) => word.source === 'Skip')?.overriddenBy?.id).toBe(override.id);
 	});
 
 	it('ignores an earlier set-state read when remembering a newer dictionary switch', async () => {

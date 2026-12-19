@@ -22,6 +22,7 @@ import { createErrorResult, createSuccessResult, isSupportedProtocolVersion } fr
 import type { ResponseMessage, Result } from '../protocol';
 import {
 	CATALOG_PAIR_STATUSES,
+	DICTIONARY_NAME_MAX_LENGTH,
 	DICTIONARY_RULE_TEXT_MAX_LENGTH,
 	ENGINE_STATUSES,
 	MODEL_STATUSES,
@@ -36,10 +37,14 @@ import type {
 	DictionaryRuleDeleteResult,
 	DictionaryRuleEntry,
 	DictionaryRuleListResult,
+	DictionaryBuiltinWord,
 	DictionaryRuleSaveResult,
 	DictionaryBuiltinSetEntry,
 	DictionarySetToggleResult,
 	DictionaryStateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryEntry,
+	UserDictionaryListResult,
 	EngineCancelTranslationResult,
 	EngineDisposeResult,
 	EngineInitializeResult,
@@ -449,6 +454,14 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		return invalidPayload('Each rule must carry its enabled and override flags.');
 	}
 
+	if (!isBoolean(value.suppressed)) {
+		return invalidPayload('Each rule must carry its suppressed flag.');
+	}
+
+	if (!isNullableString(value.dictionaryId)) {
+		return invalidPayload('dictionaryId must be a string or null.');
+	}
+
 	return createSuccessResult({
 		id,
 		sourceLanguage,
@@ -456,6 +469,8 @@ function validateDictionaryRuleEntry(value: unknown): Result<DictionaryRuleEntry
 		source,
 		target,
 		enabled: value.enabled,
+		suppressed: value.suppressed,
+		dictionaryId: value.dictionaryId,
 		overridesBuiltin: value.overridesBuiltin,
 	});
 }
@@ -492,13 +507,49 @@ function validateDictionaryBuiltinSetEntry(value: unknown): Result<DictionaryBui
 	});
 }
 
+function validateDictionaryBuiltinWord(value: unknown): Result<DictionaryBuiltinWord> {
+	if (!isRecord(value)) {
+		return invalidPayload('Each built-in word must be an object.');
+	}
+
+	if (
+		!isNonEmptyString(value.setId) ||
+		!isNonEmptyString(value.source) ||
+		!isNonEmptyString(value.target)
+	) {
+		return invalidPayload('Each built-in word must carry its set, source and target.');
+	}
+
+	if (value.overriddenBy === null) {
+		return createSuccessResult({
+			setId: value.setId,
+			source: value.source,
+			target: value.target,
+			overriddenBy: null,
+		});
+	}
+
+	const rule = validateDictionaryRuleEntry(value.overriddenBy);
+
+	if (!rule.success) {
+		return rule;
+	}
+
+	return createSuccessResult({
+		setId: value.setId,
+		source: value.source,
+		target: value.target,
+		overriddenBy: rule.data,
+	});
+}
+
 function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRuleListResult> {
 	if (!isRecord(value)) {
 		return invalidPayload('Result data must be an object.');
 	}
 
-	if (!Array.isArray(value.rules) || !Array.isArray(value.sets)) {
-		return invalidPayload('rules and sets must be arrays.');
+	if (!Array.isArray(value.rules) || !Array.isArray(value.sets) || !Array.isArray(value.words)) {
+		return invalidPayload('rules, sets and words must be arrays.');
 	}
 
 	if (!isNonEmptyStringArray(value.diagnostics)) {
@@ -507,6 +558,7 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 
 	const rules: DictionaryRuleEntry[] = [];
 	const sets: DictionaryBuiltinSetEntry[] = [];
+	const words: DictionaryBuiltinWord[] = [];
 
 	for (const item of value.rules) {
 		const rule = validateDictionaryRuleEntry(item);
@@ -528,6 +580,16 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 		sets.push(set.data);
 	}
 
+	for (const item of value.words) {
+		const word = validateDictionaryBuiltinWord(item);
+
+		if (!word.success) {
+			return word;
+		}
+
+		words.push(word.data);
+	}
+
 	const state = validateDictionaryStateResult(value.state);
 
 	if (!state.success) {
@@ -536,6 +598,7 @@ function validateDictionaryRuleListResult(value: unknown): Result<DictionaryRule
 
 	return createSuccessResult({
 		sets,
+		words,
 		rules,
 		diagnostics: value.diagnostics,
 		state: state.data,
@@ -608,6 +671,110 @@ function validateDictionarySetToggleResult(value: unknown): Result<DictionarySet
 	}
 
 	return createSuccessResult({ sets, state: state.data });
+}
+
+function validateUserDictionaryEntry(value: unknown): Result<UserDictionaryEntry> {
+	if (
+		!isRecord(value) ||
+		!isNonEmptyString(value.id) ||
+		!isNonEmptyString(value.name) ||
+		!isNonEmptyString(value.sourceLanguage) ||
+		!isNonEmptyString(value.targetLanguage)
+	) {
+		return invalidPayload('Each dictionary must have an id, a name and a language pair.');
+	}
+
+	if (value.name.length > DICTIONARY_NAME_MAX_LENGTH || !isBoolean(value.enabled)) {
+		return invalidPayload('Each dictionary must have a valid name and enabled flag.');
+	}
+
+	if (!Array.isArray(value.words)) {
+		return invalidPayload('Each dictionary must have a words array.');
+	}
+
+	const words: UserDictionaryEntry['words'] = [];
+
+	for (const item of value.words) {
+		if (
+			!isRecord(item) ||
+			!isNonEmptyString(item.id) ||
+			!isNonEmptyString(item.source) ||
+			!isNonEmptyString(item.target) ||
+			!isBoolean(item.enabled)
+		) {
+			return invalidPayload('Each word must have an id, source, target and enabled flag.');
+		}
+
+		if (
+			item.source.length > DICTIONARY_RULE_TEXT_MAX_LENGTH ||
+			item.target.length > DICTIONARY_RULE_TEXT_MAX_LENGTH
+		) {
+			return invalidPayload(
+				`Word text must stay within ${DICTIONARY_RULE_TEXT_MAX_LENGTH} UTF-16 code units.`,
+			);
+		}
+
+		words.push({
+			id: item.id,
+			source: item.source,
+			target: item.target,
+			enabled: item.enabled,
+		});
+	}
+
+	return createSuccessResult({
+		id: value.id,
+		name: value.name,
+		enabled: value.enabled,
+		sourceLanguage: value.sourceLanguage,
+		targetLanguage: value.targetLanguage,
+		words,
+	});
+}
+
+function validateUserDictionaryListResult(value: unknown): Result<UserDictionaryListResult> {
+	if (!isRecord(value) || !Array.isArray(value.dictionaries)) {
+		return invalidPayload('dictionaries must be an array.');
+	}
+
+	const dictionaries: UserDictionaryEntry[] = [];
+
+	for (const item of value.dictionaries) {
+		const dictionary = validateUserDictionaryEntry(item);
+		if (!dictionary.success) return dictionary;
+		dictionaries.push(dictionary.data);
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+
+	return createSuccessResult({ dictionaries, state: state.data });
+}
+
+function validateUserDictionaryMutationResult(value: unknown): Result<{
+	dictionary: UserDictionaryEntry;
+	state: DictionaryStateResult;
+}> {
+	if (!isRecord(value)) return invalidPayload('Result data must be an object.');
+
+	const dictionary = validateUserDictionaryEntry(value.dictionary);
+	if (!dictionary.success) return dictionary;
+
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+
+	return createSuccessResult({ dictionary: dictionary.data, state: state.data });
+}
+
+function validateUserDictionaryDeleteResult(value: unknown): Result<UserDictionaryDeleteResult> {
+	if (!isRecord(value) || !isBoolean(value.deleted)) {
+		return invalidPayload('deleted must be a boolean.');
+	}
+
+	const state = validateDictionaryStateResult(value.state);
+	if (!state.success) return state;
+
+	return createSuccessResult({ deleted: value.deleted, state: state.data });
 }
 
 function validateCatalogLanguagesResult(value: unknown): Result<CatalogLanguagesResult> {
@@ -1449,6 +1616,13 @@ const RESPONSE_DATA_VALIDATORS: {
 	'dictionary.rule.save': validateDictionaryRuleSaveResult,
 	'dictionary.rule.delete': validateDictionaryRuleDeleteResult,
 	'dictionary.set.toggle': validateDictionarySetToggleResult,
+	'dictionary.user.list': validateUserDictionaryListResult,
+	'dictionary.user.create': validateUserDictionaryMutationResult,
+	'dictionary.user.delete': validateUserDictionaryDeleteResult,
+	'dictionary.user.toggle': validateUserDictionaryMutationResult,
+	'dictionary.user.word.add': validateUserDictionaryMutationResult,
+	'dictionary.user.word.update': validateUserDictionaryMutationResult,
+	'dictionary.user.word.delete': validateUserDictionaryMutationResult,
 	'model.check': validateModelCheckResult,
 	'model.download': validateModelDownloadResult,
 	'model.cancelDownload': validateModelCancelDownloadResult,

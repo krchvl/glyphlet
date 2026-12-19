@@ -2,6 +2,7 @@ import { normalizeRuleSource } from '@/overlay/normalize';
 import { OVERLAY_BOUNDARIES, OVERLAY_SCHEMA_VERSION, OVERLAY_TARGET_CASES } from '@/overlay/types';
 import type { LanguagePair } from '@/overlay/selector';
 import type { OverlayRule } from '@/overlay/types';
+import { DICTIONARY_NAME_MAX_LENGTH } from '@/shared/messaging';
 
 import {
 	isConstraintError,
@@ -15,19 +16,23 @@ import {
 	DICTIONARY_META_STORE,
 	DICTIONARY_RULE_STORE,
 	DICTIONARY_SET_STORE,
+	USER_DICTIONARY_STORE,
 	type DictionaryMetaRecord,
 	type DictionaryRuleKey,
 	type DictionaryRuleRecord,
 	type DictionarySetRecord,
+	type UserDictionaryRecord,
 } from './dictionary-database';
 
+export type StoredRule = OverlayRule & { dictionaryId: string | null; suppressed: boolean };
+
 export type DictionaryRuleRead = {
-	rules: OverlayRule[];
+	rules: StoredRule[];
 	rejected: string[];
 };
 
 export type DictionaryRuleWrite = {
-	rule: OverlayRule;
+	rule: StoredRule;
 	revision: number;
 };
 
@@ -35,8 +40,9 @@ export type DictionaryRuleWrite = {
 // and the old key has to go with it: a leftover row keeps overriding a built-in the user has
 // already stopped claiming.
 export type SaveDictionaryRuleInput = {
-	rule: OverlayRule;
+	rule: OverlayRule & { suppressed?: boolean };
 	replaces?: DictionaryRuleKey;
+	dictionaryId?: string | null;
 };
 
 export type DeleteDictionaryRuleInput = {
@@ -50,11 +56,21 @@ export type SetEnabledInput = {
 	enabled: boolean;
 };
 
+export type UserDictionaryDraft = Pick<
+	UserDictionaryRecord,
+	'id' | 'name' | 'sourceLanguage' | 'targetLanguage'
+>;
+
 export type DictionaryRepository = {
 	listRules: (pair?: LanguagePair) => Promise<DictionaryRuleRead>;
-	getRule: (pair: LanguagePair, normalizedSource: string) => Promise<OverlayRule | null>;
+	getRule: (pair: LanguagePair, normalizedSource: string) => Promise<StoredRule | null>;
+	getRuleById: (id: string) => Promise<StoredRule | null>;
 	readMeta: () => Promise<DictionaryMetaRecord | null>;
 	listSetStates: () => Promise<DictionarySetRecord[]>;
+	listUserDictionaries: () => Promise<UserDictionaryRecord[]>;
+	createUserDictionary: (input: UserDictionaryDraft) => Promise<UserDictionaryRecord>;
+	deleteUserDictionary: (id: string) => Promise<boolean>;
+	setUserDictionaryEnabled: (id: string, enabled: boolean) => Promise<UserDictionaryRecord>;
 	setSetEnabled: (input: SetEnabledInput) => Promise<{ enabled: boolean; revision: number }>;
 	saveRule: (input: SaveDictionaryRuleInput) => Promise<DictionaryRuleWrite>;
 	deleteRule: (input: DeleteDictionaryRuleInput) => Promise<{ deleted: boolean; revision: number }>;
@@ -79,7 +95,7 @@ function timeOf(value: unknown): number | null {
 
 // A stored row is either exactly what the user saved or it is dropped: defaulting a missing flag
 // would apply a rule under conditions the user never set.
-export function ruleFromRecord(value: unknown): OverlayRule | null {
+export function ruleFromRecord(value: unknown): StoredRule | null {
 	if (!isRecord(value)) {
 		return null;
 	}
@@ -92,6 +108,11 @@ export function ruleFromRecord(value: unknown): OverlayRule | null {
 	const normalizedSource = textOf(value.normalizedSource);
 	const createdAt = timeOf(value.createdAt);
 	const updatedAt = timeOf(value.updatedAt);
+	const dictionaryId =
+		value.dictionaryId === undefined || value.dictionaryId === null
+			? null
+			: textOf(value.dictionaryId);
+	const suppressed = value.suppressed === undefined ? false : value.suppressed;
 
 	if (
 		id === null ||
@@ -106,11 +127,19 @@ export function ruleFromRecord(value: unknown): OverlayRule | null {
 		return null;
 	}
 
+	if (value.dictionaryId !== undefined && value.dictionaryId !== null && dictionaryId === null) {
+		return null;
+	}
+
 	if (value.schemaVersion !== OVERLAY_SCHEMA_VERSION) {
 		return null;
 	}
 
 	if (typeof value.caseSensitive !== 'boolean' || typeof value.enabled !== 'boolean') {
+		return null;
+	}
+
+	if (typeof suppressed !== 'boolean') {
 		return null;
 	}
 
@@ -145,14 +174,19 @@ export function ruleFromRecord(value: unknown): OverlayRule | null {
 		boundary,
 		targetCase,
 		enabled: value.enabled,
+		suppressed,
 		origin: 'user',
 		priority,
+		dictionaryId,
 		createdAt,
 		updatedAt,
 	};
 }
 
-function recordFromRule(rule: OverlayRule): DictionaryRuleRecord {
+function recordFromRule(
+	rule: OverlayRule & { suppressed?: boolean },
+	dictionaryId: string | null,
+): DictionaryRuleRecord {
 	return {
 		sourceLanguage: rule.sourceLanguage,
 		targetLanguage: rule.targetLanguage,
@@ -165,7 +199,9 @@ function recordFromRule(rule: OverlayRule): DictionaryRuleRecord {
 		boundary: rule.boundary,
 		targetCase: rule.targetCase,
 		enabled: rule.enabled,
+		suppressed: rule.suppressed ?? false,
 		priority: rule.priority,
+		dictionaryId,
 		createdAt: rule.createdAt,
 		updatedAt: rule.updatedAt,
 	};
@@ -192,6 +228,19 @@ function assertIdentifier(value: string, name: string): string {
 	}
 
 	return value.trim();
+}
+
+function assertName(value: string): string {
+	const name = value.trim();
+
+	if (name.length === 0 || name.length > DICTIONARY_NAME_MAX_LENGTH) {
+		throw createStorageError(
+			'invalid-argument',
+			`A dictionary name must contain 1 to ${DICTIONARY_NAME_MAX_LENGTH} characters.`,
+		);
+	}
+
+	return name;
 }
 
 function assertTerm(value: string, name: string): string {
@@ -280,7 +329,7 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 			: null;
 
 		const rows = await requestToPromise<unknown[]>(store.getAll(range));
-		const rules: OverlayRule[] = [];
+		const rules: StoredRule[] = [];
 		const rejected: string[] = [];
 
 		for (const row of rows) {
@@ -297,16 +346,24 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		return { rules, rejected };
 	}
 
-	async function getRule(
-		pair: LanguagePair,
-		normalizedSource: string,
-	): Promise<OverlayRule | null> {
+	async function getRule(pair: LanguagePair, normalizedSource: string): Promise<StoredRule | null> {
 		const tx = db.transaction(DICTIONARY_RULE_STORE, 'readonly');
 
 		const row = await requestToPromise<unknown>(
 			tx
 				.objectStore(DICTIONARY_RULE_STORE)
 				.get([pair.sourceLanguage, pair.targetLanguage, normalizedSource]),
+		);
+
+		return row === undefined ? null : ruleFromRecord(row);
+	}
+
+	async function getRuleById(idValue: string): Promise<StoredRule | null> {
+		const id = assertIdentifier(idValue, 'id');
+		const tx = db.transaction(DICTIONARY_RULE_STORE, 'readonly');
+
+		const row = await requestToPromise<unknown>(
+			tx.objectStore(DICTIONARY_RULE_STORE).index('id').get(id),
 		);
 
 		return row === undefined ? null : ruleFromRecord(row);
@@ -330,6 +387,138 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		// A row this version cannot read is dropped rather than guessed at: guessing the state of a
 		// shipped set would apply or withhold phrases the user never chose.
 		return rows.filter(isSetRecord);
+	}
+
+	async function listUserDictionaries(): Promise<UserDictionaryRecord[]> {
+		const tx = db.transaction(USER_DICTIONARY_STORE, 'readonly');
+		const rows = await requestToPromise<unknown[]>(tx.objectStore(USER_DICTIONARY_STORE).getAll());
+
+		return rows
+			.filter(isUserDictionaryRecord)
+			.sort((left, right) => left.name.localeCompare(right.name));
+	}
+
+	async function createUserDictionary(input: UserDictionaryDraft): Promise<UserDictionaryRecord> {
+		const id = assertIdentifier(input.id, 'dictionaryId');
+		const name = assertName(input.name);
+		const sourceLanguage = assertLanguageTag(input.sourceLanguage, 'sourceLanguage');
+		const targetLanguage = assertLanguageTag(input.targetLanguage, 'targetLanguage');
+
+		if (sourceLanguage === targetLanguage) {
+			throw createStorageError('invalid-argument', 'A dictionary needs two different languages.');
+		}
+
+		const now = Date.now();
+		const dictionary: UserDictionaryRecord = {
+			id,
+			name,
+			sourceLanguage,
+			targetLanguage,
+			enabled: true,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const tx = db.transaction([USER_DICTIONARY_STORE, DICTIONARY_META_STORE], 'readwrite');
+		const dictionaries = tx.objectStore(USER_DICTIONARY_STORE);
+		const meta = tx.objectStore(DICTIONARY_META_STORE);
+		const [existing, metaRecord] = await Promise.all([
+			requestToPromise<unknown>(dictionaries.get(id)),
+			requestToPromise<DictionaryMetaRecord | undefined>(meta.get(DICTIONARY_META_SCOPE)),
+		]);
+
+		if (existing !== undefined) {
+			throw createStorageError('rule-exists', 'A dictionary with this identifier already exists.');
+		}
+
+		dictionaries.put(dictionary);
+		const updatedAt = Date.now();
+		meta.put({
+			scope: DICTIONARY_META_SCOPE,
+			revision: (metaRecord?.revision ?? 0) + 1,
+			updatedAt,
+		} satisfies DictionaryMetaRecord);
+		await transactionDone(tx).catch((error) =>
+			rethrowWithQuotaCode(error, 'Failed to create the dictionary.'),
+		);
+
+		return dictionary;
+	}
+
+	// The dictionary row and the rules it owns leave in one transaction: a dictionary that outlived
+	// its rules would keep applying translations the user believes they deleted.
+	async function deleteUserDictionary(idValue: string): Promise<boolean> {
+		const id = assertIdentifier(idValue, 'dictionaryId');
+		const tx = db.transaction(
+			[USER_DICTIONARY_STORE, DICTIONARY_RULE_STORE, DICTIONARY_META_STORE],
+			'readwrite',
+		);
+		const dictionaries = tx.objectStore(USER_DICTIONARY_STORE);
+		const rules = tx.objectStore(DICTIONARY_RULE_STORE);
+		const meta = tx.objectStore(DICTIONARY_META_STORE);
+		const [existing, ruleKeys, metaRecord] = await Promise.all([
+			requestToPromise<unknown>(dictionaries.get(id)),
+			requestToPromise<IDBValidKey[]>(rules.index('dictionaryId').getAllKeys(id)),
+			requestToPromise<DictionaryMetaRecord | undefined>(meta.get(DICTIONARY_META_SCOPE)),
+		]);
+
+		if (existing === undefined) {
+			return false;
+		}
+
+		dictionaries.delete(id);
+		for (const key of ruleKeys) {
+			rules.delete(key);
+		}
+
+		const updatedAt = Date.now();
+		meta.put({
+			scope: DICTIONARY_META_SCOPE,
+			revision: (metaRecord?.revision ?? 0) + 1,
+			updatedAt,
+		} satisfies DictionaryMetaRecord);
+		await transactionDone(tx).catch((error) =>
+			rethrowWithQuotaCode(error, 'Failed to delete the dictionary.'),
+		);
+
+		return true;
+	}
+
+	async function setUserDictionaryEnabled(
+		idValue: string,
+		enabledValue: boolean,
+	): Promise<UserDictionaryRecord> {
+		const id = assertIdentifier(idValue, 'dictionaryId');
+		const enabled = assertFlag(enabledValue, 'enabled');
+		const tx = db.transaction([USER_DICTIONARY_STORE, DICTIONARY_META_STORE], 'readwrite');
+		const dictionaries = tx.objectStore(USER_DICTIONARY_STORE);
+		const meta = tx.objectStore(DICTIONARY_META_STORE);
+		const [raw, metaRecord] = await Promise.all([
+			requestToPromise<unknown>(dictionaries.get(id)),
+			requestToPromise<DictionaryMetaRecord | undefined>(meta.get(DICTIONARY_META_SCOPE)),
+		]);
+		const existing = isUserDictionaryRecord(raw) ? raw : null;
+
+		if (existing === null) {
+			throw createStorageError('invalid-argument', 'That dictionary no longer exists.');
+		}
+
+		if (existing.enabled === enabled) {
+			return existing;
+		}
+
+		const updatedAt = Date.now();
+		const dictionary = { ...existing, enabled, updatedAt };
+		dictionaries.put(dictionary);
+		meta.put({
+			scope: DICTIONARY_META_SCOPE,
+			revision: (metaRecord?.revision ?? 0) + 1,
+			updatedAt,
+		} satisfies DictionaryMetaRecord);
+		await transactionDone(tx).catch((error) =>
+			rethrowWithQuotaCode(error, 'Failed to update the dictionary.'),
+		);
+
+		return dictionary;
 	}
 
 	// Turning a set back on removes its row instead of writing "on", so the default stays "no row
@@ -388,20 +577,47 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		const key: DictionaryRuleKey = [rule.sourceLanguage, rule.targetLanguage, normalizedSource];
 		const previousKey =
 			input.replaces !== undefined && !sameKey(input.replaces, key) ? input.replaces : null;
+		const dictionaryId =
+			input.dictionaryId === undefined || input.dictionaryId === null
+				? null
+				: assertIdentifier(input.dictionaryId, 'dictionaryId');
 
-		const tx = db.transaction([DICTIONARY_RULE_STORE, DICTIONARY_META_STORE], 'readwrite');
+		const stores =
+			dictionaryId === null
+				? [DICTIONARY_RULE_STORE, DICTIONARY_META_STORE]
+				: [DICTIONARY_RULE_STORE, USER_DICTIONARY_STORE, DICTIONARY_META_STORE];
+		const tx = db.transaction(stores, 'readwrite');
 		const rules = tx.objectStore(DICTIONARY_RULE_STORE);
 		const meta = tx.objectStore(DICTIONARY_META_STORE);
 
 		// Every read is queued before the first write: a rejected write aborts the transaction, and a
 		// read issued behind it would report the abort instead of the reason.
-		const [occupant, previous, metaRecord] = await Promise.all([
+		const [occupant, previous, metaRecord, dictionary] = await Promise.all([
 			requestToPromise<DictionaryRuleRecord | undefined>(rules.get(key)),
 			previousKey === null
 				? Promise.resolve<DictionaryRuleRecord | undefined>(undefined)
 				: requestToPromise<DictionaryRuleRecord | undefined>(rules.get(previousKey)),
 			requestToPromise<DictionaryMetaRecord | undefined>(meta.get(DICTIONARY_META_SCOPE)),
+			dictionaryId === null
+				? Promise.resolve<unknown>(undefined)
+				: requestToPromise<unknown>(tx.objectStore(USER_DICTIONARY_STORE).get(dictionaryId)),
 		]);
+
+		if (dictionaryId !== null) {
+			if (!isUserDictionaryRecord(dictionary)) {
+				throw createStorageError('invalid-argument', 'That dictionary no longer exists.');
+			}
+
+			if (
+				dictionary.sourceLanguage !== rule.sourceLanguage ||
+				dictionary.targetLanguage !== rule.targetLanguage
+			) {
+				throw createStorageError(
+					'invalid-argument',
+					'That dictionary belongs to another language pair.',
+				);
+			}
+		}
 
 		if (occupant !== undefined && occupant.id !== rule.id) {
 			throw duplicateRule(rule, occupant);
@@ -415,7 +631,7 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		const updatedAt = Date.now();
 		const revision = (metaRecord?.revision ?? 0) + 1;
 		const stored: DictionaryRuleRecord = {
-			...recordFromRule(rule),
+			...recordFromRule(rule, dictionaryId),
 			normalizedSource,
 			createdAt,
 			updatedAt,
@@ -441,7 +657,14 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 		});
 
 		return {
-			rule: { ...rule, normalizedSource, createdAt, updatedAt },
+			rule: {
+				...rule,
+				normalizedSource,
+				dictionaryId,
+				suppressed: stored.suppressed,
+				createdAt,
+				updatedAt,
+			},
 			revision,
 		};
 	}
@@ -510,8 +733,13 @@ export function createDictionaryRepository(db: IDBDatabase): DictionaryRepositor
 	return {
 		listRules,
 		getRule,
+		getRuleById,
 		readMeta,
 		listSetStates,
+		listUserDictionaries,
+		createUserDictionary,
+		deleteUserDictionary,
+		setUserDictionaryEnabled,
 		setSetEnabled,
 		saveRule,
 		deleteRule,
@@ -528,6 +756,19 @@ function isSetRecord(value: unknown): value is DictionarySetRecord {
 	const updatedAt = timeOf(value.updatedAt);
 
 	return setId !== null && updatedAt !== null && typeof value.enabled === 'boolean';
+}
+
+function isUserDictionaryRecord(value: unknown): value is UserDictionaryRecord {
+	return (
+		isRecord(value) &&
+		textOf(value.id) !== null &&
+		textOf(value.name) !== null &&
+		textOf(value.sourceLanguage) !== null &&
+		textOf(value.targetLanguage) !== null &&
+		typeof value.enabled === 'boolean' &&
+		timeOf(value.createdAt) !== null &&
+		timeOf(value.updatedAt) !== null
+	);
 }
 
 function describeRow(value: unknown): string {

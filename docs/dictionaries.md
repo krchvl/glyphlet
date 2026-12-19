@@ -11,12 +11,13 @@ The MVP supports:
 - Built-in, read-only dictionaries bundled with the extension, switched on and off as a whole.
 - User-created dictionaries stored locally that override built-in terminology for the same pair.
 - Directional dictionaries for a specific source and target language pair.
+- Named user dictionaries bound to one language pair, holding word → translation entries.
 - Exact term and phrase matching with configurable case sensitivity and boundary rules.
 - Priority-based conflict resolution.
 - Replacement of a matched phrase before the engine runs (whole segment) or after it runs (whole sentence), and only where the mapping is unambiguous.
 - JSON and CSV/TSV import and export (§9; not implemented yet).
 
-The MVP does not support contextual disambiguation, automatic inflection, multi-language concept entries, arbitrary HTML replacement, or replacement of a term inside a longer sentence (§8, `technical-risks.md` R-33).
+A user dictionary word is an ordinary pair rule that carries the dictionary it belongs to. It applies to the same segments any other rule of that pair applies to; switching the dictionary off removes its words from the active set without deleting them. The MVP does not support contextual disambiguation, automatic inflection, arbitrary HTML replacement, or reliable replacement of a term inside a longer sentence (§8, `technical-risks.md` R-33).
 
 ## 2. Architecture and components
 
@@ -30,6 +31,8 @@ A span mapper is the component that turns a source-side match into a target-side
 
 `DictionaryRepository` provides access to user dictionaries in IndexedDB and bundled dictionaries in extension resources.
 
+User dictionaries are named containers bound to one language pair. Their entries are ordinary pair rules carrying the container's identifier; the container itself holds only the name, the pair and its enabled state. A match is case-insensitive unless the rule says otherwise and keeps the user's source spelling in the listed row.
+
 `TranslationService` coordinates dictionary matching and term application around the translation request. The Bergamot Worker remains responsible for machine translation and must not depend directly on dictionary storage or UI state.
 
 The dictionary layer is local. Dictionary contents and page text are not sent to external services.
@@ -38,7 +41,7 @@ The background dictionary service opens its database on demand and retries faile
 
 ## 3. Dictionary data model
 
-A dictionary represents one directional language pair. A reverse translation requires a separate dictionary with the languages and term mappings reversed. Glyphlet must not infer reverse mappings automatically.
+Pair-specific replacement rules represent one directional language pair. A reverse translation requires separate rules with the languages and term mappings reversed. Glyphlet must not infer reverse mappings automatically. A user dictionary is a named container of such rules for exactly one pair.
 
 ```ts
 type DictionaryOrigin = "builtin" | "user";
@@ -82,13 +85,29 @@ Language variants must not be treated as interchangeable implicitly. If the mode
 
 Each entry maps exactly one source term or phrase to one target term or phrase. Multiple target alternatives for the same source entry are not supported in the MVP because they require contextual selection.
 
+A user dictionary is stored as a container row plus ordinary pair rules that name it:
+
+```ts
+interface UserDictionary {
+  id: string;
+  name: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+```
+
+Its words are not a separate shape: each is a `DictionaryEntry` of the pair whose stored rule carries `dictionaryId`. The rule key stays `[sourceLanguage, targetLanguage, normalizedSource]`, so one pair holds one rule per term whether it lives in a user dictionary or stands on its own.
+
 The `revision` field is incremented whenever a user dictionary changes. It allows translation results and caches to be associated with the dictionary version used to produce them.
 
 ### Shape of the shipped layer
 
-The shipped layer keeps the built-in side of this model and simplifies the user side. A built-in dictionary is a real container: it ships as a versioned manifest with an `id`, a `name`, a `version`, one directional pair and its entries, and it is the unit the user controls — its words are never editable, and switching the dictionary is the only change it accepts (§4). A user dictionary, by contrast, is not a container the user creates: the store holds one flat rule per pair, keyed by source language, target language and normalized source, and those rules override the active built-in words. So `Dictionary` above is what a built-in set is, while a stored user row is a `DictionaryEntry` carrying its own pair.
+The pair-specific replacement layer keeps built-in sets as versioned containers with one directional pair and immutable entries. User replacement rules remain one flat rule per pair, keyed by source language, target language and normalized source, and override active built-in wording. A user dictionary is a named container for a subset of those rules (§4).
 
-`revision` and `priority` keep the documented meaning — `revision` increments on every user write, including a dictionary switch, and feeds the fingerprint (§11), `priority` participates in conflict resolution (§6) — while user-defined dictionary containers, several named user dictionaries per pair, and dictionary-level priority remain future work.
+`revision` and `priority` keep the documented meaning — `revision` increments on every user write, including a dictionary switch, and feeds the fingerprint (§11), `priority` participates in conflict resolution (§6) — while dictionary-level priority and per-entry enable switches remain future work. Several user dictionaries may exist for one pair; the flat rule key still allows only one rule per normalized source in that pair.
 
 ### Example
 
@@ -132,7 +151,11 @@ The shape below is the documented model in full. A built-in set is this shape wi
 
 ## 4. Built-in and user dictionaries
 
-Built-in dictionaries are distributed as versioned JSON resources inside the extension. They are immutable at runtime and cannot be deleted or edited by the user. Users may enable or disable them as a whole. A user who needs different wording for a phrase a built-in dictionary ships saves that phrase as a user rule, which then outranks the shipped one; copying the dictionary is not offered, because there is nothing in it a copy would have to preserve.
+Built-in dictionaries are distributed as versioned JSON resources inside the extension. Their shipped wording is immutable at runtime and cannot be deleted or edited directly. Users may enable or disable them as a whole, open a dictionary to review its shipped words, override a shipped word with a user rule that outranks it, and add, edit, or remove their own pair-specific words.
+
+User dictionaries are user-created, named containers bound to one language pair. The user chooses that pair explicitly when creating the dictionary; the choice is independent of the translation pair currently selected in the popup, and the section lists dictionaries of every pair. The user then adds, edits, or removes word → translation entries and enables or disables the whole dictionary. A word added to a user dictionary is stored as an ordinary pair rule carrying the dictionary's id; the flat rule key means the same source cannot live in two user dictionaries of one pair, and saving a term that already exists there is reported as a duplicate.
+
+User dictionaries use the `userDictionaries` object store in dictionary database version 4, and each pair rule carries an optional `dictionaryId`. Opening a version 1–3 database creates the new store and the `dictionaryId` index, then deletes the former `keepDictionaries` and `keepWords` stores: their entries had no target text, so they cannot be converted into pair rules. This upgrade intentionally discards global keep-word data; existing flat custom words and overrides are preserved with `dictionaryId: null`.
 
 User dictionaries are stored in IndexedDB. They can be created, edited, enabled, disabled, imported, exported, and deleted independently of built-in dictionaries.
 
@@ -140,13 +163,17 @@ Dictionary metadata and entries must be persisted atomically. A failed update or
 
 The extension must not silently modify user dictionaries when bundled built-in dictionaries are updated.
 
-In the current release a built-in dictionary is switched as a whole and nothing else. Its words reach the interface only as a count: the row shows the set's `name`, its direction and how many phrases it holds, and there is no per-word row, no edit and no delete for a shipped phrase, so a user cannot corrupt the shipped wording and the interface has no reason to list forty phrases they cannot change. Customizing a phrase a set ships means saving that phrase as a user rule, which then outranks the shipped one (§6); deleting that rule is the undo, and switching the set off is the other way out — it drops the whole set's phrases and leaves the saved rule standing on its own, which is why the "replaces a built-in phrase" indication disappears with it.
+The Dictionary section presents user dictionaries and the built-in dictionaries of the current pair in one list. A built-in row shows the set's `name`, a "Built-in" note followed by its direction, how many words it holds, and its switch; selecting the row opens its detail screen. That screen lists the shipped words with their effective wording and lets the user override a shipped word, edit or remove that override, remove a shipped word so its phrase stops being applied and the word leaves the list, add a custom pair-specific word, and edit or remove custom words; an Add word button opens the dialog with empty fields, and selecting a word row opens it prefilled. Editing a shipped word saves a user rule for the same source, which outranks the shipped one (§6), and deleting that rule is the undo. Removing a shipped word saves the same key with a suppression flag: the rule is kept in storage but left out of the snapshot, and the word is no longer listed in the detail. The shipped set itself is never modified, so the bundled resource stays intact and both edits are stored as user rows next to it. Switching the set off drops the whole set's phrases and leaves saved rules standing on their own, which is why the "replaces a built-in phrase" indication disappears with it. Custom words that match no shipped word are listed under "Custom words" in the same detail screen.
 
-The switch is the only write a built-in set ever has. It is stored as a per-set state row rather than as a copy of the set, so absence of a row means the shipped default — enabled — and an update that renames or removes a set leaves at most an unreferenced row behind. Switching a set that already has the requested position bumps no revision, so a redundant click cannot invalidate a page cache; any actual change bumps the shared user revision and therefore the fingerprint (§11), which is what reaches an open page with the next segment.
+The switch and the user-rule writes are the only writes a built-in dictionary screen performs; the shipped set itself is never modified. The switch is stored as a per-set state row rather than as a copy of the set, so absence of a row means the shipped default — enabled — and an update that renames or removes a set leaves at most an unreferenced row behind. Switching a set that already has the requested position bumps no revision, so a redundant click cannot invalidate a page cache; any actual change bumps the shared user revision and therefore the fingerprint (§11), which is what reaches an open page with the next segment.
+
+The same list holds the user's own dictionaries for every language pair, shown above the built-in rows. A Create dictionary button opens a dialog with the dictionary name and its source and target languages, each chosen through the language picker; the chosen pair does not depend on the current translation pair. A user row shows the name, the pair, the word count, a switch, and an immediate delete. Selecting a row opens its detail screen, where Add word opens a dialog with Word and Translation fields, and selecting a word row opens the same dialog prefilled. The built-in detail's "Custom words" list shows only rules with `dictionaryId: null`, so words owned by a user dictionary do not appear twice.
 
 ## 5. Language pair selection
 
 A dictionary is eligible only when its source and target languages match the effective translation pair.
+
+This applies to terminology replacement rules, including the words of a user dictionary: a user dictionary is bound to one pair and is never consulted for another.
 
 Eligibility is evaluated against the actual translation step, not merely the page's declared language and the user's selected target language. This distinction matters when the translation route contains an intermediate language.
 
@@ -219,16 +246,15 @@ Glyphlet must not attempt grammatical inflection, gender agreement, declension, 
 
 One snapshot of the active rule set is taken per translation request, before the engine is touched, and is used for both branches below and for the fingerprint the result echoes. Rules edited while the engine is busy therefore do not change the text that request is answered with (§11).
 
-The pipeline has two application points:
+The pipeline runs in this order:
 
-1. `TranslationService` determines the effective source and target languages and the translation route, exactly as without the layer.
-2. The snapshot of the active rule set is taken.
-3. **Before the engine:** when the normalized segment is exactly one eligible rule, that rule's target is returned as the translation. No model is loaded, no lease is acquired and the worker is not called, and the result reports an empty `route.modelIds` because no model participated. Only a full-segment equality qualifies; a rule covering part of the segment still needs the translation to exist around it.
-4. Otherwise the engine translates the segment as it does without the layer.
-5. `DictionaryMatcher` finds terms in the original source segment and resolves overlaps and conflicts (§6).
-6. The active span mapper turns each match into a target range, and `DictionaryApplier` replaces only the ranges the mapper reports as exact, splicing from the highest offset downwards. The seam is explicit about its two texts: `matchText` is where matches are found, `targetText` is the engine output the replacement is written into. A direct route passes the source and the engine output; a pivot leg passes the leg's input and the leg's output.
-7. The resulting translated text is returned to the existing rendering pipeline.
-8. For a pivot route the matcher/pipeline runs once per leg with that leg's pair and texts: leg 1 searches the original source and writes into the first engine output, leg 2 searches the first leg's post-overlay text and writes into the second engine output. A rule for the overall pair runs only after both legs with ranges composed from the two sentence-span lists; when either leg's overlay changed one of those texts, the ranges are abandoned and the overall rule is not applied.
+1. `TranslationService` takes one snapshot of the pair rules before route selection.
+2. A rule that covers the whole text segment answers the request without route/model selection, usage leases, or the Worker, and reports an empty `route.modelIds`.
+3. Otherwise route selection and the existing rule path run unchanged: the engine translates the segment as it does without the layer.
+4. `DictionaryMatcher` finds pair-specific terminology in the original source segment and resolves overlaps and conflicts (§6).
+5. The active span mapper turns each match into a target range, and `DictionaryApplier` replaces only the ranges the mapper reports as exact, splicing from the highest offset downwards. A direct route passes the source and engine output; a pivot leg passes that leg's input and output.
+6. The resulting translated text is returned to the existing rendering pipeline.
+7. On a pivot route, pair-specific rules continue to run on each leg.
 
 ### Recorded deviation from tag alignment
 
@@ -261,7 +287,7 @@ Import validation is atomic:
 
 Export must include only user-selected dictionaries. Built-in dictionaries may be exported only as copies, never as mutable built-in resources.
 
-Import and export are not part of the current release. The popup edits rules one at a time, and nothing in the storage layer offers a bulk path. The format and validation rules above remain the contract for that work: it must validate a whole file before writing, report row-level errors, and leave existing rules untouched on failure.
+Import and export are not part of the current release. The dictionary section edits pair-specific words inside the selected built-in dictionary's detail screen and manages user dictionaries word by word; nothing in the storage layer offers a bulk path. The format and validation rules above remain the contract for that work: it must validate a whole file before writing, report row-level errors, and leave existing rules untouched on failure.
 
 TBX, XLSX, and multi-language concept-based formats are outside the MVP.
 
@@ -307,20 +333,21 @@ A translation already in progress may finish using the dictionary snapshot captu
 
 The manager caches a snapshot until a successful rule write or dictionary switch invalidates it. Each asynchronous read captures that cache generation: a read begun before an invalidation may finish for its original caller, but cannot replace the current cached snapshot or the remembered built-in switch state. Later requests therefore retain the rules and switch state read after the write.
 
-The version that caches key on is a fingerprint rather than a revision number: the first 16 hexadecimal characters of a SHA-256 over a canonical JSON projection of the applied rule set plus its revision. The projection holds the fields that can change an outcome — pair, normalized source, source, target, case sensitivity, boundary, target case, enabled flag, priority, id — and is sorted before hashing, so the fingerprint depends on the rule set and not on the order rules were read in. Revision is inside the hash, so every user write changes the version even when the resulting text does not change. A built-in dictionary switch is one of those writes: it changes which rules are in the projection at all, and it bumps the same revision a phrase edit does, so a page that has the set's phrases cached under the old version re-derives them. A switch to the position the store already holds bumps nothing, because nothing about the active rule set moved. An empty rule set has the fixed fingerprint `none`, which is also what a build without the layer produces, so an absent dictionary and an unserved one agree in a cache key.
+The fingerprint covers the applied pair rules and the shared revision. Rule projections are sorted before hashing, so read order does not affect the value. Every successful write changes the revision, including user dictionary switches and word edits, and therefore invalidates stored translation results. A repeated dictionary switch changes nothing and bumps no revision.
 
 The fingerprint travels with the translation: every result echoes the version it was produced under, and starting a page translation carries it so the run keys its outputs by the version it was started with. Two page caches include it in their key — the output cache and the scheduler's in-flight deduplication key. The popup keeps its stored answer together with the version it arrived under and confirms that version against the dictionary state before showing the stored answer again, so an edit in one screen makes a displayed result in the other stale without a shared cache to clear. A dictionary state that cannot be read leaves the stored answer alone: an unavailable dictionary layer must neither take a real result away nor spend a request guessing.
 
-There is no dedicated invalidation channel. The page controller adopts the version at start and again from each result echo; when the two differ it clears its output cache once and continues with the new version. Editing a rule in the popup therefore reaches an open page on that page's next translated segment, and deleting an override restores the built-in output the same way. Because the fingerprint covers the whole active rule set, an edit to any pair clears the cached output of a translated page, not only the cached output of the pair that changed; a page holds one pair at a time, so the cost is a re-translation of the page rather than a wrong phrase.
+There is no dedicated invalidation channel. The page controller adopts the version at start and again from each result echo; when the two differ it clears its output cache once and continues with the new version. Editing a built-in word's override or a user dictionary word in the popup therefore reaches an open page on that page's next translated segment. Because the fingerprint covers the whole active rule set, an edit to any pair or user dictionary clears the cached output of a translated page, not only the cached output of what changed; a page holds one pair at a time, so the cost is a re-translation of the page rather than a wrong phrase.
 
 ## 12. MVP boundaries
 
 | Capability | MVP |
 |---|---|
-| Built-in dictionaries | Yes, read-only, switched as a whole (§4) |
-| User dictionaries | Yes, as phrases rather than as named containers |
+| Built-in dictionaries | Yes, read-only wording, switched as a whole; the detail screen lists words and manages overrides, removals, and custom words (§4) |
+| Named user dictionaries | Yes, bound to one language pair; each opens a detail view for adding, editing, and removing word → translation entries |
 | Directional language pairs | Yes |
-| Multiple dictionaries per pair | No for user rules — one flat rule set per pair (§3); a built-in set carries its own switch, and the release ships one per pair |
+| Several user dictionaries per pair | Yes; the flat rule key still allows one rule per normalized source |
+| Multiple replacement dictionaries per pair | No for user rules — one flat rule set per pair (§3); built-in sets carry their own switches |
 | Dictionary and entry priorities | Entry priority only, as a tie-break (§6) |
 | Case-sensitive matching | Yes |
 | Whole-term and substring boundaries | Yes |
@@ -346,10 +373,10 @@ Verified against the real build (`src/overlay/bergamot.integration.test.ts`, run
 - A marked `html` segment is never rewritten by the active mapper.
 - Pivot legs (`src/background/translation/pivot.integration.test.ts`, real `uk-en` + `en-es`): a leg-1 rule runs on the original `uk` text and rewrites the `en` intermediate, a leg-2 rule sees that rewritten intermediate, a rule for the overall `uk → es` pair is applied only through composed one-to-one sentence ranges, and an `html` segment keeps its reference marker exactly once through both legs. The service integration also covers cancellation between legs and during preload with the real worker.
 
-Covered by unit tests: single-word and multi-word terms, overlapping and same-span conflicts, user over built-in, case-sensitive and case-insensitive matching, Unicode normalization, combining marks, Cyrillic and CJK text, locale-independent folding, punctuation and technical identifiers, byte-to-string offset conversion including astral characters, splice ordering, fingerprint order-independence and revision sensitivity, manifest validation including a pair the core has never heard of, atomic storage writes with revision bump and rollback, per-set switch persistence including a switch that bumps nothing and a store that cannot be read, the schema migration that gives an install predating the switch its per-set store while leaving one that has it alone, cache keying on the fingerprint, and the editing interface — pair switching with a superseded read, one switchable row per built-in dictionary with its phrases kept inside it, adding an override for a shipped phrase, turn-off and remove with its inline confirmation, inline validation and error lines that keep the visible rows.
+Covered by unit tests: single-word and multi-word terms, overlapping and same-span conflicts, user over built-in, case-sensitive and case-insensitive matching, Unicode normalization, combining marks, Cyrillic and CJK text, locale-independent folding, punctuation and technical identifiers, byte-to-string offset conversion including astral characters, splice ordering, fingerprint order-independence and revision sensitivity, manifest validation including a pair the core has never heard of, atomic storage writes with revision bump and rollback, per-set switch persistence including a switch that bumps nothing and a store that cannot be read, the schema migrations that give an install predating the switch its per-set store and an install predating user dictionaries the new store while deleting the keep stores and preserving pair rules with a null `dictionaryId`, cache keying on the fingerprint, built-in word listing with saved overrides, user dictionary rules — words active for their own pair, a switched-off dictionary's rules excluded from the snapshot, cascade deletion of the dictionary's rules, refusal of a rule whose dictionary belongs to another pair — a suppressed rule left out of the snapshot while its shipped phrase leaves the detail list, atomic user-dictionary writes with revision changes, and the dictionary section — clicking a built-in dictionary to list its shipped words and custom words, overriding a shipped word, editing and removing that override, removing a shipped word from the list, adding, editing, and removing custom words, switching a built-in set, creating a named dictionary for a pair chosen in the form, listing dictionaries of every pair, opening one to add, edit, and remove word → translation pairs, switching a user dictionary, and deleting a user dictionary on the first click.
 
 Still open: reliable terminology inside a sentence depends on a mapping mechanism that does not exist yet (`technical-risks.md` R-34), pivot overall-pair rules require a fully one-to-one span composition and are otherwise skipped, import and export remain unimplemented (§9), and the built-in content is a pilot set whose wording is an editorial decision rather than a verified corpus. This document does not claim reliable terminology enforcement beyond whole phrases; the interface states the limit it applies (§8).
 
-Not yet exercised in a browser: the loaded-extension round trip — a page whose labels the pilot set covers, a rule edited in the popup re-translating that page through the invalidated cache, a deleted override revealing the built-in wording again, and a text request whose phrase is pinned while the pair's model is not installed. The automated suite covers each of these against fakes and against the real engine; the live check is a release step (`PROJECT_STATE.md`).
+Not yet exercised in a browser: the loaded-extension round trip — a page whose labels the pilot set covers, a built-in switch, a word override, or a user dictionary edit in the popup re-translating that page through the invalidated cache, a removed override or a switched-off user dictionary returning to normal translation, and a text request whose segment is answered by a whole-segment rule while the pair's model is not installed. The automated suite covers each of these against fakes and against the real engine; the live check is a release step (`PROJECT_STATE.md`).
 
 The first live pass over the switch reported a failure the automated suite could not produce, because every test builds its database from the current schema. The one path in the code that matches it is an install whose dictionary database was created before the per-set store existed: its list still opens — a set whose state cannot be read is shown enabled — while every switch fails as a write against a store the connection does not have. That case is fixed by the migration above and tested against a database built in the older shape; confirming the failure the live pass saw is that case needs the database version and store list of the loaded extension, which the suite cannot read.

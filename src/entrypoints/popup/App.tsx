@@ -38,6 +38,7 @@ const SPLASH_FADE_MS = 180;
 
 const THEME_PROGRESS_KICK_MS = 30;
 const THEME_SPLASH_HOLD_MS = 600;
+const SECTION_CLOSE_MS = 320;
 
 type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
 
@@ -48,6 +49,7 @@ function App({ backend }: AppProps) {
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
+	const [renderedSection, setRenderedSection] = useState<PopupSectionId | null>(null);
 	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
 	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
 	const [themeProgress, setThemeProgress] = useState(0);
@@ -56,6 +58,8 @@ function App({ backend }: AppProps) {
 	);
 	const themeSplashTimersRef = useRef<number[]>([]);
 	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+	const detailBackRef = useRef<(() => boolean) | null>(null);
+	const sectionCloseTimerRef = useRef<number | null>(null);
 	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
 	const splashFading = session.hydrated && !splashHidden;
@@ -71,10 +75,45 @@ function App({ backend }: AppProps) {
 		[setDefaultTargetLanguage],
 	);
 	const hidePageControls = useCallback(() => togglePageControls(false), [togglePageControls]);
+	const clearSectionCloseTimer = useCallback(() => {
+		if (sectionCloseTimerRef.current !== null) {
+			window.clearTimeout(sectionCloseTimerRef.current);
+			sectionCloseTimerRef.current = null;
+		}
+	}, []);
+	const openSection = useCallback(
+		(section: PopupSectionId) => {
+			clearSectionCloseTimer();
+			setRenderedSection(section);
+			setActiveSection(section);
+		},
+		[clearSectionCloseTimer],
+	);
+	const closeSection = useCallback(() => {
+		clearSectionCloseTimer();
+		setActiveSection(null);
+		sectionCloseTimerRef.current = window.setTimeout(() => {
+			setRenderedSection(null);
+			sectionCloseTimerRef.current = null;
+		}, SECTION_CLOSE_MS);
+	}, [clearSectionCloseTimer]);
+
+	useEffect(() => clearSectionCloseTimer, [clearSectionCloseTimer]);
+
 	const dictionaryPair = useMemo(
 		() => ({ sourceLanguage: session.sourceLanguage, targetLanguage: session.targetLanguage }),
 		[session.sourceLanguage, session.targetLanguage],
 	);
+	const dictionaryLanguageOptions = useMemo(() => {
+		const codes = new Set<string>();
+
+		for (const pair of session.languagePairs) {
+			codes.add(pair.sourceLanguage);
+			codes.add(pair.targetLanguage);
+		}
+
+		return buildLanguageOptions([...codes]);
+	}, [session.languagePairs]);
 
 	useEffect(() => {
 		if (!session.hydrated || splashHidden) {
@@ -106,7 +145,9 @@ function App({ backend }: AppProps) {
 			}
 
 			if (activeSection !== null) {
-				setActiveSection(null);
+				if (detailBackRef.current?.() !== true) {
+					closeSection();
+				}
 				event.preventDefault();
 
 				return;
@@ -120,17 +161,21 @@ function App({ backend }: AppProps) {
 		document.addEventListener('keydown', handleKeyDown);
 
 		return () => document.removeEventListener('keydown', handleKeyDown);
-	}, [menuOpen, activeSection, defaultPickerOpen]);
+	}, [menuOpen, activeSection, defaultPickerOpen, closeSection]);
 
 	const handleMenuButtonClick = useCallback(() => {
 		if (activeSection !== null) {
-			setActiveSection(null);
+			if (detailBackRef.current?.() === true) {
+				return;
+			}
+
+			closeSection();
 
 			return;
 		}
 
 		setMenuOpen((open) => !open);
-	}, [activeSection]);
+	}, [activeSection, closeSection]);
 
 	const clearThemeSplashTimers = useCallback(() => {
 		for (const timer of themeSplashTimersRef.current) {
@@ -277,7 +322,7 @@ function App({ backend }: AppProps) {
 					<PopupMenu
 						open={menuOpen}
 						section={activeSection}
-						onNavigate={setActiveSection}
+						onNavigate={openSection}
 						version={browser.runtime.getManifest().version}
 					/>
 
@@ -293,13 +338,22 @@ function App({ backend }: AppProps) {
 						onCancelPairDownload={session.backend.cancelPairDownload}
 						onRefreshPairStatuses={session.refreshPairStatuses}
 						dictionaryPair={dictionaryPair}
-						availablePairs={session.languagePairs}
+						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}
 						saveDictionaryRule={session.backend.saveDictionaryRule}
 						deleteDictionaryRule={session.backend.deleteDictionaryRule}
 						toggleDictionarySet={session.backend.toggleDictionarySet}
+						getUserDictionaries={session.backend.getUserDictionaries}
+						createUserDictionary={session.backend.createUserDictionary}
+						deleteUserDictionary={session.backend.deleteUserDictionary}
+						toggleUserDictionary={session.backend.toggleUserDictionary}
+						addUserDictionaryWord={session.backend.addUserDictionaryWord}
+						updateUserDictionaryWord={session.backend.updateUserDictionaryWord}
+						deleteUserDictionaryWord={session.backend.deleteUserDictionaryWord}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
+						detailBackRef={detailBackRef}
+						renderedSection={renderedSection}
 					/>
 				</div>
 

@@ -32,8 +32,17 @@ function stubRepository(overrides: Partial<DictionaryRepository> = {}): Dictiona
 	return {
 		listRules: async () => ({ rules: [], rejected: [] }),
 		getRule: async () => null,
+		getRuleById: async () => null,
 		readMeta: async () => null,
 		listSetStates: async () => [],
+		listUserDictionaries: async () => [],
+		createUserDictionary: async () => {
+			throw new Error('The service never writes through this repository.');
+		},
+		deleteUserDictionary: async () => false,
+		setUserDictionaryEnabled: async () => {
+			throw new Error('The service never writes through this repository.');
+		},
 		setSetEnabled: async () => {
 			throw new Error('The service never writes through this repository.');
 		},
@@ -78,12 +87,24 @@ describe('dictionary service', () => {
 			repository: stubRepository({
 				listRules: async () => ({
 					rules: [
-						createTestRule('u-retry', 'Retry', 'Повторить'),
-						createTestRule('u-off', 'Dark mode', 'Тёмная тема', { enabled: false }),
-						createTestRule('u-de', 'Start', 'Anfangen', {
-							sourceLanguage: 'de',
-							targetLanguage: 'ru',
-						}),
+						{
+							...createTestRule('u-retry', 'Retry', 'Повторить'),
+							dictionaryId: null,
+							suppressed: false,
+						},
+						{
+							...createTestRule('u-off', 'Dark mode', 'Тёмная тема', { enabled: false }),
+							dictionaryId: null,
+							suppressed: false,
+						},
+						{
+							...createTestRule('u-de', 'Start', 'Anfangen', {
+								sourceLanguage: 'de',
+								targetLanguage: 'ru',
+							}),
+							dictionaryId: null,
+							suppressed: false,
+						},
 					],
 					rejected: [],
 				}),
@@ -107,6 +128,59 @@ describe('dictionary service', () => {
 			mapperId: 'sentence-spans',
 			canMapPartial: false,
 		});
+	});
+
+	it('leaves out the rules of a switched-off user dictionary', async () => {
+		const service = createDictionaryService({
+			repository: stubRepository({
+				listRules: async () => ({
+					rules: [
+						{
+							...createTestRule('u-1', 'Glyphlet', 'Глифлет'),
+							dictionaryId: 'dict-on',
+							suppressed: false,
+						},
+						{
+							...createTestRule('u-2', 'Browser', 'Браузер'),
+							dictionaryId: 'dict-off',
+							suppressed: false,
+						},
+					],
+					rejected: [],
+				}),
+				listUserDictionaries: async () => [
+					{
+						id: 'dict-on',
+						name: 'On',
+						sourceLanguage: 'en',
+						targetLanguage: 'ru',
+						enabled: true,
+						createdAt: 1,
+						updatedAt: 1,
+					},
+					{
+						id: 'dict-off',
+						name: 'Off',
+						sourceLanguage: 'en',
+						targetLanguage: 'ru',
+						enabled: false,
+						createdAt: 1,
+						updatedAt: 1,
+					},
+				],
+			}),
+			builtinValues: builtinValues(),
+		});
+
+		const state = await service.state();
+		const snapshot = await service.manager.snapshot();
+		const sources = snapshot.rules.map((rule) => rule.source);
+
+		expect(sources).toContain('Glyphlet');
+		expect(sources).not.toContain('Browser');
+		expect(state.ruleCount).toBe(4);
+
+		service.close();
 	});
 
 	it('names the mapper the translation path will use', async () => {

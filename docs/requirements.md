@@ -89,11 +89,16 @@ The MVP must allow users to:
 - Dictionary entries must define source and target terms.
 - Dictionary entries must be associated with a specific source and target language pair.
 - Dictionary matching must respect the selected translation language pair.
+- The user must be able to create user dictionaries bound to a specific language pair, containing word → translation entries.
+- A user dictionary is bound to a language pair chosen explicitly at creation; this choice is independent of the translation pair currently selected in the popup.
+- The Dictionary section lists user dictionaries of every language pair, and each row identifies the pair it belongs to.
+- The user must be able to enable or disable a user dictionary as a whole and delete it, which removes its entries.
+- The user must be able to open a built-in dictionary to review its words and override, add, edit, remove, or restore their own pair-specific words, and remove a shipped phrase so it stops being applied.
 - The extension must define deterministic matching and conflict resolution rules.
 - User-created dictionary entries must persist between browser sessions.
 - Dictionary functionality must be integrated into the translation pipeline.
 
-Dictionaries are intended for terminology control and consistent translation of specific terms. They do not replace translation models or provide general-purpose machine translation.
+Dictionaries are intended for terminology control and consistent translation of specific terms. User dictionaries let users collect their own translations for a pair. They do not replace translation models or provide general-purpose machine translation.
 
 The matching algorithm and integration points are defined in [dictionaries.md](dictionaries.md).
 
@@ -173,11 +178,12 @@ Planned scenario; no selection-translation action is implemented in the current 
 ### Scenario 4: Use a custom dictionary
 
 1. The user opens dictionary management.
-2. The user creates a terminology entry for a language pair.
-3. Glyphlet stores the entry.
-4. During translation, the dictionary mechanism applies the configured terminology.
-5. The user can edit or remove the entry.
-6. The dictionary entry remains available after restarting the browser.
+2. The user creates a named user dictionary, choosing its source and target languages.
+3. The user adds word → translation entries to it.
+4. Glyphlet stores the entries.
+5. During translation, the dictionary mechanism applies the configured terminology.
+6. The user can edit or remove an entry, switch the dictionary off, or delete it.
+7. The dictionary and its entries remain available after restarting the browser.
 
 ### Scenario 5: Handle an unsupported language pair
 

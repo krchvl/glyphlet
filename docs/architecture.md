@@ -684,12 +684,13 @@ The dictionary subsystem should support:
 - User-defined terminology.
 - Language-pair-specific entries.
 - Dictionary lookup.
+- Named user dictionaries bound to one language pair, holding word → translation entries.
 - Import and export.
 - Deterministic conflict resolution.
 
 Dictionary processing should be integrated into the translation pipeline through an explicit interface.
 
-Implemented (2026-11-26) as a two-stage correction layer: the pipeline consults the active snapshot before the engine runs, so a segment matching one rule completely never reaches it, and otherwise rewrites ranges the engine result maps unambiguously after translation. The range question is answered through a mapper interface rather than inline in the translation service, which is what lets a future alignment mechanism replace it without touching matching, storage, contracts, or UI. Import and export remain unimplemented.
+Implemented as local IndexedDB state behind DictionaryService. Pair-specific terms retain their existing two-stage behavior, and the words of a user dictionary are ordinary pair rules that carry the dictionary's id. The snapshot fingerprint covers the active rule set for text and page cache invalidation. Import and export remain unimplemented.
 
 Dictionary state lives in its own IndexedDB database, separate from the model database: a dictionary migration failure must not be able to prevent models from opening. The translation pipeline treats a dictionary-layer fault as "no active rules" rather than as a translation error.
 

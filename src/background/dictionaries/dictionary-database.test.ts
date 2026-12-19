@@ -8,16 +8,22 @@ import {
 	DICTIONARY_META_STORE,
 	DICTIONARY_RULE_STORE,
 	DICTIONARY_SET_STORE,
+	USER_DICTIONARY_STORE,
 	dictionaryRuleKeyOf,
 	upgradeDictionaryDatabase,
 	type DictionaryRuleRecord,
 } from './dictionary-database';
+import { ruleFromRecord } from './dictionary-repository';
 import {
 	openDatabase,
 	requestToPromise,
 	transactionDone,
 } from '@/background/storage/model-database';
-import { createLegacyDictionaryDatabase, createTestDictionaryDatabase } from './testing';
+import {
+	createKeepDictionaryDatabase,
+	createLegacyDictionaryDatabase,
+	createTestDictionaryDatabase,
+} from './testing';
 
 function ruleRecord(overrides: Partial<DictionaryRuleRecord> = {}): DictionaryRuleRecord {
 	return {
@@ -32,7 +38,9 @@ function ruleRecord(overrides: Partial<DictionaryRuleRecord> = {}): DictionaryRu
 		boundary: 'whole_term',
 		targetCase: 'fixed',
 		enabled: true,
+		suppressed: false,
 		priority: 0,
+		dictionaryId: null,
 		createdAt: 1,
 		updatedAt: 1,
 		...overrides,
@@ -165,6 +173,52 @@ describe('dictionary database lifecycle', () => {
 		expect(migrated.version).toBe(DICTIONARY_DB_VERSION);
 		expect(migrated.objectStoreNames.contains(DICTIONARY_SET_STORE)).toBe(true);
 		expect(rows.map((row) => row.id)).toEqual(['rule-1']);
+
+		migrated.close();
+	});
+
+	it('replaces keep stores with user dictionaries and keeps flat rules readable', async () => {
+		const legacy = await createKeepDictionaryDatabase();
+		const keepTx = legacy.transaction(['keepDictionaries', 'keepWords'], 'readwrite');
+
+		keepTx.objectStore('keepDictionaries').add({
+			id: 'keep-1',
+			name: 'Names',
+			enabled: true,
+			createdAt: 1,
+			updatedAt: 1,
+		});
+		keepTx.objectStore('keepWords').add({
+			dictionaryId: 'keep-1',
+			normalizedWord: 'glyphlet',
+			id: 'word-1',
+			word: 'Glyphlet',
+			createdAt: 1,
+		});
+		await transactionDone(keepTx);
+
+		const legacyRule: Record<string, unknown> = { ...ruleRecord(), normalizedSource: 'Skip' };
+		delete legacyRule.dictionaryId;
+
+		const ruleTx = legacy.transaction(DICTIONARY_RULE_STORE, 'readwrite');
+		ruleTx.objectStore(DICTIONARY_RULE_STORE).add(legacyRule);
+		await transactionDone(ruleTx);
+
+		const name = legacy.name;
+
+		legacy.close();
+
+		const migrated = await openDatabase(name, DICTIONARY_DB_VERSION, upgradeDictionaryDatabase);
+		const read = migrated.transaction(DICTIONARY_RULE_STORE, 'readonly');
+		const rows = await requestToPromise<unknown[]>(
+			read.objectStore(DICTIONARY_RULE_STORE).getAll(),
+		);
+
+		expect(migrated.objectStoreNames.contains(USER_DICTIONARY_STORE)).toBe(true);
+		expect(migrated.objectStoreNames.contains('keepDictionaries')).toBe(false);
+		expect(migrated.objectStoreNames.contains('keepWords')).toBe(false);
+		expect(rows).toHaveLength(1);
+		expect(ruleFromRecord(rows[0])?.dictionaryId).toBeNull();
 
 		migrated.close();
 	});

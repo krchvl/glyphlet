@@ -46,6 +46,13 @@ const INTERNAL_ONLY_TYPES = [
 	'dictionary.rule.save',
 	'dictionary.rule.delete',
 	'dictionary.set.toggle',
+	'dictionary.user.list',
+	'dictionary.user.create',
+	'dictionary.user.delete',
+	'dictionary.user.toggle',
+	'dictionary.user.word.add',
+	'dictionary.user.word.update',
+	'dictionary.user.word.delete',
 	'translation.page.controlState',
 	'translation.page.control',
 	'ui.page.sync',
@@ -280,6 +287,22 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	},
 	'dictionary.rule.delete': { sourceLanguage: 'en', targetLanguage: 'ru', id: 'user-1' },
 	'dictionary.set.toggle': { setId: 'glyphlet.en-ru.ui-phrases', enabled: false },
+	'dictionary.user.list': {},
+	'dictionary.user.create': {
+		name: 'Product names',
+		sourceLanguage: 'en',
+		targetLanguage: 'ru',
+	},
+	'dictionary.user.delete': { id: 'dict-1' },
+	'dictionary.user.toggle': { id: 'dict-1', enabled: false },
+	'dictionary.user.word.add': { dictionaryId: 'dict-1', source: 'Glyphlet', target: 'Глифлет' },
+	'dictionary.user.word.update': {
+		dictionaryId: 'dict-1',
+		id: 'word-1',
+		source: 'Glyphlet',
+		target: 'Глифлет App',
+	},
+	'dictionary.user.word.delete': { dictionaryId: 'dict-1', id: 'word-1' },
 	'zstd.push': { operationId: 'op-1', chunk: 'AAAA', offset: 0, isLast: false },
 	'zstd.close': { operationId: 'op-1' },
 };
@@ -311,6 +334,8 @@ const DICTIONARY_RULE_FIXTURE = {
 	source: 'Skip',
 	target: 'Пропустить',
 	enabled: true,
+	suppressed: false,
+	dictionaryId: null,
 	overridesBuiltin: true,
 };
 
@@ -418,6 +443,7 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'dictionary.state': DICTIONARY_STATE_FIXTURE,
 	'dictionary.rule.list': {
 		sets: [DICTIONARY_SET_FIXTURE],
+		words: [],
 		rules: [DICTIONARY_RULE_FIXTURE],
 		diagnostics: [],
 		state: DICTIONARY_STATE_FIXTURE,
@@ -426,6 +452,63 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'dictionary.rule.delete': { deleted: true, state: DICTIONARY_STATE_FIXTURE },
 	'dictionary.set.toggle': {
 		sets: [{ ...DICTIONARY_SET_FIXTURE, enabled: false }],
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.user.list': { dictionaries: [], state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.user.create': {
+		dictionary: {
+			id: 'dict-1',
+			name: 'Product names',
+			enabled: true,
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			words: [],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.user.delete': { deleted: true, state: DICTIONARY_STATE_FIXTURE },
+	'dictionary.user.toggle': {
+		dictionary: {
+			id: 'dict-1',
+			name: 'Product names',
+			enabled: false,
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			words: [],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.user.word.add': {
+		dictionary: {
+			id: 'dict-1',
+			name: 'Product names',
+			enabled: true,
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			words: [{ id: 'word-1', source: 'Glyphlet', target: 'Глифлет', enabled: true }],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.user.word.update': {
+		dictionary: {
+			id: 'dict-1',
+			name: 'Product names',
+			enabled: true,
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			words: [{ id: 'word-1', source: 'Glyphlet', target: 'Глифлет App', enabled: true }],
+		},
+		state: DICTIONARY_STATE_FIXTURE,
+	},
+	'dictionary.user.word.delete': {
+		dictionary: {
+			id: 'dict-1',
+			name: 'Product names',
+			enabled: true,
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+			words: [],
+		},
 		state: DICTIONARY_STATE_FIXTURE,
 	},
 };

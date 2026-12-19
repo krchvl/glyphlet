@@ -12,11 +12,23 @@ import type {
 	DictionaryRuleSaveResult,
 	DictionarySetTogglePayload,
 	DictionarySetToggleResult,
+	UserDictionaryCreatePayload,
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryEntry,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
+	UserDictionaryWordAddPayload,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordDeletePayload,
+	UserDictionaryWordUpdatePayload,
+	UserDictionaryWordUpdateResult,
+	UserDictionaryWordDeleteResult,
 } from '@/shared/messaging';
 import type { LanguagePair } from '@/overlay/selector';
 import type { OverlayRule } from '@/overlay/types';
 import type { MessageRouter } from '@/background/message-router';
-import type { DictionaryRuleView } from './dictionary-manager';
+import type { DictionaryRuleView, UserDictionaryView } from './dictionary-manager';
 import type { DictionaryService } from './dictionary-service';
 
 // The state answer is what lets a page cache and the popup invalidate on a rule edit, so it is
@@ -58,6 +70,12 @@ export function createDictionaryHandlerRegistration(
 
 		return {
 			sets: listed.sets.map(toSetEntry),
+			words: listed.words.map((word) => ({
+				setId: word.setId,
+				source: word.source,
+				target: word.target,
+				overriddenBy: word.overriddenBy === null ? null : toEntry(word.overriddenBy, true),
+			})),
 			rules: listed.rules.map((view) => toEntry(view.rule, view.overriddenBuiltin !== null)),
 			diagnostics: [...listed.diagnostics],
 			state: await service.state(),
@@ -86,6 +104,7 @@ export function createDictionaryHandlerRegistration(
 			source: payload.source,
 			target: payload.target,
 			enabled: payload.enabled ?? true,
+			suppressed: payload.suppressed ?? false,
 		};
 
 		const rule = await runEditing(() =>
@@ -131,12 +150,103 @@ export function createDictionaryHandlerRegistration(
 		return { sets: sets.map(toSetEntry), state: await service.state() };
 	}
 
+	async function listUserDictionaries(): Promise<UserDictionaryListResult> {
+		const dictionaries = await manager.listUserDictionaries();
+
+		return { dictionaries: dictionaries.map(toUserEntry), state: await service.state() };
+	}
+
+	async function createUserDictionary(
+		payload: UserDictionaryCreatePayload,
+	): Promise<UserDictionaryCreateResult> {
+		const pair = pairOf(payload);
+		const dictionary = await runEditing(
+			() => manager.createUserDictionary(payload.name, pair.sourceLanguage, pair.targetLanguage),
+			'The dictionary could not be created.',
+		);
+
+		return { dictionary: toUserEntry(dictionary), state: await service.state() };
+	}
+
+	async function deleteUserDictionary(id: string): Promise<UserDictionaryDeleteResult> {
+		const deleted = await runEditing(
+			() => manager.deleteUserDictionary(id),
+			'The dictionary could not be deleted.',
+		);
+
+		return { deleted, state: await service.state() };
+	}
+
+	async function toggleUserDictionary(
+		id: string,
+		enabled: boolean,
+	): Promise<UserDictionaryToggleResult> {
+		const dictionary = await runEditing(
+			() => manager.setUserDictionaryEnabled(id, enabled),
+			'The dictionary could not be changed.',
+		);
+
+		return { dictionary: toUserEntry(dictionary), state: await service.state() };
+	}
+
+	async function addUserDictionaryWord(
+		payload: UserDictionaryWordAddPayload,
+	): Promise<UserDictionaryWordAddResult> {
+		const dictionary = await runEditing(
+			() => manager.addUserDictionaryWord(payload.dictionaryId, payload.source, payload.target),
+			'The word could not be added.',
+		);
+
+		return { dictionary: toUserEntry(dictionary), state: await service.state() };
+	}
+
+	async function updateUserDictionaryWord(
+		payload: UserDictionaryWordUpdatePayload,
+	): Promise<UserDictionaryWordUpdateResult> {
+		const dictionary = await runEditing(
+			() =>
+				manager.updateUserDictionaryWord(
+					payload.dictionaryId,
+					payload.id,
+					payload.source,
+					payload.target,
+				),
+			'The word could not be saved.',
+		);
+
+		return { dictionary: toUserEntry(dictionary), state: await service.state() };
+	}
+
+	async function deleteUserDictionaryWord(
+		payload: UserDictionaryWordDeletePayload,
+	): Promise<UserDictionaryWordDeleteResult> {
+		const dictionary = await runEditing(
+			() => manager.deleteUserDictionaryWord(payload.dictionaryId, payload.id),
+			'The word could not be removed.',
+		);
+
+		return { dictionary: toUserEntry(dictionary), state: await service.state() };
+	}
+
 	return (router: MessageRouter): void => {
 		router.registerHandler('dictionary.state', () => service.state());
 		router.registerHandler('dictionary.rule.list', (payload) => listRules(payload));
 		router.registerHandler('dictionary.rule.save', (payload) => saveRule(payload));
 		router.registerHandler('dictionary.rule.delete', (payload) => deleteRule(payload));
 		router.registerHandler('dictionary.set.toggle', (payload) => toggleSet(payload));
+		router.registerHandler('dictionary.user.list', () => listUserDictionaries());
+		router.registerHandler('dictionary.user.create', (payload) => createUserDictionary(payload));
+		router.registerHandler('dictionary.user.delete', (payload) => deleteUserDictionary(payload.id));
+		router.registerHandler('dictionary.user.toggle', (payload) =>
+			toggleUserDictionary(payload.id, payload.enabled),
+		);
+		router.registerHandler('dictionary.user.word.add', (payload) => addUserDictionaryWord(payload));
+		router.registerHandler('dictionary.user.word.update', (payload) =>
+			updateUserDictionaryWord(payload),
+		);
+		router.registerHandler('dictionary.user.word.delete', (payload) =>
+			deleteUserDictionaryWord(payload),
+		);
 	};
 }
 
@@ -144,7 +254,10 @@ function toSetEntry(set: DictionaryBuiltinSetEntry): DictionaryBuiltinSetEntry {
 	return { ...set };
 }
 
-function toEntry(rule: OverlayRule, overridesBuiltin: boolean): DictionaryRuleEntry {
+function toEntry(
+	rule: OverlayRule & { dictionaryId?: string | null; suppressed?: boolean },
+	overridesBuiltin: boolean,
+): DictionaryRuleEntry {
 	return {
 		id: rule.id,
 		sourceLanguage: rule.sourceLanguage,
@@ -152,7 +265,20 @@ function toEntry(rule: OverlayRule, overridesBuiltin: boolean): DictionaryRuleEn
 		source: rule.source,
 		target: rule.target,
 		enabled: rule.enabled,
+		suppressed: rule.suppressed ?? false,
+		dictionaryId: rule.dictionaryId ?? null,
 		overridesBuiltin,
+	};
+}
+
+function toUserEntry(dictionary: UserDictionaryView): UserDictionaryEntry {
+	return {
+		id: dictionary.id,
+		name: dictionary.name,
+		enabled: dictionary.enabled,
+		sourceLanguage: dictionary.sourceLanguage,
+		targetLanguage: dictionary.targetLanguage,
+		words: dictionary.words.map((word) => ({ ...word })),
 	};
 }
 

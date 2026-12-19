@@ -5,7 +5,7 @@ import { OVERLAY_SCHEMA_VERSION } from '@/overlay/types';
 import { loadBuiltinOverlays } from '@/overlay/builtin/registry';
 import type { DictionaryBuiltinSetEntry } from '@/shared/messaging';
 import type { BuiltinSetRecord } from '@/overlay/builtin/registry';
-import type { DictionaryRepository } from './dictionary-repository';
+import type { DictionaryRepository, StoredRule } from './dictionary-repository';
 import type { LanguagePair } from '@/overlay/selector';
 import type {
 	OverlayBoundary,
@@ -18,6 +18,7 @@ import { generateIdentifier } from '@/shared/messaging';
 
 import { createStorageError } from '@/background/storage/storage-errors';
 import { dictionaryRuleKeyOf } from './dictionary-database';
+import type { UserDictionaryRecord } from './dictionary-database';
 
 export type DictionaryRuleDraft = {
 	sourceLanguage: string;
@@ -28,6 +29,7 @@ export type DictionaryRuleDraft = {
 	boundary?: OverlayBoundary;
 	targetCase?: OverlayTargetCase;
 	enabled?: boolean;
+	suppressed?: boolean;
 	priority?: number;
 };
 
@@ -38,14 +40,38 @@ export type DictionaryRuleChanges = Partial<
 // The user's own row, kept next to the shipped phrase it stands in for so the interface can say
 // "replaces a built-in phrase" and name the restore that removing it performs.
 export type DictionaryRuleView = {
-	rule: OverlayRule;
+	rule: StoredRule;
 	overriddenBuiltin: OverlayRule | null;
+};
+
+export type DictionaryBuiltinWordView = {
+	setId: string;
+	source: string;
+	target: string;
+	overriddenBy: StoredRule | null;
 };
 
 export type DictionaryRuleList = {
 	sets: readonly DictionaryBuiltinSetEntry[];
+	words: readonly DictionaryBuiltinWordView[];
 	rules: readonly DictionaryRuleView[];
 	diagnostics: readonly string[];
+};
+
+export type UserDictionaryWordView = {
+	id: string;
+	source: string;
+	target: string;
+	enabled: boolean;
+};
+
+export type UserDictionaryView = {
+	id: string;
+	name: string;
+	enabled: boolean;
+	sourceLanguage: string;
+	targetLanguage: string;
+	words: readonly UserDictionaryWordView[];
 };
 
 export type DictionaryManager = {
@@ -53,8 +79,8 @@ export type DictionaryManager = {
 	// must not cost the user a translation (dictionaries.md §10).
 	snapshot: () => Promise<OverlaySnapshot>;
 	listRules: (pair: LanguagePair) => Promise<DictionaryRuleList>;
-	addRule: (draft: DictionaryRuleDraft) => Promise<OverlayRule>;
-	editRule: (previous: OverlayRule, changes: DictionaryRuleChanges) => Promise<OverlayRule>;
+	addRule: (draft: DictionaryRuleDraft) => Promise<StoredRule>;
+	editRule: (previous: StoredRule, changes: DictionaryRuleChanges) => Promise<StoredRule>;
 	removeRule: (rule: OverlayRule) => Promise<boolean>;
 	// Whether a rule stands in for a shipped one, which is what makes deleting it restore the
 	// built-in phrase instead of removing the term. Answered without a read because the editing
@@ -70,6 +96,26 @@ export type DictionaryManager = {
 		setId: string;
 		enabled: boolean;
 	}) => Promise<DictionaryBuiltinSetEntry[]>;
+	listUserDictionaries: () => Promise<UserDictionaryView[]>;
+	createUserDictionary: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryView>;
+	deleteUserDictionary: (id: string) => Promise<boolean>;
+	setUserDictionaryEnabled: (id: string, enabled: boolean) => Promise<UserDictionaryView>;
+	addUserDictionaryWord: (
+		dictionaryId: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryView>;
+	updateUserDictionaryWord: (
+		dictionaryId: string,
+		wordId: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryView>;
+	deleteUserDictionaryWord: (dictionaryId: string, wordId: string) => Promise<UserDictionaryView>;
 };
 
 export type DictionaryManagerOptions = {
@@ -136,12 +182,24 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 	async function load(): Promise<OverlaySnapshot> {
 		const disabled = await disabledSetIds();
-		const { rules } = await repository.listRules();
-		const meta = await repository.readMeta();
+		const [ruleRead, meta, dictionaries] = await Promise.all([
+			repository.listRules(),
+			repository.readMeta(),
+			repository.listUserDictionaries(),
+		]);
+		const activeDictionaries = new Set(
+			dictionaries.filter((dictionary) => dictionary.enabled).map((dictionary) => dictionary.id),
+		);
+		const userRules = ruleRead.rules.filter(
+			(rule) => rule.dictionaryId === null || activeDictionaries.has(rule.dictionaryId),
+		);
+		const suppressedKeys = new Set(
+			userRules.filter((rule) => rule.suppressed).map((rule) => ruleKey(rule)),
+		);
 
 		return composeSnapshot({
-			builtins: rulesOfActiveSets(disabled),
-			userRules: rules,
+			builtins: rulesOfActiveSets(disabled).filter((rule) => !suppressedKeys.has(ruleKey(rule))),
+			userRules: userRules.filter((rule) => !rule.suppressed),
 			revision: meta?.revision ?? 0,
 		});
 	}
@@ -205,7 +263,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 	async function listRules(pair: LanguagePair): Promise<DictionaryRuleList> {
 		const diagnostics = builtinDiagnostics();
-		let userRules: readonly OverlayRule[] = [];
+		let userRules: readonly StoredRule[] = [];
 		let disabled = EMPTY_DISABLED;
 
 		try {
@@ -220,10 +278,21 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		}
 
 		const sets = setsOf(pair).map((set) => viewOf(set, disabled));
+		const words: DictionaryBuiltinWordView[] = [];
 		const views: DictionaryRuleView[] = [];
 		const builtinsByKey = new Map<string, OverlayRule>();
+		const userRulesByKey = new Map(userRules.map((rule) => [ruleKey(rule), rule]));
 
 		for (const set of setsOf(pair)) {
+			for (const rule of set.rules) {
+				words.push({
+					setId: set.id,
+					source: rule.source,
+					target: rule.target,
+					overriddenBy: userRulesByKey.get(ruleKey(rule)) ?? null,
+				});
+			}
+
 			if (disabled.has(set.id)) {
 				continue;
 			}
@@ -239,12 +308,12 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 
 		views.sort((left, right) => compareText(ruleKey(left.rule), ruleKey(right.rule)));
 
-		return { sets, rules: views, diagnostics };
+		return { sets, words, rules: views, diagnostics };
 	}
 
-	async function addRule(draft: DictionaryRuleDraft): Promise<OverlayRule> {
+	async function addRule(draft: DictionaryRuleDraft): Promise<StoredRule> {
 		const now = Date.now();
-		const rule: OverlayRule = {
+		const rule: OverlayRule & { suppressed: boolean } = {
 			id: generateIdentifier(),
 			schemaVersion: OVERLAY_SCHEMA_VERSION,
 			sourceLanguage: draft.sourceLanguage,
@@ -256,13 +325,14 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 			boundary: draft.boundary ?? 'whole_term',
 			targetCase: draft.targetCase ?? 'fixed',
 			enabled: draft.enabled ?? true,
+			suppressed: draft.suppressed ?? false,
 			origin: 'user',
 			priority: draft.priority ?? 0,
 			createdAt: now,
 			updatedAt: now,
 		};
 
-		const { rule: stored } = await repository.saveRule({ rule });
+		const { rule: stored } = await repository.saveRule({ rule, dictionaryId: null });
 
 		invalidate();
 
@@ -270,11 +340,11 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 	}
 
 	async function editRule(
-		previous: OverlayRule,
+		previous: StoredRule,
 		changes: DictionaryRuleChanges,
-	): Promise<OverlayRule> {
+	): Promise<StoredRule> {
 		const source = changes.source ?? previous.source;
-		const rule: OverlayRule = {
+		const rule: OverlayRule & { suppressed: boolean } = {
 			...previous,
 			source,
 			target: changes.target ?? previous.target,
@@ -282,6 +352,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 			boundary: changes.boundary ?? previous.boundary,
 			targetCase: changes.targetCase ?? previous.targetCase,
 			enabled: changes.enabled ?? previous.enabled,
+			suppressed: changes.suppressed ?? previous.suppressed,
 			priority: changes.priority ?? previous.priority,
 			normalizedSource: normalizeRuleSource(source),
 			origin: 'user',
@@ -293,6 +364,7 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		const { rule: stored } = await repository.saveRule({
 			rule,
 			replaces: dictionaryRuleKeyOf(previous),
+			dictionaryId: previous.dictionaryId,
 		});
 
 		invalidate();
@@ -347,6 +419,179 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		return listSets({ sourceLanguage: set.sourceLanguage, targetLanguage: set.targetLanguage });
 	}
 
+	async function requireUserDictionary(id: string): Promise<UserDictionaryRecord> {
+		const dictionaries = await repository.listUserDictionaries();
+		const dictionary = dictionaries.find((entry) => entry.id === id);
+
+		if (dictionary === undefined) {
+			throw createStorageError('invalid-argument', 'That dictionary no longer exists.');
+		}
+
+		return dictionary;
+	}
+
+	async function requireDictionaryWord(dictionaryId: string, wordId: string): Promise<StoredRule> {
+		const rule = await repository.getRuleById(wordId);
+
+		if (rule === null || rule.dictionaryId !== dictionaryId) {
+			throw createStorageError('invalid-argument', 'That word no longer exists.');
+		}
+
+		return rule;
+	}
+
+	function toUserDictionaryView(
+		dictionary: UserDictionaryRecord,
+		rules: readonly StoredRule[],
+	): UserDictionaryView {
+		const words = rules
+			.filter((rule) => rule.dictionaryId === dictionary.id)
+			.map((rule) => ({
+				id: rule.id,
+				source: rule.source,
+				target: rule.target,
+				enabled: rule.enabled,
+			}))
+			.sort((left, right) => compareText(left.source, right.source));
+
+		return {
+			id: dictionary.id,
+			name: dictionary.name,
+			enabled: dictionary.enabled,
+			sourceLanguage: dictionary.sourceLanguage,
+			targetLanguage: dictionary.targetLanguage,
+			words,
+		};
+	}
+
+	async function userDictionaryView(id: string): Promise<UserDictionaryView> {
+		const dictionary = await requireUserDictionary(id);
+		const read = await repository.listRules({
+			sourceLanguage: dictionary.sourceLanguage,
+			targetLanguage: dictionary.targetLanguage,
+		});
+
+		return toUserDictionaryView(dictionary, read.rules);
+	}
+
+	async function listUserDictionaries(): Promise<UserDictionaryView[]> {
+		const [dictionaries, read] = await Promise.all([
+			repository.listUserDictionaries(),
+			repository.listRules(),
+		]);
+
+		return dictionaries.map((dictionary) => toUserDictionaryView(dictionary, read.rules));
+	}
+
+	async function createUserDictionary(
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	): Promise<UserDictionaryView> {
+		const dictionary = await repository.createUserDictionary({
+			id: generateIdentifier(),
+			name,
+			sourceLanguage,
+			targetLanguage,
+		});
+
+		invalidate();
+
+		return toUserDictionaryView(dictionary, []);
+	}
+
+	async function deleteUserDictionary(id: string): Promise<boolean> {
+		const deleted = await repository.deleteUserDictionary(id);
+
+		if (deleted) {
+			invalidate();
+		}
+
+		return deleted;
+	}
+
+	async function setUserDictionaryEnabled(
+		id: string,
+		enabled: boolean,
+	): Promise<UserDictionaryView> {
+		const dictionary = await repository.setUserDictionaryEnabled(id, enabled);
+		invalidate();
+
+		return userDictionaryView(dictionary.id);
+	}
+
+	async function addUserDictionaryWord(
+		dictionaryId: string,
+		source: string,
+		target: string,
+	): Promise<UserDictionaryView> {
+		const dictionary = await requireUserDictionary(dictionaryId);
+		const now = Date.now();
+		const rule: OverlayRule = {
+			id: generateIdentifier(),
+			schemaVersion: OVERLAY_SCHEMA_VERSION,
+			sourceLanguage: dictionary.sourceLanguage,
+			targetLanguage: dictionary.targetLanguage,
+			normalizedSource: normalizeRuleSource(source),
+			source,
+			target,
+			caseSensitive: false,
+			boundary: 'whole_term',
+			targetCase: 'fixed',
+			enabled: true,
+			origin: 'user',
+			priority: 0,
+			createdAt: now,
+			updatedAt: now,
+		};
+
+		await repository.saveRule({ rule, dictionaryId: dictionary.id });
+		invalidate();
+
+		return userDictionaryView(dictionary.id);
+	}
+
+	async function updateUserDictionaryWord(
+		dictionaryId: string,
+		wordId: string,
+		source: string,
+		target: string,
+	): Promise<UserDictionaryView> {
+		const existing = await requireDictionaryWord(dictionaryId, wordId);
+		const rule: OverlayRule = {
+			...existing,
+			normalizedSource: normalizeRuleSource(source),
+			source,
+			target,
+			updatedAt: Date.now(),
+		};
+
+		await repository.saveRule({
+			rule,
+			replaces: dictionaryRuleKeyOf(existing),
+			dictionaryId,
+		});
+		invalidate();
+
+		return userDictionaryView(dictionaryId);
+	}
+
+	async function deleteUserDictionaryWord(
+		dictionaryId: string,
+		wordId: string,
+	): Promise<UserDictionaryView> {
+		const existing = await requireDictionaryWord(dictionaryId, wordId);
+
+		await repository.deleteRule({
+			sourceLanguage: existing.sourceLanguage,
+			targetLanguage: existing.targetLanguage,
+			normalizedSource: existing.normalizedSource,
+		});
+		invalidate();
+
+		return userDictionaryView(dictionaryId);
+	}
+
 	function isOverridingBuiltin(rule: OverlayRule): boolean {
 		return rule.origin === 'user' && activeBuiltinKeys().has(ruleKey(rule));
 	}
@@ -386,6 +631,13 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		ownsBuiltinRule,
 		listSets,
 		setSetEnabled,
+		listUserDictionaries,
+		createUserDictionary,
+		deleteUserDictionary,
+		setUserDictionaryEnabled,
+		addUserDictionaryWord,
+		updateUserDictionaryWord,
+		deleteUserDictionaryWord,
 	};
 }
 

@@ -18,7 +18,11 @@ import {
 	requestToPromise,
 	transactionDone,
 } from '@/background/storage/model-database';
-import { createLegacyDictionaryDatabase, createTestDictionaryDatabase } from './testing';
+import {
+	createLegacyDictionaryDatabase,
+	createPreKeepDictionaryDatabase,
+	createTestDictionaryDatabase,
+} from './testing';
 import { expectStorageError, withQuotaAbort } from '@/background/storage/testing';
 
 const PAIR = { sourceLanguage: 'en', targetLanguage: 'ru' };
@@ -68,6 +72,18 @@ describe('dictionary repository', () => {
 
 		expect(second.revision).toBe(2);
 		expect((await repository.readMeta())?.revision).toBe(2);
+	});
+
+	it('stores a rule that removes a shipped phrase', async () => {
+		const { rule } = await repository.saveRule({
+			rule: { ...createTestRule('u1', 'Skip', 'Пропустить'), suppressed: true },
+		});
+
+		expect(rule.suppressed).toBe(true);
+		expect((await repository.listRules()).rules).toMatchObject([
+			{ source: 'Skip', suppressed: true },
+		]);
+		expect((await storedRows())[0]?.suppressed).toBe(true);
 	});
 
 	it('derives the stored key from the term instead of trusting the caller', async () => {
@@ -321,9 +337,129 @@ describe('dictionary repository', () => {
 			'invalid-argument',
 		);
 	});
+
+	it('stores user dictionaries with revision changes', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+
+		expect(await repository.listUserDictionaries()).toMatchObject([
+			{
+				id: 'dict-1',
+				name: 'Names',
+				enabled: true,
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
+		]);
+		expect(await repository.readMeta()).toMatchObject({ revision: 1 });
+
+		await repository.setUserDictionaryEnabled(dictionary.id, false);
+		expect(await repository.listUserDictionaries()).toMatchObject([
+			{ id: 'dict-1', enabled: false },
+		]);
+		expect(await repository.readMeta()).toMatchObject({ revision: 2 });
+
+		expect(await repository.deleteUserDictionary(dictionary.id)).toBe(true);
+		expect(await repository.listUserDictionaries()).toEqual([]);
+		expect(await repository.readMeta()).toMatchObject({ revision: 3 });
+	});
+
+	it('deletes the rules a user dictionary owns and keeps free-standing rules', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+
+		await repository.saveRule({
+			rule: createTestRule('u1', 'Glyphlet', 'Глифлет'),
+			dictionaryId: dictionary.id,
+		});
+		await repository.saveRule({ rule: createTestRule('u2', 'Skip', 'Пропустить') });
+
+		expect(await repository.deleteUserDictionary(dictionary.id)).toBe(true);
+		expect((await storedRows()).map((row) => row.id)).toEqual(['u2']);
+	});
+
+	it('stores the dictionary a rule belongs to', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+		const { rule } = await repository.saveRule({
+			rule: createTestRule('u1', 'Glyphlet', 'Глифлет'),
+			dictionaryId: dictionary.id,
+		});
+
+		expect(rule.dictionaryId).toBe('dict-1');
+		expect((await repository.getRuleById('u1'))?.dictionaryId).toBe('dict-1');
+		expect((await storedRows())[0]?.dictionaryId).toBe('dict-1');
+	});
+
+	it('refuses a rule for a dictionary of another language pair', async () => {
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'de',
+			targetLanguage: 'ru',
+		});
+
+		await expectStorageError(
+			repository.saveRule({
+				rule: createTestRule('u1', 'Skip', 'Пропустить'),
+				dictionaryId: dictionary.id,
+			}),
+			'invalid-argument',
+		);
+	});
+
+	it('refuses a rule for a dictionary that no longer exists', async () => {
+		await expectStorageError(
+			repository.saveRule({
+				rule: createTestRule('u1', 'Skip', 'Пропустить'),
+				dictionaryId: 'absent',
+			}),
+			'invalid-argument',
+		);
+	});
 });
 
 describe('dictionary repository on a migrated database', () => {
+	it('adds user dictionaries without changing pair-specific user rules', async () => {
+		const previous = await createPreKeepDictionaryDatabase();
+		const name = previous.name;
+		const previousRepository = createDictionaryRepository(previous);
+		await previousRepository.saveRule({
+			rule: createTestRule('user-rule', 'Glyphlet', 'Глифлет', {
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			}),
+		});
+		previous.close();
+
+		const migrated = await openDatabase(name, DICTIONARY_DB_VERSION, upgradeDictionaryDatabase);
+		const repository = createDictionaryRepository(migrated);
+
+		expect((await repository.listRules()).rules.map((rule) => rule.source)).toEqual(['Glyphlet']);
+		expect(await repository.listUserDictionaries()).toEqual([]);
+		const dictionary = await repository.createUserDictionary({
+			id: 'dict-1',
+			name: 'Names',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+		expect(dictionary.enabled).toBe(true);
+
+		migrated.close();
+	});
+
 	it('switches a dictionary on a database that gained the set store by migration', async () => {
 		const legacy = await createLegacyDictionaryDatabase();
 		const name = legacy.name;

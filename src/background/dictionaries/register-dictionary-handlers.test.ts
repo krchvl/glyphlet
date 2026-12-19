@@ -18,6 +18,10 @@ import type {
 	DictionaryRuleListResult,
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
+	UserDictionaryCreateResult,
+	UserDictionaryListResult,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordUpdateResult,
 	RequestType,
 } from '@/shared/messaging';
 
@@ -129,6 +133,35 @@ function targetOf(snapshot: OverlaySnapshot, source: string): string | undefined
 }
 
 describe('dictionary rule handlers', () => {
+	it('creates a user dictionary and keeps its words active for its pair', async () => {
+		const harness = await createHarness();
+		const created = await harness.call<UserDictionaryCreateResult>('dictionary.user.create', {
+			...EN_RU,
+			name: 'Product names',
+		});
+		const added = await harness.call<UserDictionaryWordAddResult>('dictionary.user.word.add', {
+			dictionaryId: created.dictionary.id,
+			source: 'Glyphlet',
+			target: 'Глифлет',
+		});
+		const updated = await harness.call<UserDictionaryWordUpdateResult>(
+			'dictionary.user.word.update',
+			{
+				dictionaryId: created.dictionary.id,
+				id: added.dictionary.words[0]!.id,
+				source: 'Glyphlet App',
+				target: 'Глифлет App',
+			},
+		);
+		const listed = await harness.call<UserDictionaryListResult>('dictionary.user.list', {});
+
+		expect(updated.dictionary.words).toEqual([
+			{ id: expect.any(String), source: 'Glyphlet App', target: 'Глифлет App', enabled: true },
+		]);
+		expect(listed.dictionaries).toEqual([updated.dictionary]);
+		expect(targetOf(await activeSnapshot(harness), 'Glyphlet App')).toBe('Глифлет App');
+	});
+
 	it('lists the shipped dictionaries of a pair as switchable rows', async () => {
 		const harness = await createHarness();
 
@@ -145,7 +178,11 @@ describe('dictionary rule handlers', () => {
 				enabled: true,
 			},
 		]);
-		// A shipped phrase is not an editable row, so it never travels on the rule wire.
+		// The shipped words are listed for the detail screen, without a writable row id of their own.
+		expect(listed.words).toEqual([
+			{ setId: 'test.ui-phrases', source: 'Skip', target: 'Пропустить', overriddenBy: null },
+			{ setId: 'test.ui-phrases', source: 'Close', target: 'Закрыть', overriddenBy: null },
+		]);
 		expect(listed.rules).toEqual([]);
 		expect(listed.diagnostics).toEqual([]);
 		// The version a page has to key its cache by is the same one dictionary.state answers.
@@ -158,6 +195,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list(DE_RU);
 
 		expect(listed.sets.map((set) => set.id)).toEqual(['test.de-ru']);
+		expect(listed.words.map((word) => word.source)).toEqual(['Start']);
 		expect(listed.rules).toEqual([]);
 	});
 
@@ -167,6 +205,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list({ sourceLanguage: 'es', targetLanguage: 'ru' });
 
 		expect(listed.sets).toEqual([]);
+		expect(listed.words).toEqual([]);
 		expect(listed.rules).toEqual([]);
 		expect(listed.state.ruleCount).toBe(3);
 	});
@@ -205,6 +244,11 @@ describe('dictionary rule handlers', () => {
 		expect(listed.rules.map((rule) => [rule.source, rule.overridesBuiltin])).toEqual([
 			['Skip', true],
 		]);
+		expect(listed.words.find((word) => word.source === 'Skip')?.overriddenBy).toMatchObject({
+			source: 'Skip',
+			target: 'Пропустить страницу',
+			overridesBuiltin: true,
+		});
 	});
 
 	it('hands the next translation the rules an edit just produced', async () => {
@@ -371,6 +415,7 @@ describe('dictionary rule handlers', () => {
 		const listed = await harness.list();
 
 		expect(listed.sets.map((set) => set.id)).toEqual(['test.ui-phrases']);
+		expect(listed.words.map((word) => word.source)).toEqual(['Skip', 'Close']);
 		expect(listed.rules).toEqual([]);
 		expect(listed.diagnostics).toEqual(['The dictionary store is closed.']);
 	});

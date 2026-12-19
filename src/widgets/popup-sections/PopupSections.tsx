@@ -1,4 +1,6 @@
-import { memo } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+
 import { cx } from '@/shared/ui';
 import type {
 	CatalogPairStatus,
@@ -7,14 +9,23 @@ import type {
 	DictionaryRuleSavePayload,
 	DictionaryRuleSaveResult,
 	DictionarySetToggleResult,
+	UserDictionaryCreateResult,
+	UserDictionaryDeleteResult,
+	UserDictionaryListResult,
+	UserDictionaryToggleResult,
+	UserDictionaryWordAddResult,
+	UserDictionaryWordUpdateResult,
+	UserDictionaryWordDeleteResult,
 	ModelCancelPairDownloadResult,
 	ModelDeletePairResult,
 } from '@/shared/messaging';
-import type { LanguagePair } from '@/shared/languages';
+import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { ThemePreference } from '@/shared/settings';
 
 import { ModelsSection } from './ModelsSection';
-import { DictionarySection } from './DictionarySection';
+import { BuiltinDictionaryDetail } from './BuiltinDictionaryDetail';
+import { DictionaryFlow } from './DictionaryFlow';
+import { UserDictionaryDetail } from './UserDictionaryDetail';
 import { AboutSection, HelpSection } from './InfoSections';
 import { PrivacySection } from './PrivacySection';
 import { SettingsSection } from './SettingsSection';
@@ -38,7 +49,7 @@ export interface PopupSectionsProps {
 	) => Promise<ModelCancelPairDownloadResult>;
 	onRefreshPairStatuses?: () => Promise<void>;
 	dictionaryPair: LanguagePair;
-	availablePairs: LanguagePair[];
+	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -50,20 +61,121 @@ export interface PopupSectionsProps {
 		id: string,
 	) => Promise<DictionaryRuleDeleteResult>;
 	toggleDictionarySet?: (setId: string, enabled: boolean) => Promise<DictionarySetToggleResult>;
+	getUserDictionaries?: () => Promise<UserDictionaryListResult>;
+	createUserDictionary?: (
+		name: string,
+		sourceLanguage: string,
+		targetLanguage: string,
+	) => Promise<UserDictionaryCreateResult>;
+	deleteUserDictionary?: (id: string) => Promise<UserDictionaryDeleteResult>;
+	toggleUserDictionary?: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
+	addUserDictionaryWord?: (
+		dictionaryId: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordAddResult>;
+	updateUserDictionaryWord?: (
+		dictionaryId: string,
+		id: string,
+		source: string,
+		target: string,
+	) => Promise<UserDictionaryWordUpdateResult>;
+	deleteUserDictionaryWord?: (
+		dictionaryId: string,
+		id: string,
+	) => Promise<UserDictionaryWordDeleteResult>;
 	onClearBannerPreferences: () => Promise<void>;
 	onClearTypedText: () => void;
+	detailBackRef?: RefObject<(() => boolean) | null>;
+	renderedSection: PopupSectionId | null;
 }
 
-export const PopupSections = memo(function PopupSections(props: PopupSectionsProps) {
+type DictionarySelection = { kind: 'user' | 'builtin'; id: string };
+
+const DETAIL_CLOSE_MS = 320;
+
+export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 	const open = props.section !== null;
+	const visibleSection = props.section ?? props.renderedSection;
+	const [dictionaryDetail, setDictionaryDetail] = useState<DictionarySelection | null>(null);
+	const [renderedDetail, setRenderedDetail] = useState<DictionarySelection | null>(null);
+	const [listRefreshToken, setListRefreshToken] = useState(0);
+	const detailCloseTimerRef = useRef<number | null>(null);
+	const { detailBackRef } = props;
+	const detailOpen = dictionaryDetail !== null;
+	const userDetailReady =
+		props.getUserDictionaries !== undefined &&
+		props.toggleUserDictionary !== undefined &&
+		props.addUserDictionaryWord !== undefined &&
+		props.updateUserDictionaryWord !== undefined &&
+		props.deleteUserDictionaryWord !== undefined;
+	const builtinDetailReady =
+		props.getDictionaryRules !== undefined &&
+		props.saveDictionaryRule !== undefined &&
+		props.deleteDictionaryRule !== undefined &&
+		props.toggleDictionarySet !== undefined;
+
+	const clearDetailCloseTimer = useCallback(() => {
+		if (detailCloseTimerRef.current !== null) {
+			window.clearTimeout(detailCloseTimerRef.current);
+			detailCloseTimerRef.current = null;
+		}
+	}, []);
+
+	const openDictionaryDetail = useCallback(
+		(selection: DictionarySelection) => {
+			clearDetailCloseTimer();
+			setRenderedDetail(selection);
+			setDictionaryDetail(selection);
+		},
+		[clearDetailCloseTimer],
+	);
+
+	const closeDictionaryDetail = useCallback(() => {
+		clearDetailCloseTimer();
+		setDictionaryDetail(null);
+		setListRefreshToken((current) => current + 1);
+		detailCloseTimerRef.current = window.setTimeout(() => {
+			setRenderedDetail(null);
+			detailCloseTimerRef.current = null;
+		}, DETAIL_CLOSE_MS);
+	}, [clearDetailCloseTimer]);
+
+	useEffect(() => clearDetailCloseTimer, [clearDetailCloseTimer]);
+
+	useEffect(() => {
+		if (detailBackRef === undefined) {
+			return;
+		}
+
+		if (dictionaryDetail === null) {
+			detailBackRef.current = null;
+
+			return;
+		}
+
+		detailBackRef.current = () => {
+			closeDictionaryDetail();
+
+			return true;
+		};
+
+		return () => {
+			detailBackRef.current = null;
+		};
+	}, [detailBackRef, dictionaryDetail, closeDictionaryDetail]);
 
 	return (
 		<div
 			className={cx('gl-popup-sections', open && 'gl-popup-sections--open')}
 			aria-hidden={open ? undefined : true}
 		>
-			<div className="gl-popup-sections__body">
-				{props.section === 'settings' && (
+			<div
+				className={cx('gl-popup-sections__body', detailOpen && 'gl-popup-sections__body--pushed')}
+				aria-hidden={detailOpen || undefined}
+				inert={detailOpen || undefined}
+			>
+				{visibleSection === 'settings' && (
 					<SettingsSection
 						theme={props.theme}
 						onThemeChange={props.onThemeChange}
@@ -72,19 +184,23 @@ export const PopupSections = memo(function PopupSections(props: PopupSectionsPro
 					/>
 				)}
 
-				{props.section === 'dictionary' && (
-					<DictionarySection
-						currentPair={props.dictionaryPair}
-						availablePairs={props.availablePairs}
-						pairStatuses={props.pairStatuses}
-						loadRules={props.getDictionaryRules}
-						saveRule={props.saveDictionaryRule}
-						deleteRule={props.deleteDictionaryRule}
-						toggleSet={props.toggleDictionarySet}
+				{visibleSection === 'dictionary' && (
+					<DictionaryFlow
+						dictionaryPair={props.dictionaryPair}
+						languageOptions={props.languageOptions}
+						refreshToken={listRefreshToken}
+						getDictionaryRules={props.getDictionaryRules}
+						toggleDictionarySet={props.toggleDictionarySet}
+						getUserDictionaries={props.getUserDictionaries}
+						createUserDictionary={props.createUserDictionary}
+						deleteUserDictionary={props.deleteUserDictionary}
+						toggleUserDictionary={props.toggleUserDictionary}
+						onSelectUser={(id) => openDictionaryDetail({ kind: 'user', id })}
+						onSelectBuiltin={(id) => openDictionaryDetail({ kind: 'builtin', id })}
 					/>
 				)}
 
-				{props.section === 'models' && (
+				{visibleSection === 'models' && (
 					<ModelsSection
 						pairStatuses={props.pairStatuses}
 						onDeletePair={props.onDeletePair}
@@ -93,17 +209,49 @@ export const PopupSections = memo(function PopupSections(props: PopupSectionsPro
 					/>
 				)}
 
-				{props.section === 'privacy' && (
+				{visibleSection === 'privacy' && (
 					<PrivacySection
 						onClearBannerPreferences={props.onClearBannerPreferences}
 						onClearTypedText={props.onClearTypedText}
 					/>
 				)}
 
-				{props.section === 'about' && <AboutSection version={props.version} />}
+				{visibleSection === 'about' && <AboutSection version={props.version} />}
 
-				{props.section === 'help' && <HelpSection />}
+				{visibleSection === 'help' && <HelpSection />}
 			</div>
+
+			{visibleSection === 'dictionary' && (
+				<div
+					className={cx(
+						'gl-popup-sections__detail',
+						detailOpen && 'gl-popup-sections__detail--open',
+					)}
+					aria-hidden={detailOpen ? undefined : true}
+					inert={detailOpen ? undefined : true}
+				>
+					{renderedDetail?.kind === 'user' && userDetailReady && (
+						<UserDictionaryDetail
+							id={renderedDetail.id}
+							load={props.getUserDictionaries!}
+							toggle={props.toggleUserDictionary!}
+							addWord={props.addUserDictionaryWord!}
+							updateWord={props.updateUserDictionaryWord!}
+							removeWord={props.deleteUserDictionaryWord!}
+						/>
+					)}
+					{renderedDetail?.kind === 'builtin' && builtinDetailReady && (
+						<BuiltinDictionaryDetail
+							setId={renderedDetail.id}
+							currentPair={props.dictionaryPair}
+							loadRules={props.getDictionaryRules!}
+							saveRule={props.saveDictionaryRule!}
+							deleteRule={props.deleteDictionaryRule!}
+							toggleSet={props.toggleDictionarySet!}
+						/>
+					)}
+				</div>
+			)}
 		</div>
 	);
-});
+};
