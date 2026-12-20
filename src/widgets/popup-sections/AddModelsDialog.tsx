@@ -18,6 +18,7 @@ export interface AddModelsDialogProps {
 	open: boolean;
 	pairStatuses: Record<string, CatalogPairStatus>;
 	languageOptions: LanguageOption[];
+	defaultTargetLanguage: string | null;
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
 	onDownloadsStarted: (download: ModelDownloadStart) => void;
@@ -31,17 +32,32 @@ export function AddModelsDialog({
 	open,
 	pairStatuses,
 	languageOptions,
+	defaultTargetLanguage,
 	checkModel,
 	downloadModel,
 	onDownloadsStarted,
 	onStarted,
 	onClose,
 }: AddModelsDialogProps) {
+	const presetTargetLanguage =
+		defaultTargetLanguage !== null &&
+		languageOptions.some((option) => option.value === defaultTargetLanguage)
+			? defaultTargetLanguage
+			: '';
+	const [wasOpen, setWasOpen] = useState(open);
 	const [sourceLanguage, setSourceLanguage] = useState('');
-	const [targetLanguage, setTargetLanguage] = useState('');
+	const [targetLanguage, setTargetLanguage] = useState(presetTargetLanguage);
 	const [picker, setPicker] = useState<PickerSide | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+
+	if (open !== wasOpen) {
+		setWasOpen(open);
+
+		if (open) {
+			setTargetLanguage(presetTargetLanguage);
+		}
+	}
 
 	const canDownload = sourceLanguage !== '' && targetLanguage !== '' && !busy;
 

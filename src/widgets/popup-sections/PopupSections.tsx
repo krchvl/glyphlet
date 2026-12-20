@@ -245,6 +245,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<DictionaryFlow
 						dictionaryPair={props.dictionaryPair}
 						languageOptions={props.languageOptions}
+						defaultTargetLanguage={props.defaultTargetLanguage}
 						refreshToken={listRefreshToken}
 						getDictionaryRules={props.getDictionaryRules}
 						toggleDictionarySet={props.toggleDictionarySet}
@@ -264,6 +265,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
 						onRefreshPairStatuses={props.onRefreshPairStatuses}
+						defaultTargetLanguage={props.defaultTargetLanguage}
 						onSelect={modelDetailReady ? openModelDetail : undefined}
 						checkModel={props.checkModel}
 						downloadModel={props.downloadModel}

@@ -14,6 +14,7 @@ import { UserDictionariesSection } from './UserDictionariesSection';
 export type DictionaryFlowProps = {
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
+	defaultTargetLanguage: string | null;
 	refreshToken?: number;
 	getDictionaryRules?: (
 		sourceLanguage: string,
@@ -48,6 +49,7 @@ export function DictionaryFlow(props: DictionaryFlowProps) {
 					props.toggleUserDictionary !== undefined && (
 						<UserDictionariesSection
 							languageOptions={props.languageOptions}
+							defaultTargetLanguage={props.defaultTargetLanguage}
 							refreshToken={props.refreshToken}
 							load={props.getUserDictionaries}
 							create={props.createUserDictionary}
