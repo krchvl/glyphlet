@@ -20,19 +20,12 @@ export type RenderOutcome =
 			readonly detail: string;
 	  };
 
-export type ConsumedSpan = {
-	readonly node: Text;
-	readonly start: number;
-	readonly end: number;
-};
-
 export type AppliedTransaction = {
 	readonly segmentId: string;
 	readonly parent: Element;
 	readonly removedChildren: readonly ChildNode[];
 	readonly appliedChildren: readonly ChildNode[];
 	readonly expectedTextValues: ReadonlyMap<Text | Comment, string>;
-	readonly consumedSpans: readonly ConsumedSpan[];
 };
 
 export type RestorationStatus = 'restored' | 'conflicted' | 'discarded' | 'not-applied';

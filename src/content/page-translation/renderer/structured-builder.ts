@@ -7,7 +7,6 @@ import type {
 } from '../segmenter';
 import type {
 	AppliedTransaction,
-	ConsumedSpan,
 	RenderOutcome,
 	RenderRejectionReason,
 	RestorationResult,
@@ -18,8 +17,6 @@ import type { TextApplicationEngine } from './text-application';
 
 type PlanTextNode = { readonly kind: 'create-text'; readonly node: Text | Comment };
 
-type PlanCreatedElement = { readonly kind: 'create-element'; readonly node: Element };
-
 type PlanKeepNode = { readonly kind: 'keep'; readonly node: ChildNode };
 
 type PlanReuseNode = {
@@ -28,7 +25,7 @@ type PlanReuseNode = {
 	readonly children: readonly PlanNode[];
 };
 
-type PlanNode = PlanTextNode | PlanCreatedElement | PlanKeepNode | PlanReuseNode;
+type PlanNode = PlanTextNode | PlanKeepNode | PlanReuseNode;
 
 type ParentPlan = {
 	readonly parent: Element;
@@ -978,14 +975,6 @@ export function createStructuredBuilder(
 
 		collectCreatedText(parentPlan.appliedChildren);
 
-		const consumedSpans: ConsumedSpan[] = [parentPlan.keptHead, parentPlan.keptTail]
-			.filter((range): range is SegmentTextRange => range !== null)
-			.filter(
-				(range, index, all) =>
-					all.findIndex((candidate) => candidate.node === range.node) === index,
-			)
-			.map((range) => ({ node: range.node, start: range.startOffset, end: range.endOffset }));
-
 		const transaction: AppliedTransaction = {
 			segmentId,
 			parent: parentPlan.parent,
@@ -994,7 +983,6 @@ export function createStructuredBuilder(
 				node.kind === 'reuse' ? node.element : node.node,
 			),
 			expectedTextValues,
-			consumedSpans,
 		};
 
 		const existing = activeRecord(parentPlan.parent);
