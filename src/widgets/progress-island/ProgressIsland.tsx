@@ -21,6 +21,9 @@ type Activity = 'download' | 'translating' | 'preparing' | 'downloading' | 'rest
 // still running after this delay is reported.
 const TEXT_TRANSLATION_NOTICE_DELAY_MS = 300;
 
+// Matches the leaving transition of an error item; the report is dropped once it has played.
+const ERROR_LEAVE_MS = 220;
+
 export const ProgressIsland = memo(function ProgressIsland({
 	textDownload,
 	pageProgress,
@@ -41,7 +44,32 @@ export const ProgressIsland = memo(function ProgressIsland({
 	const [textProgressVisible, setTextProgressVisible] = useState(false);
 	const [collapsed, setCollapsed] = useState(false);
 	const [previousVisible, setPreviousVisible] = useState(false);
+	// The report whose dismiss button was pressed; it stays rendered while its leaving
+	// transition plays and is identified by reference, so a report that replaces it meanwhile
+	// is never dismissed by the pending timer.
+	const [leavingFailure, setLeavingFailure] = useState<ModelDownloadFailure | null>(null);
 	const collapseTimer = useRef<number | null>(null);
+	const dismissTimer = useRef<number | null>(null);
+
+	function clearDismissTimer() {
+		if (dismissTimer.current !== null) {
+			window.clearTimeout(dismissTimer.current);
+			dismissTimer.current = null;
+		}
+	}
+
+	function dismissDownloadFailure() {
+		if (downloadFailure === null || leavingFailure === downloadFailure) {
+			return;
+		}
+
+		setLeavingFailure(downloadFailure);
+		clearDismissTimer();
+		dismissTimer.current = window.setTimeout(() => {
+			dismissTimer.current = null;
+			onDismissDownloadFailure();
+		}, ERROR_LEAVE_MS);
+	}
 
 	if ((textProgress !== null) !== textPending) {
 		setTextPending(textProgress !== null);
@@ -65,6 +93,15 @@ export const ProgressIsland = memo(function ProgressIsland({
 		return () => window.clearTimeout(timer);
 	}, [textPending, textRequestSequence]);
 
+	useEffect(() => clearDismissTimer, []);
+
+	useEffect(() => {
+		if (downloadFailure !== leavingFailure) {
+			clearDismissTimer();
+		}
+	}, [downloadFailure, leavingFailure]);
+
+	const downloadFailureLeaving = downloadFailure !== null && leavingFailure === downloadFailure;
 	const items = [
 		textError !== null && (
 			<ProgressItem
@@ -82,7 +119,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 				icon={<CircleAlert size={14} aria-hidden="true" />}
 				title={downloadFailure.title}
 				description={`${getLanguageInfo(downloadFailure.sourceLanguage).name} → ${getLanguageInfo(downloadFailure.targetLanguage).name}`}
-				onDismiss={onDismissDownloadFailure}
+				onDismiss={dismissDownloadFailure}
+				leaving={downloadFailureLeaving}
 			/>
 		),
 		textProgress !== null && textProgressVisible && (
@@ -199,6 +237,7 @@ function ProgressItem({
 	description,
 	value,
 	onDismiss,
+	leaving,
 }: {
 	icon: ReactNode;
 	activity: Activity;
@@ -206,12 +245,17 @@ function ProgressItem({
 	description: string;
 	value?: number;
 	onDismiss?: () => void;
+	leaving?: boolean;
 }) {
 	const error = activity === 'error';
 
 	return (
 		<div
-			className={cx('gl-progress-island__item', error && 'gl-progress-island__item--error')}
+			className={cx(
+				'gl-progress-island__item',
+				error && 'gl-progress-island__item--error',
+				leaving && 'gl-progress-island__item--leaving',
+			)}
 			role={error ? 'alert' : 'status'}
 			aria-busy={error ? undefined : true}
 		>

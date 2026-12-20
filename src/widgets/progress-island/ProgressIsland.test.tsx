@@ -128,9 +128,40 @@ describe('ProgressIsland', () => {
 		expect(item).toHaveTextContent('English → Russian');
 		expect(screen.queryByText('Downloading models')).not.toBeInTheDocument();
 
+		vi.useFakeTimers();
 		fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Model download failed"' }));
 
+		expect(onDismissDownloadFailure).not.toHaveBeenCalled();
+		expect(item).toHaveClass('gl-progress-island__item--leaving');
+
+		act(() => vi.advanceTimersByTime(220));
+
 		expect(onDismissDownloadFailure).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not dismiss a report that replaced the one being dismissed', () => {
+		vi.useFakeTimers();
+		const { onDismissDownloadFailure, renderAgain } = renderIsland({
+			downloadFailure: {
+				title: 'Model download failed',
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Model download failed"' }));
+
+		renderAgain({
+			downloadFailure: {
+				title: 'Models already downloaded',
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
+		});
+		act(() => vi.advanceTimersByTime(220));
+
+		expect(onDismissDownloadFailure).not.toHaveBeenCalled();
+		expect(screen.getByRole('alert')).not.toHaveClass('gl-progress-island__item--leaving');
 	});
 
 	it('reports a problem found before a download starts with its own title', () => {
