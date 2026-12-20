@@ -57,11 +57,7 @@ type Harness = {
 	snapshot: () => PageTranslationSnapshot;
 };
 
-function resultFor(
-	payload: DeferredSend['payload'],
-	translated: string,
-	dictionaryFingerprint?: string,
-): TranslationResult {
+function resultFor(translated: string, dictionaryFingerprint?: string): TranslationResult {
 	const result: TranslationResult = {
 		translatedText: translated,
 		sourceLanguage: 'en',
@@ -116,7 +112,7 @@ function createHarness(
 				sends.push({
 					requestId,
 					payload,
-					release: (text) => resolve(resultFor(payload, text, echoedFingerprint)),
+					release: (text) => resolve(resultFor(text, echoedFingerprint)),
 					fail: (error) => reject(error),
 				});
 			}),
@@ -149,7 +145,7 @@ function createHarness(
 	async function settleAll(translate: (payload: DeferredSend['payload']) => string): Promise<void> {
 		while (waiters.length > 0) {
 			const waiter = waiters.shift()!;
-			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload), echoedFingerprint));
+			waiter.resolve(resultFor(translate(waiter.payload), echoedFingerprint));
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
 	}
@@ -161,7 +157,7 @@ function createHarness(
 		translate: (payload: DeferredSend['payload']) => string,
 	): Promise<void> {
 		for (const waiter of waiters.splice(0)) {
-			waiter.resolve(resultFor(waiter.payload, translate(waiter.payload), echoedFingerprint));
+			waiter.resolve(resultFor(translate(waiter.payload), echoedFingerprint));
 		}
 
 		await new Promise((resolve) => setTimeout(resolve, 0));

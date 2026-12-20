@@ -1080,7 +1080,6 @@ describe('modelRepository', () => {
 
 	describe('resetStagingFile', () => {
 		async function createDownloadingOperation(
-			repository: ReturnType<typeof createModelRepository>,
 			operations: ReturnType<typeof createOperationRepository>,
 		): Promise<string> {
 			await operations.create({
@@ -1097,7 +1096,7 @@ describe('modelRepository', () => {
 		}
 
 		it('removes only the chunks of the target file and keeps other files staged', async () => {
-			const operationId = await createDownloadingOperation(repository, operations);
+			const operationId = await createDownloadingOperation(operations);
 
 			for (const [index, chunk] of buildFile('model', 'model', [8, 8]).chunks.entries()) {
 				await repository.appendStagingChunk({
@@ -1129,13 +1128,13 @@ describe('modelRepository', () => {
 		});
 
 		it('reports that nothing was removed when the file has no staged chunks', async () => {
-			const operationId = await createDownloadingOperation(repository, operations);
+			const operationId = await createDownloadingOperation(operations);
 
 			expect(await repository.resetStagingFile(operationId, 'model')).toEqual({ removed: false });
 		});
 
 		it('rejects resetting while the operation is not downloading', async () => {
-			const operationId = await createDownloadingOperation(repository, operations);
+			const operationId = await createDownloadingOperation(operations);
 
 			await repository.appendStagingChunk({
 				operationId,
