@@ -59,6 +59,12 @@ function App({ backend }: AppProps) {
 	const [textDownloadProgress, setTextDownloadProgress] = useState<ModelDownloadProgress | null>(
 		null,
 	);
+	const [textProgress, setTextProgress] = useState<{
+		sourceLanguage: string;
+		targetLanguage: string;
+	} | null>(null);
+	const [textError, setTextError] = useState<string | null>(null);
+	const clearDownloadFailure = modelDownloads.clearFailure;
 	const themeSplashTimersRef = useRef<number[]>([]);
 	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 	const detailBackRef = useRef<(() => boolean) | null>(null);
@@ -333,6 +339,8 @@ function App({ backend }: AppProps) {
 										session={session}
 										backend={session.backend}
 										onDownloadProgressChange={setTextDownloadProgress}
+										onTranslatingChange={setTextProgress}
+										onTranslationErrorChange={setTextError}
 									/>
 								</div>
 							</>
@@ -407,6 +415,10 @@ function App({ backend }: AppProps) {
 				<ProgressIsland
 					textDownload={textDownloadProgress ?? modelDownloads.progress}
 					pageProgress={pageProgress}
+					textProgress={textProgress}
+					textError={textError}
+					downloadFailure={modelDownloads.failure}
+					onDismissDownloadFailure={clearDownloadFailure}
 				/>
 
 				{splashVisible && (
@@ -446,10 +458,14 @@ const PopupBody = memo(
 		session,
 		backend,
 		onDownloadProgressChange,
+		onTranslatingChange,
+		onTranslationErrorChange,
 	}: {
 		session: ReturnType<typeof usePopupSession>;
 		backend?: PopupBackend;
 		onDownloadProgressChange: (progress: ModelDownloadProgress | null) => void;
+		onTranslatingChange: (pair: { sourceLanguage: string; targetLanguage: string } | null) => void;
+		onTranslationErrorChange: (message: string | null) => void;
 	}) {
 		const pairExists = useMemo(
 			() =>
@@ -476,6 +492,26 @@ const PopupBody = memo(
 		useEffect(() => {
 			onDownloadProgressChange(translation.downloadProgress);
 		}, [translation.downloadProgress, onDownloadProgressChange]);
+
+		useEffect(() => {
+			onTranslatingChange(
+				translation.requestInFlight
+					? {
+							sourceLanguage: session.sourceLanguage,
+							targetLanguage: session.targetLanguage,
+						}
+					: null,
+			);
+		}, [
+			translation.requestInFlight,
+			session.sourceLanguage,
+			session.targetLanguage,
+			onTranslatingChange,
+		]);
+
+		useEffect(() => {
+			onTranslationErrorChange(translation.status === 'error' ? translation.statusMessage : null);
+		}, [translation.status, translation.statusMessage, onTranslationErrorChange]);
 
 		const sourceOptions = useMemo(
 			() => buildSourceLanguageOptions(session.languagePairs),
@@ -560,6 +596,8 @@ const PopupBody = memo(
 	(previous, next) =>
 		previous.backend === next.backend &&
 		previous.onDownloadProgressChange === next.onDownloadProgressChange &&
+		previous.onTranslatingChange === next.onTranslatingChange &&
+		previous.onTranslationErrorChange === next.onTranslationErrorChange &&
 		Object.keys(previous.session).every((key) =>
 			Object.is(
 				previous.session[key as keyof typeof previous.session],

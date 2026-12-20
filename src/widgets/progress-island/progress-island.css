@@ -38,7 +38,7 @@
 }
 
 .gl-progress-island[data-state='active'] {
-	max-height: 144px;
+	max-height: 176px;
 	padding: 11px 14px 12px;
 	opacity: 1;
 	transform: translateY(0) scale(1);
@@ -83,7 +83,7 @@
 	visibility: hidden;
 }
 
-.gl-progress-island[data-state='active'][data-count='2'] {
+.gl-progress-island[data-state='active']:is([data-count='2'], [data-count='3'], [data-error]) {
 	width: 350px;
 	border-radius: 25px;
 }
@@ -121,8 +121,60 @@
 	animation: gl-progress-island-download 1.4s ease-in-out infinite;
 }
 
-.gl-progress-island__icon[data-activity='preparing'] svg {
+.gl-progress-island__icon[data-activity='preparing'] svg,
+.gl-progress-island__icon[data-activity='translating'] svg {
 	animation: gl-progress-island-prepare 2.4s ease-in-out infinite;
+}
+
+.gl-progress-island__icon[data-activity='error'] svg {
+	animation: none;
+}
+
+.gl-progress-island__icon[data-activity='error'] {
+	color: #f07a89;
+	background: rgba(240, 122, 137, 0.16);
+	border-color: rgba(240, 122, 137, 0.3);
+	box-shadow: none;
+}
+
+.gl-progress-island__item--error .gl-progress-island__title {
+	white-space: normal;
+}
+
+.gl-progress-island__item--error .gl-progress-island__description {
+	display: -webkit-box;
+	margin-bottom: 0;
+	overflow: hidden;
+	white-space: normal;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.gl-progress-island__dismiss {
+	display: grid;
+	flex: none;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	place-items: center;
+	color: #a5a9c3;
+	background: transparent;
+	border: 0;
+	border-radius: 50%;
+	cursor: pointer;
+	transition:
+		color var(--gl-duration-fast) var(--gl-ease),
+		background-color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-progress-island__dismiss:hover,
+.gl-progress-island__dismiss:focus-visible {
+	color: #f7f8ff;
+	background: rgba(255, 255, 255, 0.1);
+}
+
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__dismiss {
+	display: none;
 }
 
 .gl-progress-island__body {
