@@ -96,6 +96,75 @@ describe('useModelDownloadProgress', () => {
 		});
 	});
 
+	it('reports a failed download and keeps the report until it is cleared', async () => {
+		const backend = backendWith(async () =>
+			operationStatus({ status: 'failed', downloadedBytes: 0 }),
+		);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-1', modelId: 'en-ru' }],
+			});
+		});
+
+		await waitFor(() => expect(result.current.failure).not.toBeNull());
+		expect(result.current.failure).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru' });
+		expect(result.current.progress).toBeNull();
+
+		act(() => result.current.clearFailure());
+
+		expect(result.current.failure).toBeNull();
+	});
+
+	it('does not report a cancelled or interrupted download as a failure', async () => {
+		const backend = backendWith(async () =>
+			operationStatus({ status: 'cancelled', downloadedBytes: 0 }),
+		);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-1', modelId: 'en-ru' }],
+			});
+		});
+
+		await waitFor(() => expect(backend.getOperationStatus).toHaveBeenCalled());
+
+		expect(result.current.failure).toBeNull();
+	});
+
+	it('drops an earlier failure when another download starts', async () => {
+		const backend = backendWith(async () =>
+			operationStatus({ status: 'failed', downloadedBytes: 0 }),
+		);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-1', modelId: 'en-ru' }],
+			});
+		});
+
+		await waitFor(() => expect(result.current.failure).not.toBeNull());
+
+		act(() => {
+			result.current.track({
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+				operations: [{ operationId: 'op-2', modelId: 'en-ru' }],
+			});
+		});
+
+		expect(result.current.failure).toBeNull();
+	});
+
 	it('keeps the percentage unknown while a total size is missing', async () => {
 		const backend = backendWith(async () =>
 			operationStatus({ totalBytes: undefined, downloadedBytes: 25 }),
