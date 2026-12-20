@@ -113,6 +113,47 @@ describe('ProgressIsland', () => {
 		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'active');
 	});
 
+	it('lets a failed text translation be dismissed until its error state clears', () => {
+		vi.useFakeTimers();
+		const { renderAgain } = renderIsland({ textError: 'This language pair is not available.' });
+
+		fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Translation failed"' }));
+
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'hidden');
+
+		act(() => vi.advanceTimersByTime(220));
+
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+		renderAgain({ textError: 'This language pair is not available.' });
+
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+		renderAgain({ textError: null });
+		renderAgain({ textError: 'The translation took too long.' });
+
+		expect(screen.getByRole('alert')).toHaveTextContent('The translation took too long.');
+	});
+
+	it('keeps showing a running download when the error next to it is dismissed', () => {
+		vi.useFakeTimers();
+		const download = {
+			sourceLanguage: 'en',
+			targetLanguage: 'es',
+			downloadedBytes: 40,
+			totalBytes: 100,
+			percentage: 40,
+		};
+		renderIsland({ textError: 'Translation timed out.', textDownload: download });
+
+		fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Translation failed"' }));
+		act(() => vi.advanceTimersByTime(220));
+
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.getByText('Downloading models')).toBeInTheDocument();
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'active');
+	});
+
 	it('reports a failed model download until it is dismissed', () => {
 		const { onDismissDownloadFailure } = renderIsland({
 			downloadFailure: {

@@ -17,6 +17,9 @@ type PageProgress = {
 
 type Activity = 'download' | 'translating' | 'preparing' | 'downloading' | 'restoring' | 'error';
 
+type LeavingItem =
+	{ kind: 'download'; failure: ModelDownloadFailure } | { kind: 'text'; message: string };
+
 // A short text returns before the eye can register an island; only a request that is
 // still running after this delay is reported.
 const TEXT_TRANSLATION_NOTICE_DELAY_MS = 300;
@@ -44,10 +47,11 @@ export const ProgressIsland = memo(function ProgressIsland({
 	const [textProgressVisible, setTextProgressVisible] = useState(false);
 	const [collapsed, setCollapsed] = useState(false);
 	const [previousVisible, setPreviousVisible] = useState(false);
-	// The report whose dismiss button was pressed; it stays rendered while its leaving
-	// transition plays and is identified by reference, so a report that replaces it meanwhile
-	// is never dismissed by the pending timer.
-	const [leavingFailure, setLeavingFailure] = useState<ModelDownloadFailure | null>(null);
+	// The item whose dismiss button was pressed stays rendered while its leaving transition
+	// plays. It is matched to the current props, so an error that replaces it meanwhile is
+	// never dismissed by the pending timer.
+	const [leaving, setLeaving] = useState<LeavingItem | null>(null);
+	const [dismissedTextError, setDismissedTextError] = useState<string | null>(null);
 	const collapseTimer = useRef<number | null>(null);
 	const dismissTimer = useRef<number | null>(null);
 
@@ -58,18 +62,26 @@ export const ProgressIsland = memo(function ProgressIsland({
 		}
 	}
 
-	function dismissDownloadFailure() {
-		if (downloadFailure === null || leavingFailure === downloadFailure) {
+	function startLeaving(item: LeavingItem, onLeft: () => void) {
+		if (dismissTimer.current !== null) {
 			return;
 		}
 
-		setLeavingFailure(downloadFailure);
-		clearDismissTimer();
+		setLeaving(item);
 		dismissTimer.current = window.setTimeout(() => {
 			dismissTimer.current = null;
-			onDismissDownloadFailure();
+			setLeaving(null);
+			onLeft();
 		}, ERROR_LEAVE_MS);
 	}
+
+	const dismissDownloadFailure = () =>
+		downloadFailure !== null &&
+		startLeaving({ kind: 'download', failure: downloadFailure }, onDismissDownloadFailure);
+
+	const dismissTextError = () =>
+		textError !== null &&
+		startLeaving({ kind: 'text', message: textError }, () => setDismissedTextError(textError));
 
 	if ((textProgress !== null) !== textPending) {
 		setTextPending(textProgress !== null);
@@ -95,21 +107,38 @@ export const ProgressIsland = memo(function ProgressIsland({
 
 	useEffect(() => clearDismissTimer, []);
 
+	const leavingIsCurrent =
+		leaving === null ||
+		(leaving.kind === 'download'
+			? leaving.failure === downloadFailure
+			: leaving.message === textError);
+
 	useEffect(() => {
-		if (downloadFailure !== leavingFailure) {
+		if (!leavingIsCurrent) {
 			clearDismissTimer();
 		}
-	}, [downloadFailure, leavingFailure]);
+	}, [downloadFailure, textError, leavingIsCurrent]);
 
-	const downloadFailureLeaving = downloadFailure !== null && leavingFailure === downloadFailure;
+	// A dismissed translation error stays out of the island while the translation keeps
+	// failing with the same message; any other state lets the next error through.
+	if (textError === null && dismissedTextError !== null) {
+		setDismissedTextError(null);
+	}
+
+	const textErrorShown = textError !== null && textError !== dismissedTextError;
+	const downloadFailureLeaving =
+		leaving?.kind === 'download' && leaving.failure === downloadFailure;
+	const textErrorLeaving = leaving?.kind === 'text' && leaving.message === textError;
 	const items = [
-		textError !== null && (
+		textErrorShown && (
 			<ProgressItem
 				key="text-error"
 				activity="error"
 				icon={<CircleAlert size={14} aria-hidden="true" />}
 				title="Translation failed"
 				description={textError}
+				onDismiss={dismissTextError}
+				leaving={textErrorLeaving}
 			/>
 		),
 		downloadFailure !== null && (
@@ -169,8 +198,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 
 	// An error being dismissed is already on its way out: when it is the last item the island
 	// starts hiding with it instead of waiting as an empty dark box for its transition.
-	const visible = items.length > (downloadFailureLeaving ? 1 : 0);
-	const hasError = textError !== null || downloadFailure !== null;
+	const visible = items.length > (leavingIsCurrent && leaving !== null ? 1 : 0);
+	const hasError = textErrorShown || downloadFailure !== null;
 
 	if (visible !== previousVisible) {
 		setPreviousVisible(visible);
