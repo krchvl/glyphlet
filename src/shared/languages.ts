@@ -1,7 +1,7 @@
+import type { DefaultLanguages } from './settings';
+
 const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
 const scriptDisplayNames = new Intl.DisplayNames(['en'], { type: 'script' });
-
-import type { DefaultLanguages } from './settings';
 
 export const AUTO_SOURCE = 'auto';
 
