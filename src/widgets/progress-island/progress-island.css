@@ -114,7 +114,7 @@
 }
 
 .gl-progress-island[data-state='hidden'] {
-	visibility: hidden;
+	pointer-events: none;
 }
 
 .gl-progress-island[data-state='active']:is([data-count='2'], [data-count='3'], [data-error]) {

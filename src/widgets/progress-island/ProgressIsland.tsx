@@ -167,7 +167,9 @@ export const ProgressIsland = memo(function ProgressIsland({
 		),
 	].filter((item): item is JSX.Element => item !== false);
 
-	const visible = items.length > 0;
+	// An error being dismissed is already on its way out: when it is the last item the island
+	// starts hiding with it instead of waiting as an empty dark box for its transition.
+	const visible = items.length > (downloadFailureLeaving ? 1 : 0);
 	const hasError = textError !== null || downloadFailure !== null;
 
 	if (visible !== previousVisible) {

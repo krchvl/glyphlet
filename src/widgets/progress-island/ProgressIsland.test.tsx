@@ -133,6 +133,7 @@ describe('ProgressIsland', () => {
 
 		expect(onDismissDownloadFailure).not.toHaveBeenCalled();
 		expect(item).toHaveClass('gl-progress-island__item--leaving');
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'hidden');
 
 		act(() => vi.advanceTimersByTime(220));
 
