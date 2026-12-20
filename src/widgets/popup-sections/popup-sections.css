@@ -213,13 +213,29 @@
 	margin: 0 var(--gl-space-5);
 	padding: var(--gl-space-3);
 	border: 1px solid var(--gl-card-border);
+	position: relative;
 	border-radius: var(--gl-radius-card);
 	background: var(--gl-card-bg);
+	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
 }
 
 .gl-keep-words__dictionary:hover {
 	background: var(--gl-content-option-bg-hover);
+}
+
+/* The row opens from its whole surface: the click target is stretched over the card padding,
+ * while the switch and the delete button stay above it. */
+.gl-keep-words__open::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+}
+
+.gl-keep-words__dictionary .gl-keep-words__heading > :not(.gl-keep-words__open) {
+	position: relative;
+	z-index: 1;
 }
 
 .gl-keep-words__heading {
@@ -551,6 +567,7 @@
 
 .gl-popup-section__row--model {
 	align-items: flex-start;
+	position: relative;
 	margin: var(--gl-space-1) var(--gl-space-4);
 	padding: var(--gl-space-3) var(--gl-space-4);
 	background: var(--gl-card-bg);
@@ -570,11 +587,27 @@
 	background: var(--gl-card-bg);
 }
 
-.gl-model-card__cancel {
-	align-self: center;
+.gl-popup-section__row--model:has(.gl-model-card__clickable:not(:disabled)) {
+	cursor: pointer;
 }
 
+/* The card opens from its whole surface: the click target is stretched over the card padding,
+ * while the delete and cancel buttons stay above it. */
+.gl-model-card__clickable::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+}
+
+.gl-model-card__clickable:disabled::before {
+	display: none;
+}
+
+.gl-model-card__cancel,
 .gl-model-card__delete {
+	position: relative;
+	z-index: 1;
 	align-self: center;
 }
 
