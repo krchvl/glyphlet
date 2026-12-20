@@ -75,7 +75,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 	// the trigger before the picker moves focus into the search field. The
 	// restore is deferred past Headless's own close-time refocus and only wins
 	// when focus is still owned by the picker (or already lost to nothing),
-	// so a caller-side restore, like the banner overlay's, is never undone.
+	// so a caller's own focus restore is never undone.
 	useLayoutEffect(() => {
 		if (!open) {
 			return;
@@ -90,6 +90,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 		restoreTimers.clear();
 
 		const active = document.activeElement;
+		const root = rootRef.current;
 
 		previousFocusRef.current = active instanceof HTMLElement ? active : null;
 
@@ -111,7 +112,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 					restoreTimers.delete(timer);
 
 					const active = document.activeElement;
-					const focusIsInside = rootRef.current?.contains(active) ?? false;
+					const focusIsInside = root?.contains(active) ?? false;
 					const focusIsLost = active === document.body || active === null;
 
 					if ((focusIsInside || focusIsLost) && previous.isConnected) {
