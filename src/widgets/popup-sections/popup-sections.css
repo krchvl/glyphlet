@@ -207,13 +207,13 @@
 }
 
 .gl-keep-words__dictionary {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: var(--gl-space-2);
 	margin: 0 var(--gl-space-5);
 	padding: var(--gl-space-3);
 	border: 1px solid var(--gl-card-border);
-	position: relative;
 	border-radius: var(--gl-radius-card);
 	background: var(--gl-card-bg);
 	cursor: pointer;
@@ -230,7 +230,6 @@
 	content: '';
 	position: absolute;
 	inset: 0;
-	border-radius: inherit;
 }
 
 .gl-keep-words__dictionary .gl-keep-words__heading > :not(.gl-keep-words__open) {
@@ -597,7 +596,6 @@
 	content: '';
 	position: absolute;
 	inset: 0;
-	border-radius: inherit;
 }
 
 .gl-model-card__clickable:disabled::before {
