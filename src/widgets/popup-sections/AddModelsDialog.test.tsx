@@ -60,19 +60,32 @@ function renderDialog(options: {
 		options.statuses.map((status) => [`${status.sourceLanguage}>${status.targetLanguage}`, status]),
 	);
 
-	render(
+	const dialogElement = (open: boolean, defaults: DefaultLanguages) => (
 		<AddModelsDialog
-			open
+			open={open}
 			pairStatuses={pairStatuses}
 			languageOptions={LANGUAGE_OPTIONS}
-			defaults={options.defaults ?? { sourceLanguage: null, targetLanguage: null }}
+			defaults={defaults}
 			checkModel={options.checkModel}
 			downloadModel={options.downloadModel}
 			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
 			onStarted={options.onStarted ?? vi.fn()}
 			onClose={options.onClose ?? vi.fn()}
-		/>,
+		/>
 	);
+
+	const { rerender } = render(
+		dialogElement(true, options.defaults ?? { sourceLanguage: null, targetLanguage: null }),
+	);
+
+	return {
+		reopenWith(defaults: DefaultLanguages) {
+			rerender(
+				dialogElement(false, options.defaults ?? { sourceLanguage: null, targetLanguage: null }),
+			);
+			rerender(dialogElement(true, defaults));
+		},
+	};
 }
 
 async function pickLanguage(dialogLabel: string, optionLabel: string) {
@@ -160,6 +173,26 @@ describe('AddModelsDialog', () => {
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
 
 		await waitFor(() => expect(downloadModel).toHaveBeenCalledWith('en-ru'));
+	});
+
+	it('presets the default target again on every reopen', () => {
+		const { reopenWith } = renderDialog({
+			statuses: [pairStatus()],
+			checkModel: vi.fn(),
+			downloadModel: vi.fn(),
+			defaults: { sourceLanguage: null, targetLanguage: null },
+		});
+		const dialog = () => screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+
+		reopenWith({ sourceLanguage: null, targetLanguage: 'ru' });
+
+		expect(within(dialog()).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
+
+		reopenWith({ sourceLanguage: null, targetLanguage: null });
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
 	});
 
 	it('presets only the target when the defaults name the same language', () => {
