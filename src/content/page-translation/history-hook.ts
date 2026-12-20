@@ -40,7 +40,7 @@ export function installHistoryHook(): void {
 
 	for (const name of HOOKED_METHOD_NAMES) {
 		originals[name] = history[name] as unknown as HistoryStateMethod;
-		wrappers[name] = wrapHistoryMethod(name, originals[name]);
+		wrappers[name] = wrapHistoryMethod(originals[name]);
 		history[name] = wrappers[name];
 	}
 
@@ -69,7 +69,7 @@ export function uninstallHistoryHook(): void {
 	installed = null;
 }
 
-function wrapHistoryMethod(name: HookedMethodName, original: HistoryStateMethod): WrappedMethod {
+function wrapHistoryMethod(original: HistoryStateMethod): WrappedMethod {
 	const wrapper = function wrappedHistoryMethod(
 		this: History,
 		data: unknown,
