@@ -54,6 +54,7 @@ function renderDialog(options: {
 	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 	onStarted?: () => void;
 	onClose?: () => void;
+	onAlreadyDownloaded?: (sourceLanguage: string, targetLanguage: string) => void;
 	defaults?: DefaultLanguages;
 }) {
 	const pairStatuses = Object.fromEntries(
@@ -70,6 +71,7 @@ function renderDialog(options: {
 			downloadModel={options.downloadModel}
 			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
 			onStarted={options.onStarted ?? vi.fn()}
+			onAlreadyDownloaded={options.onAlreadyDownloaded ?? vi.fn()}
 			onClose={options.onClose ?? vi.fn()}
 		/>
 	);
@@ -223,25 +225,34 @@ describe('AddModelsDialog', () => {
 		expect(within(dialog).getByRole('button', { name: 'Download' })).toBeDisabled();
 	});
 
-	it('does not download models that are already installed', async () => {
+	it('reports already downloaded models through the island instead of an inline message', async () => {
 		const checkModel = vi.fn(async (modelId: string) => ({
 			modelId,
 			available: true,
 			status: 'installed' as const,
 		}));
 		const downloadModel = vi.fn();
+		const onAlreadyDownloaded = vi.fn();
+		const onClose = vi.fn();
 
-		renderDialog({ statuses: [pairStatus()], checkModel, downloadModel });
+		renderDialog({
+			statuses: [pairStatus()],
+			checkModel,
+			downloadModel,
+			onAlreadyDownloaded,
+			onClose,
+		});
 
 		const dialog = screen.getByRole('dialog', { name: 'Add models' });
 
 		await choosePair(dialog);
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
 
-		expect(
-			await within(dialog).findByText('These models are already downloaded.'),
-		).toBeInTheDocument();
+		await waitFor(() => expect(onAlreadyDownloaded).toHaveBeenCalledWith('en', 'ru'));
+
+		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(downloadModel).not.toHaveBeenCalled();
+		expect(screen.queryByText('These models are already downloaded.')).not.toBeInTheDocument();
 	});
 
 	it('reports a pair that has no executable route', async () => {

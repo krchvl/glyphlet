@@ -53,6 +53,9 @@ export type UseTextTranslationOptions = {
 
 export type UseTextTranslationResult = {
 	status: TextTranslationStatus;
+	// True only while a translation request is with the background. `status` already reads
+	// "translating" during the input debounce, which must not be reported as running work.
+	requestInFlight: boolean;
 	translatedText: string;
 	statusMessage: string | null;
 	statusTone: 'neutral' | 'error';
@@ -254,6 +257,7 @@ export function useTextTranslation(
 ): UseTextTranslationResult {
 	const [backend] = useState(() => backendOverride ?? createPopupBackend());
 	const [status, setStatus] = useState<TextTranslationStatus>('idle');
+	const [requestInFlight, setRequestInFlight] = useState(false);
 	const [translatedText, setTranslatedText] = useState(
 		() => options.initialDisplayed?.translatedText ?? '',
 	);
@@ -348,6 +352,7 @@ export function useTextTranslation(
 		const active = activeRef.current;
 
 		activeRef.current = null;
+		setRequestInFlight(false);
 
 		if (active) {
 			void backend.cancelText(active.requestId).catch(() => undefined);
@@ -618,6 +623,7 @@ export function useTextTranslation(
 			};
 
 			activeRef.current = { requestId, sequence };
+			setRequestInFlight(true);
 			setStatus('translating');
 			setErrorMessage(null);
 			setTranslatedText('');
@@ -640,6 +646,7 @@ export function useTextTranslation(
 							result.dictionaryFingerprint ?? NO_DICTIONARY_RULES_FINGERPRINT;
 
 						activeRef.current = null;
+						setRequestInFlight(false);
 						displayedRef.current = {
 							...desired,
 							translatedText: result.translatedText,
@@ -669,6 +676,7 @@ export function useTextTranslation(
 						}
 
 						activeRef.current = null;
+						setRequestInFlight(false);
 
 						const missingModels = readMissingModels(error);
 
@@ -967,6 +975,7 @@ export function useTextTranslation(
 
 	return {
 		status,
+		requestInFlight,
 		translatedText,
 		statusMessage,
 		statusTone,

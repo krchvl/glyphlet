@@ -271,6 +271,41 @@ describe('App text translation', () => {
 		expect(screen.queryByText('Translating…')).not.toBeInTheDocument();
 	});
 
+	it('reports a long-running text translation in the top island', async () => {
+		const { backend, pending } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+
+		fireEvent.change(screen.getByLabelText('Text to translate'), {
+			target: { value: 'A text long enough to take a while' },
+		});
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(pending).toHaveLength(1);
+
+		await act(async () => {
+			vi.advanceTimersByTime(299);
+		});
+
+		expect(screen.queryByText('Translating text')).not.toBeInTheDocument();
+
+		await act(async () => {
+			vi.advanceTimersByTime(1);
+		});
+
+		expect(screen.getByText('Translating text')).toBeInTheDocument();
+
+		await act(async () => {
+			pending[0]!.resolve(result('Hola'));
+		});
+
+		expect(screen.queryByText('Translating text')).not.toBeInTheDocument();
+	});
+
 	it('swaps the languages and trades the card texts', async () => {
 		const { backend, pending } = createBackend({
 			getLanguages: vi.fn(async () => ({
@@ -393,7 +428,10 @@ describe('App text translation', () => {
 			);
 		});
 
-		expect(screen.getByText('This language pair is not available.')).toBeInTheDocument();
+		const reported = screen.getAllByText('This language pair is not available.');
+
+		expect(reported).toHaveLength(2);
+		expect(screen.getByText('Translation failed')).toBeInTheDocument();
 
 		const status = document.querySelector('.gl-translation-cards__placeholder--error');
 		expect(status?.textContent).toBe('This language pair is not available.');

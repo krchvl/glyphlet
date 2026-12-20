@@ -24,6 +24,8 @@ export interface AddModelsDialogProps {
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
 	onDownloadsStarted: (download: ModelDownloadStart) => void;
 	onStarted: () => void;
+	// Every model of the pair is already on the device; the island reports it.
+	onAlreadyDownloaded: (sourceLanguage: string, targetLanguage: string) => void;
 	onClose: () => void;
 }
 
@@ -38,6 +40,7 @@ export function AddModelsDialog({
 	downloadModel,
 	onDownloadsStarted,
 	onStarted,
+	onAlreadyDownloaded,
 	onClose,
 }: AddModelsDialogProps) {
 	const preset = resolveLanguagePairDefaults(defaults, languageOptions);
@@ -132,7 +135,9 @@ export function AddModelsDialog({
 				.map((check) => check.modelId);
 
 			if (missingModelIds.length === 0) {
-				setError('These models are already downloaded.');
+				onAlreadyDownloaded(sourceLanguage, targetLanguage);
+				reset();
+				onClose();
 
 				return;
 			}

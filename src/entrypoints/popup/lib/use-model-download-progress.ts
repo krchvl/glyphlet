@@ -12,6 +12,14 @@ type TrackedDownload = {
 	operationIds: string[];
 };
 
+export type ModelDownloadFailure = {
+	title: string;
+	sourceLanguage: string;
+	targetLanguage: string;
+};
+
+const DOWNLOAD_FAILED_TITLE = 'Model download failed';
+
 function isTerminal(status: string): boolean {
 	return (
 		status === 'completed' ||
@@ -23,6 +31,10 @@ function isTerminal(status: string): boolean {
 
 export function useModelDownloadProgress(backend: PopupBackend) {
 	const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
+	// A download that ends in failure has no other surface in the popup: the dialog that
+	// started it is closed and the pair's row leaves the list. The failure stays here until
+	// the user dismisses it or starts another download.
+	const [failure, setFailure] = useState<ModelDownloadFailure | null>(null);
 	const trackedRef = useRef<TrackedDownload | null>(null);
 	const timerRef = useRef<number | null>(null);
 
@@ -60,8 +72,13 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 		let totalBytes = 0;
 		let totalKnown = true;
 		let active = false;
+		let failed = false;
 
 		for (const status of statuses) {
+			if (status?.status === 'failed') {
+				failed = true;
+			}
+
 			if (status === null || isTerminal(status.status)) {
 				continue;
 			}
@@ -78,6 +95,14 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 
 		if (!active) {
 			stop();
+
+			if (failed) {
+				setFailure({
+					title: DOWNLOAD_FAILED_TITLE,
+					sourceLanguage: tracked.sourceLanguage,
+					targetLanguage: tracked.targetLanguage,
+				});
+			}
 
 			return;
 		}
@@ -101,6 +126,7 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 	const track = useCallback(
 		(download: ModelDownloadStart) => {
 			clearTimer();
+			setFailure(null);
 			trackedRef.current = {
 				sourceLanguage: download.sourceLanguage,
 				targetLanguage: download.targetLanguage,
@@ -114,5 +140,12 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 
 	useEffect(() => stop, [stop]);
 
-	return { progress, track };
+	const clearFailure = useCallback(() => setFailure(null), []);
+
+	// For a problem found before a download starts, where nothing is left to poll.
+	const report = useCallback((title: string, sourceLanguage: string, targetLanguage: string) => {
+		setFailure({ title, sourceLanguage, targetLanguage });
+	}, []);
+
+	return { progress, track, failure, clearFailure, report };
 }

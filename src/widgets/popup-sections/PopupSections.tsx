@@ -60,6 +60,7 @@ export interface PopupSectionsProps {
 	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
 	onModelDownloadsStarted?: (download: ModelDownloadStart) => void;
+	onModelsAlreadyDownloaded?: (sourceLanguage: string, targetLanguage: string) => void;
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
 	getDictionaryRules?: (
@@ -272,6 +273,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 						checkModel={props.checkModel}
 						downloadModel={props.downloadModel}
 						onDownloadsStarted={props.onModelDownloadsStarted}
+						onAlreadyDownloaded={props.onModelsAlreadyDownloaded}
 					/>
 				)}
 
