@@ -17,6 +17,7 @@ import type {
 } from '@/shared/messaging';
 
 import { LanguagePicker } from '@/widgets/language-picker';
+import type { PickerSide } from '@/widgets/language-picker';
 
 import './popup-dialog.css';
 
@@ -34,8 +35,6 @@ export type UserDictionariesSectionProps = {
 	toggle: (id: string, enabled: boolean) => Promise<UserDictionaryToggleResult>;
 	onSelect: (id: string) => void;
 };
-
-type PickerSide = 'source' | 'target';
 
 export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 	const { languageOptions, load, refreshToken } = props;

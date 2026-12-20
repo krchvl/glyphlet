@@ -8,6 +8,7 @@ import type { LanguageOption } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
 import { LanguagePicker } from '@/widgets/language-picker';
+import type { PickerSide } from '@/widgets/language-picker';
 
 export type ModelDownloadStart = {
 	sourceLanguage: string;
@@ -28,8 +29,6 @@ export interface AddModelsDialogProps {
 	onAlreadyDownloaded: (sourceLanguage: string, targetLanguage: string) => void;
 	onClose: () => void;
 }
-
-type PickerSide = 'source' | 'target';
 
 export function AddModelsDialog({
 	open,
