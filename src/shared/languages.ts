@@ -152,24 +152,7 @@ export interface LanguageInfo {
 	name: string;
 	nativeName: string;
 	script: string | null;
-	rightToLeft: boolean;
 }
-
-const RTL_LANGUAGES = new Set([
-	'ar',
-	'arc',
-	'ckb',
-	'dv',
-	'fa',
-	'he',
-	'mzn',
-	'nqo',
-	'ps',
-	'sd',
-	'ug',
-	'ur',
-	'yi',
-]);
 
 function scriptDisplayName(code: string): string | null {
 	try {
@@ -238,6 +221,5 @@ export function getLanguageInfo(code: string): LanguageInfo {
 		name: displayName(code) ?? code,
 		nativeName: nativeDisplayName(code),
 		script: scriptDisplayName(code),
-		rightToLeft: RTL_LANGUAGES.has(code),
 	};
 }
