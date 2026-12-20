@@ -4,12 +4,27 @@
 import type { ModelFileRole } from '@/engine/protocol';
 
 import { sha256HexOfJson } from './canonical-json';
+import { candidateModelIds, createRouteCandidate } from './route-candidate';
 import { sha256Hex } from './sha256';
 import { buildRevisionManifest } from './types';
+import type { RouteCandidate } from './route-candidate';
+import type { ModelCatalogEntry } from './types';
 
 export const TEST_ATTACHMENT_BASE_URL = 'https://firefox-settings-attachments.cdn.mozilla.net/';
 export const TEST_CATALOG_POLICY_VERSION = 'test-policy-1';
 export const TEST_CATALOG_VERSION = '1791321468865';
+
+export function candidateModels(candidate: RouteCandidate): ModelCatalogEntry[] {
+	return candidate.legs.map((leg) => leg.model);
+}
+
+export function assertRouteCandidate(candidate: RouteCandidate): void {
+	const rebuilt = createRouteCandidate(candidate.kind, candidate.legs);
+
+	if (candidateModelIds(candidate).join('\0') !== candidateModelIds(rebuilt).join('\0')) {
+		throw new Error('Route candidate model ids do not match its legs.');
+	}
+}
 
 export function createTestFileRaw(
 	modelId: string,
