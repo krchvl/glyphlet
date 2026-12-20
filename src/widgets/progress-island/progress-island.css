@@ -9,7 +9,8 @@
 }
 
 .gl-progress-island {
-	/* The collapsed dot shares the header logo's height so the two read as one row. */
+	/* The collapsed dot is the header logo's height and sits on the header's center line, so it
+	 * reads as one row with the logo and the menu toggle. */
 	--gl-progress-island-dot: 28px;
 
 	position: relative;
@@ -59,9 +60,24 @@
 	height: var(--gl-progress-island-dot);
 	max-height: var(--gl-progress-island-dot);
 	padding: 0;
-	border-radius: 50%;
+	background: rgba(104, 103, 244, 0.2);
+	border-color: rgba(151, 149, 255, 0.16);
+	border-radius: 10px;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 	opacity: 1;
 	transform: translateY(-50%) scale(1);
+}
+
+.gl-progress-island[data-state='collapsed'][data-error] {
+	background: rgba(240, 122, 137, 0.16);
+	border-color: rgba(240, 122, 137, 0.3);
+	box-shadow: none;
+}
+
+/* The dot is the first item's icon tile at the logo's size: the tile fills it and loses its
+ * own box, the remaining items are clipped away entirely. */
+.gl-progress-island[data-state='collapsed'] .gl-progress-island__item + .gl-progress-island__item {
+	display: none;
 }
 
 .gl-progress-island[data-state='collapsed'] .gl-progress-island__item {
@@ -85,12 +101,14 @@
 
 .gl-progress-island[data-state='collapsed'] .gl-progress-island__icon {
 	position: absolute;
-	top: 50%;
-	left: 50%;
-	width: 20px;
-	height: 20px;
-	border-radius: 7px;
-	transform: translate(-50%, -50%);
+	inset: -1px;
+	width: var(--gl-progress-island-dot);
+	height: var(--gl-progress-island-dot);
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	transform: none;
 }
 
 .gl-progress-island[data-state='hidden'] {
