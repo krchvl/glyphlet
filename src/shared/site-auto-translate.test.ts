@@ -81,6 +81,39 @@ describe('resolveSiteAutoTranslatePair', () => {
 		).toBeNull();
 	});
 
+	it('uses the default source for a page that declares nothing', () => {
+		expect(
+			resolveSiteAutoTranslatePair({
+				declaredLanguage: null,
+				pairs,
+				preference: { sourceLanguage: 'en', targetLanguage: 'ru' },
+				defaultSourceLanguage: 'en',
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru' });
+	});
+
+	it('uses the default source for a page that declares an unsupported language', () => {
+		expect(
+			resolveSiteAutoTranslatePair({
+				declaredLanguage: 'ja',
+				pairs,
+				preference: { sourceLanguage: 'de', targetLanguage: 'ru' },
+				defaultSourceLanguage: 'de-DE',
+			}),
+		).toEqual({ sourceLanguage: 'de', targetLanguage: 'ru' });
+	});
+
+	it('refuses a default source that differs from the remembered one', () => {
+		expect(
+			resolveSiteAutoTranslatePair({
+				declaredLanguage: null,
+				pairs,
+				preference: { sourceLanguage: 'en', targetLanguage: 'ru' },
+				defaultSourceLanguage: 'de',
+			}),
+		).toBeNull();
+	});
+
 	it('refuses a target that is no longer available for the source', () => {
 		expect(
 			resolveSiteAutoTranslatePair({

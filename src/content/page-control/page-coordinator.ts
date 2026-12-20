@@ -95,6 +95,7 @@ export function createPageCoordinator(deps: {
 						declaredLanguage,
 						pairs,
 						preference: remembered,
+						defaultSourceLanguage: defaultSource,
 					});
 
 					if (sitePair) {

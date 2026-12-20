@@ -52,20 +52,30 @@ export function parseSiteAutoTranslateSites(value: unknown): SiteAutoTranslateSi
 	return sites;
 }
 
-// The remembered pair is reused only when the page declares the same source
+// The remembered pair is reused only when the page resolves to the same source
 // language: a page in another language on the same site stays original rather
-// than being translated with a pair the user chose for a different language.
+// than being translated with a pair the user chose for a different language. A page
+// that declares nothing or an unsupported language resolves through the default
+// source, the same way the page controls resolve it.
 export function resolveSiteAutoTranslatePair(input: {
 	declaredLanguage: string | null;
 	pairs: readonly LanguagePair[];
 	preference: SiteAutoTranslatePreference | null;
+	defaultSourceLanguage?: string | null;
 }): LanguagePair | null {
-	if (input.declaredLanguage === null || input.preference === null) {
+	if (input.preference === null) {
 		return null;
 	}
 
 	const sources = [...new Set(input.pairs.map((pair) => pair.sourceLanguage))];
-	const source = resolveSupportedLanguageTag(input.declaredLanguage, sources);
+	const defaultSourceLanguage = input.defaultSourceLanguage ?? null;
+	const source =
+		(input.declaredLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.declaredLanguage, sources)) ??
+		(defaultSourceLanguage === null
+			? null
+			: resolveSupportedLanguageTag(defaultSourceLanguage, sources));
 
 	if (source === null || source !== input.preference.sourceLanguage) {
 		return null;
