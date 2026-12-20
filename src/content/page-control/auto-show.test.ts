@@ -24,6 +24,7 @@ describe('resolveAutoShowPair', () => {
 		browserLanguage: 'ru',
 		storedTargetLanguage: null,
 		defaultTargetLanguage: null,
+		defaultSourceLanguage: null,
 		pairs: PAIRS,
 		preferences: NO_PREFERENCES,
 		origin: 'https://example.com',
@@ -46,6 +47,32 @@ describe('resolveAutoShowPair', () => {
 		expect(resolveAutoShowPair({ ...base, declaredLanguage: null })).toBeNull();
 		expect(resolveAutoShowPair({ ...base, declaredLanguage: 'zh' })).toBeNull();
 		expect(resolveAutoShowPair({ ...base, declaredLanguage: 'de' })).toBeNull();
+	});
+
+	it('uses the default source when the page declares no language', () => {
+		expect(
+			resolveAutoShowPair({ ...base, declaredLanguage: null, defaultSourceLanguage: 'en' }),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('uses the default source when the declared language is unsupported', () => {
+		expect(
+			resolveAutoShowPair({ ...base, declaredLanguage: 'de', defaultSourceLanguage: 'en' }),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('stays silent when the default source is unsupported or matches the browser language', () => {
+		expect(
+			resolveAutoShowPair({ ...base, declaredLanguage: null, defaultSourceLanguage: 'fr' }),
+		).toBeNull();
+		expect(
+			resolveAutoShowPair({
+				...base,
+				declaredLanguage: null,
+				defaultSourceLanguage: 'ru',
+				browserLanguage: 'ru',
+			}),
+		).toBeNull();
 	});
 
 	it('stays silent when the declared language has no supported pairs', () => {
@@ -76,6 +103,7 @@ describe('resolveAutoShowPair', () => {
 				...base,
 				browserLanguage: 'es',
 				defaultTargetLanguage: 'ru',
+				defaultSourceLanguage: null,
 				pairs: PAIRS_WITH_ES,
 			}),
 		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
@@ -160,6 +188,32 @@ describe('resolveAutoShowPair', () => {
 });
 
 describe('resolveManualPair', () => {
+	it('prefers the default source over an unsupported declared language', () => {
+		expect(
+			resolveManualPair({
+				declaredLanguage: 'de',
+				browserLanguage: 'ru',
+				storedTargetLanguage: null,
+				defaultTargetLanguage: null,
+				defaultSourceLanguage: 'en',
+				pairs: PAIRS,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
+	it('prefers the default source when the page declares no language', () => {
+		expect(
+			resolveManualPair({
+				declaredLanguage: null,
+				browserLanguage: 'ru',
+				storedTargetLanguage: null,
+				defaultTargetLanguage: null,
+				defaultSourceLanguage: 'en',
+				pairs: PAIRS,
+			}),
+		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
+	});
+
 	it('prefers the stored target over the browser language', () => {
 		expect(
 			resolveManualPair({
@@ -167,6 +221,7 @@ describe('resolveManualPair', () => {
 				browserLanguage: 'es',
 				storedTargetLanguage: 'ru',
 				defaultTargetLanguage: null,
+				defaultSourceLanguage: null,
 				pairs: PAIRS_WITH_ES,
 			}),
 		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
@@ -179,6 +234,7 @@ describe('resolveManualPair', () => {
 				browserLanguage: 'es',
 				storedTargetLanguage: null,
 				defaultTargetLanguage: 'ru',
+				defaultSourceLanguage: null,
 				pairs: PAIRS_WITH_ES,
 			}),
 		).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru', supported: true });
@@ -191,6 +247,7 @@ describe('resolveManualPair', () => {
 				browserLanguage: 'en',
 				storedTargetLanguage: null,
 				defaultTargetLanguage: null,
+				defaultSourceLanguage: null,
 				pairs: PAIRS,
 			}),
 		).toEqual({ sourceLanguage: 'ru', targetLanguage: 'en', supported: true });
@@ -203,6 +260,7 @@ describe('resolveManualPair', () => {
 				browserLanguage: 'de',
 				storedTargetLanguage: null,
 				defaultTargetLanguage: null,
+				defaultSourceLanguage: null,
 				pairs: [{ sourceLanguage: 'en', targetLanguage: 'ru' }],
 			}),
 		).toEqual({ sourceLanguage: 'de', targetLanguage: 'ru', supported: false });
@@ -215,6 +273,7 @@ describe('resolveManualPair', () => {
 				browserLanguage: 'ru',
 				storedTargetLanguage: null,
 				defaultTargetLanguage: null,
+				defaultSourceLanguage: null,
 				pairs: [],
 			}),
 		).toBeNull();

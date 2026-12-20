@@ -38,6 +38,7 @@ export function createPageCoordinator(deps: {
 	let sourceLanguage = '';
 	let targetLanguage = '';
 	let pairs: LanguagePair[] = [];
+	let defaultSourceLanguage: string | null = null;
 	let autoTranslate = false;
 	let siteAutoTranslateDisabled = false;
 	let sitePreferenceRevision = 0;
@@ -53,18 +54,23 @@ export function createPageCoordinator(deps: {
 	const initialize = async () => {
 		if (!initialization) {
 			initialization = (async () => {
-				const [catalog, storedTargetLanguage, defaultTargetLanguage, sites] = await Promise.all([
-					deps.send('catalog.languages', {}),
-					deps.preferences.readStoredTargetLanguage(),
-					deps.preferences.readStoredDefaultTargetLanguage(),
-					deps.preferences.readSiteAutoTranslateSites(),
-				]);
+				const [catalog, storedTargetLanguage, defaultTargetLanguage, defaultSource, sites] =
+					await Promise.all([
+						deps.send('catalog.languages', {}),
+						deps.preferences.readStoredTargetLanguage(),
+						deps.preferences.readStoredDefaultTargetLanguage(),
+						deps.preferences.readStoredDefaultSourceLanguage(),
+						deps.preferences.readSiteAutoTranslateSites(),
+					]);
 				pairs = catalog.pairs;
+				defaultSourceLanguage = defaultSource;
+
 				const pair = resolveManualPair({
 					declaredLanguage,
 					browserLanguage: browser.i18n.getUILanguage(),
 					storedTargetLanguage,
 					defaultTargetLanguage,
+					defaultSourceLanguage: defaultSource,
 					pairs,
 				});
 
@@ -119,6 +125,7 @@ export function createPageCoordinator(deps: {
 			browserLanguage: browser.i18n.getUILanguage(),
 			storedTargetLanguage: targetLanguage,
 			defaultTargetLanguage: null,
+			defaultSourceLanguage,
 			pairs,
 			preferences,
 			origin,
