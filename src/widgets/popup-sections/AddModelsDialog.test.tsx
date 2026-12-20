@@ -59,19 +59,28 @@ function renderDialog(options: {
 		options.statuses.map((status) => [`${status.sourceLanguage}>${status.targetLanguage}`, status]),
 	);
 
-	render(
+	const dialogElement = (open: boolean, defaultTargetLanguage: string | null) => (
 		<AddModelsDialog
-			open
+			open={open}
 			pairStatuses={pairStatuses}
 			languageOptions={LANGUAGE_OPTIONS}
-			defaultTargetLanguage={options.defaultTargetLanguage ?? null}
+			defaultTargetLanguage={defaultTargetLanguage}
 			checkModel={options.checkModel}
 			downloadModel={options.downloadModel}
 			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
 			onStarted={options.onStarted ?? vi.fn()}
 			onClose={options.onClose ?? vi.fn()}
-		/>,
+		/>
 	);
+
+	const { rerender } = render(dialogElement(true, options.defaultTargetLanguage ?? null));
+
+	return {
+		reopenWith(defaultTargetLanguage: string | null) {
+			rerender(dialogElement(false, options.defaultTargetLanguage ?? null));
+			rerender(dialogElement(true, defaultTargetLanguage));
+		},
+	};
 }
 
 async function pickLanguage(dialogLabel: string, optionLabel: string) {
@@ -160,6 +169,26 @@ describe('AddModelsDialog', () => {
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
 
 		await waitFor(() => expect(downloadModel).toHaveBeenCalledWith('en-ru'));
+	});
+
+	it('presets the default target again on every reopen', () => {
+		const { reopenWith } = renderDialog({
+			statuses: [pairStatus()],
+			checkModel: vi.fn(),
+			downloadModel: vi.fn(),
+			defaultTargetLanguage: null,
+		});
+		const dialog = () => screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+
+		reopenWith('ru');
+
+		expect(within(dialog()).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
+
+		reopenWith(null);
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
 	});
 
 	it('leaves the target empty when the default is not an available language', () => {
