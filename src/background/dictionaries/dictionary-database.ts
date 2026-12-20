@@ -1,4 +1,3 @@
-import { createStorageError, isQuotaExceededError } from '@/background/storage/storage-errors';
 import { openDatabase } from '@/background/storage/model-database';
 import type { OverlayBoundary, OverlayTargetCase } from '@/overlay/types';
 
@@ -130,10 +129,4 @@ export function dictionaryRuleKeyOf(record: {
 	normalizedSource: string;
 }): DictionaryRuleKey {
 	return [record.sourceLanguage, record.targetLanguage, record.normalizedSource];
-}
-
-export function dictionaryQuotaError(error: unknown, message: string): Error {
-	return isQuotaExceededError(error)
-		? createStorageError('quota-exceeded', message)
-		: (error as Error);
 }

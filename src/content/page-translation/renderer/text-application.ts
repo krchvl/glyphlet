@@ -16,15 +16,6 @@ export type TextSpan = {
 	readonly appliedValue: string;
 };
 
-export type TextNodeRecord = {
-	readonly node: Text;
-	readonly parent: Element;
-	readonly originalValue: string;
-	readonly spans: readonly TextSpan[];
-	readonly discardedSpans: readonly TextSpan[];
-	readonly expectedValue: string;
-};
-
 type MutableTextNodeRecord = {
 	node: Text;
 	parent: Element;

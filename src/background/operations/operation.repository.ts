@@ -36,16 +36,12 @@ export const UNFINISHED_OPERATION_STATUSES = [
 	'installing',
 ] as const;
 
-export type UnfinishedOperationStatus = (typeof UNFINISHED_OPERATION_STATUSES)[number];
-
 export const TERMINAL_OPERATION_STATUSES = [
 	'completed',
 	'failed',
 	'cancelled',
 	'interrupted',
 ] as const;
-
-export type TerminalOperationStatus = (typeof TERMINAL_OPERATION_STATUSES)[number];
 
 export const OPERATION_TRANSITIONS: Readonly<Record<OperationStatus, readonly OperationStatus[]>> =
 	{
