@@ -15,7 +15,7 @@ export type RestorationReport = {
 	readonly unrestorableSegmentIds: readonly string[];
 };
 
-export type RestorationExecutor = {
+type RestorationExecutor = {
 	restoreSegment: (segmentId: string) => SegmentRestorationReport;
 	restoreAll: (segmentIds: readonly string[]) => RestorationReport;
 	forgetSegment: (segmentId: string) => void;

@@ -91,7 +91,7 @@ export type StructuredBuilder = {
 	isExpectedChildStructure: (parent: Element) => boolean;
 };
 
-export type StructuredBuilderOptions = {
+type StructuredBuilderOptions = {
 	onDomWrite?: (node: Node) => void;
 };
 

@@ -9,7 +9,7 @@ import type {
 } from './renderer-types';
 import { worstRestorationStatus } from './renderer-types';
 
-export type TextSpan = {
+type TextSpan = {
 	readonly segmentId: string;
 	readonly start: number;
 	readonly end: number;
@@ -45,7 +45,7 @@ export type TextApplicationEngine = {
 	isExpectedTextValue: (node: Text, value: string) => boolean;
 };
 
-export type TextApplicationEngineOptions = {
+type TextApplicationEngineOptions = {
 	onDomWrite?: (node: Node) => void;
 };
 
