@@ -88,6 +88,7 @@ function harness(
 			load: async () => ({ neverTranslateLanguages: [], siteSnoozes: {} }),
 			readStoredTargetLanguage: async () => 'es',
 			readStoredDefaultTargetLanguage: async () => null,
+			readStoredDefaultSourceLanguage: async () => null,
 			readSiteAutoTranslateSites: async () => sites,
 			clearSuggestionExclusions: vi.fn(async () => {}),
 			saveNeverTranslateLanguage: vi.fn(),

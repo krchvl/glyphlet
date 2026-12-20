@@ -5,6 +5,7 @@ import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
+import type { DefaultLanguages } from '@/shared/settings';
 import type {
 	CatalogPairStatus,
 	ModelCancelPairDownloadResult,
@@ -19,7 +20,7 @@ import type { ModelDownloadStart } from './AddModelsDialog';
 export interface ModelsSectionProps {
 	pairStatuses: Record<string, CatalogPairStatus>;
 	languageOptions: LanguageOption[];
-	defaultTargetLanguage: string | null;
+	defaults: DefaultLanguages;
 	onDeletePair?: (
 		sourceLanguage: string,
 		targetLanguage: string,
@@ -44,7 +45,7 @@ const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
 export function ModelsSection({
 	pairStatuses,
 	languageOptions,
-	defaultTargetLanguage,
+	defaults,
 	onDeletePair,
 	onCancelPairDownload,
 	onRefreshPairStatuses,
@@ -100,7 +101,7 @@ export function ModelsSection({
 					open={addOpen}
 					pairStatuses={pairStatuses}
 					languageOptions={languageOptions}
-					defaultTargetLanguage={defaultTargetLanguage}
+					defaults={defaults}
 					checkModel={checkModel}
 					downloadModel={downloadModel}
 					onDownloadsStarted={(download) => onDownloadsStarted?.(download)}

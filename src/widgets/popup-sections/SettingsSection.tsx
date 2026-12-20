@@ -4,7 +4,8 @@ import { Check, ChevronRight } from 'lucide-react';
 import { cx } from '@/shared/ui';
 import { getLanguageInfo } from '@/shared/languages';
 import { THEME_PREFERENCES } from '@/shared/settings';
-import type { ThemePreference } from '@/shared/settings';
+import type { DefaultLanguages, ThemePreference } from '@/shared/settings';
+import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
 
 const THEME_LABELS: Record<ThemePreference, string> = {
 	system: 'System',
@@ -12,17 +13,34 @@ const THEME_LABELS: Record<ThemePreference, string> = {
 	dark: 'Dark',
 };
 
+const DEFAULT_SECTIONS: {
+	side: LanguageDefaultSide;
+	label: string;
+	description: string;
+}[] = [
+	{
+		side: 'sourceLanguage',
+		label: 'Default source language',
+		description: 'Used when a page does not say which language it is in',
+	},
+	{
+		side: 'targetLanguage',
+		label: 'Default target language',
+		description: 'Used when no language was chosen before',
+	},
+];
+
 export interface SettingsSectionProps {
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
-	defaultTargetLanguage: string | null;
-	onOpenDefaultLanguagePicker: () => void;
+	defaults: DefaultLanguages;
+	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 }
 
 export function SettingsSection({
 	theme,
 	onThemeChange,
-	defaultTargetLanguage,
+	defaults,
 	onOpenDefaultLanguagePicker,
 }: SettingsSectionProps) {
 	return (
@@ -64,27 +82,37 @@ export function SettingsSection({
 
 			<div className="gl-popup-section__divider" role="separator" />
 
-			<p className="gl-popup-section__label">Default target language</p>
+			{DEFAULT_SECTIONS.map((section) => {
+				const language = defaults[section.side];
 
-			<button
-				type="button"
-				className="gl-popup-section__navigate"
-				onClick={onOpenDefaultLanguagePicker}
-			>
-				<span className="gl-popup-section__row-text">
-					<span className="gl-popup-section__row-title">
-						{defaultTargetLanguage === null
-							? 'Not set'
-							: getLanguageInfo(defaultTargetLanguage).name}
-					</span>
-					<span className="gl-popup-section__row-meta">
-						Used when no language was chosen before
-					</span>
-				</span>
+				return (
+					<div key={section.side}>
+						<p className="gl-popup-section__label">{section.label}</p>
 
-				<ChevronRight size={16} aria-hidden="true" className="gl-popup-section__row-chevron" />
-			</button>
-			<div className="gl-popup-section__divider" role="separator" />
+						<button
+							type="button"
+							className="gl-popup-section__navigate"
+							aria-label={section.label}
+							onClick={() => onOpenDefaultLanguagePicker(section.side)}
+						>
+							<span className="gl-popup-section__row-text">
+								<span className="gl-popup-section__row-title">
+									{language === null ? 'Not set' : getLanguageInfo(language).name}
+								</span>
+								<span className="gl-popup-section__row-meta">{section.description}</span>
+							</span>
+
+							<ChevronRight
+								size={16}
+								aria-hidden="true"
+								className="gl-popup-section__row-chevron"
+							/>
+						</button>
+
+						<div className="gl-popup-section__divider" role="separator" />
+					</div>
+				);
+			})}
 			<AutomaticPageSetting />
 		</section>
 	);

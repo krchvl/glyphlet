@@ -5,7 +5,9 @@ import type { FormEvent, KeyboardEvent } from 'react';
 
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import { DICTIONARY_NAME_MAX_LENGTH } from '@/shared/messaging';
+import { resolveLanguagePairDefaults } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
+import type { DefaultLanguages } from '@/shared/settings';
 import type {
 	UserDictionaryCreateResult,
 	UserDictionaryDeleteResult,
@@ -20,7 +22,7 @@ import './popup-dialog.css';
 
 export type UserDictionariesSectionProps = {
 	languageOptions: LanguageOption[];
-	defaultTargetLanguage: string | null;
+	defaults: DefaultLanguages;
 	refreshToken?: number;
 	load: () => Promise<UserDictionaryListResult>;
 	create: (
@@ -79,12 +81,10 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 
 	function openCreateDialog() {
 		setCreateError(null);
-		setTargetLanguage(
-			props.defaultTargetLanguage !== null &&
-				languageOptions.some((option) => option.value === props.defaultTargetLanguage)
-				? props.defaultTargetLanguage
-				: '',
-		);
+		const preset = resolveLanguagePairDefaults(props.defaults, languageOptions);
+
+		setSourceLanguage(preset.sourceLanguage);
+		setTargetLanguage(preset.targetLanguage);
 		setCreateOpen(true);
 	}
 

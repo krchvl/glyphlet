@@ -14,9 +14,18 @@ export function parseThemePreference(value: unknown): ThemePreference {
 		: 'system';
 }
 
+export const DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY = 'settings:defaultSourceLanguage';
+
+export type DefaultLanguages = {
+	sourceLanguage: string | null;
+	targetLanguage: string | null;
+};
+
 export function parseDefaultTargetLanguage(value: unknown): string | null {
 	return typeof value === 'string' && value.length > 0 ? value : null;
 }
+
+export const parseDefaultSourceLanguage = parseDefaultTargetLanguage;
 
 export function resolveThemePreference(
 	preference: ThemePreference,

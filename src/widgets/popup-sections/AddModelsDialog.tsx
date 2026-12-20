@@ -3,8 +3,9 @@ import { useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 
 import { Button } from '@/shared/ui';
-import { pairKey } from '@/shared/languages';
+import { pairKey, resolveLanguagePairDefaults } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
+import type { DefaultLanguages } from '@/shared/settings';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
 import { LanguagePicker } from '@/widgets/language-picker';
 
@@ -18,7 +19,7 @@ export interface AddModelsDialogProps {
 	open: boolean;
 	pairStatuses: Record<string, CatalogPairStatus>;
 	languageOptions: LanguageOption[];
-	defaultTargetLanguage: string | null;
+	defaults: DefaultLanguages;
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
 	onDownloadsStarted: (download: ModelDownloadStart) => void;
@@ -32,21 +33,17 @@ export function AddModelsDialog({
 	open,
 	pairStatuses,
 	languageOptions,
-	defaultTargetLanguage,
+	defaults,
 	checkModel,
 	downloadModel,
 	onDownloadsStarted,
 	onStarted,
 	onClose,
 }: AddModelsDialogProps) {
-	const presetTargetLanguage =
-		defaultTargetLanguage !== null &&
-		languageOptions.some((option) => option.value === defaultTargetLanguage)
-			? defaultTargetLanguage
-			: '';
+	const preset = resolveLanguagePairDefaults(defaults, languageOptions);
 	const [wasOpen, setWasOpen] = useState(open);
-	const [sourceLanguage, setSourceLanguage] = useState('');
-	const [targetLanguage, setTargetLanguage] = useState(presetTargetLanguage);
+	const [sourceLanguage, setSourceLanguage] = useState(preset.sourceLanguage);
+	const [targetLanguage, setTargetLanguage] = useState(preset.targetLanguage);
 	const [picker, setPicker] = useState<PickerSide | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -55,7 +52,8 @@ export function AddModelsDialog({
 		setWasOpen(open);
 
 		if (open) {
-			setTargetLanguage(presetTargetLanguage);
+			setSourceLanguage(preset.sourceLanguage);
+			setTargetLanguage(preset.targetLanguage);
 		}
 	}
 
