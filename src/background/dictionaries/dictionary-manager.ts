@@ -2,7 +2,7 @@ import { normalizeRuleSource } from '@/overlay/normalize';
 import { EMPTY_SNAPSHOT, composeSnapshot } from '@/overlay/snapshot';
 import { ruleKey } from '@/overlay/selector';
 import { OVERLAY_SCHEMA_VERSION } from '@/overlay/types';
-import { loadBuiltinOverlays } from '@/overlay/builtin/registry';
+import { loadBuiltinOverlays, rulesOfSets } from '@/overlay/builtin/registry';
 import type { DictionaryBuiltinSetEntry } from '@/shared/messaging';
 import type { BuiltinSetRecord } from '@/overlay/builtin/registry';
 import type { DictionaryRepository, StoredRule } from './dictionary-repository';
@@ -174,10 +174,8 @@ export function createDictionaryManager(options: DictionaryManagerOptions): Dict
 		};
 	}
 
-	function rulesOfActiveSets(disabled: ReadonlySet<string>): OverlayRule[] {
-		return builtinOutcome()
-			.sets.filter((set) => !disabled.has(set.id))
-			.flatMap((set) => [...set.rules]);
+	function rulesOfActiveSets(disabled: ReadonlySet<string>): readonly OverlayRule[] {
+		return rulesOfSets(builtinOutcome().sets.filter((set) => !disabled.has(set.id)));
 	}
 
 	async function load(): Promise<OverlaySnapshot> {
