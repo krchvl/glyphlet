@@ -218,7 +218,7 @@ The popup remains 420 × 440. Only the page screen scrolls if its content exceed
 
 ### 6.10. Inline Download Progress
 
-Text-translation download progress appears in the shared top-center progress island. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate.
+Text-translation download progress appears in the shared top-center progress island. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate. A text translation request in flight for longer than 300 ms appears in the same island with an indeterminate bar. Errors appear in the island with the error color on the icon tile, no progress bar, a description that may wrap to two lines, and `role="alert"`; an event-only error such as a failed model download carries a dismiss button.
 
 Page preparation and resource waiting use the shared progress island (§6.8). Neither workflow creates page notifications.
 
