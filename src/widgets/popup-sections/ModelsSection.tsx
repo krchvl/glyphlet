@@ -35,6 +35,7 @@ export interface ModelsSectionProps {
 	checkModel?: (modelId: string) => Promise<ModelCheckResult>;
 	downloadModel?: (modelId: string) => Promise<ModelDownloadResult>;
 	onDownloadsStarted?: (download: ModelDownloadStart) => void;
+	onAlreadyDownloaded?: (sourceLanguage: string, targetLanguage: string) => void;
 }
 
 type RowPhase = 'idle' | 'pending' | 'error';
@@ -53,6 +54,7 @@ export function ModelsSection({
 	checkModel,
 	downloadModel,
 	onDownloadsStarted,
+	onAlreadyDownloaded,
 }: ModelsSectionProps) {
 	const [addOpen, setAddOpen] = useState(false);
 	const rows = Object.values(pairStatuses).filter(
@@ -106,6 +108,9 @@ export function ModelsSection({
 					downloadModel={downloadModel}
 					onDownloadsStarted={(download) => onDownloadsStarted?.(download)}
 					onStarted={() => void onRefreshPairStatuses?.()}
+					onAlreadyDownloaded={(sourceLanguage, targetLanguage) =>
+						onAlreadyDownloaded?.(sourceLanguage, targetLanguage)
+					}
 					onClose={() => setAddOpen(false)}
 				/>
 			)}

@@ -115,7 +115,11 @@ describe('ProgressIsland', () => {
 
 	it('reports a failed model download until it is dismissed', () => {
 		const { onDismissDownloadFailure } = renderIsland({
-			downloadFailure: { sourceLanguage: 'en', targetLanguage: 'ru' },
+			downloadFailure: {
+				title: 'Model download failed',
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
 		});
 
 		const item = screen.getByRole('alert');
@@ -127,6 +131,21 @@ describe('ProgressIsland', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Model download failed"' }));
 
 		expect(onDismissDownloadFailure).toHaveBeenCalledTimes(1);
+	});
+
+	it('reports a problem found before a download starts with its own title', () => {
+		renderIsland({
+			downloadFailure: {
+				title: 'Models already downloaded',
+				sourceLanguage: 'en',
+				targetLanguage: 'ru',
+			},
+		});
+
+		const item = screen.getByRole('alert');
+
+		expect(item).toHaveTextContent('Models already downloaded');
+		expect(item).toHaveTextContent('English → Russian');
 	});
 
 	it('shows an error together with a running download', () => {

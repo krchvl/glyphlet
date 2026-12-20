@@ -13,9 +13,12 @@ type TrackedDownload = {
 };
 
 export type ModelDownloadFailure = {
+	title: string;
 	sourceLanguage: string;
 	targetLanguage: string;
 };
+
+const DOWNLOAD_FAILED_TITLE = 'Model download failed';
 
 function isTerminal(status: string): boolean {
 	return (
@@ -95,6 +98,7 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 
 			if (failed) {
 				setFailure({
+					title: DOWNLOAD_FAILED_TITLE,
 					sourceLanguage: tracked.sourceLanguage,
 					targetLanguage: tracked.targetLanguage,
 				});
@@ -138,5 +142,10 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 
 	const clearFailure = useCallback(() => setFailure(null), []);
 
-	return { progress, track, failure, clearFailure };
+	// For a problem found before a download starts, where nothing is left to poll.
+	const report = useCallback((title: string, sourceLanguage: string, targetLanguage: string) => {
+		setFailure({ title, sourceLanguage, targetLanguage });
+	}, []);
+
+	return { progress, track, failure, clearFailure, report };
 }

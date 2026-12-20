@@ -80,7 +80,7 @@ export const ProgressIsland = memo(function ProgressIsland({
 				key="download-failure"
 				activity="error"
 				icon={<CircleAlert size={14} aria-hidden="true" />}
-				title="Model download failed"
+				title={downloadFailure.title}
 				description={`${getLanguageInfo(downloadFailure.sourceLanguage).name} → ${getLanguageInfo(downloadFailure.targetLanguage).name}`}
 				onDismiss={onDismissDownloadFailure}
 			/>

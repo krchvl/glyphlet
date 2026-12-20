@@ -372,6 +372,9 @@ function App({ backend }: AppProps) {
 						checkModel={session.backend.checkModel}
 						downloadModel={session.backend.downloadModel}
 						onModelDownloadsStarted={modelDownloads.track}
+						onModelsAlreadyDownloaded={(sourceLanguage, targetLanguage) =>
+							modelDownloads.report('Models already downloaded', sourceLanguage, targetLanguage)
+						}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
 						getDictionaryRules={session.backend.getDictionaryRules}

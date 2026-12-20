@@ -111,7 +111,11 @@ describe('useModelDownloadProgress', () => {
 		});
 
 		await waitFor(() => expect(result.current.failure).not.toBeNull());
-		expect(result.current.failure).toEqual({ sourceLanguage: 'en', targetLanguage: 'ru' });
+		expect(result.current.failure).toEqual({
+			title: 'Model download failed',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
 		expect(result.current.progress).toBeNull();
 
 		act(() => result.current.clearFailure());
@@ -161,6 +165,25 @@ describe('useModelDownloadProgress', () => {
 				operations: [{ operationId: 'op-2', modelId: 'en-ru' }],
 			});
 		});
+
+		expect(result.current.failure).toBeNull();
+	});
+
+	it('reports a problem found before a download starts', async () => {
+		const backend = backendWith(async () => operationStatus());
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.report('Models already downloaded', 'en', 'ru');
+		});
+
+		expect(result.current.failure).toEqual({
+			title: 'Models already downloaded',
+			sourceLanguage: 'en',
+			targetLanguage: 'ru',
+		});
+
+		act(() => result.current.clearFailure());
 
 		expect(result.current.failure).toBeNull();
 	});
