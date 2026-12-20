@@ -22,18 +22,18 @@ export type StoredTextResult = {
 	dictionaryFingerprint: string;
 };
 
-export async function readStoredSourceLanguage(): Promise<string> {
+export async function readStoredSourceLanguage(): Promise<string | null> {
 	const stored = await browser.storage.local.get(SOURCE_LANGUAGE_STORAGE_KEY);
 	const value = stored[SOURCE_LANGUAGE_STORAGE_KEY];
 
-	return typeof value === 'string' && value.length > 0 ? value : DEFAULT_SOURCE_LANGUAGE;
+	return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-export async function readStoredTargetLanguage(): Promise<string> {
+export async function readStoredTargetLanguage(): Promise<string | null> {
 	const stored = await browser.storage.local.get(TARGET_LANGUAGE_STORAGE_KEY);
 	const value = stored[TARGET_LANGUAGE_STORAGE_KEY];
 
-	return typeof value === 'string' && value.length > 0 ? value : DEFAULT_TARGET_LANGUAGE;
+	return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 export async function readStoredSourceText(): Promise<string> {

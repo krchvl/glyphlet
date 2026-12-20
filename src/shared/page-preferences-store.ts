@@ -8,7 +8,12 @@ import {
 	snoozeExpiry,
 } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
-import { DEFAULT_TARGET_LANGUAGE_STORAGE_KEY, parseDefaultTargetLanguage } from '@/shared/settings';
+import {
+	DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY,
+	DEFAULT_TARGET_LANGUAGE_STORAGE_KEY,
+	parseDefaultSourceLanguage,
+	parseDefaultTargetLanguage,
+} from '@/shared/settings';
 import {
 	SITE_AUTO_TRANSLATE_STORAGE_KEY,
 	parseSiteAutoTranslateSites,
@@ -29,6 +34,7 @@ export type BannerPreferencesStore = {
 	load: () => Promise<BannerPreferences>;
 	readStoredTargetLanguage: () => Promise<string | null>;
 	readStoredDefaultTargetLanguage: () => Promise<string | null>;
+	readStoredDefaultSourceLanguage: () => Promise<string | null>;
 	readSiteAutoTranslateSites: () => Promise<SiteAutoTranslateSites>;
 	clearSuggestionExclusions: (origin: string, language: string) => Promise<void>;
 	saveNeverTranslateLanguage: (language: string) => Promise<void>;
@@ -84,6 +90,12 @@ export function createBannerPreferencesStore(
 		const stored = await area.get([DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
 
 		return parseDefaultTargetLanguage(stored[DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]);
+	};
+
+	const readStoredDefaultSourceLanguage = async (): Promise<string | null> => {
+		const stored = await area.get([DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY]);
+
+		return parseDefaultSourceLanguage(stored[DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY]);
 	};
 
 	const readSiteAutoTranslateSites = async (): Promise<SiteAutoTranslateSites> => {
@@ -154,6 +166,7 @@ export function createBannerPreferencesStore(
 		load,
 		readStoredTargetLanguage,
 		readStoredDefaultTargetLanguage,
+		readStoredDefaultSourceLanguage,
 		readSiteAutoTranslateSites,
 		clearSuggestionExclusions,
 		saveNeverTranslateLanguage,

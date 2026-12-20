@@ -22,6 +22,7 @@ import { TranslationCards } from '@/widgets/translation-cards';
 import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
+import type { LanguageDefaultSide } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
@@ -52,7 +53,7 @@ function App({ backend }: AppProps) {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
 	const [renderedSection, setRenderedSection] = useState<PopupSectionId | null>(null);
-	const [defaultPickerOpen, setDefaultPickerOpen] = useState(false);
+	const [defaultPickerSide, setDefaultPickerSide] = useState<LanguageDefaultSide | null>(null);
 	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
 	const [themeProgress, setThemeProgress] = useState(0);
 	const [textDownloadProgress, setTextDownloadProgress] = useState<ModelDownloadProgress | null>(
@@ -67,14 +68,23 @@ function App({ backend }: AppProps) {
 	const splashFading = session.hydrated && !splashHidden;
 	const setDefaultTargetLanguage = settings.setDefaultTargetLanguage;
 	const togglePageControls = page.toggle;
-	const openDefaultLanguagePicker = useCallback(() => setDefaultPickerOpen(true), []);
-	const closeDefaultLanguagePicker = useCallback(() => setDefaultPickerOpen(false), []);
-	const pickDefaultTargetLanguage = useCallback(
-		(picked: string) => {
-			setDefaultTargetLanguage(picked);
-			setDefaultPickerOpen(false);
+	const setDefaultSourceLanguage = settings.setDefaultSourceLanguage;
+	const openDefaultLanguagePicker = useCallback(
+		(side: LanguageDefaultSide) => setDefaultPickerSide(side),
+		[],
+	);
+	const closeDefaultLanguagePicker = useCallback(() => setDefaultPickerSide(null), []);
+	const pickDefaultLanguage = useCallback(
+		(side: LanguageDefaultSide, picked: string) => {
+			if (side === 'sourceLanguage') {
+				setDefaultSourceLanguage(picked);
+			} else {
+				setDefaultTargetLanguage(picked);
+			}
+
+			setDefaultPickerSide(null);
 		},
-		[setDefaultTargetLanguage],
+		[setDefaultSourceLanguage, setDefaultTargetLanguage],
 	);
 	const hidePageControls = useCallback(() => togglePageControls(false), [togglePageControls]);
 	const clearSectionCloseTimer = useCallback(() => {
@@ -139,8 +149,8 @@ function App({ backend }: AppProps) {
 				return;
 			}
 
-			if (defaultPickerOpen) {
-				setDefaultPickerOpen(false);
+			if (defaultPickerSide !== null) {
+				setDefaultPickerSide(null);
 				event.preventDefault();
 
 				return;
@@ -163,7 +173,7 @@ function App({ backend }: AppProps) {
 		document.addEventListener('keydown', handleKeyDown);
 
 		return () => document.removeEventListener('keydown', handleKeyDown);
-	}, [menuOpen, activeSection, defaultPickerOpen, closeSection]);
+	}, [menuOpen, activeSection, defaultPickerSide, closeSection]);
 
 	const handleMenuButtonClick = useCallback(() => {
 		if (activeSection !== null) {
@@ -236,6 +246,14 @@ function App({ backend }: AppProps) {
 		return buildLanguageOptions(session.languages).map((option) => ({
 			...option,
 			disabled: !supportedTargets.has(option.value),
+		}));
+	}, [session.languages, session.languagePairs]);
+	const defaultSourceOptions = useMemo(() => {
+		const supportedSources = new Set(session.languagePairs.map((pair) => pair.sourceLanguage));
+
+		return buildLanguageOptions(session.languages).map((option) => ({
+			...option,
+			disabled: !supportedSources.has(option.value),
 		}));
 	}, [session.languages, session.languagePairs]);
 	const pageProgress = useMemo(() => {
@@ -333,7 +351,10 @@ function App({ backend }: AppProps) {
 						version={browser.runtime.getManifest().version}
 						theme={settings.theme}
 						onThemeChange={handleThemeChange}
-						defaultTargetLanguage={settings.defaultTargetLanguage}
+						defaults={{
+							sourceLanguage: settings.defaultSourceLanguage,
+							targetLanguage: settings.defaultTargetLanguage,
+						}}
 						onOpenDefaultLanguagePicker={openDefaultLanguagePicker}
 						pairStatuses={session.pairStatuses}
 						onDeletePair={session.backend.deletePair}
@@ -364,10 +385,20 @@ function App({ backend }: AppProps) {
 				</div>
 
 				<LanguagePicker
-					open={defaultPickerOpen}
+					open={defaultPickerSide === 'sourceLanguage'}
+					value={settings.defaultSourceLanguage ?? ''}
+					options={defaultSourceOptions}
+					onPick={(picked) => pickDefaultLanguage('sourceLanguage', picked)}
+					onClose={closeDefaultLanguagePicker}
+					ariaLabel="Choose default source language"
+					pairStatuses={session.pairStatuses}
+				/>
+
+				<LanguagePicker
+					open={defaultPickerSide === 'targetLanguage'}
 					value={settings.defaultTargetLanguage ?? ''}
 					options={defaultTargetOptions}
-					onPick={pickDefaultTargetLanguage}
+					onPick={(picked) => pickDefaultLanguage('targetLanguage', picked)}
 					onClose={closeDefaultLanguagePicker}
 					ariaLabel="Choose default target language"
 					pairStatuses={session.pairStatuses}

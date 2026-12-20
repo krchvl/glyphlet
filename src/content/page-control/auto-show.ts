@@ -32,19 +32,27 @@ export function resolveAutoShowPair(input: {
 	browserLanguage: string | null;
 	storedTargetLanguage: string | null;
 	defaultTargetLanguage: string | null;
+	defaultSourceLanguage: string | null;
 	pairs: readonly LanguagePair[];
 	preferences: BannerPreferences;
 	origin: string;
 	now: number;
 }): BannerPair | null {
-	if (input.declaredLanguage === null || input.browserLanguage === null) {
+	if (input.browserLanguage === null) {
 		return null;
 	}
 
-	const source = resolveSupportedLanguageTag(
-		input.declaredLanguage,
-		unique(input.pairs.map((pair) => pair.sourceLanguage)),
-	);
+	const sources = unique(input.pairs.map((pair) => pair.sourceLanguage));
+
+	// Source priority: the language the page declares, then the default source preference
+	// when the page declares nothing or an unsupported language.
+	const source =
+		(input.declaredLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.declaredLanguage, sources)) ??
+		(input.defaultSourceLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.defaultSourceLanguage, sources));
 
 	if (source === null) {
 		return null;
@@ -93,6 +101,7 @@ export function resolveManualPair(input: {
 	browserLanguage: string | null;
 	storedTargetLanguage: string | null;
 	defaultTargetLanguage: string | null;
+	defaultSourceLanguage: string | null;
 	pairs: readonly LanguagePair[];
 }): BannerPair | null {
 	if (input.pairs.length === 0) {
@@ -102,12 +111,17 @@ export function resolveManualPair(input: {
 	const sources = unique(input.pairs.map((pair) => pair.sourceLanguage));
 	const targets = unique(input.pairs.map((pair) => pair.targetLanguage));
 
+	// Source priority: the language the page declares when it is supported, then the default
+	// source preference, then the declared language as an unsupported selection.
 	const resolvedSource =
 		input.declaredLanguage === null
 			? null
 			: resolveSupportedLanguageTag(input.declaredLanguage, sources);
 	const source =
 		resolvedSource ??
+		(input.defaultSourceLanguage === null
+			? null
+			: resolveSupportedLanguageTag(input.defaultSourceLanguage, sources)) ??
 		(input.declaredLanguage === null ? null : normalizeDeclaredTag(input.declaredLanguage)) ??
 		sources[0]!;
 

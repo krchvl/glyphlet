@@ -3,26 +3,36 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
 	applyTheme,
 	readStoredDefaultTargetLanguage,
+	readStoredDefaultSourceLanguage,
 	readStoredTheme,
+	saveDefaultSourceLanguage,
 	saveDefaultTargetLanguage,
 	saveTheme,
 } from './settings';
 import type { ThemePreference } from './settings';
+import type { DefaultLanguages } from '@/shared/settings';
 
 export type PopupSettings = {
 	theme: ThemePreference;
 	setTheme: (theme: ThemePreference) => void;
+	defaultSourceLanguage: string | null;
+	setDefaultSourceLanguage: (value: string) => void;
 	defaultTargetLanguage: string | null;
 	setDefaultTargetLanguage: (value: string) => void;
 };
 
+export type LanguageDefaultSide = keyof DefaultLanguages;
+
 export function usePopupSettings(): PopupSettings {
 	const [theme, setThemeState] = useState<ThemePreference>('system');
+	const [defaultSourceLanguage, setDefaultSourceLanguageState] = useState<string | null>(null);
 	const [defaultTargetLanguage, setDefaultTargetLanguageState] = useState<string | null>(null);
 
 	// Fields the user already changed during this popup session: the initial
 	// storage reads must not overwrite them when they resolve after the change.
-	const touchedFieldsRef = useRef(new Set<'theme' | 'defaultTargetLanguage'>());
+	const touchedFieldsRef = useRef(
+		new Set<'theme' | 'defaultTargetLanguage' | 'defaultSourceLanguage'>(),
+	);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -39,6 +49,14 @@ export function usePopupSettings(): PopupSettings {
 			.then((stored) => {
 				if (!cancelled && !touchedFieldsRef.current.has('defaultTargetLanguage')) {
 					setDefaultTargetLanguageState(stored);
+				}
+			})
+			.catch(() => undefined);
+
+		void readStoredDefaultSourceLanguage()
+			.then((stored) => {
+				if (!cancelled && !touchedFieldsRef.current.has('defaultSourceLanguage')) {
+					setDefaultSourceLanguageState(stored);
 				}
 			})
 			.catch(() => undefined);
@@ -77,5 +95,18 @@ export function usePopupSettings(): PopupSettings {
 		void saveDefaultTargetLanguage(value).catch(() => undefined);
 	}, []);
 
-	return { theme, setTheme, defaultTargetLanguage, setDefaultTargetLanguage };
+	const setDefaultSourceLanguage = useCallback((value: string) => {
+		touchedFieldsRef.current.add('defaultSourceLanguage');
+		setDefaultSourceLanguageState(value);
+		void saveDefaultSourceLanguage(value).catch(() => undefined);
+	}, []);
+
+	return {
+		theme,
+		setTheme,
+		defaultSourceLanguage,
+		setDefaultSourceLanguage,
+		defaultTargetLanguage,
+		setDefaultTargetLanguage,
+	};
 }

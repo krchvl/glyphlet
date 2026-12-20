@@ -1,6 +1,8 @@
 import {
+	DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY,
 	DEFAULT_TARGET_LANGUAGE_STORAGE_KEY,
 	THEME_STORAGE_KEY,
+	parseDefaultSourceLanguage,
 	parseDefaultTargetLanguage,
 	parseThemePreference,
 	resolveThemePreference,
@@ -27,6 +29,16 @@ export async function readStoredDefaultTargetLanguage(): Promise<string | null> 
 
 export async function saveDefaultTargetLanguage(value: string): Promise<void> {
 	await browser.storage.local.set({ [DEFAULT_TARGET_LANGUAGE_STORAGE_KEY]: value });
+}
+
+export async function readStoredDefaultSourceLanguage(): Promise<string | null> {
+	const stored = await browser.storage.local.get(DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY);
+
+	return parseDefaultSourceLanguage(stored[DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY]);
+}
+
+export async function saveDefaultSourceLanguage(value: string): Promise<void> {
+	await browser.storage.local.set({ [DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY]: value });
 }
 
 export function applyTheme(preference: ThemePreference): 'light' | 'dark' {

@@ -24,6 +24,8 @@ import type {
 } from '@/shared/messaging';
 import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
+import type { DefaultLanguages } from '@/shared/settings';
+import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
 import type { ThemePreference } from '@/shared/settings';
 
 import { ModelDetail } from './ModelDetail';
@@ -45,8 +47,8 @@ export interface PopupSectionsProps {
 	version: string;
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
-	defaultTargetLanguage: string | null;
-	onOpenDefaultLanguagePicker: () => void;
+	defaults: DefaultLanguages;
+	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 	pairStatuses: Record<string, CatalogPairStatus>;
 	onDeletePair?: (sourceLanguage: string, targetLanguage: string) => Promise<ModelDeletePairResult>;
 	onCancelPairDownload?: (
@@ -236,7 +238,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<SettingsSection
 						theme={props.theme}
 						onThemeChange={props.onThemeChange}
-						defaultTargetLanguage={props.defaultTargetLanguage}
+						defaults={props.defaults}
 						onOpenDefaultLanguagePicker={props.onOpenDefaultLanguagePicker}
 					/>
 				)}
@@ -245,7 +247,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<DictionaryFlow
 						dictionaryPair={props.dictionaryPair}
 						languageOptions={props.languageOptions}
-						defaultTargetLanguage={props.defaultTargetLanguage}
+						defaults={props.defaults}
 						refreshToken={listRefreshToken}
 						getDictionaryRules={props.getDictionaryRules}
 						toggleDictionarySet={props.toggleDictionarySet}
@@ -265,7 +267,7 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 						onDeletePair={props.onDeletePair}
 						onCancelPairDownload={props.onCancelPairDownload}
 						onRefreshPairStatuses={props.onRefreshPairStatuses}
-						defaultTargetLanguage={props.defaultTargetLanguage}
+						defaults={props.defaults}
 						onSelect={modelDetailReady ? openModelDetail : undefined}
 						checkModel={props.checkModel}
 						downloadModel={props.downloadModel}

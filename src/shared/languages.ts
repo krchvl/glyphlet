@@ -1,3 +1,5 @@
+import type { DefaultLanguages } from './settings';
+
 const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
 const scriptDisplayNames = new Intl.DisplayNames(['en'], { type: 'script' });
 
@@ -183,6 +185,25 @@ export function buildLanguageOptions(codes: readonly string[]): LanguageOption[]
 	return codes
 		.map((code) => ({ value: code, label: displayName(code) ?? code }))
 		.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function resolveLanguagePairDefaults(
+	defaults: DefaultLanguages,
+	options: readonly LanguageOption[],
+): { sourceLanguage: string; targetLanguage: string } {
+	const available = new Set(options.map((option) => option.value));
+	const targetLanguage =
+		defaults.targetLanguage !== null && available.has(defaults.targetLanguage)
+			? defaults.targetLanguage
+			: '';
+	const sourceLanguage =
+		defaults.sourceLanguage !== null &&
+		available.has(defaults.sourceLanguage) &&
+		defaults.sourceLanguage !== targetLanguage
+			? defaults.sourceLanguage
+			: '';
+
+	return { sourceLanguage, targetLanguage };
 }
 
 const nativeDisplayNames = new Map<string, Intl.DisplayNames>();

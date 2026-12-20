@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AddModelsDialog } from './AddModelsDialog';
 import type { ModelDownloadStart } from './AddModelsDialog';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
+import type { DefaultLanguages } from '@/shared/settings';
 
 beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
@@ -53,18 +54,18 @@ function renderDialog(options: {
 	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 	onStarted?: () => void;
 	onClose?: () => void;
-	defaultTargetLanguage?: string | null;
+	defaults?: DefaultLanguages;
 }) {
 	const pairStatuses = Object.fromEntries(
 		options.statuses.map((status) => [`${status.sourceLanguage}>${status.targetLanguage}`, status]),
 	);
 
-	const dialogElement = (open: boolean, defaultTargetLanguage: string | null) => (
+	const dialogElement = (open: boolean, defaults: DefaultLanguages) => (
 		<AddModelsDialog
 			open={open}
 			pairStatuses={pairStatuses}
 			languageOptions={LANGUAGE_OPTIONS}
-			defaultTargetLanguage={defaultTargetLanguage}
+			defaults={defaults}
 			checkModel={options.checkModel}
 			downloadModel={options.downloadModel}
 			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
@@ -73,12 +74,16 @@ function renderDialog(options: {
 		/>
 	);
 
-	const { rerender } = render(dialogElement(true, options.defaultTargetLanguage ?? null));
+	const { rerender } = render(
+		dialogElement(true, options.defaults ?? { sourceLanguage: null, targetLanguage: null }),
+	);
 
 	return {
-		reopenWith(defaultTargetLanguage: string | null) {
-			rerender(dialogElement(false, options.defaultTargetLanguage ?? null));
-			rerender(dialogElement(true, defaultTargetLanguage));
+		reopenWith(defaults: DefaultLanguages) {
+			rerender(
+				dialogElement(false, options.defaults ?? { sourceLanguage: null, targetLanguage: null }),
+			);
+			rerender(dialogElement(true, defaults));
 		},
 	};
 }
@@ -156,16 +161,15 @@ describe('AddModelsDialog', () => {
 			statuses: [pairStatus()],
 			checkModel,
 			downloadModel,
-			defaultTargetLanguage: 'ru',
+			defaults: { sourceLanguage: 'en', targetLanguage: 'ru' },
 		});
 
 		const dialog = screen.getByRole('dialog', { name: 'Add models' });
 
+		expect(within(dialog).getByRole('button', { name: 'English' })).toBeInTheDocument();
 		expect(within(dialog).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
-		expect(within(dialog).getByRole('button', { name: 'Download' })).toBeDisabled();
+		expect(within(dialog).getByRole('button', { name: 'Download' })).toBeEnabled();
 
-		fireEvent.click(within(dialog).getByRole('button', { name: 'Source language' }));
-		await pickLanguage('Choose model source language', 'English');
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
 
 		await waitFor(() => expect(downloadModel).toHaveBeenCalledWith('en-ru'));
@@ -176,19 +180,33 @@ describe('AddModelsDialog', () => {
 			statuses: [pairStatus()],
 			checkModel: vi.fn(),
 			downloadModel: vi.fn(),
-			defaultTargetLanguage: null,
+			defaults: { sourceLanguage: null, targetLanguage: null },
 		});
 		const dialog = () => screen.getByRole('dialog', { name: 'Add models' });
 
 		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
 
-		reopenWith('ru');
+		reopenWith({ sourceLanguage: null, targetLanguage: 'ru' });
 
 		expect(within(dialog()).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
 
-		reopenWith(null);
+		reopenWith({ sourceLanguage: null, targetLanguage: null });
 
 		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+	});
+
+	it('presets only the target when the defaults name the same language', () => {
+		renderDialog({
+			statuses: [pairStatus()],
+			checkModel: vi.fn(),
+			downloadModel: vi.fn(),
+			defaults: { sourceLanguage: 'ru', targetLanguage: 'ru' },
+		});
+
+		const dialog = screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog).getByRole('button', { name: 'Source language' })).toBeInTheDocument();
+		expect(within(dialog).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
 	});
 
 	it('leaves the target empty when the default is not an available language', () => {
@@ -196,7 +214,7 @@ describe('AddModelsDialog', () => {
 			statuses: [pairStatus()],
 			checkModel: vi.fn(),
 			downloadModel: vi.fn(),
-			defaultTargetLanguage: 'fr',
+			defaults: { sourceLanguage: null, targetLanguage: 'fr' },
 		});
 
 		const dialog = screen.getByRole('dialog', { name: 'Add models' });

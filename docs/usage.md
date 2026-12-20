@@ -52,7 +52,7 @@ Use **Privacy → Clear page-translation preferences** and confirm to reset site
 
 ## Appearance, Dictionaries, and Resources
 
-- **Settings:** choose System, Light, or Dark and a default target language. System follows the browser's preferred color scheme.
+- **Settings:** choose System, Light, or Dark and the Defaults: the source language used when a page does not declare a supported one, and the target language used when no language was chosen before. Both also preselect the pair in the Add models and Create dictionary dialogs. System follows the browser's preferred color scheme.
 - **Dictionary:** select a built-in dictionary to review its words and override, add, edit, or remove pair-specific words; removing an override restores the shipped wording, and a shipped phrase can be removed from the list. Built-in dictionaries can also be switched on or off. Create a named user dictionary and choose its source and target languages; the pair is independent of the current translation pair, and the list shows dictionaries of every pair. Select one to view its words, then add, edit, or remove word → translation entries through the dialog. A user dictionary applies only to its own pair and can be switched off or deleted; deleting it removes its entries. Import/export is not implemented.
 - **Models:** inspect installed or downloading language pairs, open a pair's model details, cancel downloads, or remove resources. Files shared by other pairs require a separate confirmation before forced deletion. The Add models button downloads the models of a language pair you choose, so a pair can be prepared before its first translation; translation requests still download missing resources on demand.
 

@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { UserDictionariesSection } from './UserDictionariesSection';
 import type { UserDictionaryEntry } from '@/shared/messaging';
+import type { DefaultLanguages } from '@/shared/settings';
 
 beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
@@ -82,12 +83,12 @@ function harness(initial: UserDictionaryEntry[] = []) {
 function renderSection(
 	backend: ReturnType<typeof harness>,
 	onSelect: (id: string) => void = vi.fn(),
-	defaultTargetLanguage: string | null = null,
+	defaults: DefaultLanguages = { sourceLanguage: null, targetLanguage: null },
 ) {
 	render(
 		<UserDictionariesSection
 			languageOptions={LANGUAGE_OPTIONS}
-			defaultTargetLanguage={defaultTargetLanguage}
+			defaults={defaults}
 			{...backend}
 			onSelect={onSelect}
 		/>,
@@ -134,15 +135,13 @@ describe('UserDictionariesSection', () => {
 
 	it('presets the default target language in the create dialog', async () => {
 		const backend = harness();
-		renderSection(backend, vi.fn(), 'ru');
+		renderSection(backend, vi.fn(), { sourceLanguage: 'en', targetLanguage: 'ru' });
 
 		fireEvent.click(screen.getByRole('button', { name: 'Create dictionary' }));
 		const dialog = screen.getByRole('dialog', { name: 'Create dictionary' });
 
+		expect(within(dialog).getByRole('button', { name: 'English' })).toBeInTheDocument();
 		expect(within(dialog).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
-
-		fireEvent.click(within(dialog).getByRole('button', { name: 'Source language' }));
-		await pickLanguage('Choose dictionary source language', 'English');
 
 		fireEvent.change(within(dialog).getByLabelText('Dictionary name'), {
 			target: { value: 'Terms' },
@@ -190,7 +189,7 @@ describe('UserDictionariesSection', () => {
 		const { rerender } = render(
 			<UserDictionariesSection
 				languageOptions={LANGUAGE_OPTIONS}
-				defaultTargetLanguage={null}
+				defaults={{ sourceLanguage: null, targetLanguage: null }}
 				refreshToken={0}
 				{...backend}
 				onSelect={onSelect}
@@ -202,7 +201,7 @@ describe('UserDictionariesSection', () => {
 		rerender(
 			<UserDictionariesSection
 				languageOptions={LANGUAGE_OPTIONS}
-				defaultTargetLanguage={null}
+				defaults={{ sourceLanguage: null, targetLanguage: null }}
 				refreshToken={1}
 				{...backend}
 				onSelect={onSelect}

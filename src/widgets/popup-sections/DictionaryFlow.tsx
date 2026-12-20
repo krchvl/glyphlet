@@ -7,6 +7,7 @@ import type {
 	UserDictionaryToggleResult,
 } from '@/shared/messaging';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
+import type { DefaultLanguages } from '@/shared/settings';
 
 import { DictionarySection } from './DictionarySection';
 import { UserDictionariesSection } from './UserDictionariesSection';
@@ -14,7 +15,7 @@ import { UserDictionariesSection } from './UserDictionariesSection';
 export type DictionaryFlowProps = {
 	dictionaryPair: LanguagePair;
 	languageOptions: LanguageOption[];
-	defaultTargetLanguage: string | null;
+	defaults: DefaultLanguages;
 	refreshToken?: number;
 	getDictionaryRules?: (
 		sourceLanguage: string,
@@ -49,7 +50,7 @@ export function DictionaryFlow(props: DictionaryFlowProps) {
 					props.toggleUserDictionary !== undefined && (
 						<UserDictionariesSection
 							languageOptions={props.languageOptions}
-							defaultTargetLanguage={props.defaultTargetLanguage}
+							defaults={props.defaults}
 							refreshToken={props.refreshToken}
 							load={props.getUserDictionaries}
 							create={props.createUserDictionary}

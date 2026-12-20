@@ -8,9 +8,15 @@ import type { LanguagePair } from '@/shared/languages';
 import { createPageCoordinator } from './page-coordinator';
 
 function harness(
-	options: { sites?: SiteAutoTranslateSites; hidden?: boolean; pairs?: LanguagePair[] } = {},
+	options: {
+		sites?: SiteAutoTranslateSites;
+		hidden?: boolean;
+		pairs?: LanguagePair[];
+		declaredLanguage?: string;
+		defaultSourceLanguage?: string;
+	} = {},
 ) {
-	document.documentElement.lang = 'en';
+	document.documentElement.lang = options.declaredLanguage ?? 'en';
 	vi.spyOn(browser.i18n, 'getUILanguage').mockReturnValue('es');
 	let snapshot: PageStateSnapshot = {
 		state: 'idle',
@@ -88,6 +94,7 @@ function harness(
 			load: async () => ({ neverTranslateLanguages: [], siteSnoozes: {} }),
 			readStoredTargetLanguage: async () => 'es',
 			readStoredDefaultTargetLanguage: async () => null,
+			readStoredDefaultSourceLanguage: async () => options.defaultSourceLanguage ?? null,
 			readSiteAutoTranslateSites: async () => sites,
 			clearSuggestionExclusions: vi.fn(async () => {}),
 			saveNeverTranslateLanguage: vi.fn(),
@@ -267,6 +274,39 @@ describe('page coordinator', () => {
 			autoTranslate: true,
 			autoEligible: false,
 		});
+		coordinator.dispose();
+	});
+
+	it('starts a remembered site pair on a page that declares nothing through the default source', async () => {
+		const { coordinator, send } = harness({
+			declaredLanguage: '',
+			defaultSourceLanguage: 'en',
+			sites: {
+				'http://localhost:3000': { sourceLanguage: 'en', targetLanguage: 'es' },
+			},
+		});
+		coordinator.start();
+		await vi.waitFor(() =>
+			expect(send.mock.calls.map(([type]) => type)).toContain('translation.page.start'),
+		);
+
+		expect(await coordinator.state()).toMatchObject({ autoTranslate: true });
+		coordinator.dispose();
+	});
+
+	it('does not start a remembered site pair on a page that declares nothing without a default source', async () => {
+		const { coordinator, send } = harness({
+			declaredLanguage: '',
+			sites: {
+				'http://localhost:3000': { sourceLanguage: 'en', targetLanguage: 'es' },
+			},
+		});
+		coordinator.start();
+		await vi.waitFor(() => expect(send).toHaveBeenCalledWith('catalog.languages', {}));
+		await Promise.resolve();
+
+		expect(send.mock.calls.map(([type]) => type)).not.toContain('translation.page.start');
+		expect((await coordinator.state()).autoTranslate).toBe(false);
 		coordinator.dispose();
 	});
 

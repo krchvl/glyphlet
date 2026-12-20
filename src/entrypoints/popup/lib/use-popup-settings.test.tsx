@@ -101,4 +101,27 @@ describe('usePopupSettings', () => {
 
 		vi.restoreAllMocks();
 	});
+
+	it('reads and persists the default source language', async () => {
+		await browser.storage.local.set({ 'settings:defaultSourceLanguage': 'de' });
+
+		const { result } = renderHook(() => usePopupSettings());
+
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(result.current.defaultSourceLanguage).toBe('de');
+
+		await act(async () => {
+			result.current.setDefaultSourceLanguage('fr');
+			await Promise.resolve();
+		});
+
+		expect(result.current.defaultSourceLanguage).toBe('fr');
+
+		const stored = await browser.storage.local.get('settings:defaultSourceLanguage');
+
+		expect(stored['settings:defaultSourceLanguage']).toBe('fr');
+	});
 });

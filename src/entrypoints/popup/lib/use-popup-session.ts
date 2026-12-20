@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createPopupBackend } from './backend';
+import { readStoredDefaultSourceLanguage, readStoredDefaultTargetLanguage } from './settings';
 import type { PopupBackend } from './backend';
 
 import type { CatalogPairStatus } from '@/shared/messaging';
@@ -52,6 +53,23 @@ export type PopupSession = {
 };
 
 type ResolvedPair = { sourceLanguage: string; targetLanguage: string };
+
+// Priority: the pair the user selected last, then the Defaults from Settings, then the
+// first-run pair. The selected pair is only written by an explicit change, so a user who
+// never picked a language keeps following the Defaults.
+async function readInitialPair(): Promise<ResolvedPair> {
+	const [storedSource, storedTarget, defaultSource, defaultTarget] = await Promise.all([
+		readStoredSourceLanguage(),
+		readStoredTargetLanguage(),
+		readStoredDefaultSourceLanguage(),
+		readStoredDefaultTargetLanguage(),
+	]);
+
+	return {
+		sourceLanguage: storedSource ?? defaultSource ?? DEFAULT_SOURCE_LANGUAGE,
+		targetLanguage: storedTarget ?? defaultTarget ?? DEFAULT_TARGET_LANGUAGE,
+	};
+}
 
 function hasPair(pairs: readonly LanguagePair[], source: string, target: string): boolean {
 	return pairs.some((pair) => pair.sourceLanguage === source && pair.targetLanguage === target);
@@ -175,15 +193,13 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 
 		const runAttempt = (isRetry: boolean): void => {
 			void (async () => {
-				const [languages, storedSource, storedTarget, storedText, storedResult, statuses] =
-					await Promise.all([
-						backend.getLanguages(),
-						readStoredSourceLanguage(),
-						readStoredTargetLanguage(),
-						readStoredSourceText(),
-						readStoredLastTextResult(),
-						backend.getPairStatuses().catch(() => null),
-					]);
+				const [languages, initialPair, storedText, storedResult, statuses] = await Promise.all([
+					backend.getLanguages(),
+					readInitialPair(),
+					readStoredSourceText(),
+					readStoredLastTextResult(),
+					backend.getPairStatuses().catch(() => null),
+				]);
 
 				if (cancelled) {
 					return;
@@ -193,7 +209,11 @@ export function usePopupSession(backendOverride?: PopupBackend): PopupSession {
 					setPairStatuses(toStatusMap(statuses.statuses));
 				}
 
-				const resolved = resolvePair(languages.pairs, storedSource, storedTarget);
+				const resolved = resolvePair(
+					languages.pairs,
+					initialPair.sourceLanguage,
+					initialPair.targetLanguage,
+				);
 
 				setLanguages(languages.languages);
 				setLanguagePairs(languages.pairs);

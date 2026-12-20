@@ -110,6 +110,40 @@ describe('usePopupSession', () => {
 		expect(stored).toEqual({});
 	});
 
+	it('starts from the Defaults when no language was ever selected', async () => {
+		await browser.storage.local.set({
+			'settings:defaultSourceLanguage': 'en',
+			'settings:defaultTargetLanguage': 'es',
+		});
+		const { backend } = createBackend();
+
+		const { result } = await renderSession(backend);
+
+		expect(result.current.sourceLanguage).toBe('en');
+		expect(result.current.targetLanguage).toBe('es');
+
+		const stored = await browser.storage.local.get([
+			SOURCE_LANGUAGE_STORAGE_KEY,
+			TARGET_LANGUAGE_STORAGE_KEY,
+		]);
+		expect(stored).toEqual({});
+	});
+
+	it('keeps the last selected pair over the Defaults', async () => {
+		await browser.storage.local.set({
+			'settings:defaultSourceLanguage': 'de',
+			'settings:defaultTargetLanguage': 'es',
+			[SOURCE_LANGUAGE_STORAGE_KEY]: 'ru',
+			[TARGET_LANGUAGE_STORAGE_KEY]: 'en',
+		});
+		const { backend } = createBackend();
+
+		const { result } = await renderSession(backend);
+
+		expect(result.current.sourceLanguage).toBe('ru');
+		expect(result.current.targetLanguage).toBe('en');
+	});
+
 	it('preserves the dictionary fingerprint of the restored translation', async () => {
 		await browser.storage.local.set({
 			[SOURCE_LANGUAGE_STORAGE_KEY]: 'en',
