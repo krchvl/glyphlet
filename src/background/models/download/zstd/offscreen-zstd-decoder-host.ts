@@ -71,17 +71,23 @@ export function createOffscreenZstdDecoderFactory(
 		let retained = false;
 		let dead = false;
 
+		function releaseSession(): void {
+			if (!retained) {
+				return;
+			}
+
+			retained = false;
+			sendClose(decoderId);
+			void session.release().catch(() => undefined);
+		}
+
 		function markDead(): void {
 			if (dead) {
 				return;
 			}
 
 			dead = true;
-
-			if (retained) {
-				sendClose(decoderId);
-				session.release();
-			}
+			releaseSession();
 		}
 
 		return {
@@ -96,6 +102,11 @@ export function createOffscreenZstdDecoderFactory(
 						// session creates the document as part of retaining.
 						session.retain().then(() => {
 							retained = true;
+
+							// A destroy that raced the retain still owns the lease it created.
+							if (dead) {
+								releaseSession();
+							}
 						});
 
 				return retainStep

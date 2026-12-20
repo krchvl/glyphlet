@@ -35,6 +35,35 @@ function createFakeOffscreenApi() {
 const CONTEXT_URL = browser.runtime.getURL('/offscreen.html');
 
 describe('createOffscreenZstdDecoderFactory', () => {
+	it('releases the document lease when destroy races the first retain', async () => {
+		const [serverChannel, clientChannel] = createMemoryChannelPair();
+		setupZstdDecodeRelay(createTransport(serverChannel), {
+			createZstdDecoder: (maxOutputBytes) => createInlineZstdDecoder({ maxOutputBytes }),
+		});
+
+		const retainGate: { resolve: (() => void) | null } = { resolve: null };
+		const session = {
+			retain: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						retainGate.resolve = resolve;
+					}),
+			),
+			release: vi.fn(async () => {}),
+			isAlive: vi.fn(async () => true),
+		};
+		const factory = createOffscreenZstdDecoderFactory({ channel: clientChannel, session });
+		const decoder = factory(DECODE_FIXTURE_DECODED_BYTES);
+
+		const push = decoder.push(readDecodeFixture().subarray(0, CHUNK), true).catch(() => undefined);
+
+		decoder.destroy();
+		retainGate.resolve?.();
+		await push;
+
+		await vi.waitFor(() => expect(session.release).toHaveBeenCalledTimes(1));
+	});
+
 	it('creates the offscreen document on first push and decodes through the relay', async () => {
 		const [serverChannel, clientChannel] = createMemoryChannelPair();
 		setupZstdDecodeRelay(createTransport(serverChannel), {
