@@ -200,10 +200,12 @@
 		background-color var(--gl-duration-fast) var(--gl-ease);
 }
 
+/* The dismiss button only exists on error items, so it takes the danger hover of the
+ * icon button: error color on a faint error tint. */
 .gl-progress-island__dismiss:hover,
 .gl-progress-island__dismiss:focus-visible {
-	color: #f7f8ff;
-	background: rgba(255, 255, 255, 0.1);
+	color: #f07a89;
+	background: rgba(240, 122, 137, 0.16);
 }
 
 .gl-progress-island[data-state='collapsed'] .gl-progress-island__dismiss {
