@@ -53,23 +53,34 @@ function renderDialog(options: {
 	onDownloadsStarted?: (download: ModelDownloadStart) => void;
 	onStarted?: () => void;
 	onClose?: () => void;
+	defaultTargetLanguage?: string | null;
 }) {
 	const pairStatuses = Object.fromEntries(
 		options.statuses.map((status) => [`${status.sourceLanguage}>${status.targetLanguage}`, status]),
 	);
 
-	render(
+	const dialogElement = (open: boolean, defaultTargetLanguage: string | null) => (
 		<AddModelsDialog
-			open
+			open={open}
 			pairStatuses={pairStatuses}
 			languageOptions={LANGUAGE_OPTIONS}
+			defaultTargetLanguage={defaultTargetLanguage}
 			checkModel={options.checkModel}
 			downloadModel={options.downloadModel}
 			onDownloadsStarted={options.onDownloadsStarted ?? vi.fn()}
 			onStarted={options.onStarted ?? vi.fn()}
 			onClose={options.onClose ?? vi.fn()}
-		/>,
+		/>
 	);
+
+	const { rerender } = render(dialogElement(true, options.defaultTargetLanguage ?? null));
+
+	return {
+		reopenWith(defaultTargetLanguage: string | null) {
+			rerender(dialogElement(false, options.defaultTargetLanguage ?? null));
+			rerender(dialogElement(true, defaultTargetLanguage));
+		},
+	};
 }
 
 async function pickLanguage(dialogLabel: string, optionLabel: string) {
@@ -128,6 +139,70 @@ describe('AddModelsDialog', () => {
 		});
 		expect(onStarted).toHaveBeenCalledTimes(1);
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('presets the default target language', async () => {
+		const checkModel = vi.fn(async (modelId: string) => ({
+			modelId,
+			available: false,
+			status: 'not_installed' as const,
+		}));
+		const downloadModel = vi.fn(async (modelId: string) => ({
+			operationId: `op-${modelId}`,
+			status: 'accepted' as const,
+		}));
+
+		renderDialog({
+			statuses: [pairStatus()],
+			checkModel,
+			downloadModel,
+			defaultTargetLanguage: 'ru',
+		});
+
+		const dialog = screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
+		expect(within(dialog).getByRole('button', { name: 'Download' })).toBeDisabled();
+
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Source language' }));
+		await pickLanguage('Choose model source language', 'English');
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
+
+		await waitFor(() => expect(downloadModel).toHaveBeenCalledWith('en-ru'));
+	});
+
+	it('presets the default target again on every reopen', () => {
+		const { reopenWith } = renderDialog({
+			statuses: [pairStatus()],
+			checkModel: vi.fn(),
+			downloadModel: vi.fn(),
+			defaultTargetLanguage: null,
+		});
+		const dialog = () => screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+
+		reopenWith('ru');
+
+		expect(within(dialog()).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
+
+		reopenWith(null);
+
+		expect(within(dialog()).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+	});
+
+	it('leaves the target empty when the default is not an available language', () => {
+		renderDialog({
+			statuses: [pairStatus()],
+			checkModel: vi.fn(),
+			downloadModel: vi.fn(),
+			defaultTargetLanguage: 'fr',
+		});
+
+		const dialog = screen.getByRole('dialog', { name: 'Add models' });
+
+		expect(within(dialog).getByRole('button', { name: 'Target language' })).toBeInTheDocument();
+		expect(within(dialog).getByRole('button', { name: 'Download' })).toBeDisabled();
 	});
 
 	it('does not download models that are already installed', async () => {

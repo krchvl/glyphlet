@@ -20,6 +20,7 @@ import './popup-dialog.css';
 
 export type UserDictionariesSectionProps = {
 	languageOptions: LanguageOption[];
+	defaultTargetLanguage: string | null;
 	refreshToken?: number;
 	load: () => Promise<UserDictionaryListResult>;
 	create: (
@@ -78,6 +79,12 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 
 	function openCreateDialog() {
 		setCreateError(null);
+		setTargetLanguage(
+			props.defaultTargetLanguage !== null &&
+				languageOptions.some((option) => option.value === props.defaultTargetLanguage)
+				? props.defaultTargetLanguage
+				: '',
+		);
 		setCreateOpen(true);
 	}
 

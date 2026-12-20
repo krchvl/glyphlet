@@ -82,9 +82,15 @@ function harness(initial: UserDictionaryEntry[] = []) {
 function renderSection(
 	backend: ReturnType<typeof harness>,
 	onSelect: (id: string) => void = vi.fn(),
+	defaultTargetLanguage: string | null = null,
 ) {
 	render(
-		<UserDictionariesSection languageOptions={LANGUAGE_OPTIONS} {...backend} onSelect={onSelect} />,
+		<UserDictionariesSection
+			languageOptions={LANGUAGE_OPTIONS}
+			defaultTargetLanguage={defaultTargetLanguage}
+			{...backend}
+			onSelect={onSelect}
+		/>,
 	);
 }
 
@@ -126,6 +132,28 @@ describe('UserDictionariesSection', () => {
 		await waitFor(() => expect(backend.toggle).toHaveBeenCalledWith('dict-1', false));
 	});
 
+	it('presets the default target language in the create dialog', async () => {
+		const backend = harness();
+		renderSection(backend, vi.fn(), 'ru');
+
+		fireEvent.click(screen.getByRole('button', { name: 'Create dictionary' }));
+		const dialog = screen.getByRole('dialog', { name: 'Create dictionary' });
+
+		expect(within(dialog).getByRole('button', { name: 'Russian' })).toBeInTheDocument();
+
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Source language' }));
+		await pickLanguage('Choose dictionary source language', 'English');
+
+		fireEvent.change(within(dialog).getByLabelText('Dictionary name'), {
+			target: { value: 'Terms' },
+		});
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+		await screen.findByText('Terms');
+
+		expect(backend.create).toHaveBeenCalledWith('Terms', 'en', 'ru');
+	});
+
 	it('lists dictionaries of every pair and selects a row', async () => {
 		const backend = harness([
 			dictionary(),
@@ -162,6 +190,7 @@ describe('UserDictionariesSection', () => {
 		const { rerender } = render(
 			<UserDictionariesSection
 				languageOptions={LANGUAGE_OPTIONS}
+				defaultTargetLanguage={null}
 				refreshToken={0}
 				{...backend}
 				onSelect={onSelect}
@@ -173,6 +202,7 @@ describe('UserDictionariesSection', () => {
 		rerender(
 			<UserDictionariesSection
 				languageOptions={LANGUAGE_OPTIONS}
+				defaultTargetLanguage={null}
 				refreshToken={1}
 				{...backend}
 				onSelect={onSelect}
