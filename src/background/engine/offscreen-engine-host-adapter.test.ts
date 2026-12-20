@@ -936,6 +936,32 @@ describe('createOffscreenEngineHostAdapter model operations', () => {
 });
 
 describe('createOffscreenEngineHostAdapter destroy lease', () => {
+	it('shares one session lease between concurrent engine operations', async () => {
+		const simulation = createOffscreenSimulation();
+		const session = {
+			retain: vi.fn(async () => {}),
+			release: vi.fn(async () => {}),
+			isAlive: vi.fn(async () => true),
+		};
+		const adapter = createOffscreenEngineHostAdapter({
+			channel: simulation.channel,
+			session,
+			contextUrl: OFFSCREEN_URL,
+		});
+
+		const payload = { modelIds: ['en-es'], segments: ['Hello'] };
+
+		simulation.setDocumentPresent(true);
+
+		await Promise.all([adapter.translate(payload), adapter.translate(payload)]);
+
+		expect(session.retain).toHaveBeenCalledTimes(1);
+
+		await adapter.destroy();
+
+		expect(session.release).toHaveBeenCalledTimes(1);
+	});
+
 	it('releases its session lease on destroy so the document can close', async () => {
 		const { adapter, calls } = createAdapterHarness();
 
