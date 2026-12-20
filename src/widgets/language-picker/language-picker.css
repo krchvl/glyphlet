@@ -126,11 +126,6 @@
 	overflow-y: auto;
 }
 
-.gl-language-picker__info-placeholder {
-	font-size: var(--gl-text-sm);
-	color: var(--gl-content-text-secondary);
-}
-
 .gl-language-info {
 	display: flex;
 	flex: 1;
@@ -214,81 +209,6 @@
 	margin-top: var(--gl-space-2);
 	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
-}
-
-.gl-language-picker-overlay {
-	position: fixed;
-	inset: 0;
-	z-index: 2147483647;
-	pointer-events: none;
-}
-
-.gl-language-picker-overlay__backdrop {
-	position: fixed;
-	inset: 0;
-	z-index: 2147483647;
-	background: color-mix(in srgb, var(--gl-dark-bg) 40%, transparent);
-	pointer-events: auto;
-	transition: opacity var(--gl-duration-base) var(--gl-ease);
-}
-
-.gl-language-picker-overlay__backdrop[data-closed] {
-	opacity: 0;
-}
-
-.gl-language-picker-overlay__panel {
-	position: fixed;
-	top: 50%;
-	left: 50%;
-	z-index: 2147483647;
-	width: min(var(--gl-popup-width), calc(100vw - var(--gl-space-8)));
-	height: min(var(--gl-popup-height), calc(100vh - var(--gl-space-8)));
-	overflow: hidden;
-	border-radius: var(--gl-radius-shell);
-	background: var(--gl-content-bg);
-	box-shadow: var(--gl-shadow-popover);
-	pointer-events: auto;
-	transform: translate(-50%, -50%);
-	transform-origin: center;
-	transition:
-		opacity var(--gl-duration-base) var(--gl-ease),
-		transform var(--gl-duration-base) var(--gl-ease);
-}
-
-.gl-language-picker-overlay__panel[data-closed] {
-	opacity: 0;
-	transform: translate(-50%, -50%) scale(0.97);
-}
-
-.gl-language-picker-overlay__panel .gl-language-picker {
-	opacity: 1;
-	visibility: visible;
-	transform: none;
-	pointer-events: auto;
-	transition: none;
-}
-
-.gl-language-picker-overlay__title {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.gl-language-picker-overlay__backdrop,
-	.gl-language-picker-overlay__panel {
-		transition: none;
-	}
-
-	.gl-language-picker-overlay__panel[data-closed] {
-		transform: translate(-50%, -50%);
-	}
 }
 
 /* The focus-trap wrapper must stay invisible to the picker's grid layout. */
