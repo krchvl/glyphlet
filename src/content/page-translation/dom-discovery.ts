@@ -1,7 +1,6 @@
 import {
 	BLOCK_ELEMENTS,
 	BLOCK_LEVEL_DISPLAYS,
-	CONTENTEDITABLE_ATTRIBUTE,
 	EXCLUDED_ELEMENTS,
 	HIDDEN_ATTRIBUTE,
 	IGNORE_ATTRIBUTE,
@@ -10,6 +9,7 @@ import {
 	LANG_ATTRIBUTE,
 	TRANSPARENT_ELEMENTS,
 	XHTML_NAMESPACE,
+	isEditingHost,
 	whitespaceModeFor,
 } from './element-policy';
 import type { WhitespaceMode } from './element-policy';
@@ -160,15 +160,6 @@ function languageStateValue(state: LanguageState): string | null {
 	return state.kind === 'explicit' ? state.value : null;
 }
 
-function isActiveContentEditable(element: Element): boolean {
-	if (!element.hasAttribute(CONTENTEDITABLE_ATTRIBUTE)) {
-		return false;
-	}
-
-	const value = (element.getAttribute(CONTENTEDITABLE_ATTRIBUTE) ?? '').trim().toLowerCase();
-	return value !== 'false';
-}
-
 function isExcludedElement(element: Element): boolean {
 	if (EXCLUDED_ELEMENTS.has(element.localName)) {
 		return true;
@@ -178,7 +169,7 @@ function isExcludedElement(element: Element): boolean {
 		return true;
 	}
 
-	return isActiveContentEditable(element);
+	return isEditingHost(element);
 }
 
 function isHiddenSubtree(element: Element, styles: StyleCache): boolean {

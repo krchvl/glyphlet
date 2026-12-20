@@ -171,10 +171,23 @@ export function isExcludedForTranslation(element: Element): boolean {
 		return true;
 	}
 
+	return isEditingHost(element);
+}
+
+export function isEditingHost(element: Element): boolean {
 	const contentEditable = element.getAttribute(CONTENTEDITABLE_ATTRIBUTE);
 
-	if (contentEditable !== null && contentEditable.trim().toLowerCase() !== 'false') {
-		return true;
+	return contentEditable !== null && contentEditable.trim().toLowerCase() !== 'false';
+}
+
+// Contenteditable is inherited, so an editing host is any element in the chain
+// that turns editing on. Discovery skips those subtrees; a segment reaching
+// apply inside one became editable after segmentation.
+export function isWithinEditingHost(element: Element): boolean {
+	for (let current: Element | null = element; current; current = current.parentElement) {
+		if (isEditingHost(current)) {
+			return true;
+		}
 	}
 
 	return false;

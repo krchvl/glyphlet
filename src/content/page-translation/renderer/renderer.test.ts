@@ -52,6 +52,45 @@ describe('createSegmentRenderer', () => {
 		expect(fixture.block.textContent).toBe('Перевод');
 	});
 
+	it('rejects a segment whose container became an editing host after segmentation', () => {
+		const fixture = createRendererFixture('Just a sentence.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		fixture.block.setAttribute('contenteditable', 'true');
+
+		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toEqual({
+			status: 'rejected',
+			reason: 'stale-source',
+			detail: 'The container became an editing host after segmentation.',
+		});
+		expect(fixture.block.textContent).toBe('Just a sentence.');
+	});
+
+	it('rejects a segment under an ancestor that became editable', () => {
+		const fixture = createRendererFixture('Just a sentence.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		fixture.doc.getElementById('root')?.setAttribute('contenteditable', '');
+
+		expect(fixture.renderer.apply(segment, textOutput('Перевод'))).toMatchObject({
+			status: 'rejected',
+			reason: 'stale-source',
+		});
+		expect(fixture.block.textContent).toBe('Just a sentence.');
+	});
+
+	it('rejects a structured segment whose inline element became editable', () => {
+		const fixture = createRendererFixture('Read <a href="/page">this</a> page.');
+		const segment = requireSegment(fixture.segments, 0);
+
+		fixture.block.querySelector('a')?.setAttribute('contenteditable', 'true');
+
+		expect(
+			fixture.renderer.apply(segment, htmlOutput('Lea <a data-glyphlet-ref="1">esto</a> página.')),
+		).toMatchObject({ status: 'rejected', reason: 'stale-source' });
+		expect(fixture.block.textContent).toBe('Read this page.');
+	});
+
 	it('converts an unexpected structured failure into a rejected outcome', () => {
 		const fixture = createRendererFixture('Read <a href="/page">this</a> page.');
 		const segment = requireSegment(fixture.segments, 0);
