@@ -132,14 +132,15 @@ export function usePageTranslation(backendOverride?: PopupBackend): UsePageTrans
 				backend.getLanguages(),
 				readStoredTargetLanguage(),
 			]);
+			const targetLanguage = storedTarget ?? DEFAULT_TARGET_LANGUAGE;
 
 			if (cancelled || sequence !== sequenceRef.current) {
 				return;
 			}
 
 			setLanguagePairs(languages.pairs);
-			setTargetLanguage(storedTarget);
-			await Promise.all([refreshState(), refreshPrepare(AUTO_SOURCE, storedTarget)]);
+			setTargetLanguage(targetLanguage);
+			await Promise.all([refreshState(), refreshPrepare(AUTO_SOURCE, targetLanguage)]);
 			setLoading(false);
 		}
 
