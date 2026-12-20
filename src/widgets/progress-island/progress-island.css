@@ -9,6 +9,9 @@
 }
 
 .gl-progress-island {
+	/* The collapsed dot shares the header logo's height so the two read as one row. */
+	--gl-progress-island-dot: 28px;
+
 	position: relative;
 	top: 0;
 	display: flex;
@@ -52,8 +55,9 @@
 	 * tall: its top is placed at that center and shifted up by half of its own height. The
 	 * header is an icon button between two space-4 paddings; 9px is the slot's own offset. */
 	top: calc((var(--gl-icon-btn-size) + var(--gl-space-4) * 2) / 2 - 9px);
-	width: 38px;
-	max-height: 38px;
+	width: var(--gl-progress-island-dot);
+	height: var(--gl-progress-island-dot);
+	max-height: var(--gl-progress-island-dot);
 	padding: 0;
 	border-radius: 50%;
 	opacity: 1;
@@ -83,6 +87,9 @@
 	position: absolute;
 	top: 50%;
 	left: 50%;
+	width: 20px;
+	height: 20px;
+	border-radius: 7px;
 	transform: translate(-50%, -50%);
 }
 
