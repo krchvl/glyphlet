@@ -215,6 +215,44 @@ describe('useTextTranslation', () => {
 		expect(calls[0]?.payload.text).toBe('Hello world');
 	});
 
+	it('reports a request as in flight only after the debounce dispatches it', async () => {
+		const { backend, calls } = createBackend();
+		const { result, update } = renderTranslation(backend);
+
+		update({ text: 'Hello' });
+
+		expect(result.current.status).toBe('translating');
+		expect(result.current.requestInFlight).toBe(false);
+
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(calls).toHaveLength(1);
+		expect(result.current.requestInFlight).toBe(true);
+
+		await resolveCall(calls[0]!, 'Hola');
+
+		expect(result.current.requestInFlight).toBe(false);
+	});
+
+	it('stops reporting a request as in flight when the text changes mid-flight', async () => {
+		const { backend, calls } = createBackend();
+		const { result, update } = renderTranslation(backend);
+
+		update({ text: 'Hello' });
+		await act(async () => {
+			vi.advanceTimersByTime(TEXT_TRANSLATION_DEBOUNCE_MS);
+		});
+
+		expect(result.current.requestInFlight).toBe(true);
+
+		update({ text: 'Hello again' });
+
+		expect(result.current.requestInFlight).toBe(false);
+		expect(calls).toHaveLength(1);
+	});
+
 	it('shows the result once the request resolves', async () => {
 		const { backend, calls } = createBackend();
 		const { result, update } = renderTranslation(backend);
