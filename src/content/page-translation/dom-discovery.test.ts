@@ -140,6 +140,14 @@ describe('discoverTextRuns', () => {
 			]);
 		});
 
+		it('ignores a language declared on a metadata element', () => {
+			const doc = createTestDocument('<p id="root">A <meta lang="de" name="v" content="1"> B</p>');
+			const runs = discoverTextRuns(doc.getElementById('root') as Element);
+
+			expect(runs.map((run) => run.lang)).toEqual([null]);
+			expect(describeTokens(runs[0] as TextRun)).toEqual(['text("A ")', 'text(" B")']);
+		});
+
 		it('does not start a run from a metadata element alone', () => {
 			const doc = createTestDocument('<div id="root"><p>text</p><base href="/"></div>');
 			const runs = discoverTextRuns(doc.getElementById('root') as Element);
