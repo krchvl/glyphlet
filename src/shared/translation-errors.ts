@@ -1,5 +1,3 @@
-import type { PageModelStatus } from './messaging';
-
 // User-facing copy per protocol error: no internal codes, stack traces, model
 // identifiers, or engine details (mockup-spec §3.4).
 export function describeTranslationError(error: unknown): string {
@@ -30,14 +28,4 @@ function readErrorCode(error: unknown): string | null {
 	}
 
 	return null;
-}
-
-export function describeMissingModels(models: readonly PageModelStatus[]): string | null {
-	if (models.length === 0) {
-		return null;
-	}
-
-	return models.some((model) => model.status === 'downloading')
-		? 'Downloading the translation model…'
-		: 'The translation model needs to be downloaded.';
 }

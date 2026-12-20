@@ -23,13 +23,6 @@ import type {
 	ModelOperationStatusResult,
 	ModelStatusChangedEvent,
 	TranslationCancelResult,
-	TranslationPageCancelResult,
-	TranslationPagePreparePayload,
-	TranslationPagePrepareResult,
-	TranslationPageRestoreResult,
-	TranslationPageStartPayload,
-	TranslationPageStartResult,
-	TranslationPageStateResult,
 	TranslationResult,
 	TranslationTextStartPayload,
 } from '@/shared/messaging';
@@ -94,11 +87,6 @@ export type PopupBackend = {
 	checkModel: (modelId: string) => Promise<ModelCheckResult>;
 	getModelInfo: (modelId: string) => Promise<CatalogModelInfoResult>;
 	getOperationStatus: (operationId: string) => Promise<ModelOperationStatusResult>;
-	startPage: (payload: TranslationPageStartPayload) => Promise<TranslationPageStartResult>;
-	preparePage: (payload: TranslationPagePreparePayload) => Promise<TranslationPagePrepareResult>;
-	getPageState: () => Promise<TranslationPageStateResult>;
-	cancelPage: (expectedTabId?: number) => Promise<TranslationPageCancelResult>;
-	restorePage: (expectedTabId?: number) => Promise<TranslationPageRestoreResult>;
 	downloadModel: (modelId: string) => Promise<ModelDownloadResult>;
 	deletePair: (
 		sourceLanguage: string,
@@ -154,11 +142,6 @@ export function createPopupBackend(): PopupBackend {
 		checkModel: (modelId) => transport.send('model.check', { modelId }),
 		getModelInfo: (modelId) => transport.send('catalog.modelInfo', { modelId }),
 		getOperationStatus: (operationId) => transport.send('model.operation.status', { operationId }),
-		startPage: (payload) => transport.send('translation.page.start', payload),
-		preparePage: (payload) => transport.send('translation.page.prepare', payload),
-		getPageState: () => transport.send('translation.page.state', {}),
-		cancelPage: (expectedTabId) => transport.send('translation.page.cancel', { expectedTabId }),
-		restorePage: (expectedTabId) => transport.send('translation.page.restore', { expectedTabId }),
 		downloadModel: (modelId) =>
 			transport.send('model.download', { modelId, consumerId: POPUP_CONSUMER_ID }),
 		deletePair: (sourceLanguage, targetLanguage, force) =>
@@ -175,4 +158,4 @@ export function createPopupBackend(): PopupBackend {
 	};
 }
 
-export { describeMissingModels, describeTranslationError } from '@/shared/translation-errors';
+export { describeTranslationError } from '@/shared/translation-errors';

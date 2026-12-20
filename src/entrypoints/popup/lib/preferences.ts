@@ -84,10 +84,6 @@ export async function readStoredLastTextResult(): Promise<StoredTextResult | nul
 	};
 }
 
-export async function saveTargetLanguage(value: string): Promise<void> {
-	await browser.storage.local.set({ [TARGET_LANGUAGE_STORAGE_KEY]: value });
-}
-
 // Typed-text persistence runs as write-queue entries guarded by an epoch: a
 // Clear (or a result-invalidating edit) bumps the epoch, so a write that was
 // already issued before the clear is skipped when the queue reaches it, and a
