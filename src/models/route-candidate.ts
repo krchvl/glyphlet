@@ -64,10 +64,6 @@ export function candidateModelIds(candidate: RouteCandidate): string[] {
 	return candidate.legs.map((leg) => leg.model.id);
 }
 
-export function candidateModels(candidate: RouteCandidate): ModelCatalogEntry[] {
-	return candidate.legs.map((leg) => leg.model);
-}
-
 export function candidateLanguages(candidate: RouteCandidate): string[] {
 	const first = candidate.legs[0]!;
 	return [first.sourceLanguage, ...candidate.legs.map((leg) => leg.targetLanguage)];
@@ -78,13 +74,6 @@ export function candidateRoute(candidate: RouteCandidate): TranslationRoute {
 		languages: candidateLanguages(candidate),
 		modelIds: candidateModelIds(candidate),
 	};
-}
-
-export function assertRouteCandidate(candidate: RouteCandidate): void {
-	const rebuilt = createRouteCandidate(candidate.kind, candidate.legs);
-	if (candidateModelIds(candidate).join('\0') !== candidateModelIds(rebuilt).join('\0')) {
-		throw new Error('Route candidate model ids do not match its legs.');
-	}
 }
 
 function assertLegDirection(leg: RouteLeg): void {

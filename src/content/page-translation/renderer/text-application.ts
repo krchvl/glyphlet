@@ -9,20 +9,11 @@ import type {
 } from './renderer-types';
 import { worstRestorationStatus } from './renderer-types';
 
-export type TextSpan = {
+type TextSpan = {
 	readonly segmentId: string;
 	readonly start: number;
 	readonly end: number;
 	readonly appliedValue: string;
-};
-
-export type TextNodeRecord = {
-	readonly node: Text;
-	readonly parent: Element;
-	readonly originalValue: string;
-	readonly spans: readonly TextSpan[];
-	readonly discardedSpans: readonly TextSpan[];
-	readonly expectedValue: string;
 };
 
 type MutableTextNodeRecord = {
@@ -54,7 +45,7 @@ export type TextApplicationEngine = {
 	isExpectedTextValue: (node: Text, value: string) => boolean;
 };
 
-export type TextApplicationEngineOptions = {
+type TextApplicationEngineOptions = {
 	onDomWrite?: (node: Node) => void;
 };
 

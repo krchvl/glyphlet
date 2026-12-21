@@ -1,6 +1,7 @@
 import type { WindowLike } from 'dompurify';
 
 import { isDocumentDesignModeActive, isMeaningfulText } from '../dom-discovery';
+import { isWithinEditingHost } from '../element-policy';
 import type { TranslationSegment } from '../segmenter';
 import { createTranslationSanitizer } from './sanitizer';
 import { validateSanitizedFragment } from './structured-validation';
@@ -69,6 +70,17 @@ export function createSegmentRenderer(view: WindowLike): SegmentRenderer {
 				status: 'rejected',
 				reason: 'stale-source',
 				detail: 'The document switched to design mode after segmentation.',
+			};
+		}
+
+		if (
+			isWithinEditingHost(segment.snapshot.container) ||
+			segment.snapshot.inlineElements.some((entry) => isWithinEditingHost(entry.element))
+		) {
+			return {
+				status: 'rejected',
+				reason: 'stale-source',
+				detail: 'The container became an editing host after segmentation.',
 			};
 		}
 

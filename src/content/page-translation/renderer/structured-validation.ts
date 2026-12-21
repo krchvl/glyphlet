@@ -2,7 +2,7 @@ import { isMeaningfulText } from '../dom-discovery';
 import { INLINE_ALLOWLIST, REFERENCE_MARKER_ATTRIBUTE } from '../element-policy';
 import type { TranslationSegment } from '../segmenter';
 
-export type StructuredValidationResult =
+type StructuredValidationResult =
 	| { readonly valid: true }
 	| { readonly valid: false; readonly detail: string; readonly unstableMarkers?: boolean };
 
@@ -120,9 +120,9 @@ export function validateSanitizedFragment(
 
 // The sanitized output is engine-controlled markup: a nesting depth beyond
 // MAX_STRUCTURED_DEPTH is rejected instead of trusting the JS stack limit.
-export const MAX_STRUCTURED_DEPTH = 64;
+const MAX_STRUCTURED_DEPTH = 64;
 
-export function collectFragmentNodes(fragment: DocumentFragment): Node[] | null {
+function collectFragmentNodes(fragment: DocumentFragment): Node[] | null {
 	const nodes: Node[] = [];
 	const stack: Array<{ parent: Node; depth: number }> = [{ parent: fragment, depth: 0 }];
 

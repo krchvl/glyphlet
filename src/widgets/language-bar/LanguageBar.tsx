@@ -9,6 +9,7 @@ import { AUTO_SOURCE } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
 
 import { LanguagePicker } from '@/widgets/language-picker';
+import type { PickerSide } from '@/widgets/language-picker';
 
 import './language-bar.css';
 
@@ -23,8 +24,6 @@ export interface LanguageBarProps {
 	swapDisabled?: boolean;
 	pairStatuses?: Record<string, CatalogPairStatus>;
 }
-
-type PickerSide = 'source' | 'target';
 
 export const LanguageBar = memo(function LanguageBar({
 	sourceValue,

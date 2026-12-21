@@ -105,7 +105,6 @@ export function createBannerPreferencesStore(
 	};
 
 	const writeSiteAutoTranslate = (
-		origin: string,
 		update: (sites: SiteAutoTranslateSites) => SiteAutoTranslateSites,
 	): Promise<void> =>
 		serializeWrite(async () => {
@@ -151,7 +150,7 @@ export function createBannerPreferencesStore(
 		origin: string,
 		preference: SiteAutoTranslatePreference,
 	): Promise<void> =>
-		writeSiteAutoTranslate(origin, (sites) => ({
+		writeSiteAutoTranslate((sites) => ({
 			...sites,
 			[origin]: {
 				sourceLanguage: preference.sourceLanguage,
@@ -160,7 +159,7 @@ export function createBannerPreferencesStore(
 		}));
 
 	const disableSiteAutoTranslate = (origin: string): Promise<void> =>
-		writeSiteAutoTranslate(origin, (sites) => ({ ...sites, [origin]: null }));
+		writeSiteAutoTranslate((sites) => ({ ...sites, [origin]: null }));
 
 	return {
 		load,

@@ -20,10 +20,6 @@ export const SPAN_MAPPERS: readonly SpanMapper[] = Object.freeze([
 	NO_SPAN_MAPPER,
 ]);
 
-export function selectSpanMapper(id: SpanMapper['id']): SpanMapper {
-	return SPAN_MAPPERS.find((mapper) => mapper.id === id) ?? NO_SPAN_MAPPER;
-}
-
 type SentenceSpan = {
 	readonly source: Utf16Range;
 	readonly target: Utf16Range;

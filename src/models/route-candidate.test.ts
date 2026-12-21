@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	assertRouteCandidate,
 	candidateLanguages,
 	candidateModelIds,
 	candidateRoute,
 	createRouteCandidate,
 } from './route-candidate';
+import { assertRouteCandidate } from './testing';
 import type { ModelCatalogEntry } from './types';
 
 function entry(id: string, sourceLanguage?: string, targetLanguage?: string): ModelCatalogEntry {

@@ -93,13 +93,8 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		cancelText,
 		checkModel,
 		getOperationStatus,
-		startPage: vi.fn(),
-		preparePage: vi.fn(),
 		getPageControl: async () => ({ tabId: null, control: null }),
 		controlPage: async () => ({ tabId: null, control: null }),
-		getPageState: vi.fn(),
-		cancelPage: vi.fn(),
-		restorePage: vi.fn(),
 		downloadModel,
 		getModelInfo: vi.fn(),
 		deletePair: vi.fn(async () => ({

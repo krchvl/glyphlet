@@ -43,15 +43,6 @@ body {
 	transition: opacity var(--gl-duration-base) ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.popup__loading-bar-fill {
-		animation: none;
-		transform: none;
-		width: 100%;
-		opacity: 0.6;
-	}
-}
-
 .popup__loading--fading {
 	opacity: 0;
 	pointer-events: none;

@@ -86,6 +86,8 @@ export function createOffscreenEngineHostAdapter(
 
 	let destroyed = false;
 	let retained = false;
+	let retainPromise: Promise<void> | null = null;
+	const lifetime = new AbortController();
 	let queueTail: Promise<void> = Promise.resolve();
 	const inFlightOperations = new Set<AbortController>();
 
@@ -194,9 +196,8 @@ export function createOffscreenEngineHostAdapter(
 	}
 
 	function retainAndSend<T>(controller: AbortController, send: () => Promise<T>): Promise<T> {
-		return (retained ? Promise.resolve() : session.retain(controller.signal))
+		return ensureRetained()
 			.then(() => {
-				retained = true;
 				throwIfAborted(controller.signal);
 
 				return send();
@@ -208,6 +209,28 @@ export function createOffscreenEngineHostAdapter(
 
 				throw error;
 			});
+	}
+
+	// Concurrent operations share one retain: the session's refcount stays paired with the
+	// adapter's single hold. The retain belongs to the adapter's lifetime rather than to the
+	// caller's signal, so a cancelled operation cannot close a document another one needs.
+	function ensureRetained(): Promise<void> {
+		if (retained) {
+			return Promise.resolve();
+		}
+
+		if (!retainPromise) {
+			retainPromise = session
+				.retain(lifetime.signal)
+				.then(() => {
+					retained = true;
+				})
+				.finally(() => {
+					retainPromise = null;
+				});
+		}
+
+		return retainPromise;
 	}
 
 	function dispose(payload: EngineDisposePayload): Promise<EngineDisposeResult> {
@@ -309,6 +332,7 @@ export function createOffscreenEngineHostAdapter(
 		}
 
 		destroyed = true;
+		lifetime.abort();
 
 		for (const controller of inFlightOperations) {
 			controller.abort();

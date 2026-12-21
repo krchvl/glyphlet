@@ -31,31 +31,6 @@ export function findExactSegmentRule(input: ExactSegmentLookup): OverlayRule | n
 	return hits.reduce(preferredRule, null);
 }
 
-export function findExactUserSegmentRule(input: ExactSegmentLookup): OverlayRule | null {
-	const userRules = input.snapshot.rules.filter((rule) => rule.origin === 'user');
-
-	return findExactSegmentRule({ ...input, snapshot: { ...input.snapshot, rules: userRules } });
-}
-
-export function visibleTextOfHtmlSegment(html: string): string {
-	return textPartsOfHtml(html)
-		.map((part) => decodeHtmlText(part))
-		.join('');
-}
-
-function textPartsOfHtml(html: string): string[] {
-	return html.split(/(<[^>]*>)/gu).filter((part) => !(part.startsWith('<') && part.endsWith('>')));
-}
-
-function decodeHtmlText(text: string): string {
-	return text
-		.replace(/&lt;/gu, '<')
-		.replace(/&gt;/gu, '>')
-		.replace(/&quot;/gu, '"')
-		.replace(/&#39;/gu, "'")
-		.replace(/&amp;/gu, '&');
-}
-
 function coversSegment(rule: OverlayRule, normalized: string, folded: string): boolean {
 	return rule.caseSensitive
 		? normalized === rule.normalizedSource

@@ -280,6 +280,9 @@ export function createTranslationScheduler(
 				result: outcome.result,
 				error: outcome.error,
 			});
+		} catch {
+			// The settlement path runs from a promise handler: letting the callback's
+			// failure escape would surface as an unhandled rejection inside the page.
 		} finally {
 			// A throwing callback must not stall the queue: the next operation
 			// pumps even when the settlement path failed.

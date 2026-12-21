@@ -3,7 +3,7 @@ import type { WindowLike } from 'dompurify';
 
 import { INLINE_ALLOWLIST, REFERENCE_MARKER_ATTRIBUTE } from '../element-policy';
 
-export type TranslationSanitizer = {
+type TranslationSanitizer = {
 	sanitize: (html: string, markers: ReadonlySet<string>) => DocumentFragment | null;
 };
 

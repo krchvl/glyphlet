@@ -85,12 +85,10 @@ describe('getLanguageInfo', () => {
 			name: 'Russian',
 			nativeName: 'Русский',
 			script: 'Cyrillic',
-			rightToLeft: false,
 		});
 	});
 
-	it('marks right-to-left languages', () => {
-		expect(getLanguageInfo('ar').rightToLeft).toBe(true);
+	it('reports the script of a language', () => {
 		expect(getLanguageInfo('ar').script).toBe('Arabic');
 	});
 
@@ -107,7 +105,6 @@ describe('getLanguageInfo', () => {
 			name: 'Auto-detect',
 			nativeName: '',
 			script: null,
-			rightToLeft: false,
 		});
 	});
 
@@ -117,7 +114,6 @@ describe('getLanguageInfo', () => {
 			name: 'en_US',
 			nativeName: '',
 			script: null,
-			rightToLeft: false,
 		});
 	});
 });

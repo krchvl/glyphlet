@@ -318,7 +318,7 @@ describe('createDeliveryRecovery', () => {
 
 			const pending = recovery.run(
 				() =>
-					new Promise((resolve, reject) => {
+					new Promise((_resolve, reject) => {
 						attempt.reject = reject;
 					}),
 				{ signal: controller.signal },

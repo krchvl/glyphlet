@@ -421,6 +421,39 @@ describe('createTranslationScheduler', () => {
 		expect(harness.settlements[0]!.subscribers.map((entry) => entry.segmentId)).toEqual(['seg-1']);
 	});
 
+	it('keeps a throwing settlement callback from escaping as an unhandled rejection', async () => {
+		const rejections: unknown[] = [];
+		const onUnhandledRejection = (reason: unknown) => rejections.push(reason);
+
+		process.on('unhandledRejection', onUnhandledRejection);
+
+		try {
+			const scheduler = createTranslationScheduler(
+				{
+					sendTranslation: async (_requestId, payload) => {
+						void _requestId;
+
+						return resultFor(payload.text);
+					},
+					cancelTranslation: async () => {},
+				},
+				{
+					onSettled: () => {
+						throw new Error('settlement callback failed');
+					},
+					onDropped: () => {},
+				},
+			);
+
+			scheduler.enqueue(context());
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(rejections).toEqual([]);
+		} finally {
+			process.off('unhandledRejection', onUnhandledRejection);
+		}
+	});
+
 	it('orders the queue by priority and dispatches the highest first', async () => {
 		const harness = createHarness();
 

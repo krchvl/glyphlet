@@ -40,20 +40,11 @@
 	--gl-header-bg: var(--gl-dark-bg);
 	--gl-header-text: var(--gl-dark-text);
 	--gl-header-text-secondary: var(--gl-dark-text-secondary);
-	--gl-header-icon: rgba(247, 248, 255, 0.78);
-	--gl-header-icon-hover: var(--gl-dark-text);
 	--gl-header-icon-btn-hover: rgba(247, 248, 255, 0.1);
-	--gl-header-icon-btn-active: rgba(247, 248, 255, 0.16);
 
 	--gl-header-chip-bg: rgba(247, 248, 255, 0.08);
 	--gl-header-chip-bg-hover: rgba(247, 248, 255, 0.14);
 	--gl-header-chip-border: rgba(247, 248, 255, 0.12);
-
-	--gl-header-popover-bg: var(--gl-dark-surface-elevated);
-	--gl-header-popover-border: var(--gl-dark-border);
-	--gl-header-option-bg-hover: var(--gl-dark-surface-secondary);
-	--gl-header-option-bg-selected: var(--gl-accent-subtle-dark);
-	--gl-header-search-bg: var(--gl-dark-surface);
 
 	--gl-content-bg: var(--gl-light-bg);
 	--gl-content-text: var(--gl-light-text);
@@ -67,11 +58,8 @@
 	--gl-content-chip-bg-hover: var(--gl-light-border);
 	--gl-content-chip-border: var(--gl-light-border);
 
-	--gl-content-popover-bg: var(--gl-light-surface-elevated);
-	--gl-content-popover-border: var(--gl-light-border);
 	--gl-content-option-bg-hover: var(--gl-light-surface-secondary);
 	--gl-content-option-bg-selected: var(--gl-accent-subtle);
-	--gl-content-search-bg: var(--gl-light-bg);
 
 	/* Geometry */
 
@@ -106,13 +94,11 @@
 	--gl-leading-tight: 1.3;
 	--gl-leading-normal: 1.45;
 
-	--gl-weight-regular: 400;
 	--gl-weight-medium: 500;
 	--gl-weight-semibold: 600;
 
 	/* Sizes */
 
-	--gl-icon-size: 18px;
 	--gl-icon-btn-size: 32px;
 	--gl-control-height: 36px;
 	--gl-popup-width: 420px;
@@ -159,11 +145,8 @@
 	--gl-content-chip-bg-hover: var(--gl-dark-border);
 	--gl-content-chip-border: var(--gl-dark-border);
 
-	--gl-content-popover-bg: var(--gl-dark-surface-elevated);
-	--gl-content-popover-border: var(--gl-dark-border);
 	--gl-content-option-bg-hover: var(--gl-dark-border);
 	--gl-content-option-bg-selected: var(--gl-accent-subtle-dark);
-	--gl-content-search-bg: var(--gl-dark-surface);
 
 	--gl-success: var(--gl-success-dark);
 	--gl-warning: var(--gl-warning-dark);

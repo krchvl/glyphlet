@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveRouteCandidates, selectInstalledRoute } from './route-planner';
-import {
-	assertRouteCandidate,
-	candidateLanguages,
-	candidateModelIds,
-	candidateModels,
-	candidateRoute,
-} from './route-candidate';
+import { candidateLanguages, candidateModelIds, candidateRoute } from './route-candidate';
+import { assertRouteCandidate, candidateModels } from './testing';
 import type { RouteCandidate } from './route-candidate';
 import type { ModelCatalogEntry } from './types';
 
