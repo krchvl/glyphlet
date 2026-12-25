@@ -34,13 +34,14 @@ function page(tabId: number, sessionId: string): PageControlStateResult {
 	};
 }
 
-async function harness() {
-	let active = page(1, 'document-a');
+async function harness(initial = page(1, 'document-a')) {
+	let active = initial;
 	const backend = {
 		getPageControl: vi.fn(async () => active),
 		controlPage: vi.fn<PopupBackend['controlPage']>(),
 	};
-	const { result } = renderHook(() => usePageControls(backend));
+	const view = renderHook(() => usePageControls(backend));
+	const { result } = view;
 	await waitFor(() => expect(result.current.loaded).toBe(true));
 
 	async function switchPage(next: PageControlStateResult) {
@@ -59,7 +60,7 @@ async function harness() {
 		return command!;
 	}
 
-	return { backend, result, switchPage, startCommand };
+	return { backend, result, view, switchPage, startCommand };
 }
 
 afterEach(() => {
@@ -72,11 +73,8 @@ beforeEach(() => {
 });
 
 describe('page control command identity', () => {
-	it('shows the translation offer in the popup for each eligible page', async () => {
-		await browser.storage.session.remove([
-			PAGE_CARD_STORAGE_KEY + '1:document-a',
-			PAGE_CARD_STORAGE_KEY + '1:next-document',
-		]);
+	it('expands only the document the automatic offer opened', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
 
 		const { result, switchPage } = await harness();
 
@@ -84,20 +82,38 @@ describe('page control command identity', () => {
 
 		await switchPage(page(1, 'next-document'));
 
-		await waitFor(() => expect(result.current.expanded).toBe(true));
-	});
-
-	it('keeps the page offer collapsed when suggestions are ineligible', async () => {
-		const { result, switchPage } = await harness();
-		const ineligiblePage = page(1, 'excluded-document');
-		ineligiblePage.control!.autoEligible = false;
-
-		await switchPage(ineligiblePage);
-
 		await waitFor(() => expect(result.current.expanded).toBe(false));
 	});
 
+	it('consumes the offer so the same document reopens on the launcher', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const first = await harness();
+		await waitFor(() => expect(first.result.current.expanded).toBe(true));
+		await waitFor(async () =>
+			expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '1:document-a')).toEqual({}),
+		);
+		first.view.unmount();
+
+		const second = await harness();
+
+		await waitFor(() => expect(second.result.current.loaded).toBe(true));
+		expect(second.result.current.expanded).toBe(false);
+	});
+
+	it('keeps a document without a stored expansion on the compact launcher', async () => {
+		const eligible = page(1, 'document-a');
+		eligible.control!.autoEligible = true;
+
+		const { result } = await harness(eligible);
+
+		await waitFor(() => expect(result.current.loaded).toBe(true));
+		expect(result.current.expanded).toBe(false);
+	});
+
 	it('does not automatically show the offer on later pages after the user hides it', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
 		const { result, switchPage } = await harness();
 		await waitFor(() => expect(result.current.expanded).toBe(true));
 
@@ -112,6 +128,31 @@ describe('page control command identity', () => {
 		await switchPage(page(1, 'next-document'));
 
 		await waitFor(() => expect(result.current.expanded).toBe(false));
+	});
+
+	it('reopens a settled translated page on the compact launcher', async () => {
+		const translated = page(1, 'document-a');
+		translated.control!.phase = 'translated';
+		translated.control!.snapshot.state = 'translated';
+		translated.control!.snapshot.hasAppliedContent = true;
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const { result } = await harness(translated);
+
+		await waitFor(() => expect(result.current.loaded).toBe(true));
+		expect(result.current.expanded).toBe(false);
+	});
+
+	it('keeps the restored screen while the page translation still runs', async () => {
+		const translating = page(1, 'document-a');
+		translating.control!.phase = 'translating';
+		translating.control!.snapshot.state = 'translating';
+		translating.control!.snapshot.hasAppliedContent = true;
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const { result } = await harness(translating);
+
+		await waitFor(() => expect(result.current.expanded).toBe(true));
 	});
 
 	it.each([page(2, 'document-b'), page(1, 'replacement-a')])(

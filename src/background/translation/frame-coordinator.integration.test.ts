@@ -324,6 +324,34 @@ describe('tab translation across real document runtimes', () => {
 		expect(h.service.start).toHaveBeenCalledTimes(4);
 	});
 
+	it('keeps the document session across a same-document navigation commit', async () => {
+		const h = harness();
+		const main = await h.add(0, 'Main document.');
+		await h.start();
+		const [frame] = (await h.navigation.getAllFrames({ tabId: 7 }))!;
+
+		h.committed.forEach((listener) =>
+			listener({ tabId: 7, frameId: 0, documentId: frame!.documentId }),
+		);
+		await flush();
+
+		expect((await h.sessions.get(7))?.sessionId).toBe(main.sessionId);
+		expect((await h.coordinator.state(7))?.hasAppliedContent).toBe(true);
+	});
+
+	it('invalidates the document session when the committed document changed', async () => {
+		const h = harness();
+		await h.add(0, 'Main document.');
+		await h.start();
+
+		h.committed.forEach((listener) =>
+			listener({ tabId: 7, frameId: 0, documentId: 'replacement-document' }),
+		);
+		await flush();
+
+		expect(await h.sessions.get(7)).toBeUndefined();
+	});
+
 	it('does not accept an old hello after frameId has been reused', async () => {
 		const h = harness();
 		await h.add(0, 'Main document.');

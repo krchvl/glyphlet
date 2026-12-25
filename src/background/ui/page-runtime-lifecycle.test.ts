@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSessionRegistry } from './document-session-registry';
 import { createPageRuntimeLifecycle } from './page-runtime-lifecycle';
-import type { PermissionsLifecycleApi, TabsApi } from './page-runtime-lifecycle';
+import type {
+	NavigationLifecycleApi,
+	PermissionsLifecycleApi,
+	TabsApi,
+} from './page-runtime-lifecycle';
 
 function createDeferred<T>() {
 	let resolve!: (value: T) => void;
@@ -63,6 +67,8 @@ function createHarness(options: {
 	const tabs = createTabs(options.tabs);
 	const permissions = createPermissions();
 	const sessions = createSessions();
+	const committed = { addListener: vi.fn(), removeListener: vi.fn() };
+	const navigation: NavigationLifecycleApi = { onCommitted: committed };
 	const injectPageRuntime = vi.fn(async () => undefined);
 	const sendTeardown = vi.fn(async () => undefined);
 	const hasPageAccess = vi.fn(async () => options.pageAccess);
@@ -76,12 +82,14 @@ function createHarness(options: {
 		onReady,
 		tabs: tabs.api,
 		permissions: permissions.api,
+		navigation,
 	});
 
 	return {
 		lifecycle,
 		tabs,
 		permissions,
+		committed,
 		sessions,
 		injectPageRuntime,
 		sendTeardown,
@@ -139,21 +147,60 @@ describe('createPageRuntimeLifecycle', () => {
 		expect(allowed.injectPageRuntime).not.toHaveBeenCalled();
 	});
 
-	it('clears the document session when a tab starts navigating', async () => {
+	it('clears the document session when a new document commits', async () => {
+		const { lifecycle, committed, sessions } = createHarness({ pageAccess: true, tabs: [] });
+
+		lifecycle.start();
+		const listener = committed.addListener.mock.calls[0]![0] as (event: {
+			tabId: number;
+			frameId: number;
+			documentId?: string;
+		}) => void;
+
+		listener({ tabId: 7, frameId: 0, documentId: 'replacement-document' });
+
+		await vi.waitFor(() => {
+			expect(sessions.clearTab).toHaveBeenCalledWith(7);
+		});
+	});
+
+	it('keeps the document session across a same-document navigation commit', async () => {
+		const { lifecycle, committed, sessions } = createHarness({ pageAccess: true, tabs: [] });
+		vi.mocked(sessions.get).mockResolvedValue({
+			sessionId: 'document',
+			documentId: 'current-document',
+		});
+
+		lifecycle.start();
+		const listener = committed.addListener.mock.calls[0]![0] as (event: {
+			tabId: number;
+			frameId: number;
+			documentId?: string;
+		}) => void;
+
+		listener({ tabId: 7, frameId: 0, documentId: 'current-document' });
+		listener({ tabId: 7, frameId: 1, documentId: 'child-document' });
+
+		await flushAsync();
+
+		expect(sessions.clearTab).not.toHaveBeenCalled();
+	});
+
+	it('ignores loading updates so in-page navigations keep their session', async () => {
 		const { lifecycle, tabs, sessions } = createHarness({ pageAccess: true, tabs: [] });
 
 		lifecycle.start();
 		const listener = tabs.updated.addListener.mock.calls[0]![0] as (
 			tabId: number,
-			changeInfo: { status?: string },
+			changeInfo: { status?: string; url?: string },
 			tab: { url?: string },
 		) => void;
 
-		listener(7, { status: 'loading' }, {});
+		listener(7, { status: 'loading', url: 'https://example.com/second' }, {});
 
-		await vi.waitFor(() => {
-			expect(sessions.clearTab).toHaveBeenCalledWith(7);
-		});
+		await flushAsync();
+
+		expect(sessions.clearTab).not.toHaveBeenCalled();
 	});
 
 	it('syncs and tears down open page tabs on permission changes', async () => {

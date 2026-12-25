@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
 	PageControlCommand,
+	PageControlPhase,
 	PageControlState,
 	PageControlStateResult,
 } from '@/shared/messaging';
 import { describeTranslationError } from '@/shared/translation-errors';
 import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
+
+const WORKING_PHASES = new Set<PageControlPhase>([
+	'preparing',
+	'downloading',
+	'translating',
+	'restoring',
+]);
 
 export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | 'controlPage'>) {
 	const [result, setResult] = useState<PageControlStateResult>({ tabId: null, control: null });
@@ -43,20 +51,24 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			setExpanded(false);
 			setError(null);
 			const token = ++expansionRevision.current;
-			const stored = key ? await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + key) : {};
-			const dismissed = await browser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY);
+			const storageKey = PAGE_CARD_STORAGE_KEY + key;
+			const stored = key ? await browser.storage.session.get(storageKey) : {};
 
 			if (alive.current && identity.current === key && expansionRevision.current === token) {
-				const storageKey = PAGE_CARD_STORAGE_KEY + key;
-				const hasStoredPreference = stored[storageKey] !== undefined;
 				const page = next.control;
-				const shouldShowOffer =
-					page?.autoEligible === true &&
-					page.phase === 'ready' &&
-					!page.snapshot.hasAppliedContent &&
-					dismissed[PAGE_OFFER_DISMISSED_STORAGE_KEY] !== true;
+				// The offer expands one popup session only; consuming its marker keeps
+				// later opens of the same document on the compact launcher.
+				const offeredExpansion = stored[storageKey] === true;
+				// A settled translation reopens on the compact launcher: the stored
+				// expansion would hide the translated state behind the page screen.
+				const hasSettledTranslation =
+					page?.snapshot.hasAppliedContent === true && !WORKING_PHASES.has(page.phase);
 
-				setExpanded(stored[storageKey] === true || (!hasStoredPreference && shouldShowOffer));
+				if (offeredExpansion) {
+					void browser.storage.session.remove(storageKey).catch(() => undefined);
+				}
+
+				setExpanded(offeredExpansion && !hasSettledTranslation);
 			}
 		}
 	}, []);
@@ -105,7 +117,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		browser.tabs.onRemoved.addListener(onTabChanged);
 		const timer = window.setInterval(() => {
 			const phase = current.current.control?.phase;
-			if (phase && ['preparing', 'downloading', 'translating', 'restoring'].includes(phase)) {
+			if (phase && WORKING_PHASES.has(phase)) {
 				void refresh();
 			}
 		}, 1000);
@@ -128,15 +140,6 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 
 		expansionRevision.current += 1;
 		setExpanded(value);
-		const key = identity.current;
-
-		if (key) {
-			void browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: value }).catch(() => {
-				if (alive.current && identity.current === key) {
-					setError('Couldn’t save the panel preference.');
-				}
-			});
-		}
 
 		if (!value) {
 			void browser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true }).catch(() => {

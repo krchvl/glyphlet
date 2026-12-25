@@ -563,6 +563,14 @@ export function createFrameCoordinator(deps: {
 
 				if (!run) return;
 
+				// A history navigation commits the document it already has; its runtime
+				// keeps the same session and never registers again.
+				const registered = await deps.sessions.get(event.tabId, event.frameId);
+
+				if (event.documentId !== undefined && registered?.documentId === event.documentId) {
+					return;
+				}
+
 				if (event.frameId === 0) {
 					run.generation += 1;
 					run.active = false;

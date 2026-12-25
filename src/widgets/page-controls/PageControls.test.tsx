@@ -100,11 +100,7 @@ describe('popup current-page screen', () => {
 		expect(screen.getByLabelText('Text to translate')).toHaveValue('Saved text');
 		expect(backend.controlPage).not.toHaveBeenCalled();
 		await waitFor(async () =>
-			expect(
-				(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document'))[
-					PAGE_CARD_STORAGE_KEY + '7:document'
-				],
-			).toBe(false),
+			expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document')).toEqual({}),
 		);
 	});
 
@@ -122,21 +118,18 @@ describe('popup current-page screen', () => {
 		});
 	});
 
-	it('restores the page screen on reopening without issuing a translation command', async () => {
+	it('opens the automatic offer once and returns to the launcher on the next open', async () => {
 		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
 		const first = harness();
 		await screen.findByRole('button', { name: 'Translate page' });
 		await waitFor(async () =>
-			expect(
-				(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document'))[
-					PAGE_CARD_STORAGE_KEY + '7:document'
-				],
-			).toBe(true),
+			expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document')).toEqual({}),
 		);
 		first.view.unmount();
 		const second = harness();
 
-		expect(await screen.findByRole('button', { name: 'Translate page' })).toBeVisible();
+		expect(await screen.findByRole('button', { name: /Page translation/ })).toBeVisible();
+		expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull();
 		expect(second.backend.controlPage).not.toHaveBeenCalled();
 	});
 
@@ -217,13 +210,14 @@ describe('popup current-page screen', () => {
 				phase === 'translated' ? 'translated' : 'partially_translated';
 			const { backend } = harness(translated);
 
+			const launcher = await screen.findByRole('button', {
+				name: 'Page translation: Page translated',
+			});
+			expect(launcher).toHaveAttribute('data-phase', 'translated');
+			fireEvent.click(launcher);
 			const restore = await screen.findByRole('button', { name: 'Restore original' });
 			expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull();
 			expect(screen.getByRole('heading', { name: 'Page translated' })).toBeVisible();
-			fireEvent.click(screen.getByRole('button', { name: 'Hide page controls' }));
-			const launcher = screen.getByRole('button', { name: 'Page translation: Page translated' });
-			expect(launcher).toHaveAttribute('data-phase', 'translated');
-			fireEvent.click(launcher);
 			fireEvent.click(restore);
 			expect(backend.controlPage).toHaveBeenCalledWith({
 				action: 'restore',
