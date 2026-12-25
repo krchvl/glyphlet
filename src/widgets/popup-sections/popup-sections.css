@@ -530,16 +530,12 @@
 	background: var(--gl-dark-surface-secondary);
 }
 
-/* The plate is the same box as the rows around it: it spans the section and keeps
- * its padding inside, so the text stays on the axis the title and the
- * descriptions use while the row itself is not narrowed. */
+/* The row shares `.gl-popup-section__row` with the automatic-offer block, so its
+ * box, padding and axis are that block's by construction; this class only adds
+ * the interaction. */
 .gl-popup-section__navigate {
-	display: flex;
-	align-items: center;
-	gap: var(--gl-space-3);
-	padding: var(--gl-space-2) var(--gl-space-5);
+	width: 100%;
 	text-align: left;
-	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
 }
 

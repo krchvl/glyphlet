@@ -91,7 +91,7 @@ export function SettingsSection({
 
 						<button
 							type="button"
-							className="gl-popup-section__navigate"
+							className="gl-popup-section__row gl-popup-section__navigate"
 							aria-label={`${section.label}: ${language === null ? 'Not set' : getLanguageInfo(language).name}`}
 							onClick={() => onOpenDefaultLanguagePicker(section.side)}
 						>
