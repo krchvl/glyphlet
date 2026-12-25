@@ -676,14 +676,19 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		}
 
 		hovered = elementBelowPoint(event.clientX, event.clientY);
+		// Content under a covering layer is usually `pointer-events: none`, so the
+		// revealed element cannot be hovered again; pinning it keeps the selection
+		// where the user aimed instead of dropping back to the covering container.
+		pinned = hovered;
 
 		recompute();
 		emitPreview();
 	}
 
-	// The first element at the point that the picker can still reach. It is only
-	// available in a real browser; without it the next pointer move picks the
-	// revealed element up.
+	// The element the picker can reach at the point, refined to the deepest
+	// descendant that covers it: covered content is commonly `pointer-events:
+	// none`, which no hit test reports, so the visible element is found by
+	// geometry inside the reachable container.
 	function elementBelowPoint(x: number, y: number): Element | null {
 		const fromPoint = (
 			document as Document & { elementsFromPoint?: (x: number, y: number) => Element[] }
@@ -695,11 +700,45 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		for (const element of fromPoint.call(document, x, y)) {
 			if (!isOwnUi(element) && !isSkipped(element)) {
-				return element;
+				return deepestAtPoint(element, x, y);
 			}
 		}
 
 		return null;
+	}
+
+	function deepestAtPoint(start: Element, x: number, y: number): Element {
+		let current = start;
+
+		for (;;) {
+			let next: Element | null = null;
+
+			for (const child of current.children) {
+				if (isOwnUi(child) || isSkipped(child) || !containsPoint(child, x, y)) {
+					continue;
+				}
+
+				// Later siblings paint above earlier ones, so the last match is the
+				// element the user sees at that point.
+				next = child;
+			}
+
+			if (next === null) {
+				return current;
+			}
+
+			current = next;
+		}
+	}
+
+	function containsPoint(element: Element, x: number, y: number): boolean {
+		const rect = element.getBoundingClientRect();
+
+		if (rect.width === 0 || rect.height === 0) {
+			return false;
+		}
+
+		return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 	}
 
 	function restoreSkipped(): void {
@@ -732,7 +771,13 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		suppress(event);
 
-		if (target !== hovered) {
+		// An element revealed from under a covering layer is `pointer-events:
+		// none`, so a click can only land on it or on its containers. Those clicks
+		// confirm the pinned element instead of the container that caught them.
+		const insidePinned =
+			pinned !== null && (target === pinned || target.contains(pinned) || pinned.contains(target));
+
+		if (!insidePinned && target !== hovered) {
 			hovered = target;
 			pinned = null;
 			recompute();

@@ -39,11 +39,13 @@ function click(doc: Document, element: Element): Event {
 	return event;
 }
 
-function altClick(doc: Document, element: Element): Event {
+function altClick(doc: Document, element: Element, x = 10, y = 10): Event {
 	const event = new doc.defaultView!.MouseEvent('click', {
 		bubbles: true,
 		cancelable: true,
 		altKey: true,
+		clientX: x,
+		clientY: y,
 	});
 
 	element.dispatchEvent(event);
@@ -67,6 +69,29 @@ function stubElementsFromPoint(doc: Document, stack: Element[]): void {
 	Object.defineProperty(doc, 'elementsFromPoint', {
 		configurable: true,
 		value: () => stack,
+	});
+}
+
+// jsdom reports a zero rect for every element, so layout is stubbed for the
+// geometric descent the picker uses inside a reachable container.
+function box(left: number, top: number, right: number, bottom: number): DOMRect {
+	return {
+		left,
+		top,
+		right,
+		bottom,
+		x: left,
+		y: top,
+		width: right - left,
+		height: bottom - top,
+		toJSON: () => ({}),
+	} as DOMRect;
+}
+
+function place(element: Element, rect: DOMRect): void {
+	Object.defineProperty(element, 'getBoundingClientRect', {
+		configurable: true,
+		value: () => rect,
 	});
 }
 
@@ -436,6 +461,40 @@ describe('createElementPicker', () => {
 		expect(hint).toContain('Alt+click');
 	});
 
+	it('reaches content hidden behind a pointer-events-none overlay', () => {
+		// The row pattern: a full-row absolutely positioned button captures every
+		// hit test, and the content it covers is pointer-events: none, so no hit
+		// test ever reports the title.
+		const { doc, picker, onConfirm } = setup(
+			'<div id="row"><button id="hit" type="button"></button><span id="content" style="pointer-events: none"><span id="title">GLM 5.3</span></span></div>',
+		);
+		const row = doc.getElementById('row') as Element;
+		const hit = doc.getElementById('hit') as Element;
+		const content = doc.getElementById('content') as Element;
+		const title = doc.getElementById('title') as Element;
+
+		place(row, box(0, 0, 100, 40));
+		place(content, box(4, 4, 96, 36));
+		place(title, box(8, 8, 60, 20));
+		stubElementsFromPoint(doc, [hit, row, doc.body]);
+
+		hover(doc, hit);
+		altClick(doc, hit);
+
+		expect(selectorText(picker)).toBe('#title');
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).toContain(
+			'gl-picker__box--pinned',
+		);
+
+		// A click lands on the row, because the covering button and the content are
+		// not hit-testable; it still confirms the revealed title.
+		click(doc, row);
+
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0].element).toBe(title);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#title' });
+	});
+
 	it('skips the covering layer on an alt click and selects what it hides', () => {
 		const { doc, picker, onConfirm } = setup(
 			'<div id="overlay"><div id="dialog">Cookie notice</div></div><main id="content"><p>Hello.</p></main>',
@@ -496,21 +555,22 @@ describe('createElementPicker', () => {
 		expect(selectorText(picker)).toBe('—');
 	});
 
-	it('ignores a skipped layer when the page still reports it as the target', () => {
+	it('keeps the revealed element when the page still reports the covering layer', () => {
 		const { doc, picker } = setup(
 			'<div id="overlay"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
 		);
 		const dialog = doc.getElementById('dialog') as Element;
-		const content = doc.getElementById('content') as Element;
 
-		stubElementsFromPoint(doc, [dialog, content]);
+		stubElementsFromPoint(doc, [dialog, doc.getElementById('content') as Element]);
 		hover(doc, dialog);
 		altClick(doc, dialog);
 
+		expect(selectorText(picker)).toBe('#content');
+
 		// A synthetic pointer move that still starts inside the skipped subtree
-		// must not select it again; its covering ancestor is the next target.
+		// must not move the selection back onto it.
 		hover(doc, dialog);
 
-		expect(selectorText(picker)).toBe('#overlay');
+		expect(selectorText(picker)).toBe('#content');
 	});
 });
