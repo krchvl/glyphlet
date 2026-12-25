@@ -530,12 +530,19 @@
 	background: var(--gl-dark-surface-secondary);
 }
 
-/* The row shares `.gl-popup-section__row` with the automatic-offer block, so its
- * box, padding and axis are that block's by construction; this class only adds
- * the interaction. */
+/* The plate is inset from the section by a margin rather than by its own padding,
+ * so the hover fill never touches the popup border. The margin equals the padding
+ * the neighbouring rows use, which keeps the text on the section's axis; the
+ * explicit width is needed because a button otherwise shrinks to its content. */
 .gl-popup-section__navigate {
-	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-3);
+	width: calc(100% - 2 * var(--gl-space-5));
+	margin-inline: var(--gl-space-5);
+	padding-block: var(--gl-space-2);
 	text-align: left;
+	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
 }
 
