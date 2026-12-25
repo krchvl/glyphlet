@@ -301,7 +301,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
 	hint.textContent =
-		'Right-click an element to pin it, right-click it again to unpin. Click the pinned element to exclude it. Esc or Cancel leaves the page unchanged.';
+		'Right-click an element to pin it and right-click anywhere to unpin. Click the pinned element to exclude it. Esc or Cancel leaves the page unchanged.';
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -498,6 +498,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 			}
 		}
 
+		primaryBox.classList.toggle('gl-picker__box--pinned', pinned !== null);
+
 		if (elements.length === 0) {
 			primaryBox.hidden = true;
 
@@ -507,12 +509,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		const rects = elements
 			.slice(0, HIGHLIGHT_LIMIT)
 			.map((element) => element.getBoundingClientRect());
-
-		if (pinned !== null) {
-			primaryBox.classList.add('gl-picker__box--pinned');
-		} else {
-			primaryBox.classList.remove('gl-picker__box--pinned');
-		}
 
 		positionBox(primaryBox, rects[0] as DOMRect);
 
@@ -630,25 +626,32 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	}
 
 	// A right-click pins the hovered element so the selection survives further
-	// hovering; right-clicking the pinned element again unpins it.
+	// hovering. Once something is pinned, any right-click unpins it: the pointer
+	// may already be far from the pinned element, so requiring the same target
+	// would leave the user without an obvious way to release it.
 	function handleContextMenu(event: Event): void {
 		const target = resolveTarget(event);
 
-		if (target === null) {
+		if (pinned !== null) {
+			suppress(event);
+
+			pinned = null;
+			hovered = target;
+
+			recompute();
+			emitPreview();
+
+			return;
+		}
+
+		if (target === null || target === document.body || target === document.documentElement) {
 			return;
 		}
 
 		suppress(event);
 
-		if (pinned !== null) {
-			if (target === pinned) {
-				pinned = null;
-				hovered = target;
-			}
-		} else if (target !== document.body && target !== document.documentElement) {
-			pinned = target;
-			hovered = target;
-		}
+		pinned = target;
+		hovered = target;
 
 		recompute();
 		emitPreview();

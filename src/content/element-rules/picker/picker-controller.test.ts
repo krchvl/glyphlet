@@ -243,17 +243,43 @@ describe('createElementPicker', () => {
 		expect(selectorText(picker)).toBe('#text');
 	});
 
-	it('does not unpin when another element is right-clicked while pinned', () => {
+	it('unpins on a right click anywhere else on the page', () => {
 		const { doc, picker } = setup(
 			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',
 		);
 		const nav = doc.getElementById('menu') as Element;
+		const text = doc.getElementById('text') as Element;
 
 		hover(doc, nav);
 		rightClick(doc, nav);
-		rightClick(doc, doc.getElementById('text') as Element);
+		rightClick(doc, text);
 
-		expect(selectorText(picker)).toBe('#menu');
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).not.toContain(
+			'gl-picker__box--pinned',
+		);
+
+		// The right-click that released the pin also becomes the new hover, so the
+		// selection moves to the element under the pointer.
+		expect(selectorText(picker)).toBe('#text');
+	});
+
+	it('unpins when the page background is right-clicked', () => {
+		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+
+		hover(doc, doc.getElementById('menu') as Element);
+		rightClick(doc, doc.getElementById('menu') as Element);
+		rightClick(doc, doc.body);
+
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).not.toContain(
+			'gl-picker__box--pinned',
+		);
+
+		// Nothing is pinned and the page itself cannot be picked, so a click
+		// confirms nothing.
+		click(doc, doc.body);
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(selectorText(picker)).toBe('—');
 	});
 
 	it('suppresses the page context menu while active', () => {
