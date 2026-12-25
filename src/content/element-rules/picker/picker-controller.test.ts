@@ -34,6 +34,21 @@ function click(doc: Document, element: Element): Event {
 	return event;
 }
 
+function rightClick(doc: Document, element: Element): Event {
+	const event = new doc.defaultView!.MouseEvent('contextmenu', {
+		bubbles: true,
+		cancelable: true,
+	});
+
+	element.dispatchEvent(event);
+
+	return event;
+}
+
+function selectorText(picker: { root: ShadowRoot }): string | null | undefined {
+	return picker.root.querySelector('.gl-picker__selector')?.textContent;
+}
+
 describe('createElementPicker', () => {
 	it('mounts its UI in a shadow root marked as Glyphlet-owned', () => {
 		const { doc, picker } = setup('<main><p id="text">Hello.</p></main>');
@@ -73,11 +88,11 @@ describe('createElementPicker', () => {
 		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe('Matches 1 element.');
 	});
 
-	it('excludes the clicked element and stops', () => {
+	it('excludes the pinned element on a left click and stops', () => {
 		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
 		const nav = doc.getElementById('menu') as Element;
 
-		hover(doc, nav);
+		rightClick(doc, nav);
 		click(doc, nav);
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -87,14 +102,26 @@ describe('createElementPicker', () => {
 		expect(doc.querySelector('glyphlet-element-picker')).toBeNull();
 	});
 
-	it('confirms the element that was clicked even without a preceding hover', () => {
+	it('pins an element on right click even without a preceding hover', () => {
 		const { doc, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
 		const nav = doc.getElementById('menu') as Element;
 
+		rightClick(doc, nav);
 		click(doc, nav);
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu' });
+	});
+
+	it('does not exclude anything on a left click while nothing is pinned', () => {
+		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const nav = doc.getElementById('menu') as Element;
+
+		hover(doc, nav);
+		click(doc, nav);
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(picker.isActive()).toBe(true);
 	});
 
 	it('has no separate confirm button in the panel', () => {
@@ -103,9 +130,7 @@ describe('createElementPicker', () => {
 
 		expect(labels).not.toContain('Exclude');
 		expect(labels).toContain('Cancel');
-		expect(picker.root.querySelector('.gl-picker__hint')?.textContent).toContain(
-			'Click an element',
-		);
+		expect(picker.root.querySelector('.gl-picker__hint')?.textContent).toContain('Right-click');
 	});
 
 	it('cancels on Escape and removes every listener and the host', () => {
@@ -139,9 +164,8 @@ describe('createElementPicker', () => {
 
 		expect(event.defaultPrevented).toBe(true);
 		expect(siteListener).not.toHaveBeenCalled();
-		// The click selected the element instead of activating it.
-		expect(onConfirm).toHaveBeenCalledTimes(1);
-		expect(onConfirm.mock.calls[0]?.[0].element).toBe(button);
+		// The click was swallowed but did not confirm: the element was not pinned.
+		expect(onConfirm).not.toHaveBeenCalled();
 	});
 
 	it('walks up to the parent level', () => {
@@ -179,6 +203,82 @@ describe('createElementPicker', () => {
 		expect(picker.root.querySelectorAll('.gl-picker__box--match')).toHaveLength(2);
 	});
 
+	it('keeps the pinned selection while the pointer moves to another element', () => {
+		const { doc, picker } = setup(
+			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',
+		);
+		const nav = doc.getElementById('menu') as Element;
+
+		hover(doc, nav);
+		rightClick(doc, nav);
+
+		expect(selectorText(picker)).toBe('#menu');
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).toContain(
+			'gl-picker__box--pinned',
+		);
+
+		hover(doc, doc.getElementById('text') as Element);
+
+		expect(selectorText(picker)).toBe('#menu');
+	});
+
+	it('unpins on a second right click on the pinned element', () => {
+		const { doc, picker } = setup(
+			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',
+		);
+		const nav = doc.getElementById('menu') as Element;
+		const text = doc.getElementById('text') as Element;
+
+		hover(doc, nav);
+		rightClick(doc, nav);
+		rightClick(doc, nav);
+
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).not.toContain(
+			'gl-picker__box--pinned',
+		);
+
+		// Hovering is honoured again once the selection is not pinned.
+		hover(doc, text);
+
+		expect(selectorText(picker)).toBe('#text');
+	});
+
+	it('does not unpin when another element is right-clicked while pinned', () => {
+		const { doc, picker } = setup(
+			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',
+		);
+		const nav = doc.getElementById('menu') as Element;
+
+		hover(doc, nav);
+		rightClick(doc, nav);
+		rightClick(doc, doc.getElementById('text') as Element);
+
+		expect(selectorText(picker)).toBe('#menu');
+	});
+
+	it('suppresses the page context menu while active', () => {
+		const { doc } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const nav = doc.getElementById('menu') as Element;
+		const siteListener = vi.fn();
+
+		nav.addEventListener('contextmenu', siteListener);
+
+		const event = rightClick(doc, nav);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect(siteListener).not.toHaveBeenCalled();
+	});
+
+	it('does not pin the page itself on a right click', () => {
+		const { doc, picker, onConfirm } = setup('<main><p>Hello.</p></main>');
+
+		rightClick(doc, doc.body);
+		click(doc, doc.body);
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(selectorText(picker)).toBe('—');
+	});
+
 	it('does not exclude anything when the page itself is clicked', () => {
 		const { doc, picker, onConfirm } = setup('<main><p>Hello.</p></main>');
 
@@ -207,6 +307,7 @@ describe('createElementPicker', () => {
 
 		const feed = doc.getElementById('feed') as Element;
 
+		rightClick(doc, feed);
 		click(doc, feed);
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);

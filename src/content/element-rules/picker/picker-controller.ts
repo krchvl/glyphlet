@@ -65,6 +65,12 @@ const PICKER_STYLES = `
 	border-width: 3px;
 }
 
+.gl-picker__box--pinned {
+	border-style: solid;
+	border-width: 3px;
+	background: color-mix(in srgb, var(--gl-accent) 20%, transparent);
+}
+
 .gl-picker__panel {
 	position: fixed;
 	left: 50%;
@@ -294,7 +300,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
-	hint.textContent = 'Click an element to exclude it. Esc or Cancel leaves the page unchanged.';
+	hint.textContent =
+		'Right-click an element to pin it, right-click it again to unpin. Click the pinned element to exclude it. Esc or Cancel leaves the page unchanged.';
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -361,6 +368,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	let level: Level = 'element';
 	let scope: Scope = 'single';
 	let hovered: Element | null = null;
+	// A pinned element survives further hovering: the selection stays on it until
+	// it is unpinned by a second right-click or the picker closes.
+	let pinned: Element | null = null;
 	let candidates: SelectorCandidate[] = [];
 	let current: SelectorCandidate | null = null;
 	let matchElements: Element[] = [];
@@ -394,7 +404,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	// `html` and `body` are not offered: excluding them would silently disable
 	// translation for the whole page.
 	function elementAt(levelValue: Level): Element | null {
-		let element = hovered;
+		let element = pinned ?? hovered;
 
 		if (levelValue === 'parent') {
 			element = element?.parentElement ?? null;
@@ -451,15 +461,19 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		singleScope.setAttribute('aria-pressed', String(scope === 'single'));
 		similarScope.setAttribute('aria-pressed', String(scope === 'similar'));
-		similarScope.disabled = !hovered || generateSimilarSelectors(hovered).length === 0;
+		const scopeTarget = elementAt('element');
+
+		similarScope.disabled =
+			scopeTarget === null || generateSimilarSelectors(scopeTarget).length === 0;
 
 		const element = elementAt(level);
 
 		selectorText.textContent = current?.selector ?? '—';
 
 		if (!element) {
-			meta.textContent = 'Point at an element on the page.';
-			meta.dataset.tone = 'muted';
+			meta.textContent =
+				pinned === null ? 'Point at an element on the page.' : 'This element cannot be excluded.';
+			meta.dataset.tone = pinned === null ? 'muted' : 'error';
 			renderBoxes([]);
 
 			return;
@@ -493,6 +507,12 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		const rects = elements
 			.slice(0, HIGHLIGHT_LIMIT)
 			.map((element) => element.getBoundingClientRect());
+
+		if (pinned !== null) {
+			primaryBox.classList.add('gl-picker__box--pinned');
+		} else {
+			primaryBox.classList.remove('gl-picker__box--pinned');
+		}
 
 		positionBox(primaryBox, rects[0] as DOMRect);
 
@@ -556,6 +576,11 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 			return;
 		}
 
+		// A pinned selection ignores further hovering until it is unpinned.
+		if (pinned !== null) {
+			return;
+		}
+
 		if (target === hovered) {
 			return;
 		}
@@ -578,10 +603,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		event.stopImmediatePropagation();
 	}
 
-	// Clicking the element is the confirmation: the pointer is already on it, so
-	// there is nothing else to aim at. The clicked element becomes the
-	// selection even when no pointermove preceded the click (touch, keyboard
-	// focus, a synthetic click).
+	// Clicking the pinned element is the confirmation. Without a pinned element
+	// there is nothing to confirm: the first left click only pins, so the
+	// selection cannot be committed by accident while aiming.
 	function handleClick(event: Event): void {
 		const target = resolveTarget(event);
 
@@ -591,9 +615,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		suppress(event);
 
-		if (target !== hovered) {
-			hovered = target;
-			recompute();
+		if (pinned === null) {
+			return;
 		}
 
 		const picked = selection();
@@ -604,6 +627,31 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		stop();
 		options.onConfirm(picked);
+	}
+
+	// A right-click pins the hovered element so the selection survives further
+	// hovering; right-clicking the pinned element again unpins it.
+	function handleContextMenu(event: Event): void {
+		const target = resolveTarget(event);
+
+		if (target === null) {
+			return;
+		}
+
+		suppress(event);
+
+		if (pinned !== null) {
+			if (target === pinned) {
+				pinned = null;
+				hovered = target;
+			}
+		} else if (target !== document.body && target !== document.documentElement) {
+			pinned = target;
+			hovered = target;
+		}
+
+		recompute();
+		emitPreview();
 	}
 
 	function handleCancel(event?: Event): void {
@@ -634,6 +682,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	view.addEventListener('pointerdown', suppress, { capture: true, signal });
 	view.addEventListener('mousedown', suppress, { capture: true, signal });
 	view.addEventListener('click', handleClick, { capture: true, signal });
+	view.addEventListener('contextmenu', handleContextMenu, { capture: true, signal });
 	view.addEventListener('keydown', handleKeyDown, listenerOptions);
 	view.addEventListener('scroll', handleScroll, passiveOptions);
 	view.addEventListener('resize', handleScroll, passiveOptions);
