@@ -21,7 +21,7 @@ import { createContentScriptInjector, supportsDocumentAddressing } from './injec
 import { createPageControls } from './ui/page-controls';
 import type { PageControls } from './ui/page-controls';
 import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
-import type { PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
+import type { NavigationLifecycleApi, PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import { createDocumentSessionRegistry } from './ui/document-session-registry';
 import type { DocumentSessionRegistry } from './ui/document-session-registry';
 import { hasFullPageAccess } from './ui/page-access';
@@ -134,6 +134,8 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 		const pageRuntimeInjector = deps.pageRuntimeInjector ?? contentScriptInjector;
 
 		const sessions = deps.documentSessions ?? createDocumentSessionRegistry();
+		const navigation =
+			deps.frameNavigation === undefined ? browser.webNavigation : deps.frameNavigation;
 		let frameCoordinator: FrameCoordinator | undefined;
 		const pageControls = createPageControls({
 			sessions,
@@ -151,6 +153,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 				injectPageRuntime: pageRuntimeInjector,
 				hasPageAccess: deps.hasPageAccess ?? (() => hasFullPageAccess()),
 				sessions,
+				navigation: navigation as NavigationLifecycleApi | null,
 				onReady: pageControls.checkAutomatic,
 				onTabRemoved: (tabId) => {
 					void frameCoordinator?.clear(tabId).catch(() => undefined);
@@ -221,8 +224,6 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			});
 
 			const admission = createTranslationAdmission(translationService);
-			const navigation =
-				deps.frameNavigation === undefined ? browser.webNavigation : deps.frameNavigation;
 			frameCoordinator = navigation
 				? createFrameCoordinator({
 						navigation: navigation as FrameNavigationApi,

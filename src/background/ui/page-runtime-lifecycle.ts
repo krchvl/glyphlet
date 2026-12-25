@@ -42,6 +42,15 @@ export type PageRuntimeLifecycle = {
 	teardownOpenTabs: () => Promise<void>;
 };
 
+export type CommittedNavigation = { tabId: number; frameId: number; documentId?: string };
+
+export type NavigationLifecycleApi = {
+	onCommitted: {
+		addListener: (listener: (event: CommittedNavigation) => void) => void;
+		removeListener: (listener: (event: CommittedNavigation) => void) => void;
+	};
+};
+
 export function createPageRuntimeLifecycle(deps: {
 	injectPageRuntime: ContentScriptInjector;
 	hasPageAccess: () => Promise<boolean>;
@@ -50,11 +59,16 @@ export function createPageRuntimeLifecycle(deps: {
 	onReady?: () => Promise<void>;
 	tabs?: TabsApi;
 	permissions?: PermissionsLifecycleApi;
+	navigation?: NavigationLifecycleApi | null;
 	onTabRemoved?: (tabId: number) => void;
 }): PageRuntimeLifecycle {
 	const tabs = deps.tabs ?? (browser.tabs as unknown as TabsApi);
 	const permissions =
 		deps.permissions ?? (browser as { permissions?: PermissionsLifecycleApi }).permissions ?? null;
+	const navigation =
+		deps.navigation ??
+		(browser as { webNavigation?: NavigationLifecycleApi }).webNavigation ??
+		null;
 	let started = false;
 	let permissionListenersAttached = false;
 	let generation = 0;
@@ -165,12 +179,6 @@ export function createPageRuntimeLifecycle(deps: {
 			return;
 		}
 
-		if (changeInfo.status === 'loading') {
-			void deps.sessions.clearTab(tabId);
-
-			return;
-		}
-
 		if (changeInfo.status !== 'complete' || !isPageUrl(tab.url)) {
 			return;
 		}
@@ -196,6 +204,24 @@ export function createPageRuntimeLifecycle(deps: {
 	const onRemoved: TabRemovedListener = (tabId) => {
 		deps.onTabRemoved?.(tabId);
 		void deps.sessions.clearTab(tabId);
+	};
+
+	const onCommitted = (event: CommittedNavigation) => {
+		if (!started || event.frameId !== 0) {
+			return;
+		}
+
+		void (async () => {
+			const registered = await deps.sessions.get(event.tabId);
+
+			// A history navigation keeps the committed document and its runtime
+			// session, and tabs.onUpdated reports it as loading as well.
+			if (event.documentId !== undefined && registered?.documentId === event.documentId) {
+				return;
+			}
+
+			await deps.sessions.clearTab(event.tabId);
+		})().catch(() => undefined);
 	};
 
 	const onPermissionsChanged = () => {
@@ -233,6 +259,7 @@ export function createPageRuntimeLifecycle(deps: {
 
 		tabs.onUpdated.addListener(onUpdated);
 		tabs.onRemoved.addListener(onRemoved);
+		navigation?.onCommitted.addListener(onCommitted);
 
 		if (permissions?.onAdded !== undefined && permissions.onRemoved !== undefined) {
 			try {
@@ -260,6 +287,7 @@ export function createPageRuntimeLifecycle(deps: {
 
 		tabs.onUpdated.removeListener(onUpdated);
 		tabs.onRemoved.removeListener(onRemoved);
+		navigation?.onCommitted.removeListener(onCommitted);
 
 		if (
 			permissionListenersAttached &&
