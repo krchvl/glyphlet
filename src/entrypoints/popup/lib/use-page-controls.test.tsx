@@ -34,8 +34,8 @@ function page(tabId: number, sessionId: string): PageControlStateResult {
 	};
 }
 
-async function harness() {
-	let active = page(1, 'document-a');
+async function harness(initial = page(1, 'document-a')) {
+	let active = initial;
 	const backend = {
 		getPageControl: vi.fn(async () => active),
 		controlPage: vi.fn<PopupBackend['controlPage']>(),
@@ -112,6 +112,31 @@ describe('page control command identity', () => {
 		await switchPage(page(1, 'next-document'));
 
 		await waitFor(() => expect(result.current.expanded).toBe(false));
+	});
+
+	it('reopens a settled translated page on the compact launcher', async () => {
+		const translated = page(1, 'document-a');
+		translated.control!.phase = 'translated';
+		translated.control!.snapshot.state = 'translated';
+		translated.control!.snapshot.hasAppliedContent = true;
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const { result } = await harness(translated);
+
+		await waitFor(() => expect(result.current.loaded).toBe(true));
+		expect(result.current.expanded).toBe(false);
+	});
+
+	it('keeps the restored screen while the page translation still runs', async () => {
+		const translating = page(1, 'document-a');
+		translating.control!.phase = 'translating';
+		translating.control!.snapshot.state = 'translating';
+		translating.control!.snapshot.hasAppliedContent = true;
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const { result } = await harness(translating);
+
+		await waitFor(() => expect(result.current.expanded).toBe(true));
 	});
 
 	it.each([page(2, 'document-b'), page(1, 'replacement-a')])(

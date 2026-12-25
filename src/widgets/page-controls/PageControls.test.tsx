@@ -217,13 +217,14 @@ describe('popup current-page screen', () => {
 				phase === 'translated' ? 'translated' : 'partially_translated';
 			const { backend } = harness(translated);
 
+			const launcher = await screen.findByRole('button', {
+				name: 'Page translation: Page translated',
+			});
+			expect(launcher).toHaveAttribute('data-phase', 'translated');
+			fireEvent.click(launcher);
 			const restore = await screen.findByRole('button', { name: 'Restore original' });
 			expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull();
 			expect(screen.getByRole('heading', { name: 'Page translated' })).toBeVisible();
-			fireEvent.click(screen.getByRole('button', { name: 'Hide page controls' }));
-			const launcher = screen.getByRole('button', { name: 'Page translation: Page translated' });
-			expect(launcher).toHaveAttribute('data-phase', 'translated');
-			fireEvent.click(launcher);
 			fireEvent.click(restore);
 			expect(backend.controlPage).toHaveBeenCalledWith({
 				action: 'restore',

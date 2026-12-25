@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
 	PageControlCommand,
+	PageControlPhase,
 	PageControlState,
 	PageControlStateResult,
 } from '@/shared/messaging';
 import { describeTranslationError } from '@/shared/translation-errors';
 import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
+
+const WORKING_PHASES = new Set<PageControlPhase>([
+	'preparing',
+	'downloading',
+	'translating',
+	'restoring',
+]);
 
 export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | 'controlPage'>) {
 	const [result, setResult] = useState<PageControlStateResult>({ tabId: null, control: null });
@@ -55,8 +63,15 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 					page.phase === 'ready' &&
 					!page.snapshot.hasAppliedContent &&
 					dismissed[PAGE_OFFER_DISMISSED_STORAGE_KEY] !== true;
+				// A settled translation reopens on the compact launcher: the stored
+				// expansion would hide the translated state behind the page screen.
+				const hasSettledTranslation =
+					page?.snapshot.hasAppliedContent === true && !WORKING_PHASES.has(page.phase);
 
-				setExpanded(stored[storageKey] === true || (!hasStoredPreference && shouldShowOffer));
+				setExpanded(
+					!hasSettledTranslation &&
+						(stored[storageKey] === true || (!hasStoredPreference && shouldShowOffer)),
+				);
 			}
 		}
 	}, []);
@@ -105,7 +120,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		browser.tabs.onRemoved.addListener(onTabChanged);
 		const timer = window.setInterval(() => {
 			const phase = current.current.control?.phase;
-			if (phase && ['preparing', 'downloading', 'translating', 'restoring'].includes(phase)) {
+			if (phase && WORKING_PHASES.has(phase)) {
 				void refresh();
 			}
 		}, 1000);
