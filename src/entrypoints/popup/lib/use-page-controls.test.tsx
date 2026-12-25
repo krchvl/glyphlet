@@ -40,7 +40,8 @@ async function harness(initial = page(1, 'document-a')) {
 		getPageControl: vi.fn(async () => active),
 		controlPage: vi.fn<PopupBackend['controlPage']>(),
 	};
-	const { result } = renderHook(() => usePageControls(backend));
+	const view = renderHook(() => usePageControls(backend));
+	const { result } = view;
 	await waitFor(() => expect(result.current.loaded).toBe(true));
 
 	async function switchPage(next: PageControlStateResult) {
@@ -59,7 +60,7 @@ async function harness(initial = page(1, 'document-a')) {
 		return command!;
 	}
 
-	return { backend, result, switchPage, startCommand };
+	return { backend, result, view, switchPage, startCommand };
 }
 
 afterEach(() => {
@@ -82,6 +83,22 @@ describe('page control command identity', () => {
 		await switchPage(page(1, 'next-document'));
 
 		await waitFor(() => expect(result.current.expanded).toBe(false));
+	});
+
+	it('consumes the offer so the same document reopens on the launcher', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
+		const first = await harness();
+		await waitFor(() => expect(first.result.current.expanded).toBe(true));
+		await waitFor(async () =>
+			expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '1:document-a')).toEqual({}),
+		);
+		first.view.unmount();
+
+		const second = await harness();
+
+		await waitFor(() => expect(second.result.current.loaded).toBe(true));
+		expect(second.result.current.expanded).toBe(false);
 	});
 
 	it('keeps a document without a stored expansion on the compact launcher', async () => {

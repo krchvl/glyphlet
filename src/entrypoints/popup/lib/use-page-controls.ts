@@ -51,17 +51,24 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			setExpanded(false);
 			setError(null);
 			const token = ++expansionRevision.current;
-			const stored = key ? await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + key) : {};
+			const storageKey = PAGE_CARD_STORAGE_KEY + key;
+			const stored = key ? await browser.storage.session.get(storageKey) : {};
 
 			if (alive.current && identity.current === key && expansionRevision.current === token) {
-				const storageKey = PAGE_CARD_STORAGE_KEY + key;
 				const page = next.control;
+				// The offer expands one popup session only; consuming its marker keeps
+				// later opens of the same document on the compact launcher.
+				const offeredExpansion = stored[storageKey] === true;
 				// A settled translation reopens on the compact launcher: the stored
 				// expansion would hide the translated state behind the page screen.
 				const hasSettledTranslation =
 					page?.snapshot.hasAppliedContent === true && !WORKING_PHASES.has(page.phase);
 
-				setExpanded(stored[storageKey] === true && !hasSettledTranslation);
+				if (offeredExpansion) {
+					void browser.storage.session.remove(storageKey).catch(() => undefined);
+				}
+
+				setExpanded(offeredExpansion && !hasSettledTranslation);
 			}
 		}
 	}, []);
@@ -133,15 +140,6 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 
 		expansionRevision.current += 1;
 		setExpanded(value);
-		const key = identity.current;
-
-		if (key) {
-			void browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + key]: value }).catch(() => {
-				if (alive.current && identity.current === key) {
-					setError('Couldn’t save the panel preference.');
-				}
-			});
-		}
 
 		if (!value) {
 			void browser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true }).catch(() => {
