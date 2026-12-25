@@ -106,6 +106,11 @@ const PICKER_STYLES = `
 	color: var(--gl-error);
 }
 
+.gl-picker__hint {
+	font-size: var(--gl-text-2xs);
+	color: var(--gl-content-text-secondary);
+}
+
 .gl-picker__row {
 	display: flex;
 	flex-wrap: wrap;
@@ -133,16 +138,6 @@ const PICKER_STYLES = `
 	color: var(--gl-accent);
 }
 
-.gl-picker__button--primary {
-	background: var(--gl-accent);
-	border-color: var(--gl-accent);
-	color: var(--gl-white);
-}
-
-.gl-picker__button--primary:hover {
-	background: var(--gl-accent-hover);
-}
-
 .gl-picker__button:disabled {
 	opacity: 0.5;
 	cursor: default;
@@ -166,7 +161,6 @@ const PICKER_TOKENS = `
 :host {
 	--gl-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--gl-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-	--gl-white: #ffffff;
 	--gl-dark-bg: #111321;
 	--gl-dark-surface: #191b2b;
 	--gl-dark-border: #30344b;
@@ -179,9 +173,7 @@ const PICKER_TOKENS = `
 	--gl-light-text: #151624;
 	--gl-light-text-secondary: #707286;
 	--gl-accent: #4d4ceb;
-	--gl-accent-hover: #3f3ed1;
 	--gl-accent-dark: #6867f4;
-	--gl-accent-hover-on-dark: #8b8af8;
 	--gl-accent-subtle: #ececff;
 	--gl-accent-subtle-dark: #28294d;
 	--gl-error: #c33f52;
@@ -217,7 +209,6 @@ const PICKER_TOKENS = `
 	--gl-content-option-bg-selected: var(--gl-accent-subtle-dark);
 	--gl-error: var(--gl-error-dark);
 	--gl-accent: var(--gl-accent-dark);
-	--gl-accent-hover: var(--gl-accent-hover-on-dark);
 	--gl-focus-ring: 0 0 0 3px rgba(104, 103, 244, 0.36);
 }
 `;
@@ -301,6 +292,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const actionRow = document.createElement('div');
 	actionRow.className = 'gl-picker__row';
 
+	const hint = document.createElement('div');
+	hint.className = 'gl-picker__hint';
+	hint.textContent = 'Click an element to exclude it. Esc or Cancel leaves the page unchanged.';
+
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
 			const button = document.createElement('button');
@@ -350,12 +345,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		{ signal },
 	);
 
-	const confirmButton = document.createElement('button');
-	confirmButton.type = 'button';
-	confirmButton.className = 'gl-picker__button gl-picker__button--primary';
-	confirmButton.textContent = 'Exclude';
-	confirmButton.addEventListener('click', handleConfirm, { signal });
-
 	const cancelButton = document.createElement('button');
 	cancelButton.type = 'button';
 	cancelButton.className = 'gl-picker__button';
@@ -364,8 +353,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	levelRow.append(...levelButtons.map((entry) => entry.button));
 	scopeRow.append(singleScope, similarScope);
-	actionRow.append(confirmButton, cancelButton);
-	panel.append(title, selectorText, meta, levelRow, scopeRow, actionRow);
+	actionRow.append(cancelButton);
+	panel.append(title, selectorText, meta, levelRow, scopeRow, hint, actionRow);
 	boxes.append(primaryBox);
 	root.append(style, boxes, panel);
 
@@ -433,12 +422,15 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 					? generateSimilarSelectors(element)
 					: generateSelectorCandidates(element);
 
-			if (scope === 'single') {
-				current =
-					candidates.find((candidate) => candidate.matches === 1) ?? candidates.at(-1) ?? null;
-			} else {
-				current = candidates[0] ?? null;
+			// An element without look-alikes has no similar selector; the picked
+			// element's own selector is the only thing that can be excluded, so
+			// the scope falls back instead of leaving the picker without a target.
+			if (candidates.length === 0) {
+				candidates = generateSelectorCandidates(element);
 			}
+
+			current =
+				candidates.find((candidate) => candidate.matches === 1) ?? candidates.at(-1) ?? null;
 		}
 
 		if (current) {
@@ -468,7 +460,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		if (!element) {
 			meta.textContent = 'Point at an element on the page.';
 			meta.dataset.tone = 'muted';
-			confirmButton.disabled = true;
 			renderBoxes([]);
 
 			return;
@@ -483,7 +474,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 				: matches === 1
 					? 'Matches 1 element.'
 					: `Matches ${matches} elements.`;
-		confirmButton.disabled = matches === 0;
 		renderBoxes(matchElements);
 	}
 
@@ -560,8 +550,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	function handlePointerMove(event: Event): void {
 		const target = resolveTarget(event);
 
-		// Moving over the panel itself keeps the last page element selected, so
-		// the confirm button stays usable.
+		// Moving over the panel itself keeps the last page element selected, so a
+		// click on the page still confirms the element the user was aiming at.
 		if (target === null) {
 			return;
 		}
@@ -588,13 +578,23 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		event.stopImmediatePropagation();
 	}
 
+	// Clicking the element is the confirmation: the pointer is already on it, so
+	// there is nothing else to aim at. The clicked element becomes the
+	// selection even when no pointermove preceded the click (touch, keyboard
+	// focus, a synthetic click).
 	function handleClick(event: Event): void {
-		suppress(event);
-	}
+		const target = resolveTarget(event);
 
-	function handleConfirm(event: Event): void {
-		event.preventDefault();
-		event.stopPropagation();
+		if (target === null) {
+			return;
+		}
+
+		suppress(event);
+
+		if (target !== hovered) {
+			hovered = target;
+			recompute();
+		}
 
 		const picked = selection();
 

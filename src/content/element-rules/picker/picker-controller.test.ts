@@ -26,6 +26,14 @@ function hover(doc: Document, element: Element): void {
 	element.dispatchEvent(new doc.defaultView!.Event('pointermove', { bubbles: true }));
 }
 
+function click(doc: Document, element: Element): Event {
+	const event = new doc.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true });
+
+	element.dispatchEvent(event);
+
+	return event;
+}
+
 describe('createElementPicker', () => {
 	it('mounts its UI in a shadow root marked as Glyphlet-owned', () => {
 		const { doc, picker } = setup('<main><p id="text">Hello.</p></main>');
@@ -65,18 +73,39 @@ describe('createElementPicker', () => {
 		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe('Matches 1 element.');
 	});
 
-	it('confirms the hovered element and stops', () => {
+	it('excludes the clicked element and stops', () => {
 		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
 		const nav = doc.getElementById('menu') as Element;
 
 		hover(doc, nav);
-		(picker.root.querySelector('.gl-picker__button--primary') as HTMLButtonElement).click();
+		click(doc, nav);
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu', matches: 1 });
 		expect(onConfirm.mock.calls[0]?.[0].element).toBe(nav);
 		expect(picker.isActive()).toBe(false);
 		expect(doc.querySelector('glyphlet-element-picker')).toBeNull();
+	});
+
+	it('confirms the element that was clicked even without a preceding hover', () => {
+		const { doc, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const nav = doc.getElementById('menu') as Element;
+
+		click(doc, nav);
+
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu' });
+	});
+
+	it('has no separate confirm button in the panel', () => {
+		const { picker } = setup('<p>Hello.</p>');
+		const labels = [...picker.root.querySelectorAll('button')].map((button) => button.textContent);
+
+		expect(labels).not.toContain('Exclude');
+		expect(labels).toContain('Cancel');
+		expect(picker.root.querySelector('.gl-picker__hint')?.textContent).toContain(
+			'Click an element',
+		);
 	});
 
 	it('cancels on Escape and removes every listener and the host', () => {
@@ -100,17 +129,19 @@ describe('createElementPicker', () => {
 	});
 
 	it('swallows page clicks while active so the site action never runs', () => {
-		const { doc } = setup('<button id="action">Click</button>');
+		const { doc, onConfirm } = setup('<button id="action">Click</button>');
 		const button = doc.getElementById('action') as Element;
 		const siteListener = vi.fn();
 
 		button.addEventListener('click', siteListener);
-		const event = new doc.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true });
 
-		button.dispatchEvent(event);
+		const event = click(doc, button);
 
 		expect(event.defaultPrevented).toBe(true);
 		expect(siteListener).not.toHaveBeenCalled();
+		// The click selected the element instead of activating it.
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0].element).toBe(button);
 	});
 
 	it('walks up to the parent level', () => {
@@ -148,7 +179,18 @@ describe('createElementPicker', () => {
 		expect(picker.root.querySelectorAll('.gl-picker__box--match')).toHaveLength(2);
 	});
 
-	it('refuses to confirm a selector that matches nothing', () => {
+	it('does not exclude anything when the page itself is clicked', () => {
+		const { doc, picker, onConfirm } = setup('<main><p>Hello.</p></main>');
+
+		// `html` and `body` are not offered: excluding them would disable the
+		// whole page.
+		click(doc, doc.body);
+
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(picker.isActive()).toBe(true);
+	});
+
+	it('falls back to the element own selector when no look-alikes remain', () => {
 		const { doc, picker, onConfirm } = setup('<ul id="feed"><li>One</li><li>Two</li></ul>');
 
 		hover(doc, doc.querySelectorAll('li')[0] as Element);
@@ -158,22 +200,16 @@ describe('createElementPicker', () => {
 		) as HTMLButtonElement;
 		similar.click();
 
-		// Every look-alike disappears after the candidate was computed.
+		// Every look-alike disappears while the candidate is on screen.
 		for (const item of [...doc.querySelectorAll('li')]) {
 			item.remove();
 		}
 
-		hover(doc, doc.getElementById('feed') as Element);
-		similar.click();
+		const feed = doc.getElementById('feed') as Element;
 
-		const meta = picker.root.querySelector('.gl-picker__meta') as HTMLElement;
-		const confirm = picker.root.querySelector('.gl-picker__button--primary') as HTMLButtonElement;
+		click(doc, feed);
 
-		expect(meta.textContent).toBe('This selector matches no elements.');
-		expect(confirm.disabled).toBe(true);
-
-		confirm.click();
-
-		expect(onConfirm).not.toHaveBeenCalled();
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#feed', matches: 1 });
 	});
 });
