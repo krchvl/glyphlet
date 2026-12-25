@@ -530,12 +530,16 @@
 	background: var(--gl-dark-surface-secondary);
 }
 
+/* The row is a plate inside the section, not a band across the popup: the side
+ * margins inset it while the smaller padding keeps the text on the same axis as
+ * the section title. */
 .gl-popup-section__navigate {
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-3);
-	width: 100%;
-	padding: var(--gl-space-2) var(--gl-space-5);
+	margin: 0 var(--gl-space-4);
+	padding: var(--gl-space-2) var(--gl-space-1);
+	border-radius: var(--gl-radius-control);
 	text-align: left;
 	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
