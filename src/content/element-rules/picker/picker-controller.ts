@@ -149,6 +149,16 @@ const PICKER_STYLES = `
 	cursor: default;
 }
 
+.gl-picker__button--primary {
+	background: var(--gl-accent);
+	border-color: var(--gl-accent);
+	color: #ffffff;
+}
+
+.gl-picker__button--primary:hover {
+	background: color-mix(in srgb, var(--gl-accent) 88%, #000000);
+}
+
 .gl-picker__button:focus-visible {
 	outline: none;
 	box-shadow: var(--gl-focus-ring);
@@ -301,7 +311,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
 	hint.textContent =
-		'Click an element to exclude it. Right-click to pin it in place and right-click anywhere to unpin. Esc or Cancel leaves the page unchanged.';
+		'Click an element to exclude it, or pick the level and scope and press Save. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.';
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -358,9 +368,15 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	cancelButton.textContent = 'Cancel';
 	cancelButton.addEventListener('click', handleCancel, { signal });
 
+	const saveButton = document.createElement('button');
+	saveButton.type = 'button';
+	saveButton.className = 'gl-picker__button gl-picker__button--primary';
+	saveButton.textContent = 'Save';
+	saveButton.addEventListener('click', handleSave, { signal });
+
 	levelRow.append(...levelButtons.map((entry) => entry.button));
 	scopeRow.append(singleScope, similarScope);
-	actionRow.append(cancelButton);
+	actionRow.append(saveButton, cancelButton);
 	panel.append(title, selectorText, meta, levelRow, scopeRow, hint, actionRow);
 	boxes.append(primaryBox);
 	root.append(style, boxes, panel);
@@ -469,6 +485,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		const element = elementAt(level);
 
 		selectorText.textContent = current?.selector ?? '—';
+		saveButton.disabled = selection() === null;
 
 		if (!element) {
 			meta.textContent =
@@ -657,6 +674,22 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		recompute();
 		emitPreview();
+	}
+
+	// The panel's Save confirms the current candidate, so the level and scope
+	// controls can be applied without aiming at the page again.
+	function handleSave(event: Event): void {
+		event.preventDefault();
+		event.stopPropagation();
+
+		const picked = selection();
+
+		if (!picked) {
+			return;
+		}
+
+		stop();
+		options.onConfirm(picked);
 	}
 
 	function handleCancel(event?: Event): void {

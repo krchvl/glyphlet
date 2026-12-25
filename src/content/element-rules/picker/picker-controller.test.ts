@@ -49,6 +49,18 @@ function selectorText(picker: { root: ShadowRoot }): string | null | undefined {
 	return picker.root.querySelector('.gl-picker__selector')?.textContent;
 }
 
+function panelButton(picker: { root: ShadowRoot }, label: string): HTMLButtonElement {
+	const button = [...picker.root.querySelectorAll('button')].find(
+		(candidate) => candidate.textContent === label,
+	);
+
+	if (!button) {
+		throw new Error(`The panel has no "${label}" button.`);
+	}
+
+	return button as HTMLButtonElement;
+}
+
 describe('createElementPicker', () => {
 	it('mounts its UI in a shadow root marked as Glyphlet-owned', () => {
 		const { doc, picker } = setup('<main><p id="text">Hello.</p></main>');
@@ -139,13 +151,41 @@ describe('createElementPicker', () => {
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#text' });
 	});
 
-	it('has no separate confirm button in the panel', () => {
+	it('offers Save directly to the left of Cancel and disables it without a candidate', () => {
 		const { picker } = setup('<p>Hello.</p>');
 		const labels = [...picker.root.querySelectorAll('button')].map((button) => button.textContent);
 
-		expect(labels).not.toContain('Exclude');
-		expect(labels).toContain('Cancel');
+		expect(labels.indexOf('Save')).toBe(labels.indexOf('Cancel') - 1);
+		expect(panelButton(picker, 'Save').disabled).toBe(true);
 		expect(picker.root.querySelector('.gl-picker__hint')?.textContent).toContain('Right-click');
+	});
+
+	it('saves the hovered element from the panel without a page click', () => {
+		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const nav = doc.getElementById('menu') as Element;
+
+		hover(doc, nav);
+
+		expect(panelButton(picker, 'Save').disabled).toBe(false);
+
+		panelButton(picker, 'Save').click();
+
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu', matches: 1 });
+		expect(picker.isActive()).toBe(false);
+	});
+
+	it('saves the level and scope chosen in the panel', () => {
+		const { doc, picker, onConfirm } = setup(
+			'<ul id="feed"><li>One</li><li>Two</li><li>Three</li></ul>',
+		);
+
+		hover(doc, doc.querySelectorAll('li')[0] as Element);
+		panelButton(picker, 'Similar elements').click();
+		panelButton(picker, 'Save').click();
+
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#feed > li', matches: 3 });
 	});
 
 	it('cancels on Escape and removes every listener and the host', () => {
