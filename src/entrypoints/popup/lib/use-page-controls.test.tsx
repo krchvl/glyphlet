@@ -72,11 +72,8 @@ beforeEach(() => {
 });
 
 describe('page control command identity', () => {
-	it('shows the translation offer in the popup for each eligible page', async () => {
-		await browser.storage.session.remove([
-			PAGE_CARD_STORAGE_KEY + '1:document-a',
-			PAGE_CARD_STORAGE_KEY + '1:next-document',
-		]);
+	it('expands only the document the automatic offer opened', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
 
 		const { result, switchPage } = await harness();
 
@@ -84,20 +81,22 @@ describe('page control command identity', () => {
 
 		await switchPage(page(1, 'next-document'));
 
-		await waitFor(() => expect(result.current.expanded).toBe(true));
-	});
-
-	it('keeps the page offer collapsed when suggestions are ineligible', async () => {
-		const { result, switchPage } = await harness();
-		const ineligiblePage = page(1, 'excluded-document');
-		ineligiblePage.control!.autoEligible = false;
-
-		await switchPage(ineligiblePage);
-
 		await waitFor(() => expect(result.current.expanded).toBe(false));
 	});
 
+	it('keeps a document without a stored expansion on the compact launcher', async () => {
+		const eligible = page(1, 'document-a');
+		eligible.control!.autoEligible = true;
+
+		const { result } = await harness(eligible);
+
+		await waitFor(() => expect(result.current.loaded).toBe(true));
+		expect(result.current.expanded).toBe(false);
+	});
+
 	it('does not automatically show the offer on later pages after the user hides it', async () => {
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '1:document-a']: true });
+
 		const { result, switchPage } = await harness();
 		await waitFor(() => expect(result.current.expanded).toBe(true));
 

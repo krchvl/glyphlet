@@ -52,26 +52,16 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			setError(null);
 			const token = ++expansionRevision.current;
 			const stored = key ? await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + key) : {};
-			const dismissed = await browser.storage.local.get(PAGE_OFFER_DISMISSED_STORAGE_KEY);
 
 			if (alive.current && identity.current === key && expansionRevision.current === token) {
 				const storageKey = PAGE_CARD_STORAGE_KEY + key;
-				const hasStoredPreference = stored[storageKey] !== undefined;
 				const page = next.control;
-				const shouldShowOffer =
-					page?.autoEligible === true &&
-					page.phase === 'ready' &&
-					!page.snapshot.hasAppliedContent &&
-					dismissed[PAGE_OFFER_DISMISSED_STORAGE_KEY] !== true;
 				// A settled translation reopens on the compact launcher: the stored
 				// expansion would hide the translated state behind the page screen.
 				const hasSettledTranslation =
 					page?.snapshot.hasAppliedContent === true && !WORKING_PHASES.has(page.phase);
 
-				setExpanded(
-					!hasSettledTranslation &&
-						(stored[storageKey] === true || (!hasStoredPreference && shouldShowOffer)),
-				);
+				setExpanded(stored[storageKey] === true && !hasSettledTranslation);
 			}
 		}
 	}, []);
