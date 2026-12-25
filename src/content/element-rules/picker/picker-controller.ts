@@ -311,7 +311,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
 	hint.textContent =
-		'Click an element to exclude it, or pick the level and scope and press Save. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.';
+		'Click an element to exclude it, or pick the level and scope and press Save. Alt+click skips the layer covering the element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.';
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -390,9 +390,25 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	let candidates: SelectorCandidate[] = [];
 	let current: SelectorCandidate | null = null;
 	let matchElements: Element[] = [];
+	// Layers the user skipped with Alt+click, with the inline value they had, so
+	// the page is left exactly as it was found when the picker stops.
+	const skipped = new Map<
+		Element,
+		{ style: CSSStyleDeclaration; value: string; priority: string }
+	>();
 
 	function isOwnUi(target: Element): boolean {
 		return target === host || target.getRootNode() === root;
+	}
+
+	function isSkipped(target: Element): boolean {
+		for (const layer of skipped.keys()) {
+			if (layer === target || layer.contains(target)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// `instanceof Element` fails for nodes of another realm, and the page under
@@ -409,6 +425,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 			if (isOwnUi(element)) {
 				return null;
+			}
+
+			if (isSkipped(element)) {
+				continue;
 			}
 
 			return element;
@@ -616,13 +636,88 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		event.stopImmediatePropagation();
 	}
 
+	// An element that covers the content, such as a banner or a modal backdrop,
+	// captures every hit test at the point. Alt+click takes it out of hit testing
+	// for the picker session, so the next hover reaches what it covered; the
+	// inline value is restored when the picker stops.
+	function skipLayer(event: MouseEvent, target: Element): void {
+		suppress(event);
+
+		if (target === document.body || target === document.documentElement) {
+			return;
+		}
+
+		const style = (target as Element & { style?: CSSStyleDeclaration }).style;
+
+		if (style === undefined) {
+			return;
+		}
+
+		if (!skipped.has(target)) {
+			skipped.set(target, {
+				style,
+				value: style.getPropertyValue('pointer-events'),
+				priority: style.getPropertyPriority('pointer-events'),
+			});
+			style.setProperty('pointer-events', 'none');
+		}
+
+		if (pinned !== null && (pinned === target || target.contains(pinned))) {
+			pinned = null;
+		}
+
+		hovered = elementBelowPoint(event.clientX, event.clientY);
+
+		recompute();
+		emitPreview();
+	}
+
+	// The first element at the point that the picker can still reach. It is only
+	// available in a real browser; without it the next pointer move picks the
+	// revealed element up.
+	function elementBelowPoint(x: number, y: number): Element | null {
+		const fromPoint = (
+			document as Document & { elementsFromPoint?: (x: number, y: number) => Element[] }
+		).elementsFromPoint;
+
+		if (typeof fromPoint !== 'function') {
+			return hovered;
+		}
+
+		for (const element of fromPoint.call(document, x, y)) {
+			if (!isOwnUi(element) && !isSkipped(element)) {
+				return element;
+			}
+		}
+
+		return null;
+	}
+
+	function restoreSkipped(): void {
+		for (const previous of skipped.values()) {
+			if (previous.value === '') {
+				previous.style.removeProperty('pointer-events');
+			} else {
+				previous.style.setProperty('pointer-events', previous.value, previous.priority);
+			}
+		}
+
+		skipped.clear();
+	}
+
 	// Clicking an element excludes it, whether or not it was pinned first: the
 	// click is the confirmation, so a pin never has to be released to pick
-	// something else.
+	// something else. Alt+click does not confirm: it uncovers the element below.
 	function handleClick(event: Event): void {
 		const target = resolveTarget(event);
 
 		if (target === null) {
+			return;
+		}
+
+		if ((event as MouseEvent).altKey === true) {
+			skipLayer(event as MouseEvent, target);
+
 			return;
 		}
 
@@ -736,6 +831,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		active = false;
 		controller.abort();
+		restoreSkipped();
 		unregisterOwnedUiElement(host);
 		host.remove();
 		options.onPreview?.(null);

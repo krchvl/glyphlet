@@ -34,6 +34,18 @@ function click(doc: Document, element: Element): Event {
 	return event;
 }
 
+function altClick(doc: Document, element: Element): Event {
+	const event = new doc.defaultView!.MouseEvent('click', {
+		bubbles: true,
+		cancelable: true,
+		altKey: true,
+	});
+
+	element.dispatchEvent(event);
+
+	return event;
+}
+
 function rightClick(doc: Document, element: Element): Event {
 	const event = new doc.defaultView!.MouseEvent('contextmenu', {
 		bubbles: true,
@@ -43,6 +55,14 @@ function rightClick(doc: Document, element: Element): Event {
 	element.dispatchEvent(event);
 
 	return event;
+}
+
+// jsdom has no hit testing, so the stack a real browser would return is stubbed.
+function stubElementsFromPoint(doc: Document, stack: Element[]): void {
+	Object.defineProperty(doc, 'elementsFromPoint', {
+		configurable: true,
+		value: () => stack,
+	});
 }
 
 function selectorText(picker: { root: ShadowRoot }): string | null | undefined {
@@ -394,5 +414,83 @@ describe('createElementPicker', () => {
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#feed', matches: 1 });
+	});
+
+	it('skips the covering layer on an alt click and selects what it hides', () => {
+		const { doc, picker, onConfirm } = setup(
+			'<div id="overlay"><div id="dialog">Cookie notice</div></div><main id="content"><p>Hello.</p></main>',
+		);
+		const overlay = doc.getElementById('overlay') as Element;
+		const dialog = doc.getElementById('dialog') as Element;
+		const content = doc.getElementById('content') as Element;
+
+		stubElementsFromPoint(doc, [dialog, overlay, content, doc.body]);
+		hover(doc, dialog);
+
+		const event = altClick(doc, dialog);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect((dialog as HTMLElement).style.pointerEvents).toBe('none');
+		expect(onConfirm).not.toHaveBeenCalled();
+		// The overlay itself still covers the content, so it is what the panel
+		// reaches until it is skipped too.
+		expect(selectorText(picker)).toBe('#overlay');
+
+		altClick(doc, overlay);
+
+		expect(selectorText(picker)).toBe('#content');
+	});
+
+	it('restores every skipped layer when the picker stops', () => {
+		const { doc, view, onCancel } = setup(
+			'<div id="overlay" style="pointer-events: auto"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
+		);
+		const overlay = doc.getElementById('overlay') as Element;
+		const dialog = doc.getElementById('dialog') as Element;
+
+		stubElementsFromPoint(doc, [dialog, overlay, doc.getElementById('content') as Element]);
+
+		altClick(doc, dialog);
+		altClick(doc, overlay);
+
+		const KeyboardEventCtor = (view as unknown as { KeyboardEvent: typeof KeyboardEvent })
+			.KeyboardEvent;
+
+		view.dispatchEvent(new KeyboardEventCtor('keydown', { key: 'Escape', bubbles: true }));
+
+		expect(onCancel).toHaveBeenCalledTimes(1);
+		expect((dialog as HTMLElement).style.pointerEvents).toBe('');
+		expect((overlay as HTMLElement).style.pointerEvents).toBe('auto');
+	});
+
+	it('does not skip the page itself on an alt click', () => {
+		const { doc, picker, onConfirm } = setup('<main id="content"><p>Hello.</p></main>');
+
+		stubElementsFromPoint(doc, [doc.body]);
+
+		const event = altClick(doc, doc.body);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect((doc.body as HTMLElement).style.pointerEvents).toBe('');
+		expect(onConfirm).not.toHaveBeenCalled();
+		expect(selectorText(picker)).toBe('—');
+	});
+
+	it('ignores a skipped layer when the page still reports it as the target', () => {
+		const { doc, picker } = setup(
+			'<div id="overlay"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
+		);
+		const dialog = doc.getElementById('dialog') as Element;
+		const content = doc.getElementById('content') as Element;
+
+		stubElementsFromPoint(doc, [dialog, content]);
+		hover(doc, dialog);
+		altClick(doc, dialog);
+
+		// A synthetic pointer move that still starts inside the skipped subtree
+		// must not select it again; its covering ancestor is the next target.
+		hover(doc, dialog);
+
+		expect(selectorText(picker)).toBe('#overlay');
 	});
 });
