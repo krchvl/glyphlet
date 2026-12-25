@@ -96,6 +96,9 @@ function App({ backend }: AppProps) {
 		[setDefaultSourceLanguage, setDefaultTargetLanguage],
 	);
 	const hidePageControls = useCallback(() => togglePageControls(false), [togglePageControls]);
+	// The element picker is page UI; closing the popup hands the window back to
+	// the page the user is picking on.
+	const closePopupForPicker = useCallback(() => window.close(), []);
 	const clearSectionCloseTimer = useCallback(() => {
 		if (sectionCloseTimerRef.current !== null) {
 			window.clearTimeout(sectionCloseTimerRef.current);
@@ -331,6 +334,7 @@ function App({ backend }: AppProps) {
 									pairs={session.languagePairs}
 									pairStatuses={session.pairStatuses}
 									elementRules={elementRules}
+									onPickerStarted={closePopupForPicker}
 								/>
 								<div
 									className={cx(

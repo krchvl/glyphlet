@@ -1155,3 +1155,52 @@ describe('App menu sections', () => {
 		expect(document.activeElement).toBe(menuItem.closest('button'));
 	});
 });
+
+describe('App element picker', () => {
+	it('closes the popup window after the page picker starts', async () => {
+		const close = vi.fn();
+
+		vi.spyOn(window, 'close').mockImplementation(close);
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
+		const { backend } = createBackend({
+			getPageControl: async () => ({
+				tabId: 7,
+				control: {
+					sessionId: 'document',
+					origin: 'https://example.com',
+					declaredLanguage: 'en',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					phase: 'ready',
+					message: null,
+					autoEligible: true,
+					autoTranslate: false,
+					revoked: false,
+					snapshot: {
+						state: 'idle',
+						sourceLanguage: null,
+						targetLanguage: null,
+						counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+						hasAppliedContent: false,
+						hasRestorationConflicts: false,
+						error: null,
+					},
+				},
+			}),
+			startElementPicker: vi.fn(async () => ({ started: true })),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		fireEvent.click(screen.getByRole('button', { name: 'Select element' }));
+
+		await act(async () => {});
+
+		expect(backend.startElementPicker).toHaveBeenCalledWith(7, 'document');
+		expect(close).toHaveBeenCalledTimes(1);
+
+		await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + '7:document');
+	});
+});

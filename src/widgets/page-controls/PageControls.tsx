@@ -53,11 +53,14 @@ export const PageControls = memo(function PageControls({
 	pairs,
 	pairStatuses,
 	elementRules,
+	onPickerStarted,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
 	elementRules?: ElementRulesController;
+	// The picker runs on the page, so the popup gives the window back to it.
+	onPickerStarted?: () => void;
 }) {
 	return (
 		<PageControlsView
@@ -66,6 +69,7 @@ export const PageControls = memo(function PageControls({
 			pairs={pairs}
 			pairStatuses={pairStatuses}
 			elementRules={elementRules}
+			onPickerStarted={onPickerStarted}
 		/>
 	);
 });
@@ -75,11 +79,13 @@ function PageControlsView({
 	pairs,
 	pairStatuses,
 	elementRules,
+	onPickerStarted,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
 	elementRules?: ElementRulesController;
+	onPickerStarted?: () => void;
 }) {
 	const [source, setSource] = useState(page.control?.sourceLanguage ?? '');
 	const [target, setTarget] = useState(page.control?.targetLanguage ?? '');
@@ -471,10 +477,12 @@ function PageControlsView({
 
 									const started = await elementRules.startPicker(page.tabId, control.sessionId);
 
-									// The picker lives on the page, so the screen steps
-									// aside to let the user see it.
+									// The picker lives on the page: the screen steps aside
+									// and the popup window closes so the page is fully
+									// visible while the user points at an element.
 									if (started) {
 										page.toggle(false);
+										onPickerStarted?.();
 									}
 								}}
 							/>

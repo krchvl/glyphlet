@@ -57,6 +57,7 @@ function harness(
 	availablePairs = pairs,
 	initialRules: ElementRuleEntry[] = [],
 	withRules = true,
+	onPickerStarted?: () => void,
 ) {
 	let current = initial;
 	let rules = initialRules;
@@ -90,6 +91,7 @@ function harness(
 					page={page}
 					pairs={availablePairs}
 					elementRules={withRules ? elementRules : undefined}
+					onPickerStarted={onPickerStarted}
 				/>
 				<textarea aria-label="Text to translate" defaultValue="Saved text" />
 			</>
@@ -525,7 +527,8 @@ describe('excluded elements block', () => {
 	it('shows the empty state and starts the page picker from the screen', async () => {
 		const initial = state();
 		initial.control!.autoEligible = false;
-		const { backend } = harness(initial);
+		const onPickerStarted = vi.fn();
+		const { backend } = harness(initial, pairs, [], true, onPickerStarted);
 		const user = userEvent.setup();
 
 		await screen.findByRole('button', { name: /Page translation/ });
@@ -543,6 +546,27 @@ describe('excluded elements block', () => {
 		await waitFor(() =>
 			expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull(),
 		);
+		// The screen steps aside and the popup itself closes so the page is
+		// visible while the user picks.
+		expect(onPickerStarted).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the popup open when the picker refuses to start', async () => {
+		const initial = state();
+		initial.control!.autoEligible = false;
+		const onPickerStarted = vi.fn();
+		const { backend } = harness(initial, pairs, [], true, onPickerStarted);
+
+		backend.startElementPicker = vi.fn(async () => ({ started: false }));
+		const user = userEvent.setup();
+
+		await screen.findByRole('button', { name: /Page translation/ });
+		await user.click(screen.getByRole('button', { name: /Page translation/ }));
+		await user.click(screen.getByRole('button', { name: 'Select element' }));
+
+		await waitFor(() => expect(backend.startElementPicker).toHaveBeenCalled());
+		expect(onPickerStarted).not.toHaveBeenCalled();
+		expect(screen.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
 	});
 
 	it('lists saved rules and toggles or deletes them', async () => {
