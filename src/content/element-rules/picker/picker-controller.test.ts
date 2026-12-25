@@ -6,9 +6,14 @@ import { createTestDocument } from '@/content/page-translation/testing';
 
 import { createElementPicker } from './picker-controller';
 
-function setup(html: string) {
+function setup(html: string, platform?: string) {
 	const doc = createTestDocument(html);
 	const view = doc.defaultView as unknown as Window;
+
+	if (platform !== undefined) {
+		Object.defineProperty(view.navigator, 'platform', { configurable: true, value: platform });
+	}
+
 	const onConfirm = vi.fn();
 	const onCancel = vi.fn();
 	const picker = createElementPicker({
@@ -414,6 +419,21 @@ describe('createElementPicker', () => {
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#feed', matches: 1 });
+	});
+
+	it('names the skip modifier Option on a Mac', () => {
+		const { picker } = setup('<p>Hello.</p>', 'MacIntel');
+		const hint = picker.root.querySelector('.gl-picker__hint')?.textContent ?? '';
+
+		expect(hint).toContain('Option+click');
+		expect(hint).not.toContain('Alt+click');
+	});
+
+	it('names the skip modifier Alt elsewhere', () => {
+		const { picker } = setup('<p>Hello.</p>', 'Linux x86_64');
+		const hint = picker.root.querySelector('.gl-picker__hint')?.textContent ?? '';
+
+		expect(hint).toContain('Alt+click');
 	});
 
 	it('skips the covering layer on an alt click and selects what it hides', () => {

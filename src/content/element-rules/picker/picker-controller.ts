@@ -235,6 +235,16 @@ type Scope = 'single' | 'similar';
 
 const LEVEL_STEPS: readonly Level[] = ['element', 'parent', 'grandparent'];
 
+// Option on a Mac keyboard reports itself as `altKey`, so only the label of the
+// modifier differs; the gesture is the same on every platform.
+function modifierLabel(view: Window): string {
+	const navigator = view.navigator as
+		(Navigator & { userAgentData?: { platform?: string } }) | undefined;
+	const platform = navigator?.userAgentData?.platform ?? navigator?.platform ?? '';
+
+	return /mac/i.test(platform) ? 'Option' : 'Alt';
+}
+
 function labelFor(element: Element): string {
 	const name = element.getAttribute('aria-label') ?? element.getAttribute('data-testid') ?? '';
 	const tag = element.localName;
@@ -310,8 +320,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
-	hint.textContent =
-		'Click an element to exclude it, or pick the level and scope and press Save. Alt+click skips the layer covering the element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.';
+	hint.textContent = `Click an element to exclude it, or pick the level and scope and press Save. ${modifierLabel(view)}+click skips the layer covering the element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
