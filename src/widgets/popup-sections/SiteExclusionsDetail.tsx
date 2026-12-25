@@ -132,11 +132,6 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 					{actionError}
 				</p>
 			)}
-			{loaded && rules.length > 0 && (
-				<p className="gl-popup-section__text">
-					Add or re-pick elements from the page controls on this site.
-				</p>
-			)}
 		</section>
 	);
 }
