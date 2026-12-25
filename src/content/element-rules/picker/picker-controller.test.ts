@@ -158,7 +158,9 @@ describe('createElementPicker', () => {
 		const selector = picker.root.querySelector('.gl-picker__selector')?.textContent;
 
 		expect(selector).toBe('#menu > ul > li:nth-of-type(2)');
-		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe('Matches 1 element.');
+		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe(
+			'li · Matches 1 element.',
+		);
 	});
 
 	it('excludes the pinned element on a left click and stops', () => {
@@ -316,8 +318,26 @@ describe('createElementPicker', () => {
 		similar.click();
 
 		expect(picker.root.querySelector('.gl-picker__selector')?.textContent).toBe('#feed > li');
-		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe('Matches 3 elements.');
+		expect(picker.root.querySelector('.gl-picker__meta')?.textContent).toBe(
+			'li · Matches 3 elements.',
+		);
 		expect(picker.root.querySelectorAll('.gl-picker__box--match')).toHaveLength(2);
+	});
+
+	it('outlines the picked element even when the selector covers several', () => {
+		const { doc, picker } = setup('<ul id="feed"><li>One</li><li>Two</li><li>Three</li></ul>');
+		const items = [...doc.querySelectorAll('li')] as Element[];
+
+		place(items[0] as Element, box(0, 0, 100, 10));
+		place(items[1] as Element, box(0, 10, 100, 20));
+		place(items[2] as Element, box(0, 20, 100, 30));
+
+		hover(doc, items[1] as Element);
+		panelButton(picker, 'Similar elements').click();
+
+		const primary = picker.root.querySelector('.gl-picker__box--primary') as HTMLElement;
+
+		expect(primary.style.top).toBe('10px');
 	});
 
 	it('keeps the pinned selection while the pointer moves to another element', () => {
@@ -505,6 +525,43 @@ describe('createElementPicker', () => {
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0].element).toBe(title);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#title' });
+	});
+
+	it('skips a cover inside the branch the modifier resolved', () => {
+		// A list-wide overlay paints above the row, so the row is the nearest other
+		// branch; the row's own full-width button is still a cover and must not win.
+		const { doc, picker } = setup(
+			'<div id="list"><div id="row"><button id="hit" type="button"></button><span id="content" style="pointer-events: none"><span id="title">GLM 5.3</span></span></div><div id="listCover"></div></div>',
+		);
+		const row = doc.getElementById('row') as Element;
+		const hit = doc.getElementById('hit') as Element;
+		const content = doc.getElementById('content') as Element;
+		const title = doc.getElementById('title') as Element;
+		const listCover = doc.getElementById('listCover') as Element;
+
+		place(row, box(0, 0, 100, 40));
+		place(hit, box(0, 0, 100, 40));
+		place(content, box(4, 4, 96, 36));
+		place(title, box(8, 8, 60, 20));
+		stubElementsFromPoint(doc, [listCover, row, doc.getElementById('list') as Element, doc.body]);
+
+		altHover(doc, listCover);
+
+		expect(selectorText(picker)).toBe('#title');
+	});
+
+	it('descends into an element that is not covered', () => {
+		const { doc, picker } = setup('<div id="card"><span id="label">Text</span></div>');
+		const card = doc.getElementById('card') as Element;
+		const label = doc.getElementById('label') as Element;
+
+		place(card, box(0, 0, 100, 40));
+		place(label, box(4, 4, 60, 20));
+		stubElementsFromPoint(doc, [card, doc.body]);
+
+		altHover(doc, card);
+
+		expect(selectorText(picker)).toBe('#label');
 	});
 
 	it('selects the branch behind a backdrop while the modifier is held', () => {

@@ -511,13 +511,15 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		meta.textContent =
 			matches === 0
 				? 'This selector matches no elements.'
-				: matches === 1
-					? 'Matches 1 element.'
-					: `Matches ${matches} elements.`;
-		renderBoxes(matchElements);
+				: `${labelFor(element)} · ${
+						matches === 1 ? 'Matches 1 element.' : `Matches ${matches} elements.`
+					}`;
+		renderBoxes(matchElements, element);
 	}
 
-	function renderBoxes(elements: readonly Element[]): void {
+	// The solid outline always marks the picked element, even when its selector
+	// covers several elements; the other matches get the dashed outline.
+	function renderBoxes(elements: readonly Element[], primary?: Element): void {
 		for (const box of [...boxes.children]) {
 			if (box !== primaryBox) {
 				box.remove();
@@ -532,16 +534,22 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 			return;
 		}
 
-		const rects = elements
-			.slice(0, HIGHLIGHT_LIMIT)
-			.map((element) => element.getBoundingClientRect());
+		const focus = primary !== undefined && elements.includes(primary) ? primary : elements[0];
 
-		positionBox(primaryBox, rects[0] as DOMRect);
+		if (focus === undefined) {
+			primaryBox.hidden = true;
 
-		for (const rect of rects.slice(1)) {
+			return;
+		}
+
+		const rest = elements.filter((element) => element !== focus).slice(0, HIGHLIGHT_LIMIT - 1);
+
+		positionBox(primaryBox, focus.getBoundingClientRect());
+
+		for (const element of rest) {
 			const box = document.createElement('div');
 			box.className = 'gl-picker__box gl-picker__box--match';
-			positionBox(box, rect);
+			positionBox(box, element.getBoundingClientRect());
 			boxes.append(box);
 		}
 
@@ -657,9 +665,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		// Without another branch the covering element is a child of the container
 		// it covers, which only makes sense for an overlay that exists to catch
-		// clicks; ordinary content is left to the normal target.
+		// clicks; anything else is descended into as it is.
 		if (!looksLikeCover(covering)) {
-			return null;
+			return deepestAtPoint(covering, x, y);
 		}
 
 		const container = covering.parentElement;
@@ -697,7 +705,12 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 			let next: Element | null = null;
 
 			for (const child of current.children) {
-				if (isOwnUi(child) || isCovered(child, exclude) || !containsPoint(child, x, y)) {
+				if (
+					isOwnUi(child) ||
+					isCovered(child, exclude) ||
+					looksLikeCover(child) ||
+					!containsPoint(child, x, y)
+				) {
 					continue;
 				}
 
