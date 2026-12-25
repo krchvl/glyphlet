@@ -196,7 +196,8 @@ The following are also excluded:
 
 - hidden DOM subtrees;
 - Glyphlet's own UI elements;
-- elements explicitly marked for exclusion;
+- elements explicitly marked for exclusion (the `data-glyphlet-ignore` attribute and the per-site rules of §3.4);
+- Glyphlet's own UI, including its registered page-injected picker;
 - system and page-internal UI regions.
 
 Visibility must not be determined only by the presence of the `hidden` attribute. Actual styles and ancestor state must also be considered. Computed styles should be cached during a traversal pass rather than recalculated for every Text node.
@@ -227,15 +228,39 @@ Actual visibility checks account for styles and ancestors. Elements outside the 
 
 ### 3.4. User-Defined Exclusions
 
-Future settings may allow users to exclude CSS selectors.
+Users can exclude elements from translation per site with CSS selectors. The rules are implemented in `src/shared/site-element-rules.ts`, the policy in `src/content/element-rules/policy.ts`, the selector generator in `src/content/element-rules/selector-generator.ts` and the picker in `src/content/element-rules/picker/`.
 
-For the MVP, the following are sufficient:
+Scope and storage:
 
-- built-in exclusion rules;
-- a `data-glyphlet-ignore` attribute;
-- exclusion of Glyphlet's own UI.
+- A rule is bound to the **origin** of the document it was picked on (`location.origin`), not to a language pair, a dictionary or `dictionaryFingerprint`. The same rule applies to every translation of that origin.
+- Rules live in `storage.local` under `page:elementRules` as a per-origin list of `{ id, selector, label, enabled, createdAt }`. At most 100 rules per origin, selectors at most 400 characters, labels at most 80 characters. Nothing but selectors is stored: no DOM references and no page text.
+- Rules can be disabled, re-enabled and deleted from the popup. A disabled rule is stored but matches nothing.
+- The Privacy action that clears page-translation preferences also removes this key.
 
-A user-defined exclusion applies to the entire subtree of the matching element.
+Merge into the exclusion policy:
+
+- Discovery treats a matching element exactly like a hard exclusion: the element and its whole subtree are untranslated, the element is a run boundary, and text before and after it stays translatable. An excluded inline child inside a paragraph therefore splits that paragraph into separate runs instead of conflicting the enclosing run.
+- The policy is asked per element with a per-scan cache and is refreshed before every traversal, so elements added, removed or re-classed after the previous scan are judged against the current DOM and the current rule set.
+- Every mutation rescan (`segmenter.segmentRoot`) goes through the same policy, so dynamically added elements that match a rule are never translated and an attribute change that makes or breaks a match is honoured on the next scan.
+- In the renderer, a user-excluded subtree inside a translated block is a keepable non-token child: it re-enters the applied sequence as the original node by reference, and restoration is unchanged. No renderer change was needed for this; `renderer.test.ts` pins it.
+
+Rule changes on a live page:
+
+- A change that alters which elements the enabled rules cover restores the applied translation and re-runs it with the same pair (§13.1 transition, `refreshExclusions`). Blocks whose text is unchanged are served from the output cache, so only regions affected by the exclusions are requested again.
+- A page whose translation the user stopped is restored instead of restarted: the applied output goes back to the original so no translated text stays inside a newly excluded region, but nothing is translated again behind the user's Cancel.
+- A conflicting restoration keeps its region under the previous output; the fresh scan leaves renderer-managed content alone, so the conflict is reported through the existing restoration-conflict path rather than overwriting page changes.
+
+Selector generation and the picker:
+
+- The picker runs only in the top frame. Selectors are generated from stable anchors first (unique non-generated `id`, then identity attributes such as `data-testid`, `data-component` or `aria-label`, then a path anchored at the nearest stable ancestor id) and fall back to a positional `:nth-of-type` path only when nothing stable exists. `html` and `body` cannot be picked.
+- The picker lets the user choose the element, its parent or its grandparent, and either the single element or a selector covering its look-alikes. It shows the candidate selector and the number of matches, highlights every match, and refuses to confirm a selector that matches nothing.
+- The picker is temporary extension-owned UI in an open Shadow DOM host appended to the document. The host carries `data-glyphlet-ignore` and is also registered in `src/content/owned-ui.ts`; discovery treats registered roots as Glyphlet UI even if the attribute is removed, so the picker can never be discovered. Closed Shadow DOM is not treated as a security boundary: the picker only reads what the content script can already read.
+- Clicks, pointer presses and Escape are captured and stopped while the picker is open, so the site's own action never runs. All listeners are removed with one `AbortController` and the host is detached on confirm, cancel, Escape, SPA navigation and runtime disposal.
+
+Frames:
+
+- Each document applies the rules of its own origin. A rule created on the top document never applies to a cross-origin child document, because that document has a different origin. The picker does not run inside child documents; excluding content of a same-origin frame requires a rule whose origin is the frame document's origin.
+- A rule whose selector no longer matches anything on the current document is kept and simply matches nothing; it is never deleted automatically.
 
 ## 4. Language Detection and Grouping
 
@@ -860,6 +885,7 @@ The source language `"auto"` is resolved once, in the background, from the page'
 | Unsupported segment | Leave original segment unchanged; no adjacent translation fallback |
 | HTML input | Constrained inline markup only; arbitrary page HTML is never sent |
 | Dynamic content | MutationObserver for childList and characterData |
+| User exclusions | Per-origin CSS-selector rules in `storage.local`, merged into the hard exclusion set; picker in a Shadow DOM host |
 | Own DOM mutations | Tracked by private renderer records and excluded from reprocessing |
 | Restoration | Restore saved node references only while Glyphlet still owns the applied structure |
 | Selection translation | Explicit user action, result displayed separately |

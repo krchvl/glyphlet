@@ -108,6 +108,21 @@ export default defineUnlistedScript(() => {
 					}
 				};
 
+				// The picker runs in the document the popup is acting on; a command
+				// for another document session is refused before it can cancel
+				// someone else's picker.
+				registration.registerHandler('elementPicker.run', (payload) => {
+					assertSession(payload.sessionId);
+
+					if (payload.action === 'start') {
+						documentRuntime!.picker.start();
+					} else {
+						documentRuntime!.picker.stop();
+					}
+
+					return { active: documentRuntime!.picker.isActive() };
+				});
+
 				registration.registerHandler('translation.page.runtimeControlState', async (payload) => {
 					assertSession(payload.sessionId);
 					return { control: await integration!.state() };

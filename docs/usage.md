@@ -45,10 +45,17 @@ These settings control different behavior:
 | **Offer page translation automatically**, in Settings            | Allows an automatic popup offer once per origin per browser session when the declared language differs from the browser UI language; it does not disable manual translation |
 | **Don't suggest for this site…**, in page controls               | Suppresses offers for the site for 1, 7, or 30 days, forever for that origin, or for the selected source language                                                           |
 | **Translate pages on this site automatically**, in page controls | Translates later pages on that origin when their declared source language matches the saved pair                                                                            |
+| **Excluded elements**, in page controls                          | Keeps the picked elements of that origin in their original language in every translation of the site                                                                         |
 
 A successful accepted manual translation remembers the site and pair for automatic translation. Turning the per-site switch off records an explicit opt-out; translating manually later does not turn it back on. Offer exclusions suppress offers, not manual controls or configured automatic translation.
 
-Use **Privacy → Clear page-translation preferences** and confirm to reset site automatic-translation choices, site/language exclusions and the dismissed page-offer choice. This action is separate from clearing saved typed text and from removing downloaded resources.
+Use **Privacy → Clear page-translation preferences** and confirm to reset site automatic-translation choices, site/language exclusions, the excluded elements of every site and the dismissed page-offer choice. This action is separate from clearing saved typed text and from removing downloaded resources.
+
+## Excluding elements from page translation
+
+Open the page screen and use **Select element** in the Excluded elements block. The popup steps aside, the page enters a temporary selection mode, and the element under the pointer is outlined. Click the element you want to keep in the original language; the panel shows the selector it would store and how many elements it covers, and outlines every match. Use This element / Parent / Grandparent to pick the right level, and Only this element / Similar elements to exclude one element or all look-alikes. **Exclude** stores the rule for the site, **Cancel** or Escape leaves the page unchanged and the site's own click actions never run while the mode is active.
+
+Stored rules apply to every translation of that origin, whatever the language pair. Each row in the block can be switched off without deleting it, and Delete removes it on the first click. Changing the rules while the page is translated restores the page and translates it again, so excluded regions are never left in the translated language. A rule that no longer matches anything stays in the list and simply has no effect.
 
 ## Appearance, Dictionaries, and Resources
 

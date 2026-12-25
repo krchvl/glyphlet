@@ -1,4 +1,14 @@
 import {
+	validateElementPickerCapturePayload,
+	validateElementPickerRunPayload,
+	validateElementRuleListPayload,
+	validateElementRuleRemovePayload,
+	validateElementRuleSavePayload,
+	validateElementRuleTogglePayload,
+	validateUiElementPickerStartPayload,
+	validateUiElementPickerStopPayload,
+} from './element-rules';
+import {
 	validatePageControlPayload,
 	validatePageRuntimeControlPayload,
 	validatePageRuntimeControlStatePayload,
@@ -1723,6 +1733,118 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'ui.page.teardown',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementRule.list': {
+			const payload = validateElementRuleListPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementRule.list',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementRule.save': {
+			const payload = validateElementRuleSavePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementRule.save',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementRule.toggle': {
+			const payload = validateElementRuleTogglePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementRule.toggle',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementRule.remove': {
+			const payload = validateElementRuleRemovePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementRule.remove',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.elementPicker.start': {
+			const payload = validateUiElementPickerStartPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.elementPicker.start',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.elementPicker.stop': {
+			const payload = validateUiElementPickerStopPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.elementPicker.stop',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementPicker.run': {
+			const payload = validateElementPickerRunPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementPicker.run',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementPicker.capture': {
+			const payload = validateElementPickerCapturePayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementPicker.capture',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

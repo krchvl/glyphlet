@@ -1,4 +1,14 @@
 import {
+	validateElementPickerCaptureResult,
+	validateElementPickerRunResult,
+	validateElementRuleListResult,
+	validateElementRuleRemoveResult,
+	validateElementRuleSaveResult,
+	validateElementRuleToggleResult,
+	validateUiElementPickerStartResult,
+	validateUiElementPickerStopResult,
+} from './element-rules';
+import {
 	validatePageControlStateResult,
 	validatePageRuntimeControlStateResult,
 } from './page-control';
@@ -1766,6 +1776,14 @@ const RESPONSE_DATA_VALIDATORS: {
 	'translation.page.control': validatePageControlStateResult,
 	'translation.page.runtimeControlState': validatePageRuntimeControlStateResult,
 	'translation.page.runtimeControl': validatePageRuntimeControlStateResult,
+	'elementRule.list': validateElementRuleListResult,
+	'elementRule.save': validateElementRuleSaveResult,
+	'elementRule.toggle': validateElementRuleToggleResult,
+	'elementRule.remove': validateElementRuleRemoveResult,
+	'ui.elementPicker.start': validateUiElementPickerStartResult,
+	'ui.elementPicker.stop': validateUiElementPickerStopResult,
+	'elementPicker.run': validateElementPickerRunResult,
+	'elementPicker.capture': validateElementPickerCaptureResult,
 	'ui.page.sync': validateUiPageSyncResult,
 	'ui.page.teardown': validateUiPageTeardownResult,
 	'catalog.languages': validateCatalogLanguagesResult,

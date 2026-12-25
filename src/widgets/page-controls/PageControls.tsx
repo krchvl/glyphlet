@@ -7,6 +7,8 @@ import {
 	ChevronRight,
 	Languages,
 	LoaderCircle,
+	MousePointerSquareDashed,
+	Trash2,
 	TriangleAlert,
 } from 'lucide-react';
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
@@ -23,6 +25,7 @@ import { createBannerPreferencesStore } from '@/shared/page-preferences-store';
 import { BANNER_PREFERENCES_STORAGE_KEYS, isLanguageSuppressed } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { usePageControls } from '@/entrypoints/popup/lib/use-page-controls';
+import type { ElementRulesController } from '@/entrypoints/popup/lib/use-element-rules';
 import { SiteIdentity } from './SiteIdentity';
 import './page-controls.css';
 
@@ -49,10 +52,12 @@ export const PageControls = memo(function PageControls({
 	page,
 	pairs,
 	pairStatuses,
+	elementRules,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
+	elementRules?: ElementRulesController;
 }) {
 	return (
 		<PageControlsView
@@ -60,6 +65,7 @@ export const PageControls = memo(function PageControls({
 			page={page}
 			pairs={pairs}
 			pairStatuses={pairStatuses}
+			elementRules={elementRules}
 		/>
 	);
 });
@@ -68,10 +74,12 @@ function PageControlsView({
 	page,
 	pairs,
 	pairStatuses,
+	elementRules,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
+	elementRules?: ElementRulesController;
 }) {
 	const [source, setSource] = useState(page.control?.sourceLanguage ?? '');
 	const [target, setTarget] = useState(page.control?.targetLanguage ?? '');
@@ -452,6 +460,25 @@ function PageControlsView({
 								</MenuItems>
 							</Menu>
 						</div>
+						{elementRules && control && (
+							<ElementRulesBlock
+								rules={elementRules}
+								disabled={page.busy || control.revoked}
+								onSelect={async () => {
+									if (page.tabId === null) {
+										return;
+									}
+
+									const started = await elementRules.startPicker(page.tabId, control.sessionId);
+
+									// The picker lives on the page, so the screen steps
+									// aside to let the user see it.
+									if (started) {
+										page.toggle(false);
+									}
+								}}
+							/>
+						)}
 					</>
 				) : (
 					<p>
@@ -459,7 +486,9 @@ function PageControlsView({
 						unavailable.
 					</p>
 				)}
-				{(saveError || page.error) && <p role="alert">{saveError ?? page.error}</p>}
+				{(saveError || page.error || elementRules?.error) && (
+					<p role="alert">{saveError ?? page.error ?? elementRules?.error}</p>
+				)}
 			</section>
 
 			<LanguagePicker
@@ -476,6 +505,66 @@ function PageControlsView({
 				onPick={pickLanguage}
 			/>
 		</>
+	);
+}
+
+function ElementRulesBlock({
+	rules,
+	disabled,
+	onSelect,
+}: {
+	rules: ElementRulesController;
+	disabled: boolean;
+	onSelect: () => Promise<void>;
+}) {
+	return (
+		<div className="gl-page-controls__rules">
+			<div className="gl-page-controls__rules-head">
+				<span className="gl-page-controls__auto-text">
+					<span className="gl-page-controls__auto-title">Excluded elements</span>
+					<span className="gl-page-controls__auto-meta">
+						Elements you pick stay in the original language on this site.
+					</span>
+				</span>
+				<Button
+					variant="secondary"
+					disabled={disabled || rules.busy}
+					onClick={() => void onSelect()}
+				>
+					<MousePointerSquareDashed size={15} aria-hidden="true" />
+					Select element
+				</Button>
+			</div>
+			{rules.rules.length === 0 ? (
+				<p className="gl-page-controls__rules-empty">
+					No excluded elements yet. Use Select element to point at one on the page.
+				</p>
+			) : (
+				<ul className="gl-page-controls__rules-list">
+					{rules.rules.map((rule) => (
+						<li key={rule.id} className="gl-page-controls__rule">
+							<span className="gl-page-controls__rule-text">
+								<span className="gl-page-controls__rule-title">{rule.label || 'Element'}</span>
+								<span className="gl-page-controls__rule-selector">{rule.selector}</span>
+							</span>
+							<Switch
+								label={`Exclude ${rule.label || rule.selector}`}
+								checked={rule.enabled}
+								disabled={disabled || rules.busy}
+								onChange={(enabled) => void rules.setEnabled(rule.id, enabled)}
+							/>
+							<IconButton
+								tone="danger"
+								icon={<Trash2 size={15} aria-hidden="true" />}
+								label={`Delete excluded element ${rule.label || rule.selector}`}
+								disabled={disabled || rules.busy}
+								onClick={() => void rules.remove(rule.id)}
+							/>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
 

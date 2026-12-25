@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
+import { createElementRulePolicy } from '@/content/element-rules/policy';
+import type { ElementRule } from '@/shared/site-element-rules';
+
 import { createSegmenter } from '../segmenter';
-import type { TranslationSegment } from '../segmenter';
+import type { SegmenterOptions, TranslationSegment } from '../segmenter';
 import { createTestDocument } from '../testing';
 import { createSegmentRenderer } from './renderer';
 import type { SegmentOutput } from './renderer-types';
 import { createRendererTestView } from './testing';
 
-function createRendererFixture(containerHtml: string, maxSegmentLength?: number) {
+function createRendererFixture(
+	containerHtml: string,
+	maxSegmentLength?: number,
+	options: SegmenterOptions = {},
+) {
 	const doc = createTestDocument(`<div id="root"><p id="block">${containerHtml}</p></div>`);
 	const block = doc.getElementById('block');
 	const root = doc.getElementById('root');
@@ -18,7 +25,9 @@ function createRendererFixture(containerHtml: string, maxSegmentLength?: number)
 		throw new Error('Fixture document is incomplete.');
 	}
 
-	const segmenter = createSegmenter(maxSegmentLength === undefined ? {} : { maxSegmentLength });
+	const segmenter = createSegmenter(
+		maxSegmentLength === undefined ? options : { ...options, maxSegmentLength },
+	);
 	const segments = segmenter.segmentRoot(root);
 	const renderer = createSegmentRenderer(createRendererTestView(doc));
 
@@ -384,5 +393,51 @@ describe('createSegmentRenderer', () => {
 			segments: [],
 			unrestorableSegmentIds: [],
 		});
+	});
+});
+
+describe('user element exclusions in rendering', () => {
+	function ruleFor(selector: string): ElementRule {
+		return { id: 'rule', selector, label: selector, enabled: true, createdAt: 0 };
+	}
+
+	it('keeps an excluded subtree in place inside a translated block and restores it exactly', () => {
+		const doc = createTestDocument(
+			'<div id="root"><p id="block">Read the <span class="ad">sponsored</span> story.</p></div>',
+		);
+		const root = doc.getElementById('root') as Element;
+		const block = doc.getElementById('block') as Element;
+		const ad = doc.querySelector('.ad') as Element;
+		const policy = createElementRulePolicy(doc, [ruleFor('.ad')]);
+		const segmenter = createSegmenter({ userExclusions: policy });
+		const renderer = createSegmentRenderer(createRendererTestView(doc));
+		const originalHtml = block.innerHTML;
+		const originalAd = ad.textContent;
+
+		const segments = segmenter.segmentRoot(root);
+
+		expect(segments.length).toBeGreaterThan(0);
+
+		for (const segment of segments) {
+			expect(segment.rootContainer).toBe(block);
+			const outcome = renderer.apply(
+				segment,
+				segment.input.format === 'text'
+					? { format: 'text', text: 'translated text' }
+					: { format: 'html', html: '<a data-glyphlet-ref="1">translated link</a>' },
+			);
+
+			expect(outcome.status).toBe('applied');
+		}
+
+		expect(doc.querySelector('.ad')).toBe(ad);
+		expect(ad.textContent).toBe(originalAd);
+		expect(block.textContent).not.toContain('story.');
+
+		const report = renderer.restoreAll();
+
+		expect(report.status).toBe('restored');
+		expect(block.innerHTML).toBe(originalHtml);
+		expect(doc.querySelector('.ad')).toBe(ad);
 	});
 });

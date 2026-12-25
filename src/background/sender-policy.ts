@@ -64,5 +64,16 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		'translation.page.controlState': isInternalExtensionSender,
 		'translation.page.control': isInternalExtensionSender,
 		'ui.page.sync': isInternalExtensionSender,
+
+		// Element exclusions are edited from the popup only, for the same reason
+		// as the dictionary rules: page script must not decide its own exclusions.
+		'elementRule.list': isInternalExtensionSender,
+		'elementRule.save': isInternalExtensionSender,
+		'elementRule.toggle': isInternalExtensionSender,
+		'elementRule.remove': isInternalExtensionSender,
+		'ui.elementPicker.start': isInternalExtensionSender,
+		'ui.elementPicker.stop': isInternalExtensionSender,
+		// The confirmed pick is reported by the content runtime of the picked tab.
+		'elementPicker.capture': isContentScriptSender,
 	};
 }

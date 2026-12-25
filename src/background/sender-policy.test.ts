@@ -56,6 +56,12 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.page.controlState',
 	'translation.page.control',
 	'ui.page.sync',
+	'elementRule.list',
+	'elementRule.save',
+	'elementRule.toggle',
+	'elementRule.remove',
+	'ui.elementPicker.start',
+	'ui.elementPicker.stop',
 ] as const satisfies readonly RequestType[];
 
 const EXTENSION_CONTEXT_TYPES = [
@@ -78,6 +84,7 @@ const CONTENT_ONLY_TYPES = [
 	'translation.cancel',
 	'translation.page.hello',
 	'translation.page.frames.sync',
+	'elementPicker.capture',
 ] as const satisfies readonly RequestType[];
 
 const PUBLIC_TYPES = [
@@ -96,6 +103,7 @@ const NOT_INBOUND_AT_BACKGROUND = [
 	'translation.page.runtimeControlState',
 	'translation.page.runtimeControl',
 	'ui.page.teardown',
+	'elementPicker.run',
 	'engine.loadModel',
 	'engine.unloadModel',
 	'engine.translate',
@@ -276,6 +284,23 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
 	'ui.page.sync': {},
 	'ui.page.teardown': { tabId: 1 },
+	'elementRule.list': { origin: 'https://page.example' },
+	'elementRule.save': {
+		origin: 'https://page.example',
+		selector: 'nav',
+		label: 'Navigation · nav',
+	},
+	'elementRule.toggle': { origin: 'https://page.example', id: 'rule-1', enabled: false },
+	'elementRule.remove': { origin: 'https://page.example', id: 'rule-1' },
+	'ui.elementPicker.start': { expectedTabId: 7, sessionId: 'session-1' },
+	'ui.elementPicker.stop': { expectedTabId: 7, sessionId: 'session-1' },
+	'elementPicker.run': { tabId: 7, sessionId: 'session-1', action: 'start' },
+	'elementPicker.capture': {
+		sessionId: 'session-1',
+		selector: 'nav',
+		label: 'Navigation · nav',
+		matches: 1,
+	},
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'catalog.modelInfo': { modelId: 'en-es' },
@@ -341,7 +366,36 @@ const DICTIONARY_RULE_FIXTURE = {
 	overridesBuiltin: true,
 };
 
+const ELEMENT_RULE_RESULT_FIXTURE = {
+	id: 'rule-1',
+	selector: 'nav',
+	label: 'Navigation · nav',
+	enabled: true,
+	createdAt: 1_700_000_000_000,
+};
+
 const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
+	'elementRule.list': {
+		origin: 'https://page.example',
+		rules: [ELEMENT_RULE_RESULT_FIXTURE],
+	},
+	'elementRule.save': {
+		origin: 'https://page.example',
+		rule: ELEMENT_RULE_RESULT_FIXTURE,
+		rules: [ELEMENT_RULE_RESULT_FIXTURE],
+	},
+	'elementRule.toggle': {
+		origin: 'https://page.example',
+		rules: [ELEMENT_RULE_RESULT_FIXTURE],
+	},
+	'elementRule.remove': { origin: 'https://page.example', rules: [] },
+	'ui.elementPicker.start': { started: true },
+	'ui.elementPicker.stop': { stopped: true },
+	'elementPicker.capture': {
+		origin: 'https://page.example',
+		rule: ELEMENT_RULE_RESULT_FIXTURE,
+		rules: [ELEMENT_RULE_RESULT_FIXTURE],
+	},
 	'engine.initialize': { initialized: true, loadedModelIds: [] },
 	'engine.dispose': { disposed: true },
 	'engine.status': { status: 'ready', loadedModelIds: [] },

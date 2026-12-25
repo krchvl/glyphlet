@@ -964,6 +964,54 @@ Background forwards `translation.page.runtimeControlState` with `{ tabId, sessio
 
 The obsolete `ui.banner.show` and `ui.banner.reveal` requests were removed. No page UI is mounted. `translation.page.cancelDownload` now preserves its optional `sessionId` through runtime validation; the page coordinator always supplies it.
 
+### 6.8.1. Element Exclusion Messages
+
+Per-site DOM exclusions (`page-translation.md` §3.4) are stored under `page:elementRules` and edited from the popup only. They are addressed by the document origin and are independent of language pairs, dictionaries and `dictionaryFingerprint`.
+
+```ts
+type ElementRuleEntry = {
+  id: string;
+  selector: string;      // CSS selector, at most 400 characters
+  label: string;         // generated display name, at most 80 characters
+  enabled: boolean;
+  createdAt: number;
+};
+
+type ElementRuleListResult = { origin: string; rules: ElementRuleEntry[] };
+type ElementRuleSavePayload = { origin: string; selector: string; label: string };
+type ElementRuleSaveResult = { origin: string; rule: ElementRuleEntry; rules: ElementRuleEntry[] };
+type ElementRuleTogglePayload = { origin: string; id: string; enabled: boolean };
+type ElementRuleRemovePayload = { origin: string; id: string };
+type ElementRuleToggleResult = { origin: string; rules: ElementRuleEntry[] };
+type ElementRuleRemoveResult = { origin: string; rules: ElementRuleEntry[] };
+```
+
+`elementRule.list` returns the rules of one origin; `elementRule.save` appends a rule and returns the created entry with the full list; `elementRule.toggle` and `elementRule.remove` address a rule by id and return the updated list. All four are extension-internal only, for the same reason as the dictionary rules: a script running inside a translated page must not decide which of its own elements are excluded. Saving refuses an empty or over-long selector (`INVALID_PAYLOAD`), an unknown rule id and a site that already holds `ELEMENT_RULES_LIMITS.maxRulesPerOrigin` rules (`RESOURCE_UNAVAILABLE`). The origin is the value the popup reads from `PageControlState`, never derived from a page URL.
+
+The element picker is started from the popup and reports its verdict from the document that ran it:
+
+```ts
+type UiElementPickerStartPayload = { expectedTabId: number; sessionId: string };
+type UiElementPickerStartResult = { started: boolean };
+type UiElementPickerStopPayload = { expectedTabId: number; sessionId: string };
+type UiElementPickerStopResult = { stopped: boolean };
+type ElementPickerRunPayload = { tabId: number; sessionId: string; action: "start" | "stop" };
+type ElementPickerRunResult = { active: boolean };
+type ElementPickerCapturePayload = {
+  sessionId: string;      // no tab: the sender is authoritative
+  selector: string;
+  label: string;
+  matches: number;
+};
+type ElementPickerCaptureResult = { origin: string; rule: ElementRuleEntry; rules: ElementRuleEntry[] };
+```
+
+`ui.elementPicker.start` and `ui.elementPicker.stop` are extension-internal and verify the active tab and document session (`STALE_DOCUMENT_SESSION`). Background forwards them to frame 0 as `elementPicker.run`, which is not an inbound background request; the addressed document validates its own `sessionId` and answers `{ active }`. A start replaces an earlier picker session in that document.
+
+`elementPicker.capture` is content → background: the document reports the confirmed selector, its label and the match count it showed the user. The tab comes from the sender and the origin from the sender's document, so a page cannot store rules for another site; the registry must still know the sender's document session, otherwise the capture is rejected with `STALE_DOCUMENT_SESSION`. The background stores the rule itself (the picker never writes storage) and answers with the created entry.
+
+The picker is cancelled, not captured, on Escape, on the Cancel control, on SPA navigation and on runtime disposal; cancellation stores nothing.
+
 ### 6.9. Dictionary Messages
 
 The terminology layer (`dictionaries.md`) is addressed through the dictionary request types below. They carry phrase rules, the built-in dictionaries and shipped words they can override, user dictionaries bound to a language pair, and the version of the active rule set; nothing about the engine, its ranges or its build is expressible in this contract, which is why the same messages serve whichever mapping mechanism is active.
@@ -1405,6 +1453,11 @@ Initial recommended defaults:
 | Engine translation cancel (background-internal) | 5 seconds |
 | Zstd decode push | 10 seconds |
 | Zstd decode close | 5 seconds |
+| Element rule list | 5 seconds |
+| Element rule save, toggle, remove | 10 seconds |
+| Element picker start / stop (popup → background) | 10 / 5 seconds |
+| Element picker run (background → content) | 10 seconds |
+| Element picker capture | 10 seconds |
 
 These values are initial implementation defaults, not protocol guarantees. They should be adjusted based on testing and profiling.
 

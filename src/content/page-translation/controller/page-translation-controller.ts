@@ -72,6 +72,9 @@ export type PageTranslationControllerDependencies = {
 export type PageTranslationController = {
 	translate: (options: TranslateOptions) => void;
 	retry: () => void;
+	// Re-applies the current run under changed exclusion rules: the applied page
+	// is restored and translated again with the same pair.
+	refreshExclusions: () => void;
 	restore: () => RestorationReport;
 	stop: () => void;
 	cancel: () => void;
@@ -292,6 +295,10 @@ export function createPageTranslationController(
 	}
 
 	function translate(options: TranslateOptions): void {
+		startRun(options, false);
+	}
+
+	function startRun(options: TranslateOptions, restart: boolean): void {
 		translationEnabled = true;
 		// Taken before any early return: an already translated page still has to learn that the rules
 		// behind its cached outputs changed, so a later run re-requests instead of replaying them.
@@ -303,11 +310,12 @@ export function createPageTranslationController(
 			return;
 		}
 
-		if (state === 'translating' && isSameLanguagePair(options)) {
+		if (!restart && state === 'translating' && isSameLanguagePair(options)) {
 			return;
 		}
 
 		if (
+			!restart &&
 			(state === 'translated' || state === 'partially_translated') &&
 			isSameLanguagePair(options)
 		) {
@@ -771,6 +779,31 @@ export function createPageTranslationController(
 		return report;
 	}
 
+	function refreshExclusions(): void {
+		if (state === 'restoring' || sourceLanguage === null || targetLanguage === null) {
+			return;
+		}
+
+		const pair = { sourceLanguage, targetLanguage };
+
+		// A stopped run stays stopped: the applied output is restored so no
+		// translated text remains inside a region the user just excluded, but
+		// nothing is translated again behind the user's Cancel.
+		if (!translationEnabled) {
+			if (renderer.hasAppliedContent()) {
+				restore();
+			}
+
+			return;
+		}
+
+		// The pair is unchanged, so the cache stays valid and blocks whose text
+		// the new exclusions do not touch are served from it. A conflicted
+		// restoration keeps its region under the previous output; the fresh scan
+		// leaves that region alone like any other renderer-managed content.
+		startRun(pair, true);
+	}
+
 	function stop(): void {
 		if (state === 'restoring') {
 			return;
@@ -1187,6 +1220,7 @@ export function createPageTranslationController(
 	return {
 		translate,
 		retry,
+		refreshExclusions,
 		restore,
 		stop,
 		cancel,

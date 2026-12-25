@@ -30,6 +30,7 @@ import { resolveActiveTab } from './tabs/active-tab';
 import { createTranslationService } from './translation/translation-service';
 import { createOverlayLanguage } from './translation/overlay-provider';
 import { createDictionaryHandlerRegistration } from './dictionaries/register-dictionary-handlers';
+import { registerElementRuleHandlers } from './element-rules/register-element-rule-handlers';
 import { createDictionaryService } from './dictionaries/dictionary-service';
 import type { DictionaryService } from './dictionaries/dictionary-service';
 import type {
@@ -143,6 +144,10 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			sendMessage: deps.pageTranslationSendMessage,
 		});
 		pageControls.register(router);
+		registerElementRuleHandlers(router, {
+			sessions,
+			sendMessage: deps.pageTranslationSendMessage,
+		});
 		const sendTeardown = createTabRequestSender('ui.page.teardown', deps.pageTeardownSendMessage);
 
 		const pageRuntimeLifecycle =
