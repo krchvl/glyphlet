@@ -320,7 +320,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
-	hint.textContent = `Click an element to exclude it, or pick the level and scope and press Save. ${modifierLabel(view)}+click skips the layer covering the element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
+	hint.textContent = `Click an element to exclude it, or pick the level and scope and press Save. Hold ${modifierLabel(view)} to pick the element behind a covering layer. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -399,25 +399,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	let candidates: SelectorCandidate[] = [];
 	let current: SelectorCandidate | null = null;
 	let matchElements: Element[] = [];
-	// Layers the user skipped with Alt+click, with the inline value they had, so
-	// the page is left exactly as it was found when the picker stops.
-	const skipped = new Map<
-		Element,
-		{ style: CSSStyleDeclaration; value: string; priority: string }
-	>();
 
 	function isOwnUi(target: Element): boolean {
 		return target === host || target.getRootNode() === root;
-	}
-
-	function isSkipped(target: Element): boolean {
-		for (const layer of skipped.keys()) {
-			if (layer === target || layer.contains(target)) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	// `instanceof Element` fails for nodes of another realm, and the page under
@@ -434,10 +418,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 			if (isOwnUi(element)) {
 				return null;
-			}
-
-			if (isSkipped(element)) {
-				continue;
 			}
 
 			return element;
@@ -610,7 +590,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	}
 
 	function handlePointerMove(event: Event): void {
-		const target = resolveTarget(event);
+		const target = targetOf(event);
 
 		// Moving over the panel itself keeps the last page element selected, so a
 		// click on the page still confirms the element the user was aiming at.
@@ -645,76 +625,79 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		event.stopImmediatePropagation();
 	}
 
-	// An element that covers the content, such as a banner or a modal backdrop,
-	// captures every hit test at the point. Alt+click takes it out of hit testing
-	// for the picker session, so the next hover reaches what it covered; the
-	// inline value is restored when the picker stops.
-	function skipLayer(event: MouseEvent, target: Element): void {
-		suppress(event);
-
-		if (target === document.body || target === document.documentElement) {
-			return;
-		}
-
-		const style = (target as Element & { style?: CSSStyleDeclaration }).style;
-
-		if (style === undefined) {
-			return;
-		}
-
-		if (!skipped.has(target)) {
-			skipped.set(target, {
-				style,
-				value: style.getPropertyValue('pointer-events'),
-				priority: style.getPropertyPriority('pointer-events'),
-			});
-			style.setProperty('pointer-events', 'none');
-		}
-
-		if (pinned !== null && (pinned === target || target.contains(pinned))) {
-			pinned = null;
-		}
-
-		hovered = elementBelowPoint(event.clientX, event.clientY);
-		// Content under a covering layer is usually `pointer-events: none`, so the
-		// revealed element cannot be hovered again; pinning it keeps the selection
-		// where the user aimed instead of dropping back to the covering container.
-		pinned = hovered;
-
-		recompute();
-		emitPreview();
-	}
-
-	// The element the picker can reach at the point, refined to the deepest
-	// descendant that covers it: covered content is commonly `pointer-events:
-	// none`, which no hit test reports, so the visible element is found by
-	// geometry inside the reachable container.
-	function elementBelowPoint(x: number, y: number): Element | null {
+	// An element that covers the content — a banner, a modal backdrop, a full-row
+	// button — captures every hit test at the point, and the content it covers is
+	// often `pointer-events: none`, which no hit test reports at all. Holding the
+	// modifier resolves the point against the stack instead: the picker takes the
+	// nearest element that is neither the covering element nor one of its
+	// ancestors, and descends into it to the deepest element the user can see.
+	function elementBehindPoint(x: number, y: number): Element | null {
 		const fromPoint = (
 			document as Document & { elementsFromPoint?: (x: number, y: number) => Element[] }
 		).elementsFromPoint;
 
 		if (typeof fromPoint !== 'function') {
-			return hovered;
+			return null;
 		}
 
-		for (const element of fromPoint.call(document, x, y)) {
-			if (!isOwnUi(element) && !isSkipped(element)) {
-				return deepestAtPoint(element, x, y);
-			}
+		const stack = fromPoint.call(document, x, y).filter((element) => !isOwnUi(element));
+		const covering = stack[0];
+
+		if (covering === undefined) {
+			return null;
 		}
 
-		return null;
+		const branch = stack.find(
+			(element) => !element.contains(covering) && !covering.contains(element),
+		);
+
+		if (branch !== undefined) {
+			return deepestAtPoint(branch, x, y, covering);
+		}
+
+		// Without another branch the covering element is a child of the container
+		// it covers, which only makes sense for an overlay that exists to catch
+		// clicks; ordinary content is left to the normal target.
+		if (!looksLikeCover(covering)) {
+			return null;
+		}
+
+		const container = covering.parentElement;
+
+		return container === null ? null : deepestAtPoint(container, x, y, covering);
 	}
 
-	function deepestAtPoint(start: Element, x: number, y: number): Element {
+	// A click-catching overlay carries no text of its own and covers nearly all of
+	// the container it sits in.
+	function looksLikeCover(element: Element): boolean {
+		if ((element.textContent ?? '').trim() !== '') {
+			return false;
+		}
+
+		const container = element.parentElement;
+
+		if (container === null) {
+			return false;
+		}
+
+		const rect = element.getBoundingClientRect();
+		const containerRect = container.getBoundingClientRect();
+
+		if (containerRect.width === 0 || containerRect.height === 0) {
+			return false;
+		}
+
+		return rect.width >= containerRect.width * 0.9 && rect.height >= containerRect.height * 0.9;
+	}
+
+	function deepestAtPoint(start: Element, x: number, y: number, exclude?: Element): Element {
 		let current = start;
 
 		for (;;) {
 			let next: Element | null = null;
 
 			for (const child of current.children) {
-				if (isOwnUi(child) || isSkipped(child) || !containsPoint(child, x, y)) {
+				if (isOwnUi(child) || isCovered(child, exclude) || !containsPoint(child, x, y)) {
 					continue;
 				}
 
@@ -731,6 +714,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		}
 	}
 
+	function isCovered(element: Element, exclude: Element | undefined): boolean {
+		return exclude !== undefined && (element === exclude || element.contains(exclude));
+	}
+
 	function containsPoint(element: Element, x: number, y: number): boolean {
 		const rect = element.getBoundingClientRect();
 
@@ -741,43 +728,37 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 	}
 
-	function restoreSkipped(): void {
-		for (const previous of skipped.values()) {
-			if (previous.value === '') {
-				previous.style.removeProperty('pointer-events');
-			} else {
-				previous.style.setProperty('pointer-events', previous.value, previous.priority);
-			}
+	// The element a pointer event addresses, refined when the modifier is held so
+	// the covering layer steps aside for as long as the key is down.
+	function targetOf(event: Event): Element | null {
+		const target = resolveTarget(event);
+
+		if (target === null) {
+			return null;
 		}
 
-		skipped.clear();
+		const mouse = event as MouseEvent;
+
+		if (mouse.altKey !== true) {
+			return target;
+		}
+
+		return elementBehindPoint(mouse.clientX, mouse.clientY) ?? target;
 	}
 
 	// Clicking an element excludes it, whether or not it was pinned first: the
 	// click is the confirmation, so a pin never has to be released to pick
-	// something else. Alt+click does not confirm: it uncovers the element below.
+	// something else. Holding the modifier confirms the element behind the layer.
 	function handleClick(event: Event): void {
-		const target = resolveTarget(event);
+		const target = targetOf(event);
 
 		if (target === null) {
 			return;
 		}
 
-		if ((event as MouseEvent).altKey === true) {
-			skipLayer(event as MouseEvent, target);
-
-			return;
-		}
-
 		suppress(event);
 
-		// An element revealed from under a covering layer is `pointer-events:
-		// none`, so a click can only land on it or on its containers. Those clicks
-		// confirm the pinned element instead of the container that caught them.
-		const insidePinned =
-			pinned !== null && (target === pinned || target.contains(pinned) || pinned.contains(target));
-
-		if (!insidePinned && target !== hovered) {
+		if (target !== hovered) {
 			hovered = target;
 			pinned = null;
 			recompute();
@@ -885,7 +866,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		active = false;
 		controller.abort();
-		restoreSkipped();
 		unregisterOwnedUiElement(host);
 		host.remove();
 		options.onPreview?.(null);

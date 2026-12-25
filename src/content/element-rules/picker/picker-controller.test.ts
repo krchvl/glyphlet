@@ -53,6 +53,17 @@ function altClick(doc: Document, element: Element, x = 10, y = 10): Event {
 	return event;
 }
 
+function altHover(doc: Document, element: Element, x = 10, y = 10): void {
+	element.dispatchEvent(
+		new doc.defaultView!.MouseEvent('pointermove', {
+			bubbles: true,
+			altKey: true,
+			clientX: x,
+			clientY: y,
+		}),
+	);
+}
+
 function rightClick(doc: Document, element: Element): Event {
 	const event = new doc.defaultView!.MouseEvent('contextmenu', {
 		bubbles: true,
@@ -446,22 +457,22 @@ describe('createElementPicker', () => {
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#feed', matches: 1 });
 	});
 
-	it('names the skip modifier Option on a Mac', () => {
+	it('names the modifier Option on a Mac', () => {
 		const { picker } = setup('<p>Hello.</p>', 'MacIntel');
 		const hint = picker.root.querySelector('.gl-picker__hint')?.textContent ?? '';
 
-		expect(hint).toContain('Option+click');
-		expect(hint).not.toContain('Alt+click');
+		expect(hint).toContain('Hold Option');
+		expect(hint).not.toContain('Hold Alt');
 	});
 
-	it('names the skip modifier Alt elsewhere', () => {
+	it('names the modifier Alt elsewhere', () => {
 		const { picker } = setup('<p>Hello.</p>', 'Linux x86_64');
 		const hint = picker.root.querySelector('.gl-picker__hint')?.textContent ?? '';
 
-		expect(hint).toContain('Alt+click');
+		expect(hint).toContain('Hold Alt');
 	});
 
-	it('reaches content hidden behind a pointer-events-none overlay', () => {
+	it('reaches content hidden behind a pointer-events-none overlay while the modifier is held', () => {
 		// The row pattern: a full-row absolutely positioned button captures every
 		// hit test, and the content it covers is pointer-events: none, so no hit
 		// test ever reports the title.
@@ -474,63 +485,76 @@ describe('createElementPicker', () => {
 		const title = doc.getElementById('title') as Element;
 
 		place(row, box(0, 0, 100, 40));
+		place(hit, box(0, 0, 100, 40));
 		place(content, box(4, 4, 96, 36));
 		place(title, box(8, 8, 60, 20));
 		stubElementsFromPoint(doc, [hit, row, doc.body]);
 
 		hover(doc, hit);
-		altClick(doc, hit);
+
+		expect(selectorText(picker)).toBe('#hit');
+
+		altHover(doc, hit);
 
 		expect(selectorText(picker)).toBe('#title');
-		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).toContain(
-			'gl-picker__box--pinned',
-		);
 
-		// A click lands on the row, because the covering button and the content are
-		// not hit-testable; it still confirms the revealed title.
-		click(doc, row);
+		// The same resolution applies to the click, so the click that lands on the
+		// covering button stores the title the user sees.
+		altClick(doc, hit);
 
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		expect(onConfirm.mock.calls[0]?.[0].element).toBe(title);
 		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#title' });
 	});
 
-	it('skips the covering layer on an alt click and selects what it hides', () => {
-		const { doc, picker, onConfirm } = setup(
+	it('selects the branch behind a backdrop while the modifier is held', () => {
+		const { doc, picker } = setup(
 			'<div id="overlay"><div id="dialog">Cookie notice</div></div><main id="content"><p>Hello.</p></main>',
 		);
-		const overlay = doc.getElementById('overlay') as Element;
 		const dialog = doc.getElementById('dialog') as Element;
-		const content = doc.getElementById('content') as Element;
 
-		stubElementsFromPoint(doc, [dialog, overlay, content, doc.body]);
+		place(doc.getElementById('content') as Element, box(0, 0, 200, 200));
+		stubElementsFromPoint(doc, [
+			dialog,
+			doc.getElementById('overlay') as Element,
+			doc.getElementById('content') as Element,
+			doc.body,
+		]);
 		hover(doc, dialog);
 
-		const event = altClick(doc, dialog);
+		expect(selectorText(picker)).toBe('#dialog');
 
-		expect(event.defaultPrevented).toBe(true);
-		expect((dialog as HTMLElement).style.pointerEvents).toBe('none');
-		expect(onConfirm).not.toHaveBeenCalled();
-		// The overlay itself still covers the content, so it is what the panel
-		// reaches until it is skipped too.
-		expect(selectorText(picker)).toBe('#overlay');
-
-		altClick(doc, overlay);
+		altHover(doc, dialog);
 
 		expect(selectorText(picker)).toBe('#content');
 	});
 
-	it('restores every skipped layer when the picker stops', () => {
-		const { doc, view, onCancel } = setup(
+	it('returns to the covering layer when the modifier is released', () => {
+		const { doc, picker } = setup(
+			'<div id="overlay"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
+		);
+		const dialog = doc.getElementById('dialog') as Element;
+
+		stubElementsFromPoint(doc, [dialog, doc.getElementById('content') as Element]);
+		altHover(doc, dialog);
+
+		expect(selectorText(picker)).toBe('#content');
+
+		hover(doc, dialog);
+
+		expect(selectorText(picker)).toBe('#dialog');
+	});
+
+	it('leaves the page untouched while the modifier is held', () => {
+		const { doc, onCancel, view } = setup(
 			'<div id="overlay" style="pointer-events: auto"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
 		);
 		const overlay = doc.getElementById('overlay') as Element;
-		const dialog = doc.getElementById('dialog') as Element;
 
-		stubElementsFromPoint(doc, [dialog, overlay, doc.getElementById('content') as Element]);
+		stubElementsFromPoint(doc, [doc.getElementById('dialog') as Element, overlay]);
+		altHover(doc, doc.getElementById('dialog') as Element);
 
-		altClick(doc, dialog);
-		altClick(doc, overlay);
+		expect((overlay as HTMLElement).style.pointerEvents).toBe('auto');
 
 		const KeyboardEventCtor = (view as unknown as { KeyboardEvent: typeof KeyboardEvent })
 			.KeyboardEvent;
@@ -538,39 +562,38 @@ describe('createElementPicker', () => {
 		view.dispatchEvent(new KeyboardEventCtor('keydown', { key: 'Escape', bubbles: true }));
 
 		expect(onCancel).toHaveBeenCalledTimes(1);
-		expect((dialog as HTMLElement).style.pointerEvents).toBe('');
 		expect((overlay as HTMLElement).style.pointerEvents).toBe('auto');
 	});
 
-	it('does not skip the page itself on an alt click', () => {
+	it('keeps the ordinary element when nothing covers it', () => {
+		const { doc, picker } = setup(
+			'<div id="wrap"><p id="first">First</p><p id="second">Second</p></div>',
+		);
+		const first = doc.getElementById('first') as Element;
+
+		place(doc.getElementById('wrap') as Element, box(0, 0, 100, 100));
+		place(first, box(0, 0, 100, 20));
+		stubElementsFromPoint(doc, [first, doc.getElementById('wrap') as Element, doc.body]);
+
+		hover(doc, first);
+
+		expect(selectorText(picker)).toBe('#first');
+
+		altHover(doc, first);
+
+		expect(selectorText(picker)).toBe('#first');
+	});
+
+	it('does not pick the page itself with the modifier held', () => {
 		const { doc, picker, onConfirm } = setup('<main id="content"><p>Hello.</p></main>');
 
 		stubElementsFromPoint(doc, [doc.body]);
+		altHover(doc, doc.body);
 
-		const event = altClick(doc, doc.body);
-
-		expect(event.defaultPrevented).toBe(true);
-		expect((doc.body as HTMLElement).style.pointerEvents).toBe('');
-		expect(onConfirm).not.toHaveBeenCalled();
 		expect(selectorText(picker)).toBe('—');
-	});
 
-	it('keeps the revealed element when the page still reports the covering layer', () => {
-		const { doc, picker } = setup(
-			'<div id="overlay"><div id="dialog">Ad</div></div><main id="content"><p>Hello.</p></main>',
-		);
-		const dialog = doc.getElementById('dialog') as Element;
+		altClick(doc, doc.body);
 
-		stubElementsFromPoint(doc, [dialog, doc.getElementById('content') as Element]);
-		hover(doc, dialog);
-		altClick(doc, dialog);
-
-		expect(selectorText(picker)).toBe('#content');
-
-		// A synthetic pointer move that still starts inside the skipped subtree
-		// must not move the selection back onto it.
-		hover(doc, dialog);
-
-		expect(selectorText(picker)).toBe('#content');
+		expect(onConfirm).not.toHaveBeenCalled();
 	});
 });
