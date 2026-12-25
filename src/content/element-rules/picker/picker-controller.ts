@@ -229,11 +229,7 @@ const PICKER_TOKENS = `
 }
 `;
 
-type Level = 'element' | 'parent' | 'grandparent';
-
 type Scope = 'single' | 'similar';
-
-const LEVEL_STEPS: readonly Level[] = ['element', 'parent', 'grandparent'];
 
 // Option on a Mac keyboard reports itself as `altKey`, so only the label of the
 // modifier differs; the gesture is the same on every platform.
@@ -309,9 +305,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const meta = document.createElement('div');
 	meta.className = 'gl-picker__meta';
 
-	const levelRow = document.createElement('div');
-	levelRow.className = 'gl-picker__row';
-
 	const scopeRow = document.createElement('div');
 	scopeRow.className = 'gl-picker__row';
 
@@ -320,28 +313,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
-	hint.textContent = `Click an element to exclude it, or pick the level and scope and press Save. Hold ${modifierLabel(view)} to pick the element behind a covering layer. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
-
-	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
-		(level) => {
-			const button = document.createElement('button');
-			button.type = 'button';
-			button.className = 'gl-picker__button';
-			button.textContent =
-				level === 'element' ? 'This element' : level === 'parent' ? 'Parent' : 'Grandparent';
-			button.addEventListener(
-				'click',
-				(event) => {
-					event.preventDefault();
-					event.stopPropagation();
-					setLevel(level);
-				},
-				{ signal },
-			);
-
-			return { level, button };
-		},
-	);
+	hint.textContent = `Click an element to exclude it, or pick the scope and press Save. Hold ${modifierLabel(view)} to pick what a covering layer hides, and Shift to step up to the containing element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
 
 	const singleScope = document.createElement('button');
 	singleScope.type = 'button';
@@ -383,14 +355,12 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	saveButton.textContent = 'Save';
 	saveButton.addEventListener('click', handleSave, { signal });
 
-	levelRow.append(...levelButtons.map((entry) => entry.button));
 	scopeRow.append(singleScope, similarScope);
 	actionRow.append(saveButton, cancelButton);
-	panel.append(title, selectorText, meta, levelRow, scopeRow, hint, actionRow);
+	panel.append(title, selectorText, meta, scopeRow, hint, actionRow);
 	boxes.append(primaryBox);
 	root.append(style, boxes, panel);
 
-	let level: Level = 'element';
 	let scope: Scope = 'single';
 	let hovered: Element | null = null;
 	// A pinned element survives further hovering: the selection stays on it until
@@ -428,16 +398,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	// `html` and `body` are not offered: excluding them would silently disable
 	// translation for the whole page.
-	function elementAt(levelValue: Level): Element | null {
-		let element = hovered;
+	function selectedElement(): Element | null {
+		const element = hovered;
 
-		if (levelValue === 'parent') {
-			element = element?.parentElement ?? null;
-		} else if (levelValue === 'grandparent') {
-			element = element?.parentElement?.parentElement ?? null;
-		}
-
-		if (element === document.body || element === document.documentElement) {
+		if (element === null || element === document.body || element === document.documentElement) {
 			return null;
 		}
 
@@ -445,7 +409,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	}
 
 	function recompute(): void {
-		const element = elementAt(level);
+		const element = selectedElement();
 
 		candidates = [];
 		current = null;
@@ -480,18 +444,14 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	}
 
 	function render(): void {
-		for (const { level: buttonLevel, button } of levelButtons) {
-			button.setAttribute('aria-pressed', String(buttonLevel === level));
-		}
-
 		singleScope.setAttribute('aria-pressed', String(scope === 'single'));
 		similarScope.setAttribute('aria-pressed', String(scope === 'similar'));
-		const scopeTarget = elementAt('element');
+		const scopeTarget = selectedElement();
 
 		similarScope.disabled =
 			scopeTarget === null || generateSimilarSelectors(scopeTarget).length === 0;
 
-		const element = elementAt(level);
+		const element = selectedElement();
 
 		selectorText.textContent = current?.selector ?? '—';
 		saveButton.disabled = selection() === null;
@@ -567,7 +527,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	}
 
 	function selection(): ElementPickerSelection | null {
-		const element = elementAt(level);
+		const element = selectedElement();
 
 		if (!element || !current || current.matches === 0) {
 			return null;
@@ -583,12 +543,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	function emitPreview(): void {
 		options.onPreview?.(selection());
-	}
-
-	function setLevel(next: Level): void {
-		level = next;
-		recompute();
-		emitPreview();
 	}
 
 	function setScope(next: Scope): void {
@@ -752,11 +706,27 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		const mouse = event as MouseEvent;
 
-		if (mouse.altKey !== true) {
-			return target;
+		// The two modifiers are opposites: one steps behind a covering layer into
+		// the content, the other steps up to the element that contains it.
+		if (mouse.altKey === true) {
+			return elementBehindPoint(mouse.clientX, mouse.clientY) ?? target;
 		}
 
-		return elementBehindPoint(mouse.clientX, mouse.clientY) ?? target;
+		if (mouse.shiftKey === true) {
+			return containingElement(target);
+		}
+
+		return target;
+	}
+
+	function containingElement(element: Element): Element {
+		const parent = element.parentElement;
+
+		if (parent === null || parent === document.body || parent === document.documentElement) {
+			return element;
+		}
+
+		return parent;
 	}
 
 	// Clicking an element excludes it, whether or not it was pinned first: the

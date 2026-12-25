@@ -64,6 +64,12 @@ function altHover(doc: Document, element: Element, x = 10, y = 10): void {
 	);
 }
 
+function shiftHover(doc: Document, element: Element): void {
+	element.dispatchEvent(
+		new doc.defaultView!.MouseEvent('pointermove', { bubbles: true, shiftKey: true }),
+	);
+}
+
 function rightClick(doc: Document, element: Element): Event {
 	const event = new doc.defaultView!.MouseEvent('contextmenu', {
 		bubbles: true,
@@ -238,7 +244,7 @@ describe('createElementPicker', () => {
 		expect(picker.isActive()).toBe(false);
 	});
 
-	it('saves the level and scope chosen in the panel', () => {
+	it('saves the scope chosen in the panel', () => {
 		const { doc, picker, onConfirm } = setup(
 			'<ul id="feed"><li>One</li><li>Two</li><li>Three</li></ul>',
 		);
@@ -287,20 +293,29 @@ describe('createElementPicker', () => {
 		expect(onConfirm.mock.calls[0]?.[0].element).toBe(button);
 	});
 
-	it('walks up to the parent level', () => {
+	it('has no level buttons and steps up with Shift instead', () => {
 		const { doc, picker } = setup(
 			'<section id="card"><header><span id="title">Title</span></header></section>',
 		);
+		const labels = [...picker.root.querySelectorAll('button')].map((button) => button.textContent);
+
+		expect(labels).not.toContain('This element');
+		expect(labels).not.toContain('Parent');
+		expect(labels).not.toContain('Grandparent');
 
 		hover(doc, doc.getElementById('title') as Element);
 
-		const parentButton = [...picker.root.querySelectorAll('button')].find(
-			(button) => button.textContent === 'Parent',
-		) as HTMLButtonElement;
+		expect(selectorText(picker)).toBe('#title');
 
-		parentButton.click();
+		shiftHover(doc, doc.getElementById('title') as Element);
 
-		expect(picker.root.querySelector('.gl-picker__selector')?.textContent).toBe('#card > header');
+		expect(selectorText(picker)).toBe('#card > header');
+
+		// Shift stays on the element that caught the event, so stepping further up
+		// is a matter of pointing at a shallower element.
+		shiftHover(doc, doc.querySelector('header') as Element);
+
+		expect(selectorText(picker)).toBe('#card');
 	});
 
 	it('offers the similar-elements scope for repeated siblings', () => {
