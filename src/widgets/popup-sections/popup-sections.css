@@ -542,6 +542,7 @@
 	width: calc(100% - 2 * var(--gl-space-3));
 	margin-inline: var(--gl-space-3);
 	padding: var(--gl-space-2);
+	border-radius: var(--gl-radius-control);
 	text-align: left;
 	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
