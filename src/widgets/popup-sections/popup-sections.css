@@ -925,3 +925,9 @@
 .gl-site-exclusions__open div {
 	flex: 1;
 }
+
+/* The detail heading sits directly above the first rule, so the list keeps the
+ * gap the dictionary details get from their action row. */
+.gl-site-exclusions__rules {
+	padding-top: var(--gl-space-2);
+}

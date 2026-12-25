@@ -93,35 +93,39 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 				<p className="gl-popup-section__empty">This site has no excluded elements.</p>
 			)}
 
-			{rules.map((rule) => (
-				<div
-					className={cx('gl-keep-words__word', !rule.enabled && 'gl-popup-section__row--muted')}
-					key={rule.id}
-				>
-					<span className="gl-keep-words__word-text gl-site-exclusions__rule-text">
-						<span className="gl-keep-words__word-copy">
-							<span>{rule.label || 'Element'}</span>
-							<span className="gl-keep-words__word-meta">{rule.selector}</span>
+			<div className="gl-site-exclusions__rules">
+				{rules.map((rule) => (
+					<div
+						className={cx('gl-keep-words__word', !rule.enabled && 'gl-popup-section__row--muted')}
+						key={rule.id}
+					>
+						<span className="gl-keep-words__word-text gl-site-exclusions__rule-text">
+							<span className="gl-keep-words__word-copy">
+								<span>{rule.label || 'Element'}</span>
+								<span className="gl-keep-words__word-meta">{rule.selector}</span>
+							</span>
 						</span>
-					</span>
-					<Switch
-						checked={rule.enabled}
-						label={`Exclude ${rule.label || rule.selector}`}
-						disabled={pendingId !== null}
-						busy={pendingId === rule.id}
-						onChange={(enabled) =>
-							void change(rule.id, async () => (await toggle(origin, rule.id, enabled)).rules)
-						}
-					/>
-					<IconButton
-						label={`Delete excluded element ${rule.label || rule.selector}`}
-						tone="danger"
-						disabled={pendingId !== null}
-						icon={<Trash2 size={15} aria-hidden="true" />}
-						onClick={() => void change(rule.id, async () => (await remove(origin, rule.id)).rules)}
-					/>
-				</div>
-			))}
+						<Switch
+							checked={rule.enabled}
+							label={`Exclude ${rule.label || rule.selector}`}
+							disabled={pendingId !== null}
+							busy={pendingId === rule.id}
+							onChange={(enabled) =>
+								void change(rule.id, async () => (await toggle(origin, rule.id, enabled)).rules)
+							}
+						/>
+						<IconButton
+							label={`Delete excluded element ${rule.label || rule.selector}`}
+							tone="danger"
+							disabled={pendingId !== null}
+							icon={<Trash2 size={15} aria-hidden="true" />}
+							onClick={() =>
+								void change(rule.id, async () => (await remove(origin, rule.id)).rules)
+							}
+						/>
+					</div>
+				))}
+			</div>
 
 			{actionError !== null && (
 				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
