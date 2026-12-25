@@ -2,11 +2,13 @@ import {
 	validateElementPickerCapturePayload,
 	validateElementPickerRunPayload,
 	validateElementRuleListPayload,
+	validateElementRulePreviewPayload,
 	validateElementRuleRemovePayload,
 	validateElementRuleSavePayload,
 	validateElementRuleTogglePayload,
 	validateUiElementPickerStartPayload,
 	validateUiElementPickerStopPayload,
+	validateUiElementRulePreviewPayload,
 } from './element-rules';
 import {
 	validatePageControlPayload,
@@ -1831,6 +1833,34 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 
 			return createSuccessResult({
 				type: 'elementPicker.run',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'elementRule.preview': {
+			const payload = validateElementRulePreviewPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'elementRule.preview',
+				payload: payload.data,
+				requestId: value.requestId,
+			});
+		}
+
+		case 'ui.elementRule.preview': {
+			const payload = validateUiElementRulePreviewPayload(value.payload);
+
+			if (!payload.success) {
+				return payload;
+			}
+
+			return createSuccessResult({
+				type: 'ui.elementRule.preview',
 				payload: payload.data,
 				requestId: value.requestId,
 			});

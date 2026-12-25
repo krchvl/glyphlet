@@ -3,6 +3,8 @@ import type {
 	ElementPickerCaptureResult,
 	ElementPickerRunPayload,
 	ElementPickerRunResult,
+	ElementRulePreviewPayload,
+	ElementRulePreviewResult,
 	ElementRuleEntry,
 	ElementRuleListPayload,
 	ElementRuleListResult,
@@ -16,6 +18,8 @@ import type {
 	UiElementPickerStartResult,
 	UiElementPickerStopPayload,
 	UiElementPickerStopResult,
+	UiElementRulePreviewPayload,
+	UiElementRulePreviewResult,
 } from '../messages';
 import { createSuccessResult } from '../protocol';
 import type { Result } from '../protocol';
@@ -140,6 +144,46 @@ export function validateElementPickerRunPayload(value: unknown): Result<ElementP
 	});
 }
 
+export function validateUiElementRulePreviewPayload(
+	value: unknown,
+): Result<UiElementRulePreviewPayload> {
+	const target = validatePickerTarget(value);
+
+	if (!target.success) {
+		return target;
+	}
+
+	const selector = isRecord(value) ? value.selector : undefined;
+
+	if (typeof selector !== 'string' || selector.length > ELEMENT_RULES_LIMITS.maxSelectorLength) {
+		return invalidPayload('A selector is required to preview a rule.');
+	}
+
+	return createSuccessResult({ ...target.data, selector });
+}
+
+export function validateElementRulePreviewPayload(
+	value: unknown,
+): Result<ElementRulePreviewPayload> {
+	if (
+		!isRecord(value) ||
+		typeof value.tabId !== 'number' ||
+		!Number.isSafeInteger(value.tabId) ||
+		value.tabId < 0 ||
+		!isNonEmptyString(value.sessionId) ||
+		typeof value.selector !== 'string' ||
+		value.selector.length > ELEMENT_RULES_LIMITS.maxSelectorLength
+	) {
+		return invalidPayload('A tab, document session and selector are required.');
+	}
+
+	return createSuccessResult({
+		tabId: value.tabId,
+		sessionId: value.sessionId,
+		selector: value.selector,
+	});
+}
+
 export function validateElementPickerCapturePayload(
 	value: unknown,
 ): Result<ElementPickerCapturePayload> {
@@ -251,6 +295,24 @@ export function validateElementPickerRunResult(value: unknown): Result<ElementPi
 	}
 
 	return createSuccessResult({ active: value.active });
+}
+
+export function validateUiElementRulePreviewResult(
+	value: unknown,
+): Result<UiElementRulePreviewResult> {
+	if (!isRecord(value) || !isBoolean(value.previewing)) {
+		return invalidPayload('Invalid rule preview result.');
+	}
+
+	return createSuccessResult({ previewing: value.previewing });
+}
+
+export function validateElementRulePreviewResult(value: unknown): Result<ElementRulePreviewResult> {
+	if (!isRecord(value) || !isBoolean(value.previewing)) {
+		return invalidPayload('Invalid rule preview result.');
+	}
+
+	return createSuccessResult({ previewing: value.previewing });
 }
 
 export function validateElementPickerCaptureResult(

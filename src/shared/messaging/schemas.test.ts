@@ -143,6 +143,8 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'ui.elementPicker.start': { expectedTabId: 1, sessionId: 'session-1' },
 	'ui.elementPicker.stop': { expectedTabId: 1, sessionId: 'session-1' },
 	'elementPicker.run': { tabId: 1, sessionId: 'session-1', action: 'start' },
+	'ui.elementRule.preview': { expectedTabId: 1, sessionId: 'session-1', selector: 'nav' },
+	'elementRule.preview': { tabId: 1, sessionId: 'session-1', selector: 'nav' },
 	'elementPicker.capture': {
 		sessionId: 'session-1',
 		selector: 'nav',
@@ -944,6 +946,8 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'ui.elementPicker.start': { started: true },
 	'ui.elementPicker.stop': { stopped: true },
 	'elementPicker.run': { active: true },
+	'ui.elementRule.preview': { previewing: true },
+	'elementRule.preview': { previewing: true },
 	'elementPicker.capture': {
 		origin: 'https://example.com',
 		rule: ELEMENT_RULE_FIXTURE,

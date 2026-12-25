@@ -149,6 +149,8 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'ui.elementPicker.start': 10_000,
 	'ui.elementPicker.stop': 5_000,
 	'elementPicker.run': 10_000,
+	'ui.elementRule.preview': 5_000,
+	'elementRule.preview': 5_000,
 	'elementPicker.capture': 10_000,
 	'catalog.languages': 5_000,
 	'catalog.pairStatuses': 10_000,

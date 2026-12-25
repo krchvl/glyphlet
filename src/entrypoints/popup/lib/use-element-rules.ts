@@ -10,7 +10,11 @@ const PICKER_ERROR = 'Couldn’t start element selection. Try again.';
 
 type ElementRuleBackend = Pick<
 	PopupBackend,
-	'getElementRules' | 'toggleElementRule' | 'removeElementRule' | 'startElementPicker'
+	| 'getElementRules'
+	| 'toggleElementRule'
+	| 'removeElementRule'
+	| 'startElementPicker'
+	| 'previewElementRule'
 >;
 
 export type ElementRulesController = {
@@ -20,6 +24,9 @@ export type ElementRulesController = {
 	// Activates the page picker for the current document and returns once the
 	// request was accepted; the popup closes itself afterwards.
 	startPicker: (expectedTabId: number, sessionId: string) => Promise<boolean>;
+	// Outlines the elements of one stored rule on the page while the pointer is
+	// on it; an empty selector clears the outline.
+	preview: (expectedTabId: number, sessionId: string, selector: string) => void;
 	setEnabled: (id: string, enabled: boolean) => Promise<void>;
 	remove: (id: string) => Promise<void>;
 };
@@ -114,6 +121,15 @@ export function useElementRules(
 		[backend],
 	);
 
+	// The preview is best effort: a page that is gone or a selector the page
+	// rejects must not surface an error in the list.
+	const preview = useCallback(
+		(expectedTabId: number, sessionId: string, selector: string) => {
+			void backend.previewElementRule(expectedTabId, sessionId, selector).catch(() => undefined);
+		},
+		[backend],
+	);
+
 	const setEnabled = useCallback(
 		(id: string, enabled: boolean) =>
 			run(async () => {
@@ -143,7 +159,7 @@ export function useElementRules(
 	);
 
 	return useMemo(
-		() => ({ rules, busy, error, startPicker, setEnabled, remove }),
-		[rules, busy, error, startPicker, setEnabled, remove],
+		() => ({ rules, busy, error, startPicker, preview, setEnabled, remove }),
+		[rules, busy, error, startPicker, preview, setEnabled, remove],
 	);
 }

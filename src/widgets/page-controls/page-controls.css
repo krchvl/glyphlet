@@ -279,7 +279,15 @@
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-2);
-	padding: var(--gl-space-1) 0;
+	margin: 0 calc(var(--gl-space-2) * -1);
+	padding: var(--gl-space-1) var(--gl-space-2);
+	border-radius: var(--gl-radius-control);
+	transition: background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-page-controls__rule:hover,
+.gl-page-controls__rule:focus-within {
+	background: var(--gl-content-option-bg-hover);
 }
 
 .gl-page-controls__rule-text {

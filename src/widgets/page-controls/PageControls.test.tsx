@@ -76,6 +76,7 @@ function harness(
 			return { origin, rules };
 		}),
 		startElementPicker: vi.fn(async () => ({ started: true })),
+		previewElementRule: vi.fn(async () => ({ previewing: true })),
 	};
 	function App() {
 		const page = usePageControls(backend);

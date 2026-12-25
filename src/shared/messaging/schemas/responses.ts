@@ -1,11 +1,13 @@
 import {
 	validateElementPickerCaptureResult,
 	validateElementPickerRunResult,
+	validateElementRulePreviewResult,
 	validateElementRuleListResult,
 	validateElementRuleRemoveResult,
 	validateElementRuleSaveResult,
 	validateElementRuleToggleResult,
 	validateUiElementPickerStartResult,
+	validateUiElementRulePreviewResult,
 	validateUiElementPickerStopResult,
 } from './element-rules';
 import {
@@ -1783,6 +1785,8 @@ const RESPONSE_DATA_VALIDATORS: {
 	'ui.elementPicker.start': validateUiElementPickerStartResult,
 	'ui.elementPicker.stop': validateUiElementPickerStopResult,
 	'elementPicker.run': validateElementPickerRunResult,
+	'ui.elementRule.preview': validateUiElementRulePreviewResult,
+	'elementRule.preview': validateElementRulePreviewResult,
 	'elementPicker.capture': validateElementPickerCaptureResult,
 	'ui.page.sync': validateUiPageSyncResult,
 	'ui.page.teardown': validateUiPageTeardownResult,

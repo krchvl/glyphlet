@@ -470,6 +470,13 @@ function PageControlsView({
 							<ElementRulesBlock
 								rules={elementRules}
 								disabled={page.busy || control.revoked}
+								onPreview={(selector) => {
+									if (page.tabId === null) {
+										return;
+									}
+
+									elementRules.preview(page.tabId, control.sessionId, selector);
+								}}
 								onSelect={async () => {
 									if (page.tabId === null) {
 										return;
@@ -520,12 +527,35 @@ function PageControlsView({
 function ElementRulesBlock({
 	rules,
 	disabled,
+	onPreview,
 	onSelect,
 }: {
 	rules: ElementRulesController;
 	disabled: boolean;
+	onPreview: (selector: string) => void;
 	onSelect: () => Promise<void>;
 }) {
+	// The preview belongs to the row under the pointer, so leaving the block or
+	// unmounting it must clear the outline the page is drawing.
+	const previewRef = useRef(onPreview);
+
+	useEffect(() => {
+		previewRef.current = onPreview;
+	}, [onPreview]);
+
+	// Closing the popup window does not unmount React, so the outline the page is
+	// drawing is cleared from the event the window fires on its way out.
+	useEffect(() => {
+		const clear = () => previewRef.current('');
+
+		window.addEventListener('pagehide', clear);
+
+		return () => {
+			window.removeEventListener('pagehide', clear);
+			clear();
+		};
+	}, []);
+
 	return (
 		<div className="gl-page-controls__rules">
 			<div className="gl-page-controls__rules-head">
@@ -551,7 +581,14 @@ function ElementRulesBlock({
 			) : (
 				<ul className="gl-page-controls__rules-list">
 					{rules.rules.map((rule) => (
-						<li key={rule.id} className="gl-page-controls__rule">
+						<li
+							key={rule.id}
+							className="gl-page-controls__rule"
+							onPointerEnter={() => onPreview(rule.selector)}
+							onPointerLeave={() => onPreview('')}
+							onFocus={() => onPreview(rule.selector)}
+							onBlur={() => onPreview('')}
+						>
 							<span className="gl-page-controls__rule-text">
 								<span className="gl-page-controls__rule-title">{rule.label || 'Element'}</span>
 								<span className="gl-page-controls__rule-selector">{rule.selector}</span>

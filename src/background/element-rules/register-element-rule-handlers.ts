@@ -15,6 +15,7 @@ import type {
 	UiElementPickerStartResult,
 	UiElementPickerStopPayload,
 	UiElementPickerStopResult,
+	UiElementRulePreviewPayload,
 } from '@/shared/messaging';
 import { generateIdentifier } from '@/shared/messaging/protocol';
 import { createTabTransport } from '@/shared/transport';
@@ -181,6 +182,34 @@ export function registerElementRuleHandlers(
 		const result = await sendPickerCommand(payload, 'stop');
 
 		return { stopped: !result.active } satisfies UiElementPickerStopResult;
+	});
+
+	// The popup cannot reach the page itself, so a preview of a stored rule is
+	// forwarded to the document session that applies it.
+	router.registerHandler('ui.elementRule.preview', async (payload: UiElementRulePreviewPayload) => {
+		const session = await deps.sessions.get(payload.expectedTabId);
+
+		if (session?.sessionId !== payload.sessionId) {
+			throw createProtocolError(
+				'STALE_DOCUMENT_SESSION',
+				'The page changed. Open the page controls again.',
+			);
+		}
+
+		const transport = createTabTransport(
+			{ tabId: payload.expectedTabId, frameId: 0 },
+			{ sendMessage: deps.sendMessage },
+		);
+
+		try {
+			return await transport.send('elementRule.preview', {
+				tabId: payload.expectedTabId,
+				sessionId: payload.sessionId,
+				selector: payload.selector,
+			});
+		} finally {
+			transport.destroy();
+		}
 	});
 
 	// The document that ran the picker stores its own capture: the sender's tab

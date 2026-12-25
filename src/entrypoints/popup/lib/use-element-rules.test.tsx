@@ -36,6 +36,7 @@ function createBackend(initial: ElementRuleEntry[] = []) {
 			return { origin, rules: state.rules };
 		}),
 		startElementPicker: vi.fn(async () => ({ started: true })),
+		previewElementRule: vi.fn(async () => ({ previewing: true })),
 	};
 
 	return { backend, state };

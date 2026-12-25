@@ -123,6 +123,15 @@ export default defineUnlistedScript(() => {
 					return { active: documentRuntime!.picker.isActive() };
 				});
 
+				// Pointing at a stored rule in the popup outlines its elements here,
+				// so the user can see what the rule covers without leaving the popup.
+				registration.registerHandler('elementRule.preview', (payload) => {
+					assertSession(payload.sessionId);
+					documentRuntime!.picker.preview(payload.selector);
+
+					return { previewing: payload.selector.trim() !== '' };
+				});
+
 				registration.registerHandler('translation.page.runtimeControlState', async (payload) => {
 					assertSession(payload.sessionId);
 					return { control: await integration!.state() };

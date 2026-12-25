@@ -27,6 +27,7 @@ import type {
 	ElementRuleToggleResult,
 	ModelStatusChangedEvent,
 	UiElementPickerStartResult,
+	UiElementRulePreviewResult,
 	TranslationCancelResult,
 	TranslationResult,
 	TranslationTextStartPayload,
@@ -99,6 +100,11 @@ export type PopupBackend = {
 		expectedTabId: number,
 		sessionId: string,
 	) => Promise<UiElementPickerStartResult>;
+	previewElementRule: (
+		expectedTabId: number,
+		sessionId: string,
+		selector: string,
+	) => Promise<UiElementRulePreviewResult>;
 	onModelStatusChanged: (listener: (event: ModelStatusChangedEvent) => void) => () => void;
 	translateText: (
 		payload: TranslationTextStartPayload,
@@ -163,6 +169,8 @@ export function createPopupBackend(): PopupBackend {
 		removeElementRule: (origin, id) => transport.send('elementRule.remove', { origin, id }),
 		startElementPicker: (expectedTabId, sessionId) =>
 			transport.send('ui.elementPicker.start', { expectedTabId, sessionId }),
+		previewElementRule: (expectedTabId, sessionId, selector) =>
+			transport.send('ui.elementRule.preview', { expectedTabId, sessionId, selector }),
 		onModelStatusChanged: (listener) => transport.onEvent('model.status.changed', listener),
 
 		translateText: (payload, requestId) =>

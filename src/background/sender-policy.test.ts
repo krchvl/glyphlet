@@ -62,6 +62,7 @@ const INTERNAL_ONLY_TYPES = [
 	'elementRule.remove',
 	'ui.elementPicker.start',
 	'ui.elementPicker.stop',
+	'ui.elementRule.preview',
 ] as const satisfies readonly RequestType[];
 
 const EXTENSION_CONTEXT_TYPES = [
@@ -104,6 +105,7 @@ const NOT_INBOUND_AT_BACKGROUND = [
 	'translation.page.runtimeControl',
 	'ui.page.teardown',
 	'elementPicker.run',
+	'elementRule.preview',
 	'engine.loadModel',
 	'engine.unloadModel',
 	'engine.translate',
@@ -294,7 +296,9 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'elementRule.remove': { origin: 'https://page.example', id: 'rule-1' },
 	'ui.elementPicker.start': { expectedTabId: 7, sessionId: 'session-1' },
 	'ui.elementPicker.stop': { expectedTabId: 7, sessionId: 'session-1' },
+	'ui.elementRule.preview': { expectedTabId: 7, sessionId: 'session-1', selector: 'nav' },
 	'elementPicker.run': { tabId: 7, sessionId: 'session-1', action: 'start' },
+	'elementRule.preview': { tabId: 7, sessionId: 'session-1', selector: 'nav' },
 	'elementPicker.capture': {
 		sessionId: 'session-1',
 		selector: 'nav',
@@ -391,6 +395,8 @@ const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
 	'elementRule.remove': { origin: 'https://page.example', rules: [] },
 	'ui.elementPicker.start': { started: true },
 	'ui.elementPicker.stop': { stopped: true },
+	'ui.elementRule.preview': { previewing: true },
+	'elementRule.preview': { previewing: true },
 	'elementPicker.capture': {
 		origin: 'https://page.example',
 		rule: ELEMENT_RULE_RESULT_FIXTURE,

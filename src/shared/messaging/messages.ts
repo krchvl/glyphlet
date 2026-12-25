@@ -638,6 +638,30 @@ export type ElementPickerRunResult = {
 	active: boolean;
 };
 
+// Popup → background: outline the elements a stored rule matches while the user
+// points at the rule. An empty selector clears the outline.
+export type UiElementRulePreviewPayload = {
+	expectedTabId: number;
+	sessionId: string;
+	selector: string;
+};
+
+export type UiElementRulePreviewResult = {
+	previewing: boolean;
+};
+
+// Background → content: the same request addressed at the document session that
+// applies the rule.
+export type ElementRulePreviewPayload = {
+	tabId: number;
+	sessionId: string;
+	selector: string;
+};
+
+export type ElementRulePreviewResult = {
+	previewing: boolean;
+};
+
 // Content → background: the user confirmed an element and its selector. The
 // tab and origin come from the sender, never from this payload.
 export type ElementPickerCapturePayload = {
@@ -914,6 +938,8 @@ export const REQUEST_TYPES = [
 	'ui.elementPicker.start',
 	'ui.elementPicker.stop',
 	'elementPicker.run',
+	'ui.elementRule.preview',
+	'elementRule.preview',
 	'elementPicker.capture',
 	'catalog.languages',
 	'catalog.modelInfo',
@@ -1071,6 +1097,16 @@ export type RequestMap = {
 	'elementPicker.run': {
 		request: ElementPickerRunPayload;
 		response: ElementPickerRunResult;
+	};
+
+	'ui.elementRule.preview': {
+		request: UiElementRulePreviewPayload;
+		response: UiElementRulePreviewResult;
+	};
+
+	'elementRule.preview': {
+		request: ElementRulePreviewPayload;
+		response: ElementRulePreviewResult;
 	};
 
 	'elementPicker.capture': {

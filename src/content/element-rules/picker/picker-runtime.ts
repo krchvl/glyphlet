@@ -22,6 +22,9 @@ export type ElementPickerRuntime = {
 	// True from the moment a session is requested until it is confirmed,
 	// cancelled, replaced or stopped.
 	isActive: () => boolean;
+	// Outlines the elements a stored rule matches while the user points at it in
+	// the popup. An empty selector clears the outline.
+	preview: (selector: string) => void;
 };
 
 const PREVIEW_STYLE = `
@@ -128,12 +131,21 @@ export function createElementPickerRuntime(
 	const readThemePreference = options.readThemePreference ?? defaultReadThemePreference;
 
 	let picker: ElementPicker | null = null;
+	let preview: ElementRulePreview | null = null;
+	let previewRevision = 0;
 	let active = false;
+
+	function stopPreview(): void {
+		previewRevision += 1;
+		preview?.stop();
+		preview = null;
+	}
 
 	function stop(): void {
 		active = false;
 		picker?.stop();
 		picker = null;
+		stopPreview();
 	}
 
 	return {
@@ -169,5 +181,30 @@ export function createElementPickerRuntime(
 		},
 		stop,
 		isActive: () => active,
+		preview: (selector) => {
+			const revision = ++previewRevision;
+
+			preview?.stop();
+			preview = null;
+
+			if (selector.trim() === '') {
+				return;
+			}
+
+			void readThemePreference()
+				.then((preference) => {
+					if (revision !== previewRevision) {
+						return;
+					}
+
+					preview = createRulePreview({
+						document: options.document,
+						view: options.view,
+						selector,
+						theme: resolvePickerTheme(options.view, preference),
+					});
+				})
+				.catch(() => undefined);
+		},
 	};
 }
