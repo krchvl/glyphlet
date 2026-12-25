@@ -301,7 +301,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
 	hint.textContent =
-		'Right-click an element to pin it and right-click anywhere to unpin. Click the pinned element to exclude it. Esc or Cancel leaves the page unchanged.';
+		'Click an element to exclude it. Right-click to pin it in place and right-click anywhere to unpin. Esc or Cancel leaves the page unchanged.';
 
 	const levelButtons: Array<{ level: Level; button: HTMLButtonElement }> = LEVEL_STEPS.map(
 		(level) => {
@@ -404,7 +404,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	// `html` and `body` are not offered: excluding them would silently disable
 	// translation for the whole page.
 	function elementAt(levelValue: Level): Element | null {
-		let element = pinned ?? hovered;
+		let element = hovered;
 
 		if (levelValue === 'parent') {
 			element = element?.parentElement ?? null;
@@ -599,9 +599,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		event.stopImmediatePropagation();
 	}
 
-	// Clicking the pinned element is the confirmation. Without a pinned element
-	// there is nothing to confirm: the first left click only pins, so the
-	// selection cannot be committed by accident while aiming.
+	// Clicking an element excludes it, whether or not it was pinned first: the
+	// click is the confirmation, so a pin never has to be released to pick
+	// something else.
 	function handleClick(event: Event): void {
 		const target = resolveTarget(event);
 
@@ -611,8 +611,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		suppress(event);
 
-		if (pinned === null) {
-			return;
+		if (target !== hovered) {
+			hovered = target;
+			pinned = null;
+			recompute();
 		}
 
 		const picked = selection();

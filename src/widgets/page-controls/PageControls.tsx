@@ -477,13 +477,12 @@ function PageControlsView({
 
 									const started = await elementRules.startPicker(page.tabId, control.sessionId);
 
-									// The picker lives on the page: the screen steps aside
-									// and the popup window closes so the page is fully
-									// visible while the user points at an element. The
-									// background reopens the popup on the launcher once
-									// the pick ends.
+									// The picker lives on the page, so the popup window
+									// closes while the user points at an element. The
+									// screen state is left untouched: the background
+									// reopens the popup after the pick, and it must come
+									// back on the screen the pick started from.
 									if (started) {
-										page.toggle(false, control.sessionId);
 										onPickerStarted?.();
 									}
 								}}

@@ -103,25 +103,40 @@ describe('createElementPicker', () => {
 	});
 
 	it('pins an element on right click even without a preceding hover', () => {
-		const { doc, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const { doc, picker } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
 		const nav = doc.getElementById('menu') as Element;
 
 		rightClick(doc, nav);
-		click(doc, nav);
 
-		expect(onConfirm).toHaveBeenCalledTimes(1);
-		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu' });
+		expect(picker.root.querySelector('.gl-picker__selector')?.textContent).toBe('#menu');
 	});
 
-	it('does not exclude anything on a left click while nothing is pinned', () => {
+	it('excludes a hovered element on a left click without any pin', () => {
 		const { doc, picker, onConfirm } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
 		const nav = doc.getElementById('menu') as Element;
 
 		hover(doc, nav);
 		click(doc, nav);
 
-		expect(onConfirm).not.toHaveBeenCalled();
-		expect(picker.isActive()).toBe(true);
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#menu' });
+		expect(picker.isActive()).toBe(false);
+	});
+
+	it('excludes the clicked element even when another element is pinned', () => {
+		const { doc, onConfirm } = setup(
+			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',
+		);
+		const nav = doc.getElementById('menu') as Element;
+		const text = doc.getElementById('text') as Element;
+
+		hover(doc, nav);
+		rightClick(doc, nav);
+		click(doc, text);
+
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0].element).toBe(text);
+		expect(onConfirm.mock.calls[0]?.[0]).toMatchObject({ selector: '#text' });
 	});
 
 	it('has no separate confirm button in the panel', () => {
@@ -164,8 +179,9 @@ describe('createElementPicker', () => {
 
 		expect(event.defaultPrevented).toBe(true);
 		expect(siteListener).not.toHaveBeenCalled();
-		// The click was swallowed but did not confirm: the element was not pinned.
-		expect(onConfirm).not.toHaveBeenCalled();
+		// The click selected the element instead of activating it.
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(onConfirm.mock.calls[0]?.[0].element).toBe(button);
 	});
 
 	it('walks up to the parent level', () => {

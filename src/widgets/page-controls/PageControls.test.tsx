@@ -543,18 +543,14 @@ describe('excluded elements block', () => {
 		await user.click(screen.getByRole('button', { name: 'Select element' }));
 
 		await waitFor(() => expect(backend.startElementPicker).toHaveBeenCalledWith(7, 'document'));
-		await waitFor(() =>
-			expect(screen.queryByRole('button', { name: 'Translate page' })).toBeNull(),
-		);
-		// The screen steps aside and the popup itself closes so the page is
-		// visible while the user picks.
+		// The popup itself closes so the page is visible while the user picks.
 		expect(onPickerStarted).toHaveBeenCalledTimes(1);
-		// The popup the background reopens after the pick comes back on the
-		// launcher, not on the screen the picker interrupted.
+		// The popup the background reopens after the pick must come back on this
+		// screen, so the stored preference is left open.
 		expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document')).toEqual({
-			[PAGE_CARD_STORAGE_KEY + '7:document']: false,
+			[PAGE_CARD_STORAGE_KEY + '7:document']: true,
 		});
-		expect(await screen.findByRole('button', { name: /Page translation/ })).toBeInTheDocument();
+		expect(await screen.findByRole('button', { name: 'Select element' })).toBeInTheDocument();
 	});
 
 	it('keeps the popup open when the picker refuses to start', async () => {
