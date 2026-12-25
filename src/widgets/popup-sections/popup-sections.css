@@ -927,7 +927,7 @@
 }
 
 /* The detail heading sits directly above the first rule, so the list keeps the
- * gap the dictionary details get from their action row. */
+ * gap the dictionary section leaves between its description and its cards. */
 .gl-site-exclusions__rules {
-	padding-top: var(--gl-space-2);
+	margin-top: var(--gl-space-3);
 }
