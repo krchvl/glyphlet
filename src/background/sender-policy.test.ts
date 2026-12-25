@@ -57,6 +57,7 @@ const INTERNAL_ONLY_TYPES = [
 	'translation.page.control',
 	'ui.page.sync',
 	'elementRule.list',
+	'elementRule.sites',
 	'elementRule.save',
 	'elementRule.toggle',
 	'elementRule.remove',
@@ -287,6 +288,7 @@ const REQUEST_PAYLOADS: { [T in RequestType]: unknown } = {
 	'ui.page.sync': {},
 	'ui.page.teardown': { tabId: 1 },
 	'elementRule.list': { origin: 'https://page.example' },
+	'elementRule.sites': {},
 	'elementRule.save': {
 		origin: 'https://page.example',
 		selector: 'nav',
@@ -379,6 +381,7 @@ const ELEMENT_RULE_RESULT_FIXTURE = {
 };
 
 const HANDLER_RESULTS: Partial<{ [T in RequestType]: unknown }> = {
+	'elementRule.sites': { sites: [] },
 	'elementRule.list': {
 		origin: 'https://page.example',
 		rules: [ELEMENT_RULE_RESULT_FIXTURE],

@@ -65,6 +65,7 @@ function harness(
 		getPageControl: vi.fn(async () => current),
 		controlPage: vi.fn(async () => current),
 		getElementRules: vi.fn(async (origin: string) => ({ origin, rules })),
+		getElementRuleSites: vi.fn(async () => ({ sites: [] })),
 		toggleElementRule: vi.fn(async (origin: string, id: string, enabled: boolean) => {
 			rules = rules.map((entry) => (entry.id === id ? { ...entry, enabled } : entry));
 

@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import {
 	ArrowDownToLine,
+	Ban,
 	Book,
 	ChevronRight,
 	CircleQuestionMark,
@@ -50,6 +51,12 @@ const MENU_SECTIONS: MenuSection[] = [
 				title: 'Dictionary',
 				description: 'Translation overrides',
 				Icon: Book,
+			},
+			{
+				id: 'exclusions',
+				title: 'Excluded elements',
+				description: 'Per-site excluded regions',
+				Icon: Ban,
 			},
 			{
 				id: 'models',

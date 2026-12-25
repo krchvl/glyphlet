@@ -143,6 +143,7 @@ export const DEFAULT_REQUEST_TIMEOUTS_MS: { [T in RequestType]: number | null } 
 	'ui.page.sync': 30_000,
 	'ui.page.teardown': 10_000,
 	'elementRule.list': 5_000,
+	'elementRule.sites': 5_000,
 	'elementRule.save': 10_000,
 	'elementRule.toggle': 10_000,
 	'elementRule.remove': 10_000,

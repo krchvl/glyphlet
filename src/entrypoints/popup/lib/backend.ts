@@ -24,6 +24,7 @@ import type {
 	ElementRuleListResult,
 	ElementRuleRemoveResult,
 	ElementRuleSaveResult,
+	ElementRuleSitesResult,
 	ElementRuleToggleResult,
 	ModelStatusChangedEvent,
 	UiElementPickerStartResult,
@@ -85,6 +86,7 @@ export type PopupBackend = {
 		id: string,
 	) => Promise<UserDictionaryWordDeleteResult>;
 	getElementRules: (origin: string) => Promise<ElementRuleListResult>;
+	getElementRuleSites: () => Promise<ElementRuleSitesResult>;
 	saveElementRule: (
 		origin: string,
 		selector: string,
@@ -162,6 +164,7 @@ export function createPopupBackend(): PopupBackend {
 		deleteUserDictionaryWord: (dictionaryId, id) =>
 			transport.send('dictionary.user.word.delete', { dictionaryId, id }),
 		getElementRules: (origin) => transport.send('elementRule.list', { origin }),
+		getElementRuleSites: () => transport.send('elementRule.sites', {}),
 		saveElementRule: (origin, selector, label) =>
 			transport.send('elementRule.save', { origin, selector, label }),
 		toggleElementRule: (origin, id, enabled) =>

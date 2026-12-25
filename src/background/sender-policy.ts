@@ -68,6 +68,7 @@ export function createBackgroundSenderPolicy(): SenderPolicyMap {
 		// Element exclusions are edited from the popup only, for the same reason
 		// as the dictionary rules: page script must not decide its own exclusions.
 		'elementRule.list': isInternalExtensionSender,
+		'elementRule.sites': isInternalExtensionSender,
 		'elementRule.save': isInternalExtensionSender,
 		'elementRule.toggle': isInternalExtensionSender,
 		'elementRule.remove': isInternalExtensionSender,

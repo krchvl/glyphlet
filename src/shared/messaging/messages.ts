@@ -607,6 +607,16 @@ export type ElementRuleRemoveResult = {
 	rules: ElementRuleEntry[];
 };
 
+// One site that still holds exclusion rules, listed by the settings screen.
+export type ElementRuleSiteEntry = {
+	origin: string;
+	count: number;
+};
+
+export type ElementRuleSitesResult = {
+	sites: ElementRuleSiteEntry[];
+};
+
 // The picker is started by the popup for one document session and reports its
 // verdict back through the content runtime of that session.
 export type UiElementPickerStartPayload = {
@@ -932,6 +942,7 @@ export const REQUEST_TYPES = [
 	'ui.page.sync',
 	'ui.page.teardown',
 	'elementRule.list',
+	'elementRule.sites',
 	'elementRule.save',
 	'elementRule.toggle',
 	'elementRule.remove',
@@ -1077,6 +1088,8 @@ export type RequestMap = {
 		response: PageRuntimeControlStateResult;
 	};
 	'elementRule.list': { request: ElementRuleListPayload; response: ElementRuleListResult };
+
+	'elementRule.sites': { request: Record<string, never>; response: ElementRuleSitesResult };
 
 	'elementRule.save': { request: ElementRuleSavePayload; response: ElementRuleSaveResult };
 

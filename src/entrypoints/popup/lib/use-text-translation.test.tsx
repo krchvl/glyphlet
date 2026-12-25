@@ -95,6 +95,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getOperationStatus,
 		getPageControl: async () => ({ tabId: null, control: null }),
 		getElementRules: vi.fn(async (origin: string) => ({ origin, rules: [] })),
+		getElementRuleSites: vi.fn(async () => ({ sites: [] })),
 		saveElementRule: vi.fn(async (origin: string, selector: string, label: string) => ({
 			origin,
 			rule: { id: 'rule', selector, label, enabled: true, createdAt: 0 },

@@ -1,0 +1,92 @@
+import { ChevronRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import type { ElementRuleSiteEntry, ElementRuleSitesResult } from '@/shared/messaging';
+
+export type ExclusionsSectionProps = {
+	refreshToken?: number;
+	loadSites?: () => Promise<ElementRuleSitesResult>;
+	onSelect: (origin: string) => void;
+};
+
+function hostOf(origin: string): string {
+	try {
+		return new URL(origin).host;
+	} catch {
+		return origin;
+	}
+}
+
+function countLabel(count: number): string {
+	return `${count} ${count === 1 ? 'element' : 'elements'}`;
+}
+
+export function ExclusionsSection({ refreshToken, loadSites, onSelect }: ExclusionsSectionProps) {
+	const [sites, setSites] = useState<ElementRuleSiteEntry[]>([]);
+	const [loaded, setLoaded] = useState(loadSites === undefined);
+	const [loadError, setLoadError] = useState<string | null>(null);
+
+	useEffect(() => {
+		let alive = true;
+
+		if (loadSites === undefined) {
+			return () => {
+				alive = false;
+			};
+		}
+
+		void loadSites().then(
+			(result) => {
+				if (alive) {
+					setSites(result.sites);
+					setLoadError(null);
+					setLoaded(true);
+				}
+			},
+			() => {
+				if (alive) {
+					setLoadError('Couldn’t load the excluded elements. Try again.');
+					setLoaded(true);
+				}
+			},
+		);
+
+		return () => {
+			alive = false;
+		};
+	}, [loadSites, refreshToken]);
+
+	return (
+		<>
+			{loadError !== null && (
+				<p className="gl-popup-section__row-error gl-keep-words__error" role="alert">
+					{loadError}
+				</p>
+			)}
+			{!loaded && <p className="gl-popup-section__empty">Loading excluded elements…</p>}
+			{loaded && loadError === null && sites.length === 0 && (
+				<p className="gl-popup-section__empty">
+					No site has excluded elements yet. Open a page, choose Select element in its page
+					controls, and pick the region to keep in the original language.
+				</p>
+			)}
+			{sites.map((site) => (
+				<article className="gl-keep-words__dictionary" key={site.origin}>
+					<div className="gl-keep-words__heading">
+						<button
+							className="gl-keep-words__open gl-site-exclusions__open"
+							type="button"
+							onClick={() => onSelect(site.origin)}
+						>
+							<div>
+								<strong>{hostOf(site.origin)}</strong>
+								<span>{countLabel(site.count)}</span>
+							</div>
+							<ChevronRight size={16} aria-hidden="true" />
+						</button>
+					</div>
+				</article>
+			))}
+		</>
+	);
+}

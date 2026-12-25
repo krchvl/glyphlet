@@ -74,6 +74,7 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 		getOperationStatus: vi.fn(),
 		getPageControl: async () => ({ tabId: null, control: null }),
 		getElementRules: vi.fn(async (origin: string) => ({ origin, rules: [] })),
+		getElementRuleSites: vi.fn(async () => ({ sites: [] })),
 		saveElementRule: vi.fn(async (origin: string, selector: string, label: string) => ({
 			origin,
 			rule: { id: 'rule', selector, label, enabled: true, createdAt: 0 },
@@ -511,12 +512,13 @@ describe('App menu view', () => {
 
 		fireEvent.click(menuButton);
 
-		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(6);
-		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(6);
+		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(7);
+		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(7);
 
 		for (const title of [
 			'Settings',
 			'Dictionary',
+			'Excluded elements',
 			'Models',
 			'Privacy',
 			'About Glyphlet',

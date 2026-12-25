@@ -9,6 +9,7 @@ import type {
 	ElementRuleRemoveResult,
 	ElementRuleSavePayload,
 	ElementRuleSaveResult,
+	ElementRuleSitesResult,
 	ElementRuleTogglePayload,
 	ElementRuleToggleResult,
 	UiElementPickerStartPayload,
@@ -85,6 +86,18 @@ export function registerElementRuleHandlers(
 		const rules = await store.readOrigin(origin);
 
 		return { origin, rules: toEntries(rules) } satisfies ElementRuleListResult;
+	});
+
+	// The settings screen lists every site that still holds rules, so it does not
+	// depend on the tab the popup happens to be open for.
+	router.registerHandler('elementRule.sites', async () => {
+		const sites = await store.list();
+
+		return {
+			sites: Object.entries(sites)
+				.map(([origin, rules]) => ({ origin, count: rules.length }))
+				.sort((left, right) => left.origin.localeCompare(right.origin)),
+		} satisfies ElementRuleSitesResult;
 	});
 
 	router.registerHandler('elementRule.save', async (payload: ElementRuleSavePayload) => {

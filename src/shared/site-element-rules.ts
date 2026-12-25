@@ -26,6 +26,9 @@ type StorageArea = {
 
 export type ElementRuleStore = {
 	readOrigin: (origin: string) => Promise<ElementRule[]>;
+	// Every origin that still holds rules, so a settings screen can list the
+	// sites without knowing them in advance.
+	list: () => Promise<SiteElementRules>;
 	add: (origin: string, rule: ElementRule) => Promise<ElementRule[]>;
 	setEnabled: (origin: string, id: string, enabled: boolean) => Promise<ElementRule[]>;
 	remove: (origin: string, id: string) => Promise<ElementRule[]>;
@@ -168,5 +171,5 @@ export function createElementRuleStore(area: StorageArea = defaultStorageArea())
 	const remove = (origin: string, id: string): Promise<ElementRule[]> =>
 		writeOrigin(origin, (rules) => rules.filter((rule) => rule.id !== id));
 
-	return { readOrigin, add, setEnabled, remove };
+	return { readOrigin, list: readAll, add, setEnabled, remove };
 }

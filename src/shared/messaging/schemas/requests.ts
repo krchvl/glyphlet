@@ -1796,6 +1796,14 @@ export function validateRequestMessage(value: unknown): Result<ValidatedRequestM
 			});
 		}
 
+		case 'elementRule.sites': {
+			return createSuccessResult({
+				type: 'elementRule.sites',
+				payload: {},
+				requestId: value.requestId,
+			});
+		}
+
 		case 'ui.elementPicker.start': {
 			const payload = validateUiElementPickerStartPayload(value.payload);
 

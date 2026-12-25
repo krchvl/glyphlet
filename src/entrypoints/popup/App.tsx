@@ -397,6 +397,10 @@ function App({ backend }: AppProps) {
 						addUserDictionaryWord={session.backend.addUserDictionaryWord}
 						updateUserDictionaryWord={session.backend.updateUserDictionaryWord}
 						deleteUserDictionaryWord={session.backend.deleteUserDictionaryWord}
+						getElementRuleSites={session.backend.getElementRuleSites}
+						getElementRules={session.backend.getElementRules}
+						toggleElementRule={session.backend.toggleElementRule}
+						removeElementRule={session.backend.removeElementRule}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 						detailBackRef={detailBackRef}

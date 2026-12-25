@@ -11,6 +11,8 @@ import type {
 	ElementRuleRemovePayload,
 	ElementRuleRemoveResult,
 	ElementRuleSavePayload,
+	ElementRuleSiteEntry,
+	ElementRuleSitesResult,
 	ElementRuleSaveResult,
 	ElementRuleTogglePayload,
 	ElementRuleToggleResult,
@@ -56,6 +58,30 @@ export function validateElementRuleListPayload(value: unknown): Result<ElementRu
 	}
 
 	return createSuccessResult({ origin: value.origin });
+}
+
+export function validateElementRuleSitesResult(value: unknown): Result<ElementRuleSitesResult> {
+	if (!isRecord(value) || !Array.isArray(value.sites)) {
+		return invalidPayload('Invalid element rule sites.');
+	}
+
+	const sites: ElementRuleSiteEntry[] = [];
+
+	for (const entry of value.sites) {
+		if (
+			!isRecord(entry) ||
+			!isNonEmptyString(entry.origin) ||
+			typeof entry.count !== 'number' ||
+			!Number.isSafeInteger(entry.count) ||
+			entry.count < 0
+		) {
+			return invalidPayload('Invalid element rule site entry.');
+		}
+
+		sites.push({ origin: entry.origin, count: entry.count });
+	}
+
+	return createSuccessResult({ sites });
 }
 
 export function validateElementRuleSavePayload(value: unknown): Result<ElementRuleSavePayload> {

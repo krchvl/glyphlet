@@ -913,3 +913,15 @@
 .gl-model-card__clickable:disabled {
 	cursor: default;
 }
+
+/* The exclusion row shows a stored rule rather than an action, so its text keeps
+ * the row layout without the pointer affordance the dictionary rows have. */
+.gl-site-exclusions__rule-text {
+	cursor: default;
+}
+
+/* A site row ends with its chevron, so the label column takes the free space the
+ * dictionary rows give to their switch. */
+.gl-site-exclusions__open div {
+	flex: 1;
+}

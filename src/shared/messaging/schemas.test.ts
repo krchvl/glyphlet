@@ -133,6 +133,7 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'ui.page.sync': {},
 	'ui.page.teardown': { tabId: 1, frameId: 0 },
 	'elementRule.list': { origin: 'https://example.com' },
+	'elementRule.sites': {},
 	'elementRule.save': {
 		origin: 'https://example.com',
 		selector: 'nav',
@@ -936,6 +937,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'ui.page.sync': { synced: 2 },
 	'ui.page.teardown': { disposed: true, restoration: 'restored' },
 	'elementRule.list': { origin: 'https://example.com', rules: [ELEMENT_RULE_FIXTURE] },
+	'elementRule.sites': { sites: [{ origin: 'https://example.com', count: 1 }] },
 	'elementRule.save': {
 		origin: 'https://example.com',
 		rule: ELEMENT_RULE_FIXTURE,
