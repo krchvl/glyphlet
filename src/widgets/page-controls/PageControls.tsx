@@ -479,9 +479,11 @@ function PageControlsView({
 
 									// The picker lives on the page: the screen steps aside
 									// and the popup window closes so the page is fully
-									// visible while the user points at an element.
+									// visible while the user points at an element. The
+									// background reopens the popup on the launcher once
+									// the pick ends.
 									if (started) {
-										page.toggle(false);
+										page.toggle(false, control.sessionId);
 										onPickerStarted?.();
 									}
 								}}

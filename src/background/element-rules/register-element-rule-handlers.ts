@@ -28,7 +28,23 @@ export type ElementRuleHandlerDependencies = {
 	sessions: DocumentSessionRegistry;
 	store?: ElementRuleStore;
 	sendMessage?: TabsMessageSender;
+	// The popup closes itself to hand the page to the picker, and reopening it is
+	// what returns the user to the controls they started from. The window is the
+	// one that shows the tab, so the popup reopens where the tab lives.
+	openPopup?: (tabId: number) => Promise<void>;
 };
+
+async function openPopupInTabWindow(tabId: number): Promise<void> {
+	const tab = await browser.tabs.get(tabId);
+
+	// The popup always describes the active tab, so a pick reported by a tab the
+	// user already left must not reopen it over a different page.
+	if (!tab.active) {
+		return;
+	}
+
+	await browser.action.openPopup({ windowId: tab.windowId });
+}
 
 function toEntry(rule: ElementRule): ElementRuleEntry {
 	return {
@@ -205,6 +221,13 @@ export function registerElementRuleHandlers(
 				createdAt: Date.now(),
 			};
 			const rules = await store.add(origin, rule);
+
+			// The picker ended the popup that started it, so the stored rule is
+			// shown by reopening that popup; a failed reopen leaves the rule saved
+			// and the capture successful.
+			const openPopup = deps.openPopup ?? openPopupInTabWindow;
+
+			await openPopup(tabId).catch(() => undefined);
 
 			return {
 				origin,

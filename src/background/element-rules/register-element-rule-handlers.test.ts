@@ -58,13 +58,14 @@ async function harness() {
 		channel: bus.connect(),
 		senderPolicy: createBackgroundSenderPolicy(),
 	});
+	const openPopup = vi.fn(async () => undefined);
 
-	registerElementRuleHandlers(router, { sessions });
+	registerElementRuleHandlers(router, { sessions, openPopup });
 
 	const internal = createTransport(bus.connect({ sender: internalSender() }));
 	const content = createTransport(bus.connect({ sender: contentSender() }));
 
-	return { bus, router, internal, content, pickerRun, sessions };
+	return { bus, router, internal, content, pickerRun, sessions, openPopup };
 }
 
 beforeEach(() => {
@@ -197,5 +198,33 @@ describe('registerElementRuleHandlers', () => {
 				matches: 1,
 			}),
 		).rejects.toMatchObject({ code: 'STALE_DOCUMENT_SESSION' });
+	});
+
+	it('reopens the popup of the picked tab after a capture', async () => {
+		const { content, openPopup } = await harness();
+
+		await content.send('elementPicker.capture', {
+			sessionId: SESSION_ID,
+			selector: '#comments',
+			label: 'Comments · div',
+			matches: 1,
+		});
+
+		expect(openPopup).toHaveBeenCalledExactlyOnceWith(7);
+	});
+
+	it('keeps the stored rule when the popup cannot be reopened', async () => {
+		const { content, openPopup } = await harness();
+
+		openPopup.mockRejectedValue(new Error('no window'));
+
+		const saved = await content.send('elementPicker.capture', {
+			sessionId: SESSION_ID,
+			selector: '#comments',
+			label: 'Comments · div',
+			matches: 1,
+		});
+
+		expect(saved.rule.selector).toBe('#comments');
 	});
 });

@@ -549,6 +549,12 @@ describe('excluded elements block', () => {
 		// The screen steps aside and the popup itself closes so the page is
 		// visible while the user picks.
 		expect(onPickerStarted).toHaveBeenCalledTimes(1);
+		// The popup the background reopens after the pick comes back on the
+		// launcher, not on the screen the picker interrupted.
+		expect(await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document')).toEqual({
+			[PAGE_CARD_STORAGE_KEY + '7:document']: false,
+		});
+		expect(await screen.findByRole('button', { name: /Page translation/ })).toBeInTheDocument();
 	});
 
 	it('keeps the popup open when the picker refuses to start', async () => {
