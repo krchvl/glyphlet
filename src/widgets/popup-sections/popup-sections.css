@@ -530,16 +530,14 @@
 	background: var(--gl-dark-surface-secondary);
 }
 
-/* The plate fills the section's content box: the container's own padding insets
- * it, and its padding stays vertical only so the text keeps the axis the title
- * and the descriptions use. */
+/* The plate is the same box as the rows around it: it spans the section and keeps
+ * its padding inside, so the text stays on the axis the title and the
+ * descriptions use while the row itself is not narrowed. */
 .gl-popup-section__navigate {
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-3);
-	margin: 0 var(--gl-space-5);
-	padding: var(--gl-space-2) 0;
-	border-radius: var(--gl-radius-control);
+	padding: var(--gl-space-2) var(--gl-space-5);
 	text-align: left;
 	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
