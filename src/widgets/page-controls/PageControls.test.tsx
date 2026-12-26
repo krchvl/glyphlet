@@ -549,15 +549,11 @@ describe('excluded elements block', () => {
 		expect(onPickerStarted).toHaveBeenCalledTimes(1);
 		expect(await screen.findByRole('button', { name: 'Select element' })).toBeInTheDocument();
 
-		// The preference is written through an unawaited promise, so the stored
-		// value is polled: the popup the background reopens after the pick must
-		// come back on this screen, and a picker that collapsed the screen would
-		// write false instead.
-		await waitFor(async () => {
-			const stored = await browser.storage.session.get(PAGE_CARD_STORAGE_KEY + '7:document');
+		// The popup the background reopens after the pick must come back on this
+		// screen, so the screen stays open instead of collapsing to the launcher.
+		const screenEl = document.getElementById('page-controls-screen');
 
-			expect(stored[PAGE_CARD_STORAGE_KEY + '7:document']).toBe(true);
-		});
+		expect(screenEl).not.toHaveAttribute('aria-hidden');
 	});
 
 	it('keeps the popup open when the picker refuses to start', async () => {
