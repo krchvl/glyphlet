@@ -433,7 +433,10 @@ describe('createBackgroundServices', () => {
 			registerHandler: vi.fn(() => {
 				registrationCalls += 1;
 
-				if (registrationCalls > 3) {
+				// The engine and model handlers are registered after the page
+				// controls and the element-rule surface, so the failure lands past
+				// every earlier registration step.
+				if (registrationCalls > 12) {
 					throw new Error('handler registration failed');
 				}
 			}),

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { discoverTextRuns } from './dom-discovery';
 import type { TextRun } from './dom-discovery';
+import { createElementRulePolicy } from '@/content/element-rules/policy';
+import type { ElementRule } from '@/shared/site-element-rules';
+
 import { createTestDocument } from './testing';
 
 function runText(run: TextRun): string {
@@ -650,6 +653,59 @@ describe('discoverTextRuns', () => {
 			const runs = discoverTextRuns(doc.body);
 
 			expect(runs.map(runText)).toEqual(['A ', ' B']);
+		});
+	});
+
+	describe('user exclusions', () => {
+		function policyFor(doc: Document, selectors: string[]) {
+			const rules: ElementRule[] = selectors.map((selector, index) => ({
+				id: `rule-${index}`,
+				selector,
+				label: selector,
+				enabled: true,
+				createdAt: 0,
+			}));
+
+			return createElementRulePolicy(doc, rules);
+		}
+
+		it('keeps surrounding text translatable when an inline child is excluded', () => {
+			const doc = createTestDocument(
+				'<p id="root">Read the <span class="ad">sponsored offer</span> article.</p>',
+			);
+			const root = doc.getElementById('root') as Element;
+			const runs = discoverTextRuns(root, { userExclusions: policyFor(doc, ['.ad']) });
+
+			expect(runs.map(runText)).toEqual(['Read the ', ' article.']);
+			expect(runs.every((run) => run.conflicts.length === 0)).toBe(true);
+			expect(runs.every((run) => run.container === root)).toBe(true);
+		});
+
+		it('excludes a matching block and everything below it', () => {
+			const doc = createTestDocument(
+				'<main id="root"><p>Keep me.</p><aside class="promo"><p>Skip me.</p></aside></main>',
+			);
+			const root = doc.getElementById('root') as Element;
+			const runs = discoverTextRuns(root, { userExclusions: policyFor(doc, ['.promo']) });
+
+			expect(runs.map(runText)).toEqual(['Keep me.']);
+		});
+
+		it('applies the same rule to every matching element', () => {
+			const doc = createTestDocument(
+				'<div id="root"><p class="skip">One.</p><p>Two.</p><p class="skip">Three.</p></div>',
+			);
+			const root = doc.getElementById('root') as Element;
+			const runs = discoverTextRuns(root, { userExclusions: policyFor(doc, ['p.skip']) });
+
+			expect(runs.map(runText)).toEqual(['Two.']);
+		});
+
+		it('returns no runs for an excluded root', () => {
+			const doc = createTestDocument('<div id="root" class="skip"><p>Text.</p></div>');
+			const root = doc.getElementById('root') as Element;
+
+			expect(discoverTextRuns(root, { userExclusions: policyFor(doc, ['.skip']) })).toEqual([]);
 		});
 	});
 

@@ -22,6 +22,7 @@ Start with the [README](README.md), [usage guide](docs/usage.md), and [documenta
 | Page translation    | Discovery, segmentation, bounded scheduling, mutation handling, stale-result rejection, structured rendering, conflict-aware restoration     | [Page translation](docs/page-translation.md)                       |
 | Frame coordination  | Aggregate tab controls over accessible child-document controllers, targeted injection and navigation/session checks                          | [Content](docs/content.md), [compatibility](docs/compatibility.md) |
 | Dictionaries        | Built-in pair sets, pair-specific replacement rules, named user dictionaries bound to one pair, snapshot fingerprints                          | [Dictionaries](docs/dictionaries.md)                               |
+| Element exclusions  | Per-origin CSS-selector rules in `storage.local`, a Shadow-DOM element picker with selector generation, and a policy merged into discovery and rescans | [Page translation](docs/page-translation.md), [content](docs/content.md) |
 | Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, and menu sections                                | [UI](docs/ui/README.md)                                            |
 | Security controls   | Message and sender validation, sanitizer allowlist, marker validation, DOM identity checks, pinned dependency and resource verification      | [Security](docs/security.md)                                       |
 
@@ -38,7 +39,8 @@ Chromium retains the lazy pool of up to two EngineHost Workers introduced on 202
 - Missing language resources download when translation is requested. Changing a language preference alone starts no download. The Models section manages installed/downloading pairs, opens per-model details, and offers an explicit Add models action that downloads a chosen pair's models before its first translation.
 - User dictionaries hold word → translation entries and are bound to a language pair chosen at creation, independent of the current translation pair; the section lists dictionaries of every pair. Their words apply only to that pair; switching a dictionary off removes its words from the active set without deleting them, and deleting it removes them.
 - Built-in dictionaries open into a word list where shipped words can be overridden or removed from the list, and custom pair-specific words can be added, edited, or removed; removing an override restores the shipped wording.
-- Settings, Dictionary, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
+- The page screen's Excluded elements block stores CSS-selector rules per site origin, independent of language pairs and dictionaries. Select element starts a temporary page picker (top frame only) that shows the candidate selector, its match count and every match; right-clicking an element pins the selection so it survives further hovering, any further right-click unpins it, holding Alt (Option on macOS) steps through a covering layer to the content beneath, and a left click on any element, or the panel's Save, stores that element's rule and reopens the popup on the page screen. A rule can be disabled, re-enabled or deleted. Rule changes on a translated page restore and re-translate it with the same pair. Each document applies only the rules of its own origin.
+- Settings, Dictionary, Excluded elements, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
 - System, Light, and Dark are implemented. Privacy provides separate confirmation actions for clearing page-translation preferences and saved typed text.
 
 See the [usage guide](docs/usage.md) for workflows and the [popup specification](docs/ui/mockup-spec.md) for state and navigation rules.
@@ -68,6 +70,7 @@ Detailed evidence and dated limitations belong in [compatibility](docs/compatibi
 - Resource installation uses staging-and-commit. Download resumability is not guaranteed; interrupted operations may restart from the beginning.
 - Content-based language detection, selected-text interaction, Shadow DOM translation, remote catalog refresh, and a configured mirror remain future work.
 - Pair-specific dictionary replacement inside partially matching sentences, HTML dictionary application, and dictionary import/export remain unimplemented.
+- Element exclusion rules are picked in the top document only; excluding content inside a same-origin frame needs a rule created on that frame document's own origin. No live-browser verification of the picker has been recorded yet.
 - Chromium depends on a CDN-specific User-Agent request-header rule for Mozilla resource downloads; the distribution risk remains documented in R-17.
 - Glyphlet's own application code is MIT-licensed, except where a file states otherwise. Third-party license obligations and bundled notices remain mandatory.
 

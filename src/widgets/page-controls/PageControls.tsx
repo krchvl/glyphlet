@@ -7,6 +7,8 @@ import {
 	ChevronRight,
 	Languages,
 	LoaderCircle,
+	MousePointerSquareDashed,
+	Trash2,
 	TriangleAlert,
 } from 'lucide-react';
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
@@ -23,6 +25,7 @@ import { createBannerPreferencesStore } from '@/shared/page-preferences-store';
 import { BANNER_PREFERENCES_STORAGE_KEYS, isLanguageSuppressed } from '@/shared/banner-preferences';
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { usePageControls } from '@/entrypoints/popup/lib/use-page-controls';
+import type { ElementRulesController } from '@/entrypoints/popup/lib/use-element-rules';
 import { SiteIdentity } from './SiteIdentity';
 import './page-controls.css';
 
@@ -49,10 +52,15 @@ export const PageControls = memo(function PageControls({
 	page,
 	pairs,
 	pairStatuses,
+	elementRules,
+	onPickerStarted,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
+	elementRules?: ElementRulesController;
+	// The picker runs on the page, so the popup gives the window back to it.
+	onPickerStarted?: () => void;
 }) {
 	return (
 		<PageControlsView
@@ -60,6 +68,8 @@ export const PageControls = memo(function PageControls({
 			page={page}
 			pairs={pairs}
 			pairStatuses={pairStatuses}
+			elementRules={elementRules}
+			onPickerStarted={onPickerStarted}
 		/>
 	);
 });
@@ -68,10 +78,14 @@ function PageControlsView({
 	page,
 	pairs,
 	pairStatuses,
+	elementRules,
+	onPickerStarted,
 }: {
 	page: ReturnType<typeof usePageControls>;
 	pairs: LanguagePair[];
 	pairStatuses?: Record<string, CatalogPairStatus>;
+	elementRules?: ElementRulesController;
+	onPickerStarted?: () => void;
 }) {
 	const [source, setSource] = useState(page.control?.sourceLanguage ?? '');
 	const [target, setTarget] = useState(page.control?.targetLanguage ?? '');
@@ -452,6 +466,35 @@ function PageControlsView({
 								</MenuItems>
 							</Menu>
 						</div>
+						{elementRules && control && (
+							<ElementRulesBlock
+								rules={elementRules}
+								disabled={page.busy || control.revoked}
+								onPreview={(selector) => {
+									if (page.tabId === null) {
+										return;
+									}
+
+									elementRules.preview(page.tabId, control.sessionId, selector);
+								}}
+								onSelect={async () => {
+									if (page.tabId === null) {
+										return;
+									}
+
+									const started = await elementRules.startPicker(page.tabId, control.sessionId);
+
+									// The picker lives on the page, so the popup window
+									// closes while the user points at an element. The
+									// screen state is left untouched: the background
+									// reopens the popup after the pick, and it must come
+									// back on the screen the pick started from.
+									if (started) {
+										onPickerStarted?.();
+									}
+								}}
+							/>
+						)}
 					</>
 				) : (
 					<p>
@@ -459,7 +502,9 @@ function PageControlsView({
 						unavailable.
 					</p>
 				)}
-				{(saveError || page.error) && <p role="alert">{saveError ?? page.error}</p>}
+				{(saveError || page.error || elementRules?.error) && (
+					<p role="alert">{saveError ?? page.error ?? elementRules?.error}</p>
+				)}
 			</section>
 
 			<LanguagePicker
@@ -476,6 +521,96 @@ function PageControlsView({
 				onPick={pickLanguage}
 			/>
 		</>
+	);
+}
+
+function ElementRulesBlock({
+	rules,
+	disabled,
+	onPreview,
+	onSelect,
+}: {
+	rules: ElementRulesController;
+	disabled: boolean;
+	onPreview: (selector: string) => void;
+	onSelect: () => Promise<void>;
+}) {
+	// The preview belongs to the row under the pointer, so leaving the block or
+	// unmounting it must clear the outline the page is drawing.
+	const previewRef = useRef(onPreview);
+
+	useEffect(() => {
+		previewRef.current = onPreview;
+	}, [onPreview]);
+
+	// Closing the popup window does not unmount React, so the outline the page is
+	// drawing is cleared from the event the window fires on its way out.
+	useEffect(() => {
+		const clear = () => previewRef.current('');
+
+		window.addEventListener('pagehide', clear);
+
+		return () => {
+			window.removeEventListener('pagehide', clear);
+			clear();
+		};
+	}, []);
+
+	return (
+		<div className="gl-page-controls__rules">
+			<div className="gl-page-controls__rules-head">
+				<span className="gl-page-controls__auto-text">
+					<span className="gl-page-controls__auto-title">Excluded elements</span>
+					<span className="gl-page-controls__auto-meta">
+						Elements you pick stay in the original language on this site.
+					</span>
+				</span>
+				<Button
+					variant="secondary"
+					disabled={disabled || rules.busy}
+					onClick={() => void onSelect()}
+				>
+					<MousePointerSquareDashed size={15} aria-hidden="true" />
+					Select element
+				</Button>
+			</div>
+			{rules.rules.length === 0 ? (
+				<p className="gl-page-controls__rules-empty">
+					No excluded elements yet. Use Select element to point at one on the page.
+				</p>
+			) : (
+				<ul className="gl-page-controls__rules-list">
+					{rules.rules.map((rule) => (
+						<li
+							key={rule.id}
+							className="gl-page-controls__rule"
+							onPointerEnter={() => onPreview(rule.selector)}
+							onPointerLeave={() => onPreview('')}
+							onFocus={() => onPreview(rule.selector)}
+							onBlur={() => onPreview('')}
+						>
+							<span className="gl-page-controls__rule-text">
+								<span className="gl-page-controls__rule-title">{rule.label || 'Element'}</span>
+								<span className="gl-page-controls__rule-selector">{rule.selector}</span>
+							</span>
+							<Switch
+								label={`Exclude ${rule.label || rule.selector}`}
+								checked={rule.enabled}
+								disabled={disabled || rules.busy}
+								onChange={(enabled) => void rules.setEnabled(rule.id, enabled)}
+							/>
+							<IconButton
+								tone="danger"
+								icon={<Trash2 size={15} aria-hidden="true" />}
+								label={`Delete excluded element ${rule.label || rule.selector}`}
+								disabled={disabled || rules.busy}
+								onClick={() => void rules.remove(rule.id)}
+							/>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
 

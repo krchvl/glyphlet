@@ -9,6 +9,8 @@ import type { PageControlStateResult } from '@/shared/messaging';
 import { PAGE_CARD_STORAGE_KEY } from '@/shared/page-controls';
 import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
 import { usePageControls } from '@/entrypoints/popup/lib/use-page-controls';
+import { useElementRules } from '@/entrypoints/popup/lib/use-element-rules';
+import type { ElementRuleEntry } from '@/shared/messaging';
 import { PopupHeader } from '@/widgets/popup-header';
 import { PageControls } from './PageControls';
 
@@ -39,21 +41,60 @@ function state(): PageControlStateResult {
 		},
 	};
 }
-function harness(initial = state(), availablePairs = pairs) {
+function ruleEntry(overrides: Partial<ElementRuleEntry> = {}): ElementRuleEntry {
+	return {
+		id: 'rule-1',
+		selector: '#comments',
+		label: 'Comments · div',
+		enabled: true,
+		createdAt: 1,
+		...overrides,
+	};
+}
+
+function harness(
+	initial = state(),
+	availablePairs = pairs,
+	initialRules: ElementRuleEntry[] = [],
+	withRules = true,
+	onPickerStarted?: () => void,
+) {
 	let current = initial;
+	let rules = initialRules;
 	const backend = {
 		getPageControl: vi.fn(async () => current),
 		controlPage: vi.fn(async () => current),
+		getElementRules: vi.fn(async (origin: string) => ({ origin, rules })),
+		getElementRuleSites: vi.fn(async () => ({ sites: [] })),
+		toggleElementRule: vi.fn(async (origin: string, id: string, enabled: boolean) => {
+			rules = rules.map((entry) => (entry.id === id ? { ...entry, enabled } : entry));
+
+			return { origin, rules };
+		}),
+		removeElementRule: vi.fn(async (origin: string, id: string) => {
+			rules = rules.filter((entry) => entry.id !== id);
+
+			return { origin, rules };
+		}),
+		startElementPicker: vi.fn(async () => ({ started: true })),
+		previewElementRule: vi.fn(async () => ({ previewing: true })),
 	};
 	function App() {
 		const page = usePageControls(backend);
+		const elementRules = useElementRules(backend, page.control?.origin ?? null);
+
 		return (
 			<>
 				<PopupHeader
 					pageControlsOpen={page.expanded}
 					onHidePageControls={() => page.toggle(false)}
 				/>
-				<PageControls page={page} pairs={availablePairs} />
+				<PageControls
+					page={page}
+					pairs={availablePairs}
+					elementRules={withRules ? elementRules : undefined}
+					onPickerStarted={onPickerStarted}
+				/>
 				<textarea aria-label="Text to translate" defaultValue="Saved text" />
 			</>
 		);
@@ -475,5 +516,97 @@ describe('popup current-page screen', () => {
 		});
 
 		expect(screen.getByText('next.example')).toBeVisible();
+	});
+});
+
+describe('excluded elements block', () => {
+	it('shows the empty state and starts the page picker from the screen', async () => {
+		const initial = state();
+		initial.control!.autoEligible = false;
+		const onPickerStarted = vi.fn();
+		const { backend } = harness(initial, pairs, [], true, onPickerStarted);
+		const user = userEvent.setup();
+
+		await screen.findByRole('button', { name: /Page translation/ });
+		await user.click(screen.getByRole('button', { name: /Page translation/ }));
+
+		expect(
+			await screen.findByText(
+				'No excluded elements yet. Use Select element to point at one on the page.',
+			),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole('button', { name: 'Select element' }));
+
+		await waitFor(() => expect(backend.startElementPicker).toHaveBeenCalledWith(7, 'document'));
+		// The popup itself closes so the page is visible while the user picks.
+		expect(onPickerStarted).toHaveBeenCalledTimes(1);
+		expect(await screen.findByRole('button', { name: 'Select element' })).toBeInTheDocument();
+
+		// The popup the background reopens after the pick must come back on this
+		// screen, so the screen stays open instead of collapsing to the launcher.
+		const screenEl = document.getElementById('page-controls-screen');
+
+		expect(screenEl).not.toHaveAttribute('aria-hidden');
+	});
+
+	it('keeps the popup open when the picker refuses to start', async () => {
+		const initial = state();
+		initial.control!.autoEligible = false;
+		const onPickerStarted = vi.fn();
+		const { backend } = harness(initial, pairs, [], true, onPickerStarted);
+
+		backend.startElementPicker = vi.fn(async () => ({ started: false }));
+		const user = userEvent.setup();
+
+		await screen.findByRole('button', { name: /Page translation/ });
+		await user.click(screen.getByRole('button', { name: /Page translation/ }));
+		await user.click(screen.getByRole('button', { name: 'Select element' }));
+
+		await waitFor(() => expect(backend.startElementPicker).toHaveBeenCalled());
+		expect(onPickerStarted).not.toHaveBeenCalled();
+		expect(screen.getByRole('button', { name: 'Translate page' })).toBeInTheDocument();
+	});
+
+	it('lists saved rules and toggles or deletes them', async () => {
+		const initial = state();
+		initial.control!.autoEligible = false;
+		const { backend } = harness(initial, pairs, [ruleEntry()]);
+		const user = userEvent.setup();
+
+		await screen.findByRole('button', { name: /Page translation/ });
+		await user.click(screen.getByRole('button', { name: /Page translation/ }));
+
+		expect(await screen.findByText('Comments · div')).toBeInTheDocument();
+		expect(screen.getByText('#comments')).toBeInTheDocument();
+
+		await user.click(screen.getByRole('switch', { name: 'Exclude Comments · div' }));
+		await waitFor(() =>
+			expect(backend.toggleElementRule).toHaveBeenCalledWith(
+				'https://example.com',
+				'rule-1',
+				false,
+			),
+		);
+
+		await user.click(
+			screen.getByRole('button', { name: 'Delete excluded element Comments · div' }),
+		);
+		await waitFor(() =>
+			expect(backend.removeElementRule).toHaveBeenCalledWith('https://example.com', 'rule-1'),
+		);
+		await waitFor(() => expect(screen.queryByText('Comments · div')).toBeNull());
+	});
+
+	it('keeps the block out of the screen when no controller is provided', async () => {
+		const initial = state();
+		initial.control!.autoEligible = false;
+		harness(initial, pairs, [], false);
+		const user = userEvent.setup();
+
+		await screen.findByRole('button', { name: /Page translation/ });
+		await user.click(screen.getByRole('button', { name: /Page translation/ }));
+
+		expect(screen.queryByText('Excluded elements')).toBeNull();
 	});
 });

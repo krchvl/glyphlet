@@ -21,6 +21,10 @@ import type {
 	ModelCheckResult,
 	ModelDeletePairResult,
 	ModelDownloadResult,
+	ElementRuleListResult,
+	ElementRuleRemoveResult,
+	ElementRuleSitesResult,
+	ElementRuleToggleResult,
 } from '@/shared/messaging';
 import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
@@ -37,10 +41,13 @@ import { UserDictionaryDetail } from './UserDictionaryDetail';
 import { AboutSection, HelpSection } from './InfoSections';
 import { PrivacySection } from './PrivacySection';
 import { SettingsSection } from './SettingsSection';
+import { ExclusionsSection } from './ExclusionsSection';
+import { SiteExclusionsDetail } from './SiteExclusionsDetail';
 
 import './popup-sections.css';
 
-export type PopupSectionId = 'settings' | 'dictionary' | 'models' | 'privacy' | 'about' | 'help';
+export type PopupSectionId =
+	'settings' | 'dictionary' | 'models' | 'exclusions' | 'privacy' | 'about' | 'help';
 
 export interface PopupSectionsProps {
 	section: PopupSectionId | null;
@@ -97,6 +104,14 @@ export interface PopupSectionsProps {
 		dictionaryId: string,
 		id: string,
 	) => Promise<UserDictionaryWordDeleteResult>;
+	getElementRuleSites?: () => Promise<ElementRuleSitesResult>;
+	getElementRules?: (origin: string) => Promise<ElementRuleListResult>;
+	toggleElementRule?: (
+		origin: string,
+		id: string,
+		enabled: boolean,
+	) => Promise<ElementRuleToggleResult>;
+	removeElementRule?: (origin: string, id: string) => Promise<ElementRuleRemoveResult>;
 	onClearBannerPreferences: () => Promise<void>;
 	onClearTypedText: () => void;
 	detailBackRef?: RefObject<(() => boolean) | null>;
@@ -120,10 +135,12 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		sourceLanguage: string;
 		targetLanguage: string;
 	} | null>(null);
+	const [exclusionsDetail, setExclusionsDetail] = useState<string | null>(null);
+	const [renderedExclusionsOrigin, setRenderedExclusionsOrigin] = useState<string | null>(null);
 	const [listRefreshToken, setListRefreshToken] = useState(0);
 	const detailCloseTimerRef = useRef<number | null>(null);
 	const { detailBackRef } = props;
-	const detailOpen = dictionaryDetail !== null || modelDetail !== null;
+	const detailOpen = dictionaryDetail !== null || modelDetail !== null || exclusionsDetail !== null;
 	const userDetailReady =
 		props.getUserDictionaries !== undefined &&
 		props.toggleUserDictionary !== undefined &&
@@ -136,6 +153,10 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		props.deleteDictionaryRule !== undefined &&
 		props.toggleDictionarySet !== undefined;
 	const modelDetailReady = props.getModelInfo !== undefined && props.checkModel !== undefined;
+	const exclusionsDetailReady =
+		props.getElementRules !== undefined &&
+		props.toggleElementRule !== undefined &&
+		props.removeElementRule !== undefined;
 	const renderedModelStatus =
 		renderedModelDetail === null
 			? undefined
@@ -165,6 +186,25 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		setListRefreshToken((current) => current + 1);
 		detailCloseTimerRef.current = window.setTimeout(() => {
 			setRenderedDetail(null);
+			detailCloseTimerRef.current = null;
+		}, DETAIL_CLOSE_MS);
+	}, [clearDetailCloseTimer]);
+
+	const openExclusionsDetail = useCallback(
+		(origin: string) => {
+			clearDetailCloseTimer();
+			setRenderedExclusionsOrigin(origin);
+			setExclusionsDetail(origin);
+		},
+		[clearDetailCloseTimer],
+	);
+
+	const closeExclusionsDetail = useCallback(() => {
+		clearDetailCloseTimer();
+		setExclusionsDetail(null);
+		setListRefreshToken((current) => current + 1);
+		detailCloseTimerRef.current = window.setTimeout(() => {
+			setRenderedExclusionsOrigin(null);
 			detailCloseTimerRef.current = null;
 		}, DETAIL_CLOSE_MS);
 	}, [clearDetailCloseTimer]);
@@ -206,6 +246,18 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 			};
 		}
 
+		if (exclusionsDetail !== null) {
+			detailBackRef.current = () => {
+				closeExclusionsDetail();
+
+				return true;
+			};
+
+			return () => {
+				detailBackRef.current = null;
+			};
+		}
+
 		if (modelDetail !== null) {
 			detailBackRef.current = () => {
 				closeModelDetail();
@@ -223,7 +275,15 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 		return () => {
 			detailBackRef.current = null;
 		};
-	}, [detailBackRef, dictionaryDetail, modelDetail, closeDictionaryDetail, closeModelDetail]);
+	}, [
+		detailBackRef,
+		dictionaryDetail,
+		exclusionsDetail,
+		modelDetail,
+		closeDictionaryDetail,
+		closeExclusionsDetail,
+		closeModelDetail,
+	]);
 
 	return (
 		<div
@@ -277,6 +337,24 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					/>
 				)}
 
+				{visibleSection === 'exclusions' && (
+					<section className="gl-popup-section gl-keep-words" aria-labelledby="gl-exclusions-title">
+						<h2 className="gl-popup-section__title" id="gl-exclusions-title">
+							Excluded elements
+						</h2>
+						<p className="gl-popup-section__text">
+							Regions kept in the original language, grouped by the site that owns them.
+						</p>
+						<div className="gl-keep-words__list">
+							<ExclusionsSection
+								refreshToken={listRefreshToken}
+								loadSites={props.getElementRuleSites}
+								onSelect={openExclusionsDetail}
+							/>
+						</div>
+					</section>
+				)}
+
 				{visibleSection === 'privacy' && (
 					<PrivacySection
 						onClearBannerPreferences={props.onClearBannerPreferences}
@@ -316,6 +394,26 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 							saveRule={props.saveDictionaryRule!}
 							deleteRule={props.deleteDictionaryRule!}
 							toggleSet={props.toggleDictionarySet!}
+						/>
+					)}
+				</div>
+			)}
+
+			{visibleSection === 'exclusions' && exclusionsDetailReady && (
+				<div
+					className={cx(
+						'gl-popup-sections__detail',
+						exclusionsDetail !== null && 'gl-popup-sections__detail--open',
+					)}
+					aria-hidden={exclusionsDetail !== null ? undefined : true}
+					inert={exclusionsDetail !== null ? undefined : true}
+				>
+					{renderedExclusionsOrigin !== null && (
+						<SiteExclusionsDetail
+							origin={renderedExclusionsOrigin}
+							load={props.getElementRules!}
+							toggle={props.toggleElementRule!}
+							remove={props.removeElementRule!}
 						/>
 					)}
 				</div>

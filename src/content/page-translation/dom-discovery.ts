@@ -12,7 +12,7 @@ import {
 	isEditingHost,
 	whitespaceModeFor,
 } from './element-policy';
-import type { WhitespaceMode } from './element-policy';
+import type { UserExclusionPolicy, WhitespaceMode } from './element-policy';
 
 export type TextToken = {
 	kind: 'text';
@@ -44,6 +44,9 @@ export type DiscoveryOptions = {
 	// callers can track content that may become visible later and must be
 	// re-scanned when it does.
 	onHiddenElement?: (element: Element) => void;
+	// Per-site user exclusions merged into the hard exclusion set, so a matching
+	// element is a run boundary exactly like `code` or `svg`.
+	userExclusions?: UserExclusionPolicy;
 };
 
 export function isMeaningfulText(text: string): boolean {
@@ -160,12 +163,16 @@ function languageStateValue(state: LanguageState): string | null {
 	return state.kind === 'explicit' ? state.value : null;
 }
 
-function isExcludedElement(element: Element): boolean {
+function isExcludedElement(element: Element, userExclusions?: UserExclusionPolicy): boolean {
 	if (EXCLUDED_ELEMENTS.has(element.localName)) {
 		return true;
 	}
 
 	if (element.hasAttribute(IGNORE_ATTRIBUTE) || element.hasAttribute(INERT_ATTRIBUTE)) {
+		return true;
+	}
+
+	if (userExclusions?.isExcluded(element) === true) {
 		return true;
 	}
 
@@ -180,21 +187,29 @@ function isHiddenSubtree(element: Element, styles: StyleCache): boolean {
 	return styles.of(element).display === 'none';
 }
 
-function isExcludedForTraversal(element: Element, styles: StyleCache): boolean {
+function isExcludedForTraversal(
+	element: Element,
+	styles: StyleCache,
+	userExclusions?: UserExclusionPolicy,
+): boolean {
 	if (element.namespaceURI !== XHTML_NAMESPACE) {
 		return true;
 	}
 
-	return isExcludedElement(element) || isHiddenSubtree(element, styles);
+	return isExcludedElement(element, userExclusions) || isHiddenSubtree(element, styles);
 }
 
-function isEligibleRoot(root: Element, styles: StyleCache): boolean {
-	if (isExcludedForTraversal(root, styles)) {
+function isEligibleRoot(
+	root: Element,
+	styles: StyleCache,
+	userExclusions?: UserExclusionPolicy,
+): boolean {
+	if (isExcludedForTraversal(root, styles, userExclusions)) {
 		return false;
 	}
 
 	for (let ancestor = root.parentElement; ancestor; ancestor = ancestor.parentElement) {
-		if (isExcludedForTraversal(ancestor, styles)) {
+		if (isExcludedForTraversal(ancestor, styles, userExclusions)) {
 			return false;
 		}
 	}
@@ -262,7 +277,11 @@ function createBoundaryScanFrame(
 	};
 }
 
-function collectInlineBoundaryElements(root: Element, styles: StyleCache): Set<Element> {
+function collectInlineBoundaryElements(
+	root: Element,
+	styles: StyleCache,
+	userExclusions?: UserExclusionPolicy,
+): Set<Element> {
 	const boundaries = new Set<Element>();
 	const stack: BoundaryScanFrame[] = [
 		{
@@ -292,7 +311,10 @@ function collectInlineBoundaryElements(root: Element, styles: StyleCache): Set<E
 
 			const transparent = TRANSPARENT_ELEMENTS.has(child.localName);
 
-			if (!transparent && (child.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(child))) {
+			if (
+				!transparent &&
+				(child.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(child, userExclusions))
+			) {
 				frame.poisoned = true;
 				continue;
 			}
@@ -331,12 +353,13 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 		return [];
 	}
 
+	const userExclusions = options.userExclusions;
 	const styles = createStyleCache(root);
-	if (!isEligibleRoot(root, styles)) {
+	if (!isEligibleRoot(root, styles, userExclusions)) {
 		return [];
 	}
 
-	const inlineBoundaries = collectInlineBoundaryElements(root, styles);
+	const inlineBoundaries = collectInlineBoundaryElements(root, styles, userExclusions);
 	const boundaryElements: Element[] = [];
 	const reportedHiddenElements = new Set<Element>();
 
@@ -367,7 +390,10 @@ export function discoverTextRuns(root: Element, options: DiscoveryOptions = {}):
 					return NodeFilter.FILTER_SKIP;
 				}
 
-				if (element.namespaceURI !== XHTML_NAMESPACE || isExcludedElement(element)) {
+				if (
+					element.namespaceURI !== XHTML_NAMESPACE ||
+					isExcludedElement(element, userExclusions)
+				) {
 					boundaryElements.push(element);
 					return NodeFilter.FILTER_REJECT;
 				}

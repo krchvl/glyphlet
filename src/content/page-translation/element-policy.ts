@@ -1,3 +1,5 @@
+import { isOwnedUiElement } from '@/content/owned-ui';
+
 export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 export const REFERENCE_MARKER_ATTRIBUTE = 'data-glyphlet-ref';
@@ -131,6 +133,15 @@ export const BLOCK_LEVEL_DISPLAYS: ReadonlySet<string> = new Set([
 
 export type WhitespaceMode = 'collapse' | 'collapse-keep-newlines' | 'preserve';
 
+// User-defined per-site exclusions. The policy answers for one document and is
+// asked about every element the traversal would otherwise translate.
+export type UserExclusionPolicy = {
+	isExcluded: (element: Element) => boolean;
+	// Called before each traversal so a changed rule set and changed DOM state
+	// are evaluated afresh.
+	refresh: () => void;
+};
+
 const PRESERVE_WHITESPACE_VALUES: ReadonlySet<string> = new Set([
 	'pre',
 	'pre-wrap',
@@ -166,7 +177,8 @@ export function isExcludedForTranslation(element: Element): boolean {
 	if (
 		element.hasAttribute(IGNORE_ATTRIBUTE) ||
 		element.hasAttribute(HIDDEN_ATTRIBUTE) ||
-		element.hasAttribute(INERT_ATTRIBUTE)
+		element.hasAttribute(INERT_ATTRIBUTE) ||
+		isOwnedUiElement(element)
 	) {
 		return true;
 	}

@@ -203,6 +203,10 @@ Text mode retains a centered 320 × 44 px island on the dark header surface, ins
 
 The popup remains 420 × 440. Only the page screen scrolls if its content exceeds the available height; text mode fills the remaining area without an outer scroll. Focus indicators, live status and theme tokens follow the existing shared primitives.
 
+The excluded-elements block below the automatic-translation switch uses the same card treatment as that switch: `--gl-card-bg` surface, `--gl-content-chip-border` border, `--gl-radius-control` corners and 8–12 px inner spacing. Its title uses the 14 px medium row title and its description the 12 px secondary meta text. Rule rows keep the selector on a second line in 12 px secondary text with CSS truncation; the switch and the 32 px danger `IconButton` sit on the row axis. The block introduces no new surface, accent or icon pattern.
+
+The page picker is extension-owned UI rendered inside an open Shadow DOM host on the page, so it cannot use the popup stylesheet. It copies the token values it needs into `:host` (light and `data-theme="dark"` sets) and follows the same rules: accent outlines, `--gl-card-bg` panel with `--gl-radius-card`, `--gl-shadow-popover`, 12–15 px type, `--gl-focus-ring` on keyboard focus, `--gl-error` for the zero-match message and reduced motion respected. The panel is the only interactive surface; the outlines are `pointer-events: none`. Its buttons are the scope pair plus a solid accent Save and a neutral Cancel, with Save directly to the left of Cancel: Save confirms the candidate the panel shows, and a click on the page element confirms it as well, so both paths reach the same exclusion. The panel carries no level buttons; the modifier keys move the selection instead.
+
 ### 6.9. Switch
 
 `src/shared/ui/switch/Switch.tsx` is the one component for a setting with exactly two persistent positions — on and off — where the control's own state is the whole meaning. A row in the Dictionary section is its only use today (`mockup-spec.md` §5); anything with more than two positions stays a set of buttons (`§6.1`–`§6.2`), and anything that confirms an action stays an `IconButton`.

@@ -73,6 +73,18 @@ function createBackend(overrides: Partial<PopupBackend> = {}) {
 
 		getOperationStatus: vi.fn(),
 		getPageControl: async () => ({ tabId: null, control: null }),
+		getElementRules: vi.fn(async (origin: string) => ({ origin, rules: [] })),
+		getElementRuleSites: vi.fn(async () => ({ sites: [] })),
+		saveElementRule: vi.fn(async (origin: string, selector: string, label: string) => ({
+			origin,
+			rule: { id: 'rule', selector, label, enabled: true, createdAt: 0 },
+			rules: [],
+		})),
+		toggleElementRule: vi.fn(async (origin: string) => ({ origin, rules: [] })),
+		removeElementRule: vi.fn(async (origin: string) => ({ origin, rules: [] })),
+		startElementPicker: vi.fn(async () => ({ started: true })),
+		previewElementRule: vi.fn(async () => ({ previewing: true })),
+
 		controlPage: async () => ({ tabId: null, control: null }),
 		downloadModel: vi.fn(),
 		deletePair: vi.fn(async () => ({
@@ -500,12 +512,13 @@ describe('App menu view', () => {
 
 		fireEvent.click(menuButton);
 
-		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(6);
-		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(6);
+		expect(document.querySelectorAll('.gl-popup-menu__item')).toHaveLength(7);
+		expect(document.querySelectorAll('.gl-popup-menu__item-chevron')).toHaveLength(7);
 
 		for (const title of [
 			'Settings',
 			'Dictionary',
+			'Excluded elements',
 			'Models',
 			'Privacy',
 			'About Glyphlet',
@@ -1143,5 +1156,55 @@ describe('App menu sections', () => {
 		);
 
 		expect(document.activeElement).toBe(menuItem.closest('button'));
+	});
+});
+
+describe('App element picker', () => {
+	it('closes the popup window after the page picker starts', async () => {
+		const close = vi.fn();
+
+		vi.spyOn(window, 'close').mockImplementation(close);
+		await browser.storage.session.set({ [PAGE_CARD_STORAGE_KEY + '7:document']: true });
+		const { backend } = createBackend({
+			getPageControl: async () => ({
+				tabId: 7,
+				control: {
+					sessionId: 'document',
+					origin: 'https://example.com',
+					declaredLanguage: 'en',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					phase: 'ready',
+					message: null,
+					autoEligible: true,
+					autoTranslate: false,
+					revoked: false,
+					snapshot: {
+						state: 'idle',
+						sourceLanguage: null,
+						targetLanguage: null,
+						counts: { applied: 0, failed: 0, skipped: 0, deferred: 0 },
+						hasAppliedContent: false,
+						hasRestorationConflicts: false,
+						error: null,
+					},
+				},
+			}),
+			startElementPicker: vi.fn(async () => ({ started: true })),
+			previewElementRule: vi.fn(async () => ({ previewing: true })),
+		});
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		fireEvent.click(screen.getByRole('button', { name: 'Select element' }));
+
+		await act(async () => {});
+
+		expect(backend.startElementPicker).toHaveBeenCalledWith(7, 'document');
+		expect(close).toHaveBeenCalledTimes(1);
+
+		await browser.storage.session.remove(PAGE_CARD_STORAGE_KEY + '7:document');
 	});
 });

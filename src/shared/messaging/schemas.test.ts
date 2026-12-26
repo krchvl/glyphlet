@@ -48,6 +48,14 @@ const testPageControl = {
 	},
 };
 
+const ELEMENT_RULE_FIXTURE = {
+	id: 'rule-1',
+	selector: 'nav',
+	label: 'Navigation · nav',
+	enabled: true,
+	createdAt: 1_700_000_000_000,
+};
+
 const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.start': {
 		sourceLanguage: 'en',
@@ -124,6 +132,26 @@ const validRequestPayloads: { [T in RequestType]: RequestPayload<T> } = {
 	'translation.page.runtimeControl': { action: 'cancel', tabId: 1, sessionId: 'session-1' },
 	'ui.page.sync': {},
 	'ui.page.teardown': { tabId: 1, frameId: 0 },
+	'elementRule.list': { origin: 'https://example.com' },
+	'elementRule.sites': {},
+	'elementRule.save': {
+		origin: 'https://example.com',
+		selector: 'nav',
+		label: 'Navigation · nav',
+	},
+	'elementRule.toggle': { origin: 'https://example.com', id: 'rule-1', enabled: false },
+	'elementRule.remove': { origin: 'https://example.com', id: 'rule-1' },
+	'ui.elementPicker.start': { expectedTabId: 1, sessionId: 'session-1' },
+	'ui.elementPicker.stop': { expectedTabId: 1, sessionId: 'session-1' },
+	'elementPicker.run': { tabId: 1, sessionId: 'session-1', action: 'start' },
+	'ui.elementRule.preview': { expectedTabId: 1, sessionId: 'session-1', selector: 'nav' },
+	'elementRule.preview': { tabId: 1, sessionId: 'session-1', selector: 'nav' },
+	'elementPicker.capture': {
+		sessionId: 'session-1',
+		selector: 'nav',
+		label: 'Navigation · nav',
+		matches: 1,
+	},
 	'catalog.languages': {},
 	'catalog.pairStatuses': {},
 	'catalog.modelInfo': { modelId: 'en-de' },
@@ -908,6 +936,25 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'translation.page.runtimeControl': { control: testPageControl },
 	'ui.page.sync': { synced: 2 },
 	'ui.page.teardown': { disposed: true, restoration: 'restored' },
+	'elementRule.list': { origin: 'https://example.com', rules: [ELEMENT_RULE_FIXTURE] },
+	'elementRule.sites': { sites: [{ origin: 'https://example.com', enabled: 1, total: 2 }] },
+	'elementRule.save': {
+		origin: 'https://example.com',
+		rule: ELEMENT_RULE_FIXTURE,
+		rules: [ELEMENT_RULE_FIXTURE],
+	},
+	'elementRule.toggle': { origin: 'https://example.com', rules: [ELEMENT_RULE_FIXTURE] },
+	'elementRule.remove': { origin: 'https://example.com', rules: [] },
+	'ui.elementPicker.start': { started: true },
+	'ui.elementPicker.stop': { stopped: true },
+	'elementPicker.run': { active: true },
+	'ui.elementRule.preview': { previewing: true },
+	'elementRule.preview': { previewing: true },
+	'elementPicker.capture': {
+		origin: 'https://example.com',
+		rule: ELEMENT_RULE_FIXTURE,
+		rules: [ELEMENT_RULE_FIXTURE],
+	},
 	'catalog.languages': {
 		languages: ['en', 'de'],
 		pairs: [{ sourceLanguage: 'en', targetLanguage: 'de' }],

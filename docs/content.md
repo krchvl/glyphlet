@@ -9,7 +9,9 @@ This document describes the implementation of the content script runtime: the Co
 | Transport | `src/shared/transport/` | Message exchange, incoming message validation, handler invocation, error mapping. See `transport.md`. |
 | ContentController | `src/content/content-controller.ts` | Owns the content script transport instance, exposes typed requests to Background, incoming handler registration, and event subscription. |
 | Content entrypoint | `src/entrypoints/content-runtime.ts` | Starts the controller and nonvisual page coordinator when the background injects the content runtime into a page. |
-| Element policy | `src/content/page-translation/element-policy.ts` | Classification tables: inline allowlist (security.md §4.2), excluded elements, transparent metadata elements, block boundaries, marker attribute names. |
+| Element policy | `src/content/page-translation/element-policy.ts` | Classification tables: inline allowlist (security.md §4.2), excluded elements, transparent metadata elements, block boundaries, marker attribute names, and the `UserExclusionPolicy` seam. |
+| Element rules | `src/shared/site-element-rules.ts`, `src/content/element-rules/policy.ts` | Per-origin exclusion rules in `storage.local` (`page:elementRules`) and their compiled per-document policy (page-translation.md §3.4). |
+| Element picker | `src/content/element-rules/picker/`, `src/content/element-rules/selector-generator.ts` | Temporary Shadow-DOM picker, rule preview and CSS selector generation. |
 | DOM Discovery | `src/content/page-translation/dom-discovery.ts` | TreeWalker traversal producing flat token runs (page-translation.md §2): eligibility, visibility, language states, structural boundaries. |
 | Segment serializer | `src/content/page-translation/segment-serializer.ts` | Whitespace normalization, `text`/`html` payload building with reference markers, empty-pair cleanup (page-translation.md §2.3, §5.3). |
 | Segmenter | `src/content/page-translation/segmenter.ts` | Composes discovery and serialization into translation-ready `TranslationSegment`s with oversized splitting (page-translation.md §5). |
@@ -115,6 +117,14 @@ Key semantics, each aligned with `page-translation.md`:
 - **Cancellation**: the API is synchronous. An `AbortSignal` is honored before each phase; a pre-aborted signal rejects the pass without traversal. Mid-traversal interruption is impossible for a synchronous pass and is not claimed; chunked traversal is deferred until the scheduler integration defines backpressure requirements (page-translation.md §6.4).
 
 These modules are unit-tested against jsdom; jsdom does not prove real-browser CSS visibility, computed-style inheritance, or `lang` resolution, so the live Chrome and Firefox smokes (2026-11-09 and the later banner smokes) remain the browser-level verification for this layer (compatibility.md §11).
+
+### Per-site element rules
+
+`src/shared/site-element-rules.ts` owns the stored shape (`ElementRule` lists keyed by origin, limits, parse guards) and the single serialized write path used by the background handlers. `src/content/element-rules/policy.ts` compiles the enabled selectors for one document, caches decisions per traversal, and reports an exclusion fingerprint used to decide whether a rule change alters the page's exclusions.
+
+The content runtime loads the rules of its own origin at startup, subscribes to `storage.local` changes for `page:elementRules`, and hands the policy to `createSegmenter({ userExclusions })`. Discovery merges the policy into its hard exclusions, so a matching element is a run boundary and its subtree is untouched. A change that alters the exclusion fingerprint calls the controller's `refreshExclusions`, which restores applied content and re-runs the same pair; unchanged blocks come from the output cache.
+
+`src/content/owned-ui.ts` tracks Glyphlet's own injected hosts so the picker (and its rule preview) is excluded from discovery even without its `data-glyphlet-ignore` attribute. `src/entrypoints/content-runtime.ts` answers `elementPicker.run` for its own document session: start replaces any running picker, stop removes it, and a confirmed selection is reported through `elementPicker.capture` for the background to store under the sender's origin.
 
 ## 8. Page Translation Renderer and Restoration
 

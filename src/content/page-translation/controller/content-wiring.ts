@@ -1,6 +1,15 @@
 import type { ContentController } from '@/content/content-controller';
+import { createElementPickerRuntime } from '@/content/element-rules/picker/picker-runtime';
+import type { ElementPickerRuntime } from '@/content/element-rules/picker/picker-runtime';
+import { createElementRulePolicy } from '@/content/element-rules/policy';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import type { PageStateSnapshot } from '@/shared/messaging';
+import {
+	ELEMENT_RULES_STORAGE_KEY,
+	createElementRuleStore,
+	parseSiteElementRules,
+} from '@/shared/site-element-rules';
+import type { ElementRule } from '@/shared/site-element-rules';
 import type { RestorationReport } from '../renderer/restoration';
 import { createSegmentRenderer } from '../renderer/renderer';
 import { createSegmenter } from '../segmenter';
@@ -31,30 +40,85 @@ export type PageTranslationRuntime = {
 		snapshot: PageStateSnapshot;
 	};
 	snapshot: () => PageStateSnapshot;
+	// Replaces the per-site exclusion rules of this document. A change that
+	// alters which elements are excluded re-runs the applied translation.
+	setElementRules: (rules: readonly ElementRule[]) => void;
+	picker: ElementPickerRuntime;
 	dispose: () => void;
 };
+
+export type PageTranslationEnvironment = {
+	view: Window;
+	document: Document;
+	MutationObserver: typeof MutationObserver;
+	// The rules of the document's own origin. A child document is a different
+	// origin often enough that it never inherits the top frame's rules.
+	readElementRules?: () => Promise<readonly ElementRule[]>;
+	subscribeElementRules?: (listener: (rules: readonly ElementRule[]) => void) => () => void;
+	readThemePreference?: () => Promise<string>;
+};
+
+export function readOriginElementRules(origin: string): Promise<readonly ElementRule[]> {
+	return createElementRuleStore().readOrigin(origin);
+}
+
+export function subscribeOriginElementRules(
+	origin: string,
+	listener: (rules: readonly ElementRule[]) => void,
+): () => void {
+	const onChanged = (changes: Record<string, unknown>) => {
+		if (!(ELEMENT_RULES_STORAGE_KEY in changes)) {
+			return;
+		}
+
+		const change = changes[ELEMENT_RULES_STORAGE_KEY];
+		const stored =
+			typeof change === 'object' && change !== null && 'newValue' in change
+				? change.newValue
+				: undefined;
+		const sites = parseSiteElementRules(stored);
+
+		listener(sites[origin] ?? []);
+	};
+
+	browser.storage.local.onChanged.addListener(onChanged);
+
+	return () => browser.storage.local.onChanged.removeListener(onChanged);
+}
 
 export function createPageTranslationRuntime(
 	registration: TranslationRegistration,
 	send: TranslationSend,
 	sessionId: string,
-	environment: { view: Window; document: Document; MutationObserver: typeof MutationObserver } = {
+	environment: PageTranslationEnvironment = {
 		view: window,
 		document,
 		MutationObserver,
+		readElementRules: () => readOriginElementRules(location.origin),
+		subscribeElementRules: (listener) => subscribeOriginElementRules(location.origin, listener),
 	},
 ): PageTranslationRuntime {
 	const { view, document, MutationObserver } = environment;
+	const readElementRules =
+		environment.readElementRules ?? (() => readOriginElementRules(location.origin));
+	const subscribeElementRules =
+		environment.subscribeElementRules ??
+		((listener) => subscribeOriginElementRules(location.origin, listener));
 	const renderer = createSegmentRenderer(
 		view as unknown as Parameters<typeof createSegmentRenderer>[0],
 	);
 	const outputCache = createOutputCache();
 
+	let elementRules: readonly ElementRule[] = [];
+	let elementFingerprint = '';
+	const elementPolicy = createElementRulePolicy(document);
+	const unlinkRules = subscribeElementRules(applyElementRules);
+
 	const controller = createPageTranslationController({
 		root: document.body ?? document.documentElement,
 		view,
 		MutationObserver,
-		segmenter: createSegmenter(),
+		segmenter: createSegmenter({ userExclusions: elementPolicy }),
 		registry: createSegmentRegistry(),
 		renderer,
 		outputCache,
@@ -66,6 +130,26 @@ export function createPageTranslationRuntime(
 			);
 		},
 		schedulerOptions: { maxConcurrentOperations: 2 },
+	});
+
+	void readElementRules()
+		.then(applyElementRules)
+		.catch(() => undefined);
+
+	const picker = createElementPickerRuntime({
+		document,
+		view,
+		...(environment.readThemePreference === undefined
+			? {}
+			: { readThemePreference: environment.readThemePreference }),
+		onConfirm: async (selection) => {
+			await send('elementPicker.capture', {
+				sessionId,
+				selector: selection.selector,
+				label: selection.label,
+				matches: selection.matches,
+			}).catch(() => undefined);
+		},
 	});
 
 	let translationGeneration = 0;
@@ -158,11 +242,37 @@ export function createPageTranslationRuntime(
 			};
 		},
 		snapshot: () => serializeSnapshot(controller.snapshot()),
+		setElementRules: applyElementRules,
+		picker,
 		dispose: () => {
+			unlinkRules();
+			picker.stop();
 			stopObservingFrames();
 			controller.dispose();
 		},
 	};
+
+	function applyElementRules(rules: readonly ElementRule[]): void {
+		if (rules === elementRules) {
+			return;
+		}
+
+		elementRules = rules;
+		elementPolicy.setRules(rules);
+
+		const fingerprint = elementPolicy.exclusionFingerprint();
+
+		if (fingerprint === elementFingerprint) {
+			return;
+		}
+
+		elementFingerprint = fingerprint;
+
+		// Applied output was produced under the previous exclusions. Re-running
+		// the same pair restores the page first, so no translated text is left
+		// inside a region the user just excluded.
+		controller.refreshExclusions();
+	}
 
 	registration.registerHandler('translation.resolveSource', () => ({
 		sourceLanguage: detectSourceLanguage(document),
