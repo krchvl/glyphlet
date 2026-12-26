@@ -530,12 +530,19 @@
 	background: var(--gl-dark-surface-secondary);
 }
 
+/* The plate is inset from the section by a margin rather than by its own padding,
+ * so the hover fill never touches the popup border. Margin and padding together
+ * add up to the 20 px the neighbouring rows use, which keeps the text on the
+ * section's axis; the explicit width is needed because a button otherwise
+ * shrinks to its content. */
 .gl-popup-section__navigate {
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-3);
-	width: 100%;
-	padding: var(--gl-space-2) var(--gl-space-5);
+	width: calc(100% - 2 * var(--gl-space-3));
+	margin-inline: var(--gl-space-3);
+	padding: var(--gl-space-2);
+	border-radius: var(--gl-radius-control);
 	text-align: left;
 	cursor: pointer;
 	transition: background-color var(--gl-duration-base) var(--gl-ease);
@@ -912,4 +919,22 @@
 
 .gl-model-card__clickable:disabled {
 	cursor: default;
+}
+
+/* The exclusion row shows a stored rule rather than an action, so its text keeps
+ * the row layout without the pointer affordance the dictionary rows have. */
+.gl-site-exclusions__rule-text {
+	cursor: default;
+}
+
+/* A site row ends with its chevron, so the label column takes the free space the
+ * dictionary rows give to their switch. */
+.gl-site-exclusions__open div {
+	flex: 1;
+}
+
+/* The detail heading sits directly above the first rule, so the list keeps the
+ * gap the dictionary section leaves between its description and its cards. */
+.gl-site-exclusions__rules {
+	margin-top: var(--gl-space-3);
 }

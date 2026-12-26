@@ -108,6 +108,30 @@ export default defineUnlistedScript(() => {
 					}
 				};
 
+				// The picker runs in the document the popup is acting on; a command
+				// for another document session is refused before it can cancel
+				// someone else's picker.
+				registration.registerHandler('elementPicker.run', (payload) => {
+					assertSession(payload.sessionId);
+
+					if (payload.action === 'start') {
+						documentRuntime!.picker.start();
+					} else {
+						documentRuntime!.picker.stop();
+					}
+
+					return { active: documentRuntime!.picker.isActive() };
+				});
+
+				// Pointing at a stored rule in the popup outlines its elements here,
+				// so the user can see what the rule covers without leaving the popup.
+				registration.registerHandler('elementRule.preview', (payload) => {
+					assertSession(payload.sessionId);
+					documentRuntime!.picker.preview(payload.selector);
+
+					return { previewing: payload.selector.trim() !== '' };
+				});
+
 				registration.registerHandler('translation.page.runtimeControlState', async (payload) => {
 					assertSession(payload.sessionId);
 					return { control: await integration!.state() };

@@ -1,6 +1,7 @@
 import { generateIdentifier } from '@/shared/messaging';
 
 import { discoverTextRuns, isMeaningfulText } from './dom-discovery';
+import type { UserExclusionPolicy } from './element-policy';
 import type { TextRun } from './dom-discovery';
 import { buildSegmentInput, normalizeRun } from './segment-serializer';
 import type { NormalizedRun, NormalizedTextToken, NormalizedToken } from './segment-serializer';
@@ -62,6 +63,8 @@ export type TranslationSegment = {
 
 export type SegmenterOptions = {
 	maxSegmentLength?: number;
+	// Per-site user exclusions, merged into the hard exclusions by discovery.
+	userExclusions?: UserExclusionPolicy;
 };
 
 export type SegmentRootOptions = {
@@ -91,9 +94,12 @@ export function createSegmenter(options: SegmenterOptions = {}): Segmenter {
 	): TranslationSegment[] {
 		segmentOptions.signal?.throwIfAborted();
 
+		options.userExclusions?.refresh();
+
 		const runs = discoverTextRuns(root, {
 			signal: segmentOptions.signal,
 			onHiddenElement: segmentOptions.onHiddenElement,
+			userExclusions: options.userExclusions,
 		});
 		const segments: TranslationSegment[] = [];
 

@@ -250,6 +250,16 @@ The project must:
 
 DOMPurify is a pinned production dependency and must be updated as part of dependency maintenance. Sanitizer security depends on keeping the library and its browser environment current.
 
+## 10.1. Page-injected element picker and stored selectors
+
+The element picker (`page-translation.md` §3.4) is the only Glyphlet UI mounted inside a page. Its security rules:
+
+- The picker is extension-owned, temporary UI in an open Shadow DOM host. It carries `data-glyphlet-ignore` and is registered in `src/content/owned-ui.ts`, so discovery excludes it even when page script strips the attribute. Closed Shadow DOM is not treated as a security boundary; the picker reads only what the content script can already read.
+- While the picker is open it captures pointer and click events and calls `preventDefault()` and `stopPropagation()`, so the site's own handlers do not run. It never dispatches synthetic input into the page.
+- Stored selectors are strings, never DOM references. Only attribute values already visible to the content script (identity attributes, `aria-label`, `role`) can appear in a generated selector, and the generator escapes them. At most 100 rules per origin and 400 characters per selector.
+- `elementRule.*` writes are extension-internal only: a content script cannot create, edit or delete the rules that decide which of its own elements are translated. A picker capture is stored under the sender's own origin, checked against the registered document session, so a page cannot write rules for another site.
+- A selector the current document cannot parse matches nothing; it is never executed as code. Stored rules are re-validated with `querySelector` before use.
+
 ## 11. Error handling and failure policy
 
 Security-sensitive operations must fail closed.

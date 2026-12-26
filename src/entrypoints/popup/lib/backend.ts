@@ -21,7 +21,14 @@ import type {
 	ModelDeletePairResult,
 	ModelDownloadResult,
 	ModelOperationStatusResult,
+	ElementRuleListResult,
+	ElementRuleRemoveResult,
+	ElementRuleSaveResult,
+	ElementRuleSitesResult,
+	ElementRuleToggleResult,
 	ModelStatusChangedEvent,
+	UiElementPickerStartResult,
+	UiElementRulePreviewResult,
 	TranslationCancelResult,
 	TranslationResult,
 	TranslationTextStartPayload,
@@ -78,6 +85,28 @@ export type PopupBackend = {
 		dictionaryId: string,
 		id: string,
 	) => Promise<UserDictionaryWordDeleteResult>;
+	getElementRules: (origin: string) => Promise<ElementRuleListResult>;
+	getElementRuleSites: () => Promise<ElementRuleSitesResult>;
+	saveElementRule: (
+		origin: string,
+		selector: string,
+		label: string,
+	) => Promise<ElementRuleSaveResult>;
+	toggleElementRule: (
+		origin: string,
+		id: string,
+		enabled: boolean,
+	) => Promise<ElementRuleToggleResult>;
+	removeElementRule: (origin: string, id: string) => Promise<ElementRuleRemoveResult>;
+	startElementPicker: (
+		expectedTabId: number,
+		sessionId: string,
+	) => Promise<UiElementPickerStartResult>;
+	previewElementRule: (
+		expectedTabId: number,
+		sessionId: string,
+		selector: string,
+	) => Promise<UiElementRulePreviewResult>;
 	onModelStatusChanged: (listener: (event: ModelStatusChangedEvent) => void) => () => void;
 	translateText: (
 		payload: TranslationTextStartPayload,
@@ -134,6 +163,17 @@ export function createPopupBackend(): PopupBackend {
 			transport.send('dictionary.user.word.update', { dictionaryId, id, source, target }),
 		deleteUserDictionaryWord: (dictionaryId, id) =>
 			transport.send('dictionary.user.word.delete', { dictionaryId, id }),
+		getElementRules: (origin) => transport.send('elementRule.list', { origin }),
+		getElementRuleSites: () => transport.send('elementRule.sites', {}),
+		saveElementRule: (origin, selector, label) =>
+			transport.send('elementRule.save', { origin, selector, label }),
+		toggleElementRule: (origin, id, enabled) =>
+			transport.send('elementRule.toggle', { origin, id, enabled }),
+		removeElementRule: (origin, id) => transport.send('elementRule.remove', { origin, id }),
+		startElementPicker: (expectedTabId, sessionId) =>
+			transport.send('ui.elementPicker.start', { expectedTabId, sessionId }),
+		previewElementRule: (expectedTabId, sessionId, selector) =>
+			transport.send('ui.elementRule.preview', { expectedTabId, sessionId, selector }),
 		onModelStatusChanged: (listener) => transport.onEvent('model.status.changed', listener),
 
 		translateText: (payload, requestId) =>

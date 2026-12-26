@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 
-import { createPageTranslationRuntime } from './content-wiring';
+import { createTestDocument } from '../testing';
+
+import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
+
+import {
+	createPageTranslationRuntime,
+	readOriginElementRules,
+	subscribeOriginElementRules,
+} from './content-wiring';
 
 const SESSION_ID = 'session-1';
 
@@ -205,5 +214,155 @@ describe('document command generations', () => {
 		});
 		runtime.restore();
 		runtime.dispose();
+	});
+});
+
+describe('element rules in the document runtime', () => {
+	// The other cases in this file share the global jsdom document and leave
+	// their runtimes observing it, so these cases own a private document.
+	function createRulesHarness(
+		initialRules: Array<{
+			id: string;
+			selector: string;
+			label: string;
+			enabled: boolean;
+			createdAt: number;
+		}>,
+	) {
+		const doc = createTestDocument(
+			'<div id="page-root"><p>Keep.</p><div class="promo">Skip.</div></div>',
+		);
+		const view = doc.defaultView as unknown as Window;
+		const { typedRegistration, send } = createFakeContent();
+		let listener: ((rules: unknown) => void) | null = null;
+		const unlink = vi.fn();
+		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID, {
+			view,
+			document: doc,
+			MutationObserver: (view as unknown as { MutationObserver: never }).MutationObserver,
+			readElementRules: async () => initialRules,
+			subscribeElementRules: (next) => {
+				listener = next as (rules: unknown) => void;
+
+				return unlink;
+			},
+		});
+		// The initial read is asynchronous; the callers start once it landed.
+		const ready = new Promise((resolve) => setTimeout(resolve, 0));
+
+		return {
+			doc,
+			runtime,
+			send,
+			unlink,
+			ready,
+			notify: (rules: unknown) => listener?.(rules),
+		};
+	}
+
+	it('applies the stored rules of the document origin before the first scan', async () => {
+		const { runtime, send, ready } = createRulesHarness([
+			{ id: 'r', selector: '.promo', label: 'Promo', enabled: true, createdAt: 0 },
+		]);
+
+		await ready;
+		runtime.start('en', 'es');
+		await vi.waitFor(() => expect(send.mock.calls.length).toBeGreaterThan(0));
+
+		const payloads = send.mock.calls
+			.filter(([type]) => type === 'translation.start')
+			.map(([, payload]) => (payload as { text: string }).text);
+
+		expect(payloads).toEqual(['Keep.']);
+
+		runtime.dispose();
+	});
+
+	it('restores and re-translates when a storage change alters the excluded set', async () => {
+		const { doc, runtime, send, notify, ready } = createRulesHarness([]);
+
+		await ready;
+		runtime.start('en', 'es');
+		await vi.waitFor(() => expect(runtime.snapshot().state).toBe('translated'));
+
+		const before = send.mock.calls.length;
+
+		expect(before).toBeGreaterThan(0);
+		expect(doc.querySelector('.promo')?.textContent).toBe('Traducido.');
+
+		notify([{ id: 'r', selector: '.promo', label: 'Promo', enabled: true, createdAt: 0 }]);
+
+		await vi.waitFor(() => expect(doc.querySelector('.promo')?.textContent).toBe('Skip.'));
+		await vi.waitFor(() => expect(runtime.snapshot().state).toBe('translated'));
+
+		// The unchanged paragraph is served from the output cache, so the new run
+		// never asks the engine for text the old run already translated.
+		const payloads = send.mock.calls
+			.slice(before)
+			.filter(([type]) => type === 'translation.start')
+			.map(([, payload]) => (payload as { text: string }).text);
+
+		expect(payloads).not.toContain('Skip.');
+		expect(doc.querySelector('p')?.textContent).toBe('Traducido.');
+
+		runtime.dispose();
+	});
+
+	it('unsubscribes from rule changes on dispose', () => {
+		const { runtime, unlink } = createRulesHarness([]);
+
+		runtime.dispose();
+
+		expect(unlink).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('origin-scoped element rules', () => {
+	beforeEach(async () => {
+		await fakeBrowser.storage.local.set({
+			[ELEMENT_RULES_STORAGE_KEY]: {
+				'https://top.example': [
+					{ id: 'top', selector: '.top-ad', label: 'top', enabled: true, createdAt: 0 },
+				],
+				'https://frame.example': [
+					{ id: 'frame', selector: '.frame-ad', label: 'frame', enabled: true, createdAt: 0 },
+				],
+			},
+		});
+	});
+
+	it('gives each document only the rules of its own origin', async () => {
+		expect(
+			(await readOriginElementRules('https://top.example')).map((rule) => rule.selector),
+		).toEqual(['.top-ad']);
+		expect(
+			(await readOriginElementRules('https://frame.example')).map((rule) => rule.selector),
+		).toEqual(['.frame-ad']);
+		expect(await readOriginElementRules('https://third.example')).toEqual([]);
+	});
+
+	it('reports storage changes only for the subscribed origin', async () => {
+		const top = vi.fn();
+		const frame = vi.fn();
+		const unlinkTop = subscribeOriginElementRules('https://top.example', top);
+		const unlinkFrame = subscribeOriginElementRules('https://frame.example', frame);
+
+		await fakeBrowser.storage.local.set({
+			[ELEMENT_RULES_STORAGE_KEY]: {
+				'https://frame.example': [
+					{ id: 'frame', selector: '#updated', label: 'frame', enabled: true, createdAt: 0 },
+				],
+			},
+		});
+
+		await vi.waitFor(() => expect(frame).toHaveBeenCalled());
+
+		expect(frame.mock.calls.at(-1)?.[0]).toEqual([
+			expect.objectContaining({ selector: '#updated' }),
+		]);
+		expect(top).toHaveBeenCalledWith([]);
+
+		unlinkTop();
+		unlinkFrame();
 	});
 });

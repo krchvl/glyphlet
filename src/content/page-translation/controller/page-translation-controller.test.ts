@@ -7,6 +7,8 @@ import {
 	type TranslationResult,
 } from '@/shared/messaging';
 
+import { createElementRulePolicy } from '@/content/element-rules/policy';
+
 import { createSegmenter } from '../segmenter';
 import { createSegmentRegistry } from '../segment-registry';
 import { createSegmentRenderer } from '../renderer/renderer';
@@ -2128,5 +2130,199 @@ describe('rescan region guard', () => {
 
 			expect(harness.sends).toHaveLength(pendingSends);
 		});
+	});
+});
+
+describe('exclusion rule changes on a translated page', () => {
+	function rule(selector: string, enabled = true) {
+		return { id: selector, selector, label: selector, enabled, createdAt: 0 };
+	}
+
+	it('restores the page and re-translates it under the new exclusions', async () => {
+		const doc = createTestDocument(`
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<div id="ad" class="promo">Buy now.</div>
+</div>
+`);
+		const policy = createElementRulePolicy(doc);
+		const harness = createHarness(
+			`
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<div id="ad" class="promo">Buy now.</div>
+</div>
+`,
+			{},
+			createSegmenter({ userExclusions: policy }),
+		);
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.doc.getElementById('ad')?.textContent).toBe('Traducido.');
+
+		policy.setRules([rule('.promo')]);
+		harness.controller.refreshExclusions();
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.snapshot().state).toBe('translated');
+		expect(harness.snapshot().counts.applied).toBe(1);
+		expect(harness.doc.getElementById('first')?.textContent).toBe('Traducido.');
+		expect(harness.doc.getElementById('ad')?.textContent).toBe('Buy now.');
+		expect(harness.doc.querySelector('[data-glyphlet-ref]')).toBeNull();
+	});
+
+	it('restarts a running translation instead of ignoring the rule change', async () => {
+		const policy = createElementRulePolicy(createTestDocument(PAGE_BODY));
+		const harness = createHarness(PAGE_BODY, {}, createSegmenter({ userExclusions: policy }));
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+
+		const firstRun = harness.sends.length;
+
+		expect(firstRun).toBeGreaterThan(0);
+
+		policy.setRules([rule('#second')]);
+		harness.controller.refreshExclusions();
+
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(
+			harness.sends.slice(firstRun).every((send) => !send.payload.text.includes('Second')),
+		).toBe(true);
+		expect(harness.doc.getElementById('first')?.textContent).toBe('Traducido.');
+		expect(harness.doc.getElementById('second')?.textContent).toBe('Second paragraph.');
+		expect(harness.snapshot().state).toBe('translated');
+	});
+
+	it('does nothing while the page is idle and holds no pair', () => {
+		const harness = createHarness();
+
+		harness.controller.refreshExclusions();
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.sends).toHaveLength(0);
+	});
+
+	it('restores a stopped page instead of translating it again', async () => {
+		const policy = createElementRulePolicy(createTestDocument(PAGE_BODY));
+		const harness = createHarness(PAGE_BODY, {}, createSegmenter({ userExclusions: policy }));
+
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+		harness.controller.cancel();
+
+		const sendsAfterCancel = harness.sends.length;
+
+		policy.setRules([rule('#second')]);
+		harness.controller.refreshExclusions();
+
+		expect(harness.snapshot().state).toBe('idle');
+		expect(harness.snapshot().hasAppliedContent).toBe(false);
+		expect(harness.sends).toHaveLength(sendsAfterCancel);
+		expect(harness.doc.getElementById('second')?.textContent).toBe('Second paragraph.');
+	});
+});
+
+describe('user exclusions and dynamic content', () => {
+	function rule(selector: string, enabled = true) {
+		return { id: selector, selector, label: selector, enabled, createdAt: 0 };
+	}
+
+	it('never translates a node added later inside an excluded element', async () => {
+		const body = `
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<div id="feed" class="comments"></div>
+</div>
+`;
+		const policy = createElementRulePolicy(createTestDocument(body));
+		const harness = createHarness(body, {}, createSegmenter({ userExclusions: policy }));
+
+		policy.setRules([rule('.comments')]);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const added = harness.doc.createElement('p');
+		added.textContent = 'Late comment.';
+		harness.doc.getElementById('feed')!.append(added);
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await harness.settleAll(() => 'Traducido.');
+
+		const sentTexts = harness.sendTranslation.mock.calls.map(([, payload]) => payload.text);
+
+		expect(sentTexts).not.toContain('Late comment.');
+		expect(added.textContent).toBe('Late comment.');
+	});
+
+	it('translates a node added into a region no rule covers', async () => {
+		const body = `
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<div id="feed" class="comments"></div>
+</div>
+`;
+		const policy = createElementRulePolicy(createTestDocument(body));
+		const harness = createHarness(body, {}, createSegmenter({ userExclusions: policy }));
+
+		policy.setRules([rule('.comments')]);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		const added = harness.doc.createElement('p');
+		added.textContent = 'Fresh article text.';
+		harness.doc.getElementById('page-root')!.append(added);
+
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.sendTranslation.mock.calls.map(([, payload]) => payload.text)).toContain(
+			'Fresh article text.',
+		);
+	});
+
+	it('stops translating a block after a rule change and a disabled rule changes nothing', async () => {
+		const body = `
+<div id="page-root">
+	<p id="first">Hello world.</p>
+	<p id="second">Second paragraph.</p>
+</div>
+`;
+		const policy = createElementRulePolicy(createTestDocument(body));
+		const harness = createHarness(body, {}, createSegmenter({ userExclusions: policy }));
+
+		policy.setRules([rule('#second', false)]);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.doc.getElementById('second')?.textContent).toBe('Traducido.');
+
+		policy.setRules([rule('#second', true)]);
+		harness.controller.refreshExclusions();
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.doc.getElementById('second')?.textContent).toBe('Second paragraph.');
+		expect(harness.doc.getElementById('first')?.textContent).toBe('Traducido.');
+	});
+
+	it('leaves a rule whose selector matches nothing without effect', async () => {
+		const body = `
+<div id="page-root">
+	<p id="first">Hello world.</p>
+</div>
+`;
+		const policy = createElementRulePolicy(createTestDocument(body));
+		const harness = createHarness(body, {}, createSegmenter({ userExclusions: policy }));
+
+		policy.setRules([rule('.gone'), rule('div[')]);
+		harness.controller.translate({ sourceLanguage: 'en', targetLanguage: 'es' });
+		await harness.settleAll(() => 'Traducido.');
+
+		expect(harness.doc.getElementById('first')?.textContent).toBe('Traducido.');
+		expect(harness.snapshot().state).toBe('translated');
 	});
 });

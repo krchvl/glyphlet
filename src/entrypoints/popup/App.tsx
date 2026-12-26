@@ -7,6 +7,7 @@ import {
 } from '@/shared/languages';
 import { BANNER_PREFERENCES_STORAGE_KEYS } from '@/shared/banner-preferences';
 import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
+import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
 import { PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import { resolveThemePreference } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
@@ -26,6 +27,7 @@ import type { LanguageDefaultSide } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
+import { useElementRules } from './lib/use-element-rules';
 import { useModelDownloadProgress } from './lib/use-model-download-progress';
 import { ProgressIsland } from '@/widgets/progress-island';
 import type { ModelDownloadProgress } from './lib/use-text-translation';
@@ -48,6 +50,7 @@ function App({ backend }: AppProps) {
 	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
 	const page = usePageControls(session.backend);
+	const elementRules = useElementRules(session.backend, page.control?.origin ?? null);
 	const modelDownloads = useModelDownloadProgress(session.backend);
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -93,6 +96,9 @@ function App({ backend }: AppProps) {
 		[setDefaultSourceLanguage, setDefaultTargetLanguage],
 	);
 	const hidePageControls = useCallback(() => togglePageControls(false), [togglePageControls]);
+	// The element picker is page UI; closing the popup hands the window back to
+	// the page the user is picking on.
+	const closePopupForPicker = useCallback(() => window.close(), []);
 	const clearSectionCloseTimer = useCallback(() => {
 		if (sectionCloseTimerRef.current !== null) {
 			window.clearTimeout(sectionCloseTimerRef.current);
@@ -243,6 +249,7 @@ function App({ backend }: AppProps) {
 			BANNER_PREFERENCES_STORAGE_KEYS.siteSnoozes,
 			SITE_AUTO_TRANSLATE_STORAGE_KEY,
 			PAGE_OFFER_DISMISSED_STORAGE_KEY,
+			ELEMENT_RULES_STORAGE_KEY,
 		]);
 	}, []);
 
@@ -326,6 +333,8 @@ function App({ backend }: AppProps) {
 									page={page}
 									pairs={session.languagePairs}
 									pairStatuses={session.pairStatuses}
+									elementRules={elementRules}
+									onPickerStarted={closePopupForPicker}
 								/>
 								<div
 									className={cx(
@@ -388,6 +397,10 @@ function App({ backend }: AppProps) {
 						addUserDictionaryWord={session.backend.addUserDictionaryWord}
 						updateUserDictionaryWord={session.backend.updateUserDictionaryWord}
 						deleteUserDictionaryWord={session.backend.deleteUserDictionaryWord}
+						getElementRuleSites={session.backend.getElementRuleSites}
+						getElementRules={session.backend.getElementRules}
+						toggleElementRule={session.backend.toggleElementRule}
+						removeElementRule={session.backend.removeElementRule}
 						onClearBannerPreferences={clearBannerPreferences}
 						onClearTypedText={session.clearTypedText}
 						detailBackRef={detailBackRef}

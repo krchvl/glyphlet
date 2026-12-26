@@ -137,7 +137,7 @@ Responsible for:
 
 ### 3.4. Settings Surface
 
-Settings, Dictionary, Models, Privacy, About, and Help are sections inside the popup entrypoint, implemented in `src/widgets/popup-sections/`. There is no standalone options page. The Models section manages installed and downloading pairs; translation requests initiate required resource downloads.
+Settings, Dictionary, Excluded elements, Models, Privacy, About, and Help are sections inside the popup entrypoint, implemented in `src/widgets/popup-sections/`. There is no standalone options page. The Models section manages installed and downloading pairs; translation requests initiate required resource downloads.
 
 ### 3.5. Engine Host Entrypoint
 

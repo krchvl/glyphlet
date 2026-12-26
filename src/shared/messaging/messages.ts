@@ -557,6 +557,139 @@ export type PageControlStateResult = { tabId: number | null; control: PageContro
 export type PageRuntimeControlStatePayload = { tabId: number; sessionId: string };
 export type PageRuntimeControlStateResult = { control: PageControlState };
 
+export type ElementRuleEntry = {
+	id: string;
+	selector: string;
+	label: string;
+	enabled: boolean;
+	createdAt: number;
+};
+
+export type ElementRuleListPayload = {
+	origin: string;
+};
+
+export type ElementRuleListResult = {
+	origin: string;
+	rules: ElementRuleEntry[];
+};
+
+export type ElementRuleSavePayload = {
+	origin: string;
+	selector: string;
+	label: string;
+};
+
+export type ElementRuleSaveResult = {
+	origin: string;
+	rule: ElementRuleEntry;
+	rules: ElementRuleEntry[];
+};
+
+export type ElementRuleTogglePayload = {
+	origin: string;
+	id: string;
+	enabled: boolean;
+};
+
+export type ElementRuleToggleResult = {
+	origin: string;
+	rules: ElementRuleEntry[];
+};
+
+export type ElementRuleRemovePayload = {
+	origin: string;
+	id: string;
+};
+
+export type ElementRuleRemoveResult = {
+	origin: string;
+	rules: ElementRuleEntry[];
+};
+
+// One site that still holds exclusion rules, listed by the settings screen. The
+// two counts differ when a rule is switched off, so the list can show what is
+// actually in effect next to how many rules the site holds.
+export type ElementRuleSiteEntry = {
+	origin: string;
+	enabled: number;
+	total: number;
+};
+
+export type ElementRuleSitesResult = {
+	sites: ElementRuleSiteEntry[];
+};
+
+// The picker is started by the popup for one document session and reports its
+// verdict back through the content runtime of that session.
+export type UiElementPickerStartPayload = {
+	expectedTabId: number;
+	sessionId: string;
+};
+
+export type UiElementPickerStartResult = {
+	started: boolean;
+};
+
+export type UiElementPickerStopPayload = {
+	expectedTabId: number;
+	sessionId: string;
+};
+
+export type UiElementPickerStopResult = {
+	stopped: boolean;
+};
+
+// Background → content: activate or cancel the picker in the addressed document.
+export type ElementPickerRunPayload = {
+	tabId: number;
+	sessionId: string;
+	action: 'start' | 'stop';
+};
+
+export type ElementPickerRunResult = {
+	active: boolean;
+};
+
+// Popup → background: outline the elements a stored rule matches while the user
+// points at the rule. An empty selector clears the outline.
+export type UiElementRulePreviewPayload = {
+	expectedTabId: number;
+	sessionId: string;
+	selector: string;
+};
+
+export type UiElementRulePreviewResult = {
+	previewing: boolean;
+};
+
+// Background → content: the same request addressed at the document session that
+// applies the rule.
+export type ElementRulePreviewPayload = {
+	tabId: number;
+	sessionId: string;
+	selector: string;
+};
+
+export type ElementRulePreviewResult = {
+	previewing: boolean;
+};
+
+// Content → background: the user confirmed an element and its selector. The
+// tab and origin come from the sender, never from this payload.
+export type ElementPickerCapturePayload = {
+	sessionId: string;
+	selector: string;
+	label: string;
+	matches: number;
+};
+
+export type ElementPickerCaptureResult = {
+	origin: string;
+	rule: ElementRuleEntry;
+	rules: ElementRuleEntry[];
+};
+
 export type UiPageSyncPayload = Record<string, never>;
 
 export type UiPageSyncResult = {
@@ -811,6 +944,17 @@ export const REQUEST_TYPES = [
 	'translation.page.runtimeControl',
 	'ui.page.sync',
 	'ui.page.teardown',
+	'elementRule.list',
+	'elementRule.sites',
+	'elementRule.save',
+	'elementRule.toggle',
+	'elementRule.remove',
+	'ui.elementPicker.start',
+	'ui.elementPicker.stop',
+	'elementPicker.run',
+	'ui.elementRule.preview',
+	'elementRule.preview',
+	'elementPicker.capture',
 	'catalog.languages',
 	'catalog.modelInfo',
 	'model.check',
@@ -946,6 +1090,46 @@ export type RequestMap = {
 		request: PageRuntimeControlPayload;
 		response: PageRuntimeControlStateResult;
 	};
+	'elementRule.list': { request: ElementRuleListPayload; response: ElementRuleListResult };
+
+	'elementRule.sites': { request: Record<string, never>; response: ElementRuleSitesResult };
+
+	'elementRule.save': { request: ElementRuleSavePayload; response: ElementRuleSaveResult };
+
+	'elementRule.toggle': { request: ElementRuleTogglePayload; response: ElementRuleToggleResult };
+
+	'elementRule.remove': { request: ElementRuleRemovePayload; response: ElementRuleRemoveResult };
+
+	'ui.elementPicker.start': {
+		request: UiElementPickerStartPayload;
+		response: UiElementPickerStartResult;
+	};
+
+	'ui.elementPicker.stop': {
+		request: UiElementPickerStopPayload;
+		response: UiElementPickerStopResult;
+	};
+
+	'elementPicker.run': {
+		request: ElementPickerRunPayload;
+		response: ElementPickerRunResult;
+	};
+
+	'ui.elementRule.preview': {
+		request: UiElementRulePreviewPayload;
+		response: UiElementRulePreviewResult;
+	};
+
+	'elementRule.preview': {
+		request: ElementRulePreviewPayload;
+		response: ElementRulePreviewResult;
+	};
+
+	'elementPicker.capture': {
+		request: ElementPickerCapturePayload;
+		response: ElementPickerCaptureResult;
+	};
+
 	'ui.page.sync': {
 		request: UiPageSyncPayload;
 		response: UiPageSyncResult;
