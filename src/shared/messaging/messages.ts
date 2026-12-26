@@ -607,10 +607,13 @@ export type ElementRuleRemoveResult = {
 	rules: ElementRuleEntry[];
 };
 
-// One site that still holds exclusion rules, listed by the settings screen.
+// One site that still holds exclusion rules, listed by the settings screen. The
+// two counts differ when a rule is switched off, so the list can show what is
+// actually in effect next to how many rules the site holds.
 export type ElementRuleSiteEntry = {
 	origin: string;
-	count: number;
+	enabled: number;
+	total: number;
 };
 
 export type ElementRuleSitesResult = {

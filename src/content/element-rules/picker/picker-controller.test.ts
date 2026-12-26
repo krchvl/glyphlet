@@ -395,6 +395,37 @@ describe('createElementPicker', () => {
 		expect(selectorText(picker)).toBe('#text');
 	});
 
+	it('keeps the selection when the pin is released over the panel', () => {
+		const { doc, picker } = setup('<nav id="menu"><ul><li>One</li></ul></nav>');
+		const nav = doc.getElementById('menu') as Element;
+		const own = doc.querySelector('glyphlet-element-picker') as Element;
+
+		hover(doc, nav);
+		rightClick(doc, nav);
+
+		expect(selectorText(picker)).toBe('#menu');
+
+		// A right click over the picker's own UI resolves to no page element; the
+		// element the pin held must stay selected.
+		rightClick(doc, own);
+
+		expect(picker.root.querySelector('.gl-picker__box--primary')?.classList).not.toContain(
+			'gl-picker__box--pinned',
+		);
+		expect(selectorText(picker)).toBe('#menu');
+	});
+
+	it('keeps its panel in the accessibility tree and hides only the outlines', () => {
+		const { doc, picker } = setup('<p>Hello.</p>');
+		const host = doc.querySelector('glyphlet-element-picker') as Element;
+		const panel = picker.root.querySelector('.gl-picker__panel') as Element;
+		const boxes = panel.previousElementSibling as Element;
+
+		expect(host.hasAttribute('aria-hidden')).toBe(false);
+		expect(panel.getAttribute('aria-hidden')).toBeNull();
+		expect(boxes.getAttribute('aria-hidden')).toBe('true');
+	});
+
 	it('unpins on a right click anywhere else on the page', () => {
 		const { doc, picker } = setup(
 			'<nav id="menu"><ul><li>One</li></ul></nav><aside id="side"><p id="text">Hello.</p></aside>',

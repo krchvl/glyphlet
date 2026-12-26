@@ -17,8 +17,12 @@ function hostOf(origin: string): string {
 	}
 }
 
-function countLabel(count: number): string {
-	return `${count} ${count === 1 ? 'element' : 'elements'}`;
+// The effective count leads, because that is what the rules do on the site; the
+// stored total follows when a rule is switched off.
+function countLabel(enabled: number, total: number): string {
+	const effective = `${enabled} ${enabled === 1 ? 'element' : 'elements'}`;
+
+	return enabled === total ? effective : `${effective} of ${total}`;
 }
 
 export function ExclusionsSection({ refreshToken, loadSites, onSelect }: ExclusionsSectionProps) {
@@ -80,7 +84,7 @@ export function ExclusionsSection({ refreshToken, loadSites, onSelect }: Exclusi
 						>
 							<div>
 								<strong>{hostOf(site.origin)}</strong>
-								<span>{countLabel(site.count)}</span>
+								<span>{countLabel(site.enabled, site.total)}</span>
 							</div>
 							<ChevronRight size={16} aria-hidden="true" />
 						</button>

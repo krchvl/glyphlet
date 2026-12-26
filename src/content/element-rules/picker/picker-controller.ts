@@ -19,9 +19,6 @@ export type ElementPickerOptions = {
 	// the picker never reports its own UI as the picked element.
 	onConfirm: (selection: ElementPickerSelection) => void;
 	onCancel: () => void;
-	// Called whenever the candidate selector changes, so the caller can preview
-	// the current selection before the user confirms it.
-	onPreview?: (selection: ElementPickerSelection | null) => void;
 	// The resolved popup theme, so the panel matches the controls the user
 	// opened it from.
 	theme: 'light' | 'dark';
@@ -279,14 +276,17 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const { signal } = controller;
 
 	host.setAttribute(IGNORE_ATTRIBUTE, '');
-	host.setAttribute('aria-hidden', 'true');
 	registerOwnedUiElement(host);
 	host.dataset.theme = options.theme;
 
 	const style = document.createElement('style');
 	style.textContent = `${PICKER_TOKENS}${PICKER_STYLES}`;
 
+	// Only the outlines are decorative: the panel below stays in the accessibility
+	// tree, because its buttons are focusable and must be announced.
 	const boxes = document.createElement('div');
+	boxes.setAttribute('aria-hidden', 'true');
+
 	const primaryBox = document.createElement('div');
 	primaryBox.className = 'gl-picker__box gl-picker__box--primary';
 
@@ -541,14 +541,9 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		};
 	}
 
-	function emitPreview(): void {
-		options.onPreview?.(selection());
-	}
-
 	function setScope(next: Scope): void {
 		scope = next;
 		recompute();
-		emitPreview();
 	}
 
 	function handlePointerMove(event: Event): void {
@@ -572,7 +567,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		hovered = target;
 
 		recompute();
-		emitPreview();
 	}
 
 	// The site's own click handling must not run while the picker is open: the
@@ -768,10 +762,11 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 			suppress(event);
 
 			pinned = null;
-			hovered = target;
+			// A right click over the panel resolves to no page element, so the
+			// element the pin held stays selected instead of dropping the selection.
+			hovered = target ?? hovered;
 
 			recompute();
-			emitPreview();
 
 			return;
 		}
@@ -786,7 +781,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		hovered = target;
 
 		recompute();
-		emitPreview();
 	}
 
 	// The panel's Save confirms the current candidate, so the level and scope
@@ -851,7 +845,6 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		controller.abort();
 		unregisterOwnedUiElement(host);
 		host.remove();
-		options.onPreview?.(null);
 	}
 
 	recompute();

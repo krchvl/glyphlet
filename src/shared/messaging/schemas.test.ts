@@ -937,7 +937,7 @@ const validResponseData: { [T in RequestType]: ResponseData<T> } = {
 	'ui.page.sync': { synced: 2 },
 	'ui.page.teardown': { disposed: true, restoration: 'restored' },
 	'elementRule.list': { origin: 'https://example.com', rules: [ELEMENT_RULE_FIXTURE] },
-	'elementRule.sites': { sites: [{ origin: 'https://example.com', count: 1 }] },
+	'elementRule.sites': { sites: [{ origin: 'https://example.com', enabled: 1, total: 2 }] },
 	'elementRule.save': {
 		origin: 'https://example.com',
 		rule: ELEMENT_RULE_FIXTURE,

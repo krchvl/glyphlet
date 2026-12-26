@@ -71,14 +71,17 @@ export function validateElementRuleSitesResult(value: unknown): Result<ElementRu
 		if (
 			!isRecord(entry) ||
 			!isNonEmptyString(entry.origin) ||
-			typeof entry.count !== 'number' ||
-			!Number.isSafeInteger(entry.count) ||
-			entry.count < 0
+			typeof entry.enabled !== 'number' ||
+			!Number.isSafeInteger(entry.enabled) ||
+			entry.enabled < 0 ||
+			typeof entry.total !== 'number' ||
+			!Number.isSafeInteger(entry.total) ||
+			entry.total < entry.enabled
 		) {
 			return invalidPayload('Invalid element rule site entry.');
 		}
 
-		sites.push({ origin: entry.origin, count: entry.count });
+		sites.push({ origin: entry.origin, enabled: entry.enabled, total: entry.total });
 	}
 
 	return createSuccessResult({ sites });

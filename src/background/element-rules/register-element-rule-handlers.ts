@@ -95,7 +95,11 @@ export function registerElementRuleHandlers(
 
 		return {
 			sites: Object.entries(sites)
-				.map(([origin, rules]) => ({ origin, count: rules.length }))
+				.map(([origin, rules]) => ({
+					origin,
+					enabled: rules.filter((rule) => rule.enabled).length,
+					total: rules.length,
+				}))
 				.sort((left, right) => left.origin.localeCompare(right.origin)),
 		} satisfies ElementRuleSitesResult;
 	});
