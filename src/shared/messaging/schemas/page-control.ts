@@ -1,4 +1,6 @@
 import { PAGE_CONTROL_PHASES } from '../messages';
+import { isProtocolMessageKey } from '@/shared/i18n/protocol-messages';
+import type { LocalizedMessage } from '@/shared/i18n/protocol-messages';
 import type {
 	PageControlCommand,
 	PageControlPayload,
@@ -111,6 +113,37 @@ export function validatePageRuntimeControlPayload(
 	return createSuccessResult({ ...command.data, ...identity.data });
 }
 
+function validateLocalizedMessage(value: unknown): Result<LocalizedMessage> {
+	if (!isRecord(value) || !isProtocolMessageKey(value.key)) {
+		return invalidPayload('A page control message must name a known message.');
+	}
+
+	if (value.params === undefined) {
+		return createSuccessResult({ key: value.key });
+	}
+
+	if (!isRecord(value.params)) {
+		return invalidPayload('Message parameters must be an object.');
+	}
+
+	const params: Record<string, string | number> = {};
+
+	for (const [name, param] of Object.entries(value.params)) {
+		if (typeof param === 'string') {
+			params[name] = param;
+			continue;
+		}
+
+		if (typeof param !== 'number' || !Number.isFinite(param)) {
+			return invalidPayload('Message parameters must be strings or numbers.');
+		}
+
+		params[name] = param;
+	}
+
+	return createSuccessResult({ key: value.key, params });
+}
+
 function validateControl(value: unknown): Result<PageControlState> {
 	if (
 		!isRecord(value) ||
@@ -120,7 +153,8 @@ function validateControl(value: unknown): Result<PageControlState> {
 		!isNonEmptyString(value.sourceLanguage) ||
 		!isNonEmptyString(value.targetLanguage) ||
 		!isOneOf(value.phase, PAGE_CONTROL_PHASES) ||
-		!isNullableString(value.message) ||
+		value.message === undefined ||
+		(value.message !== null && !isRecord(value.message)) ||
 		!isBoolean(value.autoEligible) ||
 		!isBoolean(value.autoTranslate) ||
 		!isBoolean(value.revoked)
@@ -134,6 +168,12 @@ function validateControl(value: unknown): Result<PageControlState> {
 		return snapshot;
 	}
 
+	const message = value.message === null ? null : validateLocalizedMessage(value.message);
+
+	if (message !== null && !message.success) {
+		return message;
+	}
+
 	return createSuccessResult({
 		sessionId: value.sessionId,
 		origin: value.origin,
@@ -141,7 +181,7 @@ function validateControl(value: unknown): Result<PageControlState> {
 		sourceLanguage: value.sourceLanguage,
 		targetLanguage: value.targetLanguage,
 		phase: value.phase,
-		message: value.message,
+		message: message === null ? null : message.data,
 		snapshot: snapshot.data,
 		autoEligible: value.autoEligible,
 		autoTranslate: value.autoTranslate,

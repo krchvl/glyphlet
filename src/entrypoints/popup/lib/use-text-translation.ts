@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { createPopupBackend, describeTranslationError } from './backend';
+import { useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
+import { translationErrorKey } from '@/shared/translation-errors';
+import { createPopupBackend } from './backend';
 import type { PopupBackend } from './backend';
 import { currentTextPersistenceEpoch, saveLastTextResult } from './preferences';
 
@@ -110,9 +113,11 @@ type DownloadWaiter = {
 	iterationInFlight: boolean;
 };
 
-const DOWNLOAD_ERROR_MESSAGE = 'The translation model download failed.';
-const DOWNLOAD_STALL_MESSAGE = 'The translation model download is taking too long.';
-const UNKNOWN_MODEL_STATUS_MESSAGE = 'The translation model is not available.';
+// These failures are raised by the download waiter, not by a protocol error, so
+// they carry their message key directly.
+const DOWNLOAD_ERROR_KEY = 'error.downloadFailed';
+const DOWNLOAD_STALL_KEY = 'error.downloadStalled';
+const UNKNOWN_MODEL_STATUS_KEY = 'error.modelStatusUnknown';
 
 function downloadProgressEquals(
 	left: ModelDownloadProgress | null,
@@ -256,12 +261,13 @@ export function useTextTranslation(
 	backendOverride?: PopupBackend,
 ): UseTextTranslationResult {
 	const [backend] = useState(() => backendOverride ?? createPopupBackend());
+	const t = useT();
 	const [status, setStatus] = useState<TextTranslationStatus>('idle');
 	const [requestInFlight, setRequestInFlight] = useState(false);
 	const [translatedText, setTranslatedText] = useState(
 		() => options.initialDisplayed?.translatedText ?? '',
 	);
-	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
 	const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
 
 	const mountedRef = useRef(true);
@@ -333,7 +339,7 @@ export function useTextTranslation(
 	}, [publishDownloadProgress]);
 
 	const failWaiter = useCallback(
-		(message: string) => {
+		(message: MessageKey) => {
 			stopWaiter();
 
 			if (!mountedRef.current) {
@@ -341,7 +347,7 @@ export function useTextTranslation(
 			}
 
 			setStatus('error');
-			setErrorMessage(message);
+			setErrorKey(message);
 		},
 		[stopWaiter],
 	);
@@ -458,7 +464,7 @@ export function useTextTranslation(
 		}
 
 		if (terminalFailure) {
-			failWaiter(DOWNLOAD_ERROR_MESSAGE);
+			failWaiter(DOWNLOAD_ERROR_KEY);
 
 			return;
 		}
@@ -518,7 +524,7 @@ export function useTextTranslation(
 
 			if (models.length === 0) {
 				setStatus('error');
-				setErrorMessage(UNKNOWN_MODEL_STATUS_MESSAGE);
+				setErrorKey(UNKNOWN_MODEL_STATUS_KEY);
 
 				return;
 			}
@@ -546,7 +552,7 @@ export function useTextTranslation(
 
 			waiterRef.current = waiter;
 			setStatus('downloading');
-			setErrorMessage(null);
+			setErrorKey(null);
 			publishDownloadProgress({
 				sourceLanguage,
 				targetLanguage,
@@ -561,7 +567,7 @@ export function useTextTranslation(
 				}
 
 				if (Date.now() - current.lastProgressAt > WAITER_STALL_TIMEOUT_MS) {
-					failWaiter(DOWNLOAD_STALL_MESSAGE);
+					failWaiter(DOWNLOAD_STALL_KEY);
 				}
 			}, WAITER_WATCHDOG_INTERVAL_MS);
 
@@ -575,7 +581,7 @@ export function useTextTranslation(
 				}
 
 				if (entry.status !== 'not_installed' && entry.status !== 'corrupted') {
-					failWaiter(UNKNOWN_MODEL_STATUS_MESSAGE);
+					failWaiter(UNKNOWN_MODEL_STATUS_KEY);
 
 					return;
 				}
@@ -593,7 +599,7 @@ export function useTextTranslation(
 					})
 					.catch(() => {
 						if (waiterRef.current === waiter) {
-							failWaiter(DOWNLOAD_ERROR_MESSAGE);
+							failWaiter(DOWNLOAD_ERROR_KEY);
 						}
 					});
 			}
@@ -625,7 +631,7 @@ export function useTextTranslation(
 			activeRef.current = { requestId, sequence };
 			setRequestInFlight(true);
 			setStatus('translating');
-			setErrorMessage(null);
+			setErrorKey(null);
 			setTranslatedText('');
 			displayedRef.current = null;
 			const persistenceEpoch = currentTextPersistenceEpoch();
@@ -654,7 +660,7 @@ export function useTextTranslation(
 						};
 						setTranslatedText(result.translatedText);
 						setStatus('idle');
-						setErrorMessage(null);
+						setErrorKey(null);
 						void saveLastTextResult(
 							{
 								sourceLanguage: desired.sourceLanguage,
@@ -687,7 +693,7 @@ export function useTextTranslation(
 						}
 
 						setStatus('error');
-						setErrorMessage(describeTranslationError(error));
+						setErrorKey(translationErrorKey(error));
 					},
 				)
 				.finally(() => {
@@ -725,7 +731,7 @@ export function useTextTranslation(
 		(displayed: DisplayedResult) => {
 			setStatus('idle');
 			setTranslatedText(displayed.translatedText);
-			setErrorMessage(null);
+			setErrorKey(null);
 
 			confirmDisplayedVersion(displayed, () =>
 				runRequest({
@@ -760,7 +766,7 @@ export function useTextTranslation(
 			invalidateActiveRequest();
 			setStatus('idle');
 			setTranslatedText('');
-			setErrorMessage(null);
+			setErrorKey(null);
 			displayedRef.current = null;
 
 			return;
@@ -812,7 +818,7 @@ export function useTextTranslation(
 		displayedRef.current = null;
 		deadlineRef.current = Date.now();
 		setTranslatedText('');
-		setErrorMessage(null);
+		setErrorKey(null);
 		setStatus('translating');
 		scheduleDispatch(0);
 	}, [invalidateActiveRequest, scheduleDispatch, stopWaiter]);
@@ -860,7 +866,7 @@ export function useTextTranslation(
 		}
 
 		invalidateActiveRequest();
-		setErrorMessage(null);
+		setErrorKey(null);
 
 		const swapSeed = swapSeedRef.current;
 
@@ -965,11 +971,11 @@ export function useTextTranslation(
 	let statusTone: 'neutral' | 'error' = 'neutral';
 
 	if (status === 'translating') {
-		statusMessage = 'Translating…';
+		statusMessage = t('text.translating');
 	} else if (status === 'downloading') {
-		statusMessage = 'Downloading the translation model…';
+		statusMessage = t('text.downloading');
 	} else if (status === 'error') {
-		statusMessage = errorMessage ?? describeTranslationError(null);
+		statusMessage = t(errorKey ?? 'error.generic');
 		statusTone = 'error';
 	}
 

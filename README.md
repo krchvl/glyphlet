@@ -84,6 +84,8 @@ The compact **Translate this page?** offer sits above the text translator. Open 
 
 Built-in dictionaries and your own saved phrases keep supported whole-sentence or whole-segment translations consistent. Language resources download on the first translation request; changing a preference starts no download. Available directions come from the bundled catalog, and some use an intermediate language.
 
+The interface follows your browser's language (English, Russian, German, Spanish, French, Italian, or Simplified Chinese); translation languages are chosen separately in the popup.
+
 ---
 
 ## Install

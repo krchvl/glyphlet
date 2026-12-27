@@ -10,6 +10,8 @@ The popup supports typed-text translation and a separate current-page screen. Au
 
 The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
+The interface language is not a popup decision: it follows the browser's UI language (`../i18n.md`). The labels quoted in this specification are the English catalog values; every shipped locale renders the same states from its own catalog, and a message that arrives over the protocol carries a descriptor that the popup renders in that locale.
+
 ## 2. Popup information architecture
 
 The popup has one primary job: configure the language pair and translate the text the user asks for.

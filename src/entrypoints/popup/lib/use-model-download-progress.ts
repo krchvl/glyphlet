@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import type { PopupBackend } from './backend';
 import type { ModelDownloadProgress } from './use-text-translation';
 import type { ModelDownloadStart } from '@/widgets/popup-sections/AddModelsDialog';
@@ -13,12 +14,12 @@ type TrackedDownload = {
 };
 
 export type ModelDownloadFailure = {
-	title: string;
+	title: MessageKey;
 	sourceLanguage: string;
 	targetLanguage: string;
 };
 
-const DOWNLOAD_FAILED_TITLE = 'Model download failed';
+const DOWNLOAD_FAILED_TITLE: MessageKey = 'error.downloadFailedTitle';
 
 function isTerminal(status: string): boolean {
 	return (
@@ -143,9 +144,12 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 	const clearFailure = useCallback(() => setFailure(null), []);
 
 	// For a problem found before a download starts, where nothing is left to poll.
-	const report = useCallback((title: string, sourceLanguage: string, targetLanguage: string) => {
-		setFailure({ title, sourceLanguage, targetLanguage });
-	}, []);
+	const report = useCallback(
+		(title: MessageKey, sourceLanguage: string, targetLanguage: string) => {
+			setFailure({ title, sourceLanguage, targetLanguage });
+		},
+		[],
+	);
 
 	return { progress, track, failure, clearFailure, report };
 }

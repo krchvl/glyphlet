@@ -1,5 +1,6 @@
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button } from '@/shared/ui';
 
 import './word-edit-dialog.css';
@@ -25,6 +26,7 @@ export type WordEditDialogProps = {
 };
 
 export function WordEditDialog(props: WordEditDialogProps) {
+	const t = useT();
 	const { open, title, fields, error, busy, canSubmit, onSubmit, onClose } = props;
 
 	return (
@@ -75,10 +77,10 @@ export function WordEditDialog(props: WordEditDialogProps) {
 
 					<div className="gl-word-dialog__actions">
 						<Button variant="secondary" type="button" disabled={busy} onClick={onClose}>
-							Cancel
+							{t('common.cancel')}
 						</Button>
 						<Button type="submit" disabled={busy || !canSubmit}>
-							Save
+							{t('common.save')}
 						</Button>
 					</div>
 				</form>

@@ -63,3 +63,60 @@ describe('page control wire validation', () => {
 		).toBe(true);
 	});
 });
+
+describe('page control message descriptors', () => {
+	function controlWith(message: unknown) {
+		return {
+			tabId: 1,
+			control: {
+				sessionId: 'document',
+				origin: 'https://example.com',
+				declaredLanguage: 'en',
+				sourceLanguage: 'en',
+				targetLanguage: 'es',
+				phase: 'error',
+				message,
+				autoEligible: false,
+				autoTranslate: false,
+				revoked: false,
+				snapshot: {
+					state: 'error',
+					sourceLanguage: 'en',
+					targetLanguage: 'es',
+					counts: { applied: 0, failed: 1, skipped: 0, deferred: 0 },
+					hasAppliedContent: false,
+					hasRestorationConflicts: false,
+					error: { code: 'MODEL_NOT_FOUND', message: 'missing', retryable: true },
+				},
+			},
+		};
+	}
+
+	it('accepts a message descriptor with flat parameters', () => {
+		const result = validateResponseData(
+			'translation.page.controlState',
+			controlWith({ key: 'error.modelMissing', params: { count: 2, pair: 'en → es' } }),
+		);
+
+		expect(result).toMatchObject({
+			success: true,
+			data: {
+				control: { message: { key: 'error.modelMissing', params: { count: 2, pair: 'en → es' } } },
+			},
+		});
+	});
+
+	it.each([
+		['an unknown key', { key: 'menu.settings.title' }],
+		['an empty descriptor', {}],
+		['nested parameters', { key: 'error.generic', params: { detail: { code: 1 } } }],
+		[
+			'a non-finite parameter',
+			{ key: 'error.generic', params: { count: Number.POSITIVE_INFINITY } },
+		],
+	])('refuses %s', (_label, message) => {
+		expect(
+			validateResponseData('translation.page.controlState', controlWith(message)).success,
+		).toBe(false);
+	});
+});

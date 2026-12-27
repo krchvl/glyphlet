@@ -51,7 +51,7 @@ Main components:
 - **Renderer** — applies translated content to the DOM and tracks modifications for restoration.
 - **OutputCache** — prevents repeated translation of recently processed content.
 
-The Content Layer owns all webpage DOM operations. It does not download models, initialize WASM, or manage the translation engine.
+The Content Layer owns all webpage DOM operations. It does not download models, initialize WASM, or manage the translation engine. The element picker and content-side status messages carry message descriptors rather than rendered copy, so no content script owns the user's interface language (`i18n.md` §5, §6).
 
 ### 2.3. Background Layer
 
@@ -134,6 +134,7 @@ Responsible for:
 - Providing quick access to language settings.
 - Displaying relevant errors and model availability information.
 - Keeping page actions in the popup page screen and page state in the content controller.
+- Resolving the interface language from the browser once at start and providing the translator to every surface (`docs/i18n.md`).
 
 ### 3.4. Settings Surface
 
@@ -749,6 +750,7 @@ The architecture establishes the following decisions:
 - RoutePlanner separates language route selection from model management.
 - Translation state is explicitly tracked and supports partial completion.
 - Asynchronous results are validated before being applied to the page.
+- Interface copy lives in typed catalogs; the interface language comes only from the browser, and a content script reports a message descriptor instead of a rendered sentence.
 
 These decisions describe architectural requirements, not claims that every mechanism is already implemented.
 
@@ -763,6 +765,7 @@ Each guarantee should be supported by tests, especially:
 - DOM restoration after webpage mutations.
 - HTML fragment sanitization.
 - Frame-level translation failures.
+- Locale resolution, catalog parity, and placeholder parity across shipped locales.
 
 ## 16. Implementation Boundaries
 
@@ -782,6 +785,7 @@ The following details should be specified in separate documents:
 | Segmentation, rendering, and restoration algorithms | `page-translation.md` |
 | Dictionary schema and matching rules | `dictionaries.md` |
 | Security decisions and sanitizer selection | `security.md` |
+| Interface localization, catalogs, and locale resolution | `i18n.md` |
 | Dependencies, licenses and model distribution | `license.md` |
 | Significant technical trade-offs | `technical-risks.md` |
 
@@ -795,6 +799,12 @@ The `src/` tree mirrors the logical layers. A file exists because it has a disti
 src/
   shared/
     engine-contracts.ts       Serializable messaging/engine contracts (dependency leaf)
+    i18n/                     types.ts (locales, message shapes), catalogs/ (typed source and
+                              translated catalogs), picker/ (content-script picker catalog),
+                              resolve-locale.ts, browser-locale.ts, plural.ts, interpolate.ts,
+                              create-translator.ts, translator.ts (popup translator factory),
+                              context.ts / provider.tsx / react.ts (React surface and hooks),
+                              protocol-messages.ts (descriptor keys allowed on the wire)
     messaging/                protocol.ts (envelope, errors), messages.ts (requests, events),
                               schemas/ (validation: common, requests, events, responses,
                               index barrel), index.ts (barrel)

@@ -2,6 +2,9 @@ import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { ElementRuleSiteEntry, ElementRuleSitesResult } from '@/shared/messaging';
+import { useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
+import type { Translator } from '@/shared/i18n/types';
 
 export type ExclusionsSectionProps = {
 	refreshToken?: number;
@@ -19,13 +22,14 @@ function hostOf(origin: string): string {
 
 // The effective count leads, because that is what the rules do on the site; the
 // stored total follows when a rule is switched off.
-function countLabel(enabled: number, total: number): string {
-	const effective = `${enabled} ${enabled === 1 ? 'element' : 'elements'}`;
+function countLabel(enabled: number, total: number, t: Translator<MessageKey>['t']): string {
+	const effective = t('exclusions.stored', { count: enabled });
 
-	return enabled === total ? effective : `${effective} of ${total}`;
+	return enabled === total ? effective : t('exclusions.storedOfTotal', { count: effective, total });
 }
 
 export function ExclusionsSection({ refreshToken, loadSites, onSelect }: ExclusionsSectionProps) {
+	const t = useT();
 	const [sites, setSites] = useState<ElementRuleSiteEntry[]>([]);
 	const [loaded, setLoaded] = useState(loadSites === undefined);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -49,7 +53,7 @@ export function ExclusionsSection({ refreshToken, loadSites, onSelect }: Exclusi
 			},
 			() => {
 				if (alive) {
-					setLoadError('Couldn’t load the excluded elements. Try again.');
+					setLoadError(t('exclusions.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -58,7 +62,7 @@ export function ExclusionsSection({ refreshToken, loadSites, onSelect }: Exclusi
 		return () => {
 			alive = false;
 		};
-	}, [loadSites, refreshToken]);
+	}, [loadSites, refreshToken, t]);
 
 	return (
 		<>
@@ -67,12 +71,9 @@ export function ExclusionsSection({ refreshToken, loadSites, onSelect }: Exclusi
 					{loadError}
 				</p>
 			)}
-			{!loaded && <p className="gl-popup-section__empty">Loading excluded elements…</p>}
+			{!loaded && <p className="gl-popup-section__empty">{t('exclusions.detail.loading')}</p>}
 			{loaded && loadError === null && sites.length === 0 && (
-				<p className="gl-popup-section__empty">
-					No site has excluded elements yet. Open a page, choose Select element in its page
-					controls, and pick the region to keep in the original language.
-				</p>
+				<p className="gl-popup-section__empty">{t('exclusions.sites.emptyHint')}</p>
 			)}
 			{sites.map((site) => (
 				<article className="gl-keep-words__dictionary" key={site.origin}>
@@ -84,7 +85,7 @@ export function ExclusionsSection({ refreshToken, loadSites, onSelect }: Exclusi
 						>
 							<div>
 								<strong>{hostOf(site.origin)}</strong>
-								<span>{countLabel(site.enabled, site.total)}</span>
+								<span>{countLabel(site.enabled, site.total, t)}</span>
 							</div>
 							<ChevronRight size={16} aria-hidden="true" />
 						</button>

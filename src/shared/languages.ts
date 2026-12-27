@@ -1,19 +1,51 @@
 import type { DefaultLanguages } from './settings';
 
-const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
-const scriptDisplayNames = new Intl.DisplayNames(['en'], { type: 'script' });
-
 export const AUTO_SOURCE = 'auto';
 
+// The default keeps every existing call site on English display names; the UI
+// passes the interface language explicitly so a localized popup does not list
+// languages by their English names.
+const DEFAULT_LANGUAGE_LOCALE = 'en';
+
+// No catalog pair uses `auto` as a source, so no picker lists it today; the
+// label stays English because it is never rendered in a localized surface.
 const AUTO_DETECT_LABEL = 'Auto-detect';
 
-function displayName(code: string): string | null {
+// Display names are built per language and cached: constructing an
+// `Intl.DisplayNames` is the expensive part, and language pickers re-render on
+// every keystroke of their search field.
+const displayNamesByLocale = new Map<string, Intl.DisplayNames>();
+const scriptDisplayNamesByLocale = new Map<string, Intl.DisplayNames>();
+
+function displayNamesFor(locale: string): Intl.DisplayNames {
+	let names = displayNamesByLocale.get(locale);
+
+	if (!names) {
+		names = new Intl.DisplayNames([locale], { type: 'language' });
+		displayNamesByLocale.set(locale, names);
+	}
+
+	return names;
+}
+
+function scriptDisplayNamesFor(locale: string): Intl.DisplayNames {
+	let names = scriptDisplayNamesByLocale.get(locale);
+
+	if (!names) {
+		names = new Intl.DisplayNames([locale], { type: 'script' });
+		scriptDisplayNamesByLocale.set(locale, names);
+	}
+
+	return names;
+}
+
+function displayName(code: string, locale: string): string | null {
 	if (code === AUTO_SOURCE) {
 		return AUTO_DETECT_LABEL;
 	}
 
 	try {
-		return displayNames.of(code) ?? null;
+		return displayNamesFor(locale).of(code) ?? null;
 	} catch {
 		return null;
 	}
@@ -127,15 +159,19 @@ export function pairKey(sourceLanguage: string, targetLanguage: string): string 
 	return `${sourceLanguage}>${targetLanguage}`;
 }
 
-export function buildSourceLanguageOptions(pairs: readonly LanguagePair[]): LanguageOption[] {
+export function buildSourceLanguageOptions(
+	pairs: readonly LanguagePair[],
+	locale: string = DEFAULT_LANGUAGE_LOCALE,
+): LanguageOption[] {
 	const sources = [...new Set(pairs.map((pair) => pair.sourceLanguage))];
 
-	return buildLanguageOptions(sources);
+	return buildLanguageOptions(sources, locale);
 }
 
 export function buildTargetLanguageOptions(
 	pairs: readonly LanguagePair[],
 	sourceLanguage: string,
+	locale: string = DEFAULT_LANGUAGE_LOCALE,
 ): LanguageOption[] {
 	const targets =
 		sourceLanguage === AUTO_SOURCE
@@ -144,7 +180,7 @@ export function buildTargetLanguageOptions(
 					.filter((pair) => pair.sourceLanguage === sourceLanguage)
 					.map((pair) => pair.targetLanguage);
 
-	return buildLanguageOptions(targets);
+	return buildLanguageOptions(targets, locale);
 }
 
 export interface LanguageInfo {
@@ -154,20 +190,23 @@ export interface LanguageInfo {
 	script: string | null;
 }
 
-function scriptDisplayName(code: string): string | null {
+function scriptDisplayName(code: string, locale: string): string | null {
 	try {
 		const script = new Intl.Locale(code).maximize().script;
 
-		return script ? (scriptDisplayNames.of(script) ?? null) : null;
+		return script ? (scriptDisplayNamesFor(locale).of(script) ?? null) : null;
 	} catch {
 		return null;
 	}
 }
 
-export function buildLanguageOptions(codes: readonly string[]): LanguageOption[] {
+export function buildLanguageOptions(
+	codes: readonly string[],
+	locale: string = DEFAULT_LANGUAGE_LOCALE,
+): LanguageOption[] {
 	return codes
-		.map((code) => ({ value: code, label: displayName(code) ?? code }))
-		.sort((a, b) => a.label.localeCompare(b.label));
+		.map((code) => ({ value: code, label: displayName(code, locale) ?? code }))
+		.sort((a, b) => a.label.localeCompare(b.label, locale));
 }
 
 export function resolveLanguagePairDefaults(
@@ -215,11 +254,14 @@ function nativeDisplayName(code: string): string {
 	return nativeName.charAt(0).toUpperCase() + nativeName.slice(1);
 }
 
-export function getLanguageInfo(code: string): LanguageInfo {
+export function getLanguageInfo(
+	code: string,
+	locale: string = DEFAULT_LANGUAGE_LOCALE,
+): LanguageInfo {
 	return {
 		code,
-		name: displayName(code) ?? code,
+		name: displayName(code, locale) ?? code,
 		nativeName: nativeDisplayName(code),
-		script: scriptDisplayName(code),
+		script: scriptDisplayName(code, locale),
 	};
 }

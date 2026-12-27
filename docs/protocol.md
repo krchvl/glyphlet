@@ -956,7 +956,18 @@ type PageControlStateResult = {
 
 `translation.page.controlState` accepts `{}` and returns `PageControlStateResult`. `null` means no accessible runtime. `translation.page.control` accepts the payload above and returns the current control state after accepting the command. Both are extension-internal only. Commands verify the active tab and document session and reject stale identities with `STALE_DOCUMENT_SESSION`.
 
-`PageControlState` contains the document `sessionId`, `origin`, nullable `declaredLanguage`, selected `sourceLanguage`/`targetLanguage`, `phase` (`ready`, `preparing`, `downloading`, `translating`, `translated`, `partial`, `restoring`, `error`), nullable user-readable `message`, controller `snapshot`, `autoEligible`, `autoTranslate` and `revoked`. `autoTranslate` reflects whether subsequent pages of the same site start translation on their own with the remembered pair (persisted in `storage.local` under `page:autoTranslateSites`; see `docs/content.md` §6.1). A successful manual `translate` turns it on unless the user explicitly switched it off for the site; `autoEligible` is false while `autoTranslate` is true. `setAutoTranslate` stores or removes the pair, validates the pair when enabling and rejects an unavailable pair with `UNSUPPORTED_LANGUAGE_PAIR`. The coordinator phase does not change the controller state machine. Downloads retain their existing persistent operation ids and status recovery; command acceptance never implies completed translation.
+`PageControlState` contains the document `sessionId`, `origin`, nullable `declaredLanguage`, selected `sourceLanguage`/`targetLanguage`, `phase` (`ready`, `preparing`, `downloading`, `translating`, `translated`, `partial`, `restoring`, `error`), nullable `message`, controller `snapshot`, `autoEligible`, `autoTranslate` and `revoked`. `autoTranslate` reflects whether subsequent pages of the same site start translation on their own with the remembered pair (persisted in `storage.local` under `page:autoTranslateSites`; see `docs/content.md` §6.1). A successful manual `translate` turns it on unless the user explicitly switched it off for the site; `autoEligible` is false while `autoTranslate` is true. `setAutoTranslate` stores or removes the pair, validates the pair when enabling and rejects an unavailable pair with `UNSUPPORTED_LANGUAGE_PAIR`. The coordinator phase does not change the controller state machine. Downloads retain their existing persistent operation ids and status recovery; command acceptance never implies completed translation.
+
+`message` is a localization descriptor rather than a rendered sentence, because the coordinator runs in a content script and does not know the user's interface language:
+
+```ts
+type LocalizedMessage = {
+  key: ProtocolMessageKey;   // explicit subset of the UI catalog
+  params?: Record<string, string | number>;
+};
+```
+
+`ProtocolMessageKey` is a fixed list — `error.unsupportedPair`, `error.sourceUndetected`, `error.stalePage`, `error.resourceUnavailable`, `error.modelMissing`, `error.generic`, `page.restore.partial` — so the protocol cannot ship arbitrary catalog keys. Runtime validation rejects an unknown key or a non-flat `params` record like any other malformed payload. The popup renders the descriptor in its own locale; the wording, the catalog format, and the error-code mapping (`src/shared/translation-errors.ts`) are in `docs/i18n.md` §5.
 
 Background forwards `translation.page.runtimeControlState` with `{ tabId, sessionId }` and `translation.page.runtimeControl` with `PageControlCommand & { tabId, sessionId }` to frame 0. Both return `{ control: PageControlState }` and validate the current document session. They are not inbound background requests. Popup closure does not invalidate accepted work.
 

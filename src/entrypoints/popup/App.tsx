@@ -10,6 +10,7 @@ import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
 import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
 import { PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import { resolveThemePreference } from '@/shared/settings';
+import { useLocale, useT } from '@/shared/i18n/react';
 import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
@@ -47,6 +48,8 @@ const SECTION_CLOSE_MS = 320;
 type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
 
 function App({ backend }: AppProps) {
+	const t = useT();
+	const locale = useLocale();
 	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
 	const page = usePageControls(session.backend);
@@ -136,8 +139,8 @@ function App({ backend }: AppProps) {
 			codes.add(pair.targetLanguage);
 		}
 
-		return buildLanguageOptions([...codes]);
-	}, [session.languagePairs]);
+		return buildLanguageOptions([...codes], locale);
+	}, [session.languagePairs, locale]);
 
 	useEffect(() => {
 		if (!session.hydrated || splashHidden) {
@@ -256,19 +259,19 @@ function App({ backend }: AppProps) {
 	const defaultTargetOptions = useMemo(() => {
 		const supportedTargets = new Set(session.languagePairs.map((pair) => pair.targetLanguage));
 
-		return buildLanguageOptions(session.languages).map((option) => ({
+		return buildLanguageOptions(session.languages, locale).map((option) => ({
 			...option,
 			disabled: !supportedTargets.has(option.value),
 		}));
-	}, [session.languages, session.languagePairs]);
+	}, [session.languages, session.languagePairs, locale]);
 	const defaultSourceOptions = useMemo(() => {
 		const supportedSources = new Set(session.languagePairs.map((pair) => pair.sourceLanguage));
 
-		return buildLanguageOptions(session.languages).map((option) => ({
+		return buildLanguageOptions(session.languages, locale).map((option) => ({
 			...option,
 			disabled: !supportedSources.has(option.value),
 		}));
-	}, [session.languages, session.languagePairs]);
+	}, [session.languages, session.languagePairs, locale]);
 	const pageProgress = useMemo(() => {
 		if (
 			!page.control ||
@@ -382,7 +385,7 @@ function App({ backend }: AppProps) {
 						downloadModel={session.backend.downloadModel}
 						onModelDownloadsStarted={modelDownloads.track}
 						onModelsAlreadyDownloaded={(sourceLanguage, targetLanguage) =>
-							modelDownloads.report('Models already downloaded', sourceLanguage, targetLanguage)
+							modelDownloads.report('error.modelsAlreadyDownloaded', sourceLanguage, targetLanguage)
 						}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
@@ -414,7 +417,7 @@ function App({ backend }: AppProps) {
 					options={defaultSourceOptions}
 					onPick={(picked) => pickDefaultLanguage('sourceLanguage', picked)}
 					onClose={closeDefaultLanguagePicker}
-					ariaLabel="Choose default source language"
+					ariaLabel={t('settings.chooseSource')}
 					pairStatuses={session.pairStatuses}
 				/>
 
@@ -424,7 +427,7 @@ function App({ backend }: AppProps) {
 					options={defaultTargetOptions}
 					onPick={(picked) => pickDefaultLanguage('targetLanguage', picked)}
 					onClose={closeDefaultLanguagePicker}
-					ariaLabel="Choose default target language"
+					ariaLabel={t('settings.chooseTarget')}
 					pairStatuses={session.pairStatuses}
 				/>
 
@@ -483,6 +486,8 @@ const PopupBody = memo(
 		onTranslatingChange: (pair: { sourceLanguage: string; targetLanguage: string } | null) => void;
 		onTranslationErrorChange: (message: string | null) => void;
 	}) {
+		const t = useT();
+		const locale = useLocale();
 		const pairExists = useMemo(
 			() =>
 				session.languagePairs.some(
@@ -530,12 +535,12 @@ const PopupBody = memo(
 		}, [translation.status, translation.statusMessage, onTranslationErrorChange]);
 
 		const sourceOptions = useMemo(
-			() => buildSourceLanguageOptions(session.languagePairs),
-			[session.languagePairs],
+			() => buildSourceLanguageOptions(session.languagePairs, locale),
+			[session.languagePairs, locale],
 		);
 		const targetOptions = useMemo(
-			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage),
-			[session.languagePairs, session.sourceLanguage],
+			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage, locale),
+			[session.languagePairs, session.sourceLanguage, locale],
 		);
 		const swapLanguages = session.swapLanguages;
 		const seedSwappedText = translation.seedSwappedText;
@@ -591,7 +596,7 @@ const PopupBody = memo(
 					translatedText={translation.translatedText}
 					statusMessage={
 						session.hydrationError && translation.statusMessage === null
-							? 'Couldn’t load your saved session.'
+							? t('error.sessionLoadFailed')
 							: translation.statusMessage
 					}
 					statusTone={

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '@/shared/i18n/react';
 import { Switch } from '@/shared/ui';
 import { AUTO_POPUP_STORAGE_KEY } from '@/shared/page-controls';
 
 export function AutomaticPageSetting() {
+	const t = useT();
 	const [enabled, setEnabled] = useState(true);
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -19,7 +21,7 @@ export function AutomaticPageSetting() {
 			})
 			.catch(() => {
 				if (alive.current) {
-					setError('Couldn’t read this preference.');
+					setError(t('automatic.readFailed'));
 				}
 			})
 			.finally(() => {
@@ -31,7 +33,7 @@ export function AutomaticPageSetting() {
 		return () => {
 			alive.current = false;
 		};
-	}, []);
+	}, [t]);
 
 	async function change(value: boolean) {
 		setBusy(true);
@@ -44,7 +46,7 @@ export function AutomaticPageSetting() {
 			}
 		} catch {
 			if (alive.current) {
-				setError('Couldn’t save this preference. Try again.');
+				setError(t('page.saveFailed'));
 			}
 		} finally {
 			if (alive.current) {
@@ -56,13 +58,13 @@ export function AutomaticPageSetting() {
 	return (
 		<div className="gl-popup-section__row">
 			<span className="gl-popup-section__row-text">
-				<span className="gl-popup-section__row-title">Offer page translation automatically</span>
+				<span className="gl-popup-section__row-title">{t('automatic.title')}</span>
 				<span className="gl-popup-section__row-meta" role={error ? 'alert' : undefined}>
-					{error ?? 'Open Glyphlet once per site each browser session.'}
+					{error ?? t('automatic.description')}
 				</span>
 			</span>
 			<Switch
-				label="Offer page translation automatically"
+				label={t('automatic.title')}
 				checked={enabled}
 				busy={busy}
 				onChange={(value) => void change(value)}

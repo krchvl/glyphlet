@@ -2,6 +2,7 @@ import { ArrowLeft, X } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import type { Ref } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { BrandMark, cx, IconButton } from '@/shared/ui';
 
 import './popup-header.css';
@@ -23,6 +24,7 @@ export const PopupHeader = memo(function PopupHeader({
 	onMenuButtonClick,
 	onHidePageControls,
 }: PopupHeaderProps) {
+	const t = useT();
 	const hideRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
@@ -49,7 +51,7 @@ export const PopupHeader = memo(function PopupHeader({
 						sectionOpen && 'gl-popup-header__menu-toggle--section',
 						pageControlsOpen && 'gl-popup-header__menu-toggle--hidden',
 					)}
-					label={menuOpen || sectionOpen ? 'Back' : 'Menu'}
+					label={menuOpen || sectionOpen ? t('common.back') : t('header.menu')}
 					aria-hidden={pageControlsOpen || undefined}
 					inert={pageControlsOpen || undefined}
 					onClick={onMenuButtonClick}
@@ -82,8 +84,8 @@ export const PopupHeader = memo(function PopupHeader({
 						'gl-popup-header__hide',
 						pageControlsOpen && 'gl-popup-header__hide--visible',
 					)}
-					label="Hide page controls"
-					title="Hide page controls"
+					label={t('header.hidePageControls')}
+					title={t('header.hidePageControls')}
 					aria-hidden={!pageControlsOpen || undefined}
 					inert={!pageControlsOpen || undefined}
 					icon={<X size={18} aria-hidden="true" />}

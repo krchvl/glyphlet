@@ -20,6 +20,7 @@ This document contains product requirements, including work that is not yet impl
 | Model management | Installed/downloading pairs, cancellation, removal, and shared-file confirmation |
 | Dictionaries | Built-in set switches and custom rules for supported whole-segment/sentence matches |
 | Settings | Popup menu sections, themes, target language, automatic offers, and site preferences |
+| Interface language | Follows the browser UI language; catalogs for `en`, `ru`, `de`, `es`, `fr`, `it`, `zh-CN` |
 | Selected text | Planned; no selection action or contextual translation UI |
 
 See [project state](../PROJECT_STATE.md) for validation limits and the [usage guide](usage.md) for supported workflows. The requirements below do not establish that every item is available in the preview.

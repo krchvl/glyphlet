@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button } from '@/shared/ui';
 
 export interface PrivacySectionProps {
@@ -11,35 +12,31 @@ export function PrivacySection({
 	onClearBannerPreferences,
 	onClearTypedText,
 }: PrivacySectionProps) {
+	const t = useT();
+
 	return (
-		<section className="gl-popup-section" aria-label="Privacy">
-			<h2 className="gl-popup-section__title">Privacy</h2>
+		<section className="gl-popup-section" aria-label={t('privacy.title')}>
+			<h2 className="gl-popup-section__title">{t('privacy.title')}</h2>
 
-			<p className="gl-popup-section__text">
-				Translation runs entirely on your device. Page content and typed text are never sent to
-				external services.
-			</p>
+			<p className="gl-popup-section__text">{t('privacy.local.text')}</p>
 
-			<p className="gl-popup-section__text">
-				Glyphlet only uses the access it needs: reading pages to offer translations and downloading
-				translation models from its update source.
-			</p>
+			<p className="gl-popup-section__text">{t('privacy.permissions.text')}</p>
 
 			<div className="gl-popup-section__divider" role="separator" />
 
 			<ConfirmActionRow
-				title="Clear page-translation preferences"
-				description="Resets automatic translation, Never translate, don't-show-for-site and dismissed page-offer choices."
-				actionLabel="Clear"
-				pendingLabel="Clearing…"
+				title={t('privacy.clearPreferences.title')}
+				description={t('privacy.clearPreferences.description')}
+				actionLabel={t('common.clear')}
+				pendingLabel={t('common.clearing')}
 				onConfirm={onClearBannerPreferences}
 			/>
 
 			<ConfirmActionRow
-				title="Clear typed text"
-				description="Removes the saved text and its last translation."
-				actionLabel="Clear"
-				pendingLabel="Clearing…"
+				title={t('privacy.clearTypedText.title')}
+				description={t('privacy.clearTypedText.description')}
+				actionLabel={t('common.clear')}
+				pendingLabel={t('common.clearing')}
 				onConfirm={async () => onClearTypedText()}
 			/>
 		</section>
@@ -59,6 +56,7 @@ function ConfirmActionRow({
 	pendingLabel: string;
 	onConfirm: () => Promise<void>;
 }) {
+	const t = useT();
 	const [phase, setPhase] = useState<'idle' | 'confirm' | 'pending'>('idle');
 	const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +78,7 @@ function ConfirmActionRow({
 			await onConfirm();
 			setError(null);
 		} catch {
-			setError('Couldn’t clear this data. Try again.');
+			setError(t('privacy.clearFailed'));
 		} finally {
 			setPhase('idle');
 		}
@@ -94,7 +92,7 @@ function ConfirmActionRow({
 			</span>
 
 			<Button variant="secondary" onClick={handleClick} disabled={phase === 'pending'}>
-				{phase === 'idle' ? actionLabel : phase === 'confirm' ? 'Confirm' : pendingLabel}
+				{phase === 'idle' ? actionLabel : phase === 'confirm' ? t('common.confirm') : pendingLabel}
 			</Button>
 		</div>
 	);

@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
+import { useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { cx } from '@/shared/ui';
 import type { PopupSectionId } from '@/widgets/popup-sections';
 
@@ -25,14 +27,14 @@ export interface PopupMenuProps {
 
 interface MenuItem {
 	id: PopupSectionId;
-	title: string;
-	description: string;
+	title: MessageKey;
+	description: MessageKey;
 	Icon: LucideIcon;
 }
 
 interface MenuSection {
 	id: string;
-	label?: string;
+	label?: MessageKey;
 	items: MenuItem[];
 }
 
@@ -42,50 +44,50 @@ const MENU_SECTIONS: MenuSection[] = [
 		items: [
 			{
 				id: 'settings',
-				title: 'Settings',
-				description: 'Languages, models, behavior',
+				title: 'menu.settings.title',
+				description: 'menu.settings.description',
 				Icon: Settings,
 			},
 			{
 				id: 'dictionary',
-				title: 'Dictionary',
-				description: 'Translation overrides',
+				title: 'menu.dictionary.title',
+				description: 'menu.dictionary.description',
 				Icon: Book,
 			},
 			{
 				id: 'exclusions',
-				title: 'Excluded elements',
-				description: 'Per-site excluded regions',
+				title: 'menu.exclusions.title',
+				description: 'menu.exclusions.description',
 				Icon: Ban,
 			},
 			{
 				id: 'models',
-				title: 'Models',
-				description: 'Management & storage',
+				title: 'menu.models.title',
+				description: 'menu.models.description',
 				Icon: ArrowDownToLine,
 			},
 			{
 				id: 'privacy',
-				title: 'Privacy',
-				description: 'Data, permissions, security',
+				title: 'menu.privacy.title',
+				description: 'menu.privacy.description',
 				Icon: ShieldCheck,
 			},
 		],
 	},
 	{
 		id: 'about-group',
-		label: 'About product',
+		label: 'menu.group.about',
 		items: [
 			{
 				id: 'about',
-				title: 'About Glyphlet',
-				description: 'Extension info',
+				title: 'menu.about.title',
+				description: 'menu.about.description',
 				Icon: Info,
 			},
 			{
 				id: 'help',
-				title: 'Help & Support',
-				description: 'FAQ & feedback',
+				title: 'menu.help.title',
+				description: 'menu.help.description',
 				Icon: CircleQuestionMark,
 			},
 		],
@@ -98,6 +100,7 @@ export const PopupMenu = memo(function PopupMenu({
 	section,
 	version,
 }: PopupMenuProps) {
+	const t = useT();
 	const rowRefs = useRef(new Map<PopupSectionId, HTMLButtonElement>());
 	const previousSectionRef = useRef<PopupSectionId | null>(null);
 
@@ -118,14 +121,14 @@ export const PopupMenu = memo(function PopupMenu({
 			)}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Menu"
+			aria-label={t('header.menu')}
 			inert={open && section !== null ? true : undefined}
 		>
 			<div className="gl-popup-menu__body">
 				{MENU_SECTIONS.map((menuSection) => (
 					<section key={menuSection.id} className="gl-popup-menu__section">
 						{menuSection.label && (
-							<h2 className="gl-popup-menu__section-label">{menuSection.label}</h2>
+							<h2 className="gl-popup-menu__section-label">{t(menuSection.label)}</h2>
 						)}
 
 						{menuSection.items.map((item) => (
@@ -145,8 +148,8 @@ export const PopupMenu = memo(function PopupMenu({
 								<item.Icon size={18} aria-hidden="true" className="gl-popup-menu__item-icon" />
 
 								<span className="gl-popup-menu__item-text">
-									<span className="gl-popup-menu__item-title">{item.title}</span>
-									<span className="gl-popup-menu__item-description">{item.description}</span>
+									<span className="gl-popup-menu__item-title">{t(item.title)}</span>
+									<span className="gl-popup-menu__item-description">{t(item.description)}</span>
 								</span>
 
 								<ChevronRight
@@ -163,7 +166,7 @@ export const PopupMenu = memo(function PopupMenu({
 
 				{/* TODO: Open the project page when the version row is activated, once the URL is decided. */}
 				<div className="gl-popup-menu__version">
-					<span>v{version}</span>
+					<span>{t('menu.version', { version })}</span>
 				</div>
 			</div>
 		</div>

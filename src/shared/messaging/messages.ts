@@ -1,4 +1,5 @@
 import type { ProtocolError } from './protocol';
+import type { LocalizedMessage } from '@/shared/i18n/protocol-messages';
 
 import type {
 	TranslationCancelReason,
@@ -541,7 +542,7 @@ export type PageControlState = {
 	sourceLanguage: string;
 	targetLanguage: string;
 	phase: PageControlPhase;
-	message: string | null;
+	message: LocalizedMessage | null;
 	snapshot: PageStateSnapshot;
 	autoEligible: boolean;
 	autoTranslate: boolean;

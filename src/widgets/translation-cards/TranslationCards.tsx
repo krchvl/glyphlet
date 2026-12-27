@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Trash2 } from 'lucide-react';
 
+import { useT } from '@/shared/i18n/react';
 import { Card, IconButton, cx } from '@/shared/ui';
 
 import { CopyTextButton } from './CopyTextButton';
@@ -28,6 +29,7 @@ export const TranslationCards = memo(function TranslationCards({
 	maxSourceLength,
 	onRetry,
 }: TranslationCardsProps) {
+	const t = useT();
 	const retryVisible = statusTone === 'error' && onRetry !== undefined;
 	const counterVisible = maxSourceLength !== undefined && sourceText.length > 0;
 	const nearLimit =
@@ -39,8 +41,8 @@ export const TranslationCards = memo(function TranslationCards({
 				<textarea
 					className="gl-translation-cards__input"
 					value={sourceText}
-					placeholder="Type or paste text"
-					aria-label="Text to translate"
+					placeholder={t('text.placeholder')}
+					aria-label={t('text.sourceAria')}
 					maxLength={maxSourceLength}
 					onChange={(event) => onSourceTextChange(event.target.value)}
 				/>
@@ -61,12 +63,12 @@ export const TranslationCards = memo(function TranslationCards({
 						<IconButton
 							tone="danger"
 							icon={<Trash2 size={16} />}
-							label="Clear text"
+							label={t('text.clear')}
 							onClick={() => onSourceTextChange('')}
 						/>
 					)}
 
-					<CopyTextButton text={sourceText} label="Copy source text" disabled={!sourceText} />
+					<CopyTextButton text={sourceText} label={t('text.copySource')} disabled={!sourceText} />
 				</div>
 			</Card>
 
@@ -94,6 +96,8 @@ const TranslatedCard = memo(function TranslatedCard({
 	retryVisible: boolean;
 	onRetry?: () => void;
 }) {
+	const t = useT();
+
 	return (
 		<Card className="gl-translation-cards__card gl-translation-cards__card--translated">
 			{translatedText ? (
@@ -113,19 +117,19 @@ const TranslatedCard = memo(function TranslatedCard({
 					{statusMessage}
 				</p>
 			) : (
-				<p className="gl-translation-cards__placeholder">Translation will appear here</p>
+				<p className="gl-translation-cards__placeholder">{t('text.empty')}</p>
 			)}
 
 			<div className="gl-translation-cards__footer">
 				{retryVisible && (
 					<button type="button" className="gl-translation-cards__retry" onClick={onRetry}>
-						Try again
+						{t('text.tryAgain')}
 					</button>
 				)}
 
 				<CopyTextButton
 					text={translatedText}
-					label="Copy translated text"
+					label={t('text.copyTranslation')}
 					disabled={!translatedText}
 				/>
 			</div>

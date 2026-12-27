@@ -157,7 +157,7 @@ describe('ProgressIsland', () => {
 	it('reports a failed model download until it is dismissed', () => {
 		const { onDismissDownloadFailure } = renderIsland({
 			downloadFailure: {
-				title: 'Model download failed',
+				title: 'error.downloadFailedTitle',
 				sourceLanguage: 'en',
 				targetLanguage: 'ru',
 			},
@@ -185,7 +185,7 @@ describe('ProgressIsland', () => {
 		vi.useFakeTimers();
 		const { onDismissDownloadFailure, renderAgain } = renderIsland({
 			downloadFailure: {
-				title: 'Model download failed',
+				title: 'error.downloadFailedTitle',
 				sourceLanguage: 'en',
 				targetLanguage: 'ru',
 			},
@@ -195,7 +195,7 @@ describe('ProgressIsland', () => {
 
 		renderAgain({
 			downloadFailure: {
-				title: 'Models already downloaded',
+				title: 'error.modelsAlreadyDownloaded',
 				sourceLanguage: 'en',
 				targetLanguage: 'ru',
 			},
@@ -209,7 +209,7 @@ describe('ProgressIsland', () => {
 	it('reports a problem found before a download starts with its own title', () => {
 		renderIsland({
 			downloadFailure: {
-				title: 'Models already downloaded',
+				title: 'error.modelsAlreadyDownloaded',
 				sourceLanguage: 'en',
 				targetLanguage: 'ru',
 			},

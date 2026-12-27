@@ -2,6 +2,8 @@
 
 Glyphlet translates supported webpages and text entered in its popup locally. Start with the [installation instructions](../README.md#install). The preview requires desktop Chrome/Chromium or Firefox; see [compatibility](compatibility.md) for configured targets and verification limits.
 
+Glyphlet's own interface follows your browser's language (English, Russian, German, Spanish, French, Italian, or Simplified Chinese) and falls back to English for any other language. There is no separate language setting: change the browser's language to change the interface, and use the language selectors inside the popup for the languages you translate *to* and *from*.
+
 ## Translate Text
 
 1. Open Glyphlet and choose the source and target languages.
@@ -75,5 +77,6 @@ Model binaries and dictionary data are stored in extension-owned IndexedDB; pref
 | Some blocks remain original    | Complex or ambiguous DOM structures are skipped when reconstruction cannot be proven safe                                                                                    |
 | Restoration reports a conflict | The page may have changed the translated region; Glyphlet avoids overwriting unrelated site or user edits                                                                    |
 | No suitable language pair      | Choose a supported direction in the language picker; availability is limited by the bundled catalog                                                                          |
+| Interface not in my language   | The popup follows the browser's UI language and ships `en`, `ru`, `de`, `es`, `fr`, `it`, and Simplified Chinese; any other language shows English                          |
 
 Report browser version, language direction, and a minimal public or synthetic reproduction through the [issue tracker](https://github.com/krchvl/glyphlet/issues/new/choose). Do not include private page content or saved personal text. See [project state](../PROJECT_STATE.md) for known verification gaps and [media details](media/README.md) for screenshot provenance.

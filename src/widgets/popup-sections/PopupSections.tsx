@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { cx } from '@/shared/ui';
 import type {
 	CatalogModelInfoResult,
@@ -123,6 +124,7 @@ type DictionarySelection = { kind: 'user' | 'builtin'; id: string };
 const DETAIL_CLOSE_MS = 320;
 
 export const PopupSections = function PopupSections(props: PopupSectionsProps) {
+	const t = useT();
 	const open = props.section !== null;
 	const visibleSection = props.section ?? props.renderedSection;
 	const [dictionaryDetail, setDictionaryDetail] = useState<DictionarySelection | null>(null);
@@ -340,11 +342,9 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				{visibleSection === 'exclusions' && (
 					<section className="gl-popup-section gl-keep-words" aria-labelledby="gl-exclusions-title">
 						<h2 className="gl-popup-section__title" id="gl-exclusions-title">
-							Excluded elements
+							{t('exclusions.title')}
 						</h2>
-						<p className="gl-popup-section__text">
-							Regions kept in the original language, grouped by the site that owns them.
-						</p>
+						<p className="gl-popup-section__text">{t('exclusions.description')}</p>
 						<div className="gl-keep-words__list">
 							<ExclusionsSection
 								refreshToken={listRefreshToken}

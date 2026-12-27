@@ -1,8 +1,9 @@
 import type { JSX, ReactNode } from 'react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert, Download, Languages, RotateCcw, X } from 'lucide-react';
 
 import { getLanguageInfo } from '@/shared/languages';
+import { useLocale, useT } from '@/shared/i18n/react';
 import { ProgressBar, cx } from '@/shared/ui';
 import type { ModelDownloadProgress } from '@/entrypoints/popup/lib/use-text-translation';
 import type { ModelDownloadFailure } from '@/entrypoints/popup/lib/use-model-download-progress';
@@ -42,6 +43,16 @@ export const ProgressIsland = memo(function ProgressIsland({
 	downloadFailure: ModelDownloadFailure | null;
 	onDismissDownloadFailure: () => void;
 }) {
+	const t = useT();
+	const locale = useLocale();
+	const pairLabel = useCallback(
+		(sourceLanguage: string, targetLanguage: string) =>
+			t('progress.pair', {
+				source: getLanguageInfo(sourceLanguage, locale).name,
+				target: getLanguageInfo(targetLanguage, locale).name,
+			}),
+		[t, locale],
+	);
 	const [textPending, setTextPending] = useState(textProgress !== null);
 	const [textRequestSequence, setTextRequestSequence] = useState(0);
 	const [textProgressVisible, setTextProgressVisible] = useState(false);
@@ -135,7 +146,7 @@ export const ProgressIsland = memo(function ProgressIsland({
 				key="text-error"
 				activity="error"
 				icon={<CircleAlert size={14} aria-hidden="true" />}
-				title="Translation failed"
+				title={t('error.translationFailed')}
 				description={textError}
 				onDismiss={dismissTextError}
 				leaving={textErrorLeaving}
@@ -146,8 +157,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 				key="download-failure"
 				activity="error"
 				icon={<CircleAlert size={14} aria-hidden="true" />}
-				title={downloadFailure.title}
-				description={`${getLanguageInfo(downloadFailure.sourceLanguage).name} → ${getLanguageInfo(downloadFailure.targetLanguage).name}`}
+				title={t(downloadFailure.title)}
+				description={pairLabel(downloadFailure.sourceLanguage, downloadFailure.targetLanguage)}
 				onDismiss={dismissDownloadFailure}
 				leaving={downloadFailureLeaving}
 			/>
@@ -157,8 +168,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 				key="text-progress"
 				activity="translating"
 				icon={<Languages size={14} aria-hidden="true" />}
-				title="Translating text"
-				description={`${getLanguageInfo(textProgress.sourceLanguage).name} → ${getLanguageInfo(textProgress.targetLanguage).name}`}
+				title={t('progress.translatingText')}
+				description={pairLabel(textProgress.sourceLanguage, textProgress.targetLanguage)}
 			/>
 		),
 		textDownload !== null && (
@@ -166,8 +177,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 				key="text-download"
 				activity="download"
 				icon={<Download size={14} aria-hidden="true" />}
-				title="Downloading models"
-				description={`${getLanguageInfo(textDownload.sourceLanguage).name} → ${getLanguageInfo(textDownload.targetLanguage).name}`}
+				title={t('progress.downloadingModels')}
+				description={pairLabel(textDownload.sourceLanguage, textDownload.targetLanguage)}
 				value={textDownload.percentage}
 			/>
 		),
@@ -186,12 +197,12 @@ export const ProgressIsland = memo(function ProgressIsland({
 				}
 				title={
 					pageProgress.phase === 'preparing'
-						? 'Preparing page'
+						? t('progress.preparingPage')
 						: pageProgress.phase === 'downloading'
-							? 'Downloading resources'
-							: 'Restoring page'
+							? t('progress.downloadingPage')
+							: t('progress.restoringPage')
 				}
-				description={`${getLanguageInfo(pageProgress.sourceLanguage).name} → ${getLanguageInfo(pageProgress.targetLanguage).name}`}
+				description={pairLabel(pageProgress.sourceLanguage, pageProgress.targetLanguage)}
 			/>
 		),
 	].filter((item): item is JSX.Element => item !== false);
@@ -278,6 +289,7 @@ function ProgressItem({
 	onDismiss?: () => void;
 	leaving?: boolean;
 }) {
+	const t = useT();
 	const error = activity === 'error';
 
 	return (
@@ -307,7 +319,7 @@ function ProgressItem({
 				<button
 					type="button"
 					className="gl-progress-island__dismiss"
-					aria-label={`Dismiss "${title}"`}
+					aria-label={t('progress.dismissOne', { title })}
 					onClick={onDismiss}
 				>
 					<X size={14} aria-hidden="true" />

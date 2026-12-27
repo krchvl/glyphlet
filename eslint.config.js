@@ -75,6 +75,27 @@ export default defineConfig([
 	},
 
 	{
+		// Every user-visible string comes from the message catalogs
+		// (`src/shared/i18n`), so a literal in JSX text cannot be translated.
+		// Only separators, arrows and the untranslated product name are allowed.
+		files: ['src/**/*.tsx'],
+		ignores: ['**/*.test.tsx'],
+		plugins: {
+			react,
+		},
+		rules: {
+			'react/jsx-no-literals': [
+				'error',
+				{
+					noStrings: true,
+					allowedStrings: ['—', '→', '·', '%', '/', 'Glyphlet'],
+					ignoreProps: true,
+				},
+			],
+		},
+	},
+
+	{
 		files: ['**/*.{jsx,tsx}'],
 		plugins: {
 			'react-refresh': reactRefresh,

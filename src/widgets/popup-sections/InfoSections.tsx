@@ -1,20 +1,22 @@
 import { ExternalLink } from 'lucide-react';
 
+import { useT } from '@/shared/i18n/react';
+
 const PROJECT_PAGE_URL = 'https://github.com/krchvl/glyphlet';
 const ISSUE_TRACKER_URL = 'https://github.com/krchvl/glyphlet/issues';
 
 export function AboutSection({ version }: { version: string }) {
-	return (
-		<section className="gl-popup-section" aria-label="About Glyphlet">
-			<h2 className="gl-popup-section__title">About Glyphlet</h2>
+	const t = useT();
 
-			<p className="gl-popup-section__text">
-				Fast, private translation for web pages — running locally in your browser.
-			</p>
+	return (
+		<section className="gl-popup-section" aria-label={t('about.title')}>
+			<h2 className="gl-popup-section__title">{t('about.title')}</h2>
+
+			<p className="gl-popup-section__text">{t('about.tagline')}</p>
 
 			<div className="gl-popup-section__row">
 				<span className="gl-popup-section__row-text">
-					<span className="gl-popup-section__row-title">Version</span>
+					<span className="gl-popup-section__row-title">{t('about.version')}</span>
 				</span>
 
 				<span className="gl-popup-section__row-meta">{version}</span>
@@ -26,7 +28,7 @@ export function AboutSection({ version }: { version: string }) {
 				target="_blank"
 				rel="noopener noreferrer"
 			>
-				Project page
+				{t('about.projectPage')}
 				<ExternalLink size={14} aria-hidden="true" />
 			</a>
 		</section>
@@ -34,30 +36,26 @@ export function AboutSection({ version }: { version: string }) {
 }
 
 export function HelpSection() {
+	const t = useT();
+
 	return (
-		<section className="gl-popup-section" aria-label="Help & Support">
-			<h2 className="gl-popup-section__title">Help &amp; Support</h2>
+		<section className="gl-popup-section" aria-label={t('help.title')}>
+			<h2 className="gl-popup-section__title">{t('help.title')}</h2>
 
 			<div className="gl-popup-section__entry">
-				<p className="gl-popup-section__row-title">How does translation work?</p>
+				<p className="gl-popup-section__row-title">{t('help.how.title')}</p>
 
-				<p className="gl-popup-section__text">
-					Pages and text are translated on your device with pre-downloaded language models. No
-					translation service is involved.
-				</p>
+				<p className="gl-popup-section__text">{t('help.how.text')}</p>
 			</div>
 
 			<div className="gl-popup-section__entry">
-				<p className="gl-popup-section__row-title">Which languages are supported?</p>
+				<p className="gl-popup-section__row-title">{t('help.languages.title')}</p>
 
-				<p className="gl-popup-section__text">
-					Check Models in the menu to see the languages ready on this device. Other pairs download
-					automatically when you first translate them.
-				</p>
+				<p className="gl-popup-section__text">{t('help.languages.text')}</p>
 			</div>
 
 			<div className="gl-popup-section__entry">
-				<p className="gl-popup-section__row-title">Where can I report a problem?</p>
+				<p className="gl-popup-section__row-title">{t('help.report.title')}</p>
 
 				<a
 					className="gl-popup-section__link"
@@ -65,7 +63,7 @@ export function HelpSection() {
 					target="_blank"
 					rel="noopener noreferrer"
 				>
-					Report an issue
+					{t('help.report.link')}
 					<ExternalLink size={14} aria-hidden="true" />
 				</a>
 			</div>

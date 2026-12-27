@@ -6,6 +6,7 @@ import type {
 	UserDictionaryListResult,
 	UserDictionaryToggleResult,
 } from '@/shared/messaging';
+import { useT } from '@/shared/i18n/react';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
 
@@ -35,14 +36,14 @@ export type DictionaryFlowProps = {
 };
 
 export function DictionaryFlow(props: DictionaryFlowProps) {
+	const t = useT();
+
 	return (
 		<section className="gl-popup-section gl-keep-words" aria-labelledby="gl-dictionaries-title">
 			<h2 className="gl-popup-section__title" id="gl-dictionaries-title">
-				Dictionaries
+				{t('dictionary.section.title')}
 			</h2>
-			<p className="gl-popup-section__text">
-				Your own word translations and the built-in word lists for the current language pair.
-			</p>
+			<p className="gl-popup-section__text">{t('dictionary.section.description')}</p>
 			<div className="gl-keep-words__list">
 				{props.getUserDictionaries !== undefined &&
 					props.createUserDictionary !== undefined &&

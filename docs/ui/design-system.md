@@ -106,6 +106,14 @@ The primary typeface is **Inter**, with a system sans-serif fallback.
 
 Keep popup copy short. Do not use large marketing-style headings inside the extension.
 
+### 4.1. Interface language and localized copy
+
+Every user-visible string in the popup comes from the message catalogs (`../i18n.md`), and the interface language follows the browser (`browser.i18n.getUILanguage()`). There is no in-product language selector: the popup speaks the browser's language, and Settings therefore lists only translation languages.
+
+Localized copy must not change the composition rules above. Translated strings expand or contract relative to English, so labels stay on one line where the layout allows it, controls keep their hit areas, and truncation is not used as a substitute for shorter copy. `react/jsx-no-literals` fails the build for a string literal in JSX text, so an untranslated string cannot be added silently.
+
+Translation targets are separate from the interface language: a Russian-speaking user with a German browser interface still selects translation pairs in the language pickers.
+
 ## 5. Geometry and spacing
 
 ### 5.1. Radius

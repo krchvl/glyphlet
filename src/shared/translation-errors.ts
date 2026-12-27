@@ -1,23 +1,30 @@
-// User-facing copy per protocol error: no internal codes, stack traces, model
-// identifiers, or engine details (mockup-spec §3.4).
-export function describeTranslationError(error: unknown): string {
-	const code = readErrorCode(error);
+import type { ProtocolMessageKey } from './i18n/protocol-messages';
+import type { LocalizedMessage } from './i18n/protocol-messages';
 
-	switch (code) {
+// Maps a protocol error to the message that describes it for the user: no
+// internal codes, stack traces, model identifiers, or engine details
+// (mockup-spec §3.4). The wording lives in the catalogs, so a content script
+// never has to pick a language.
+export function translationErrorKey(error: unknown): ProtocolMessageKey {
+	switch (readErrorCode(error)) {
 		case 'UNSUPPORTED_LANGUAGE_PAIR':
 		case 'UNSUPPORTED_ROUTE':
-			return 'This language pair is not available.';
+			return 'error.unsupportedPair';
 		case 'SOURCE_LANGUAGE_UNDETECTED':
-			return 'Couldn’t detect the page language — choose the source language manually.';
+			return 'error.sourceUndetected';
 		case 'STALE_DOCUMENT_SESSION':
-			return 'This page has changed. Reload it and try again.';
+			return 'error.stalePage';
 		case 'RESOURCE_UNAVAILABLE':
-			return 'This page can’t be translated.';
+			return 'error.resourceUnavailable';
 		case 'MODEL_NOT_FOUND':
-			return 'The translation model needs to be downloaded.';
+			return 'error.modelMissing';
 		default:
-			return 'Translation failed. Try again.';
+			return 'error.generic';
 	}
+}
+
+export function translationErrorMessage(error: unknown): LocalizedMessage {
+	return { key: translationErrorKey(error) };
 }
 
 function readErrorCode(error: unknown): string | null {

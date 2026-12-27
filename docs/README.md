@@ -11,6 +11,7 @@ Start with the [product overview and installation](../README.md), the [usage gui
 | [UI overview](ui/README.md)              | Entry point for interface documentation and recorded screenshots                    |
 | [Popup specification](ui/mockup-spec.md) | Layout, interaction, navigation, and translation states                             |
 | [Design system](ui/design-system.md)     | Brand assets, tokens, components, themes, and motion                                |
+| [Localization](i18n.md)                  | Interface catalogs, locale resolution, protocol descriptors, and manifest strings   |
 | [Media inventory](media/README.md)       | Screenshot/GIF provenance, coverage, and refresh instructions                       |
 
 ## Runtime and Data

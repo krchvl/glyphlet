@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-18.
+Last updated: 2026-12-27.
 
 ## 1. Current Product
 
@@ -23,6 +23,7 @@ Start with the [README](README.md), [usage guide](docs/usage.md), and [documenta
 | Frame coordination  | Aggregate tab controls over accessible child-document controllers, targeted injection and navigation/session checks                          | [Content](docs/content.md), [compatibility](docs/compatibility.md) |
 | Dictionaries        | Built-in pair sets, pair-specific replacement rules, named user dictionaries bound to one pair, snapshot fingerprints                          | [Dictionaries](docs/dictionaries.md)                               |
 | Element exclusions  | Per-origin CSS-selector rules in `storage.local`, a Shadow-DOM element picker with selector generation, and a policy merged into discovery and rescans | [Page translation](docs/page-translation.md), [content](docs/content.md) |
+| Localization        | Typed message catalogs for seven locales, browser-resolved interface language, and message descriptors on the wire                              | [Localization](docs/i18n.md)                                      |
 | Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, and menu sections                                | [UI](docs/ui/README.md)                                            |
 | Security controls   | Message and sender validation, sanitizer allowlist, marker validation, DOM identity checks, pinned dependency and resource verification      | [Security](docs/security.md)                                       |
 
@@ -41,6 +42,7 @@ Chromium retains the lazy pool of up to two EngineHost Workers introduced on 202
 - Built-in dictionaries open into a word list where shipped words can be overridden or removed from the list, and custom pair-specific words can be added, edited, or removed; removing an override restores the shipped wording.
 - The page screen's Excluded elements block stores CSS-selector rules per site origin, independent of language pairs and dictionaries. Select element starts a temporary page picker (top frame only) that shows the candidate selector, its match count and every match; right-clicking an element pins the selection so it survives further hovering, any further right-click unpins it, holding Alt (Option on macOS) steps through a covering layer to the content beneath, and a left click on any element, or the panel's Save, stores that element's rule and reopens the popup on the page screen. A rule can be disabled, re-enabled or deleted. Rule changes on a translated page restore and re-translate it with the same pair. Each document applies only the rules of its own origin.
 - Settings, Dictionary, Excluded elements, Models, Privacy, About, and Help are popup menu sections. There is no separate options page or injected page banner.
+- The popup's own interface follows the browser's UI language (`en`, `ru`, `de`, `es`, `fr`, `it`, or `zh-CN`) with no in-product override; the extension name and description follow the same language through `_locales`. Translation languages are selected independently.
 - System, Light, and Dark are implemented. Privacy provides separate confirmation actions for clearing page-translation preferences and saved typed text.
 
 See the [usage guide](docs/usage.md) for workflows and the [popup specification](docs/ui/mockup-spec.md) for state and navigation rules.
@@ -56,6 +58,7 @@ Configured browser minimums are Chrome 127 and Firefox Desktop 149 in `wxt.confi
 | Firefox Desktop 159            | Engine/protocol smoke, automatic opening, real translation and restoration through an extension test tab                                                             | Actual popup-control clicks and Firefox 149 specifically remain unverified                                |
 | Accessible iframes             | Chromium and Firefox 159 translated/restored same-origin, cross-origin, `srcdoc`, `about:blank`, and dynamic child documents                                         | Combined current popup/iframe workflow, BFCache, and revocation matrices remain incomplete                |
 | Recent DOM coverage correction | Regression coverage for visible aria-hidden text, excluded children, decreasing marker fallback, node identity/listeners, and restoration                            | Live browser verification of that correction remains pending                                              |
+| Localization                   | Catalog parity in every locale (keys, plural categories, placeholders, leftover English), unused-key scan, boundary and manifest checks, and literal checks for JSX text and accessible names | Catalog wording is not reviewed by a native speaker, and no locale has been exercised in a live browser   |
 
 Existing automated suites cover messaging, transport, sender policy, background composition, model lifecycle/recovery, Worker/EngineHost queues, DOM reconstruction/restoration, dictionaries, and popup interactions. Real-engine suites require fetched fixtures and otherwise skip. CI runs checks and both browser builds, plus a dedicated integration job with fetched artifacts. These statements describe existing coverage, not a new full-suite run during this documentation update.
 
@@ -71,6 +74,7 @@ Detailed evidence and dated limitations belong in [compatibility](docs/compatibi
 - Content-based language detection, selected-text interaction, Shadow DOM translation, remote catalog refresh, and a configured mirror remain future work.
 - Pair-specific dictionary replacement inside partially matching sentences, HTML dictionary application, and dictionary import/export remain unimplemented.
 - Element exclusion rules are picked in the top document only; excluding content inside a same-origin frame needs a rule created on that frame document's own origin. No live-browser verification of the picker has been recorded yet.
+- Localized catalogs are structurally enforced, but their wording is not reviewed by native speakers, and no locale other than English has been exercised in a live browser (R-36). There is no interface-language override, and no shipped locale is right-to-left.
 - Chromium depends on a CDN-specific User-Agent request-header rule for Mozilla resource downloads; the distribution risk remains documented in R-17.
 - Glyphlet's own application code is MIT-licensed, except where a file states otherwise. Third-party license obligations and bundled notices remain mandatory.
 
