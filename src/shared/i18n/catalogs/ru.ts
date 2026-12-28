@@ -44,6 +44,10 @@ export const ru = {
 	'settings.chooseSource': 'Выберите исходный язык по умолчанию',
 	'settings.chooseTarget': 'Выберите целевой язык по умолчанию',
 	'settings.theme.aria': 'Тема',
+	'settings.interfaceLanguage.label': 'Язык интерфейса',
+	'settings.interfaceLanguage.system': 'Системный',
+	'settings.interfaceLanguage.descriptionSystem': 'Следует языку браузера',
+	'settings.interfaceLanguage.descriptionExplicit': 'Используется для интерфейса расширения',
 
 	'automatic.title': 'Предлагать перевод страниц автоматически',
 	'automatic.description': 'Открывать Glyphlet один раз на сайт за сеанс браузера.',

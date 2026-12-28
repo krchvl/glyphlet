@@ -1,13 +1,16 @@
 import {
 	DEFAULT_SOURCE_LANGUAGE_STORAGE_KEY,
 	DEFAULT_TARGET_LANGUAGE_STORAGE_KEY,
+	INTERFACE_LANGUAGE_STORAGE_KEY,
 	THEME_STORAGE_KEY,
 	parseDefaultSourceLanguage,
 	parseDefaultTargetLanguage,
+	parseInterfaceLanguagePreference,
 	parseThemePreference,
 	resolveThemePreference,
 } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 
 export type { ThemePreference };
 
@@ -19,6 +22,18 @@ export async function readStoredTheme(): Promise<ThemePreference> {
 
 export async function saveTheme(preference: ThemePreference): Promise<void> {
 	await browser.storage.local.set({ [THEME_STORAGE_KEY]: preference });
+}
+
+export async function readStoredInterfaceLanguage(): Promise<InterfaceLanguagePreference> {
+	const stored = await browser.storage.local.get(INTERFACE_LANGUAGE_STORAGE_KEY);
+
+	return parseInterfaceLanguagePreference(stored[INTERFACE_LANGUAGE_STORAGE_KEY]);
+}
+
+export async function saveInterfaceLanguage(
+	preference: InterfaceLanguagePreference,
+): Promise<void> {
+	await browser.storage.local.set({ [INTERFACE_LANGUAGE_STORAGE_KEY]: preference });
 }
 
 export async function readStoredDefaultTargetLanguage(): Promise<string | null> {

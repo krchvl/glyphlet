@@ -30,6 +30,7 @@ import type {
 import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
 import type { ThemePreference } from '@/shared/settings';
 
@@ -55,6 +56,8 @@ export interface PopupSectionsProps {
 	version: string;
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
+	interfaceLanguage: InterfaceLanguagePreference;
+	onInterfaceLanguageChange: (preference: InterfaceLanguagePreference) => void;
 	defaults: DefaultLanguages;
 	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 	pairStatuses: Record<string, CatalogPairStatus>;
@@ -301,6 +304,8 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<SettingsSection
 						theme={props.theme}
 						onThemeChange={props.onThemeChange}
+						interfaceLanguage={props.interfaceLanguage}
+						onInterfaceLanguageChange={props.onInterfaceLanguageChange}
 						defaults={props.defaults}
 						onOpenDefaultLanguagePicker={props.onOpenDefaultLanguagePicker}
 					/>

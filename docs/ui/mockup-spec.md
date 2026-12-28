@@ -10,7 +10,7 @@ The popup supports typed-text translation and a separate current-page screen. Au
 
 The popup should let a user translate with as few decisions as possible. It must not make the user understand models, engine states, or internal browser architecture.
 
-The interface language is not a popup decision: it follows the browser's UI language (`../i18n.md`). The labels quoted in this specification are the English catalog values; every shipped locale renders the same states from its own catalog, and a message that arrives over the protocol carries a descriptor that the popup renders in that locale.
+The interface language follows the browser's UI language by default (`../i18n.md`); Settings lets the user override it with System or one of the shipped locales. The labels quoted in this specification are the English catalog values; every shipped locale renders the same states from its own catalog, and a message that arrives over the protocol carries a descriptor that the popup renders in that locale.
 
 ## 2. Popup information architecture
 
@@ -51,7 +51,7 @@ Display two selectors:
 - **To** — the saved target language.
 
 Requirements:
-- Both selectors open a searchable language list. Any language picker, including page and Settings selectors, hides the popup header and occupies the full popup surface until closed.
+- Both selectors open a searchable language list. Any translation-language picker, including page and Settings selectors, hides the popup header and occupies the full popup surface until closed. The interface-language select in Settings is a compact custom dropdown instead.
 - Display readable language names; show language codes only when needed to distinguish entries.
 - Persist both languages across sessions; never write defaults while the saved values are still loading.
 - Only executable direct pairs are offered; if the saved pair is no longer executable it is clamped to an available one.
@@ -160,7 +160,7 @@ Decision (2026-11-17): the header menu button opens a menu view rendered as a pa
 The transition is a push: the menu panel slides in from the right edge beneath the persistent header, while the translation view shifts left (−22%) and dims toward the dark background behind it. The header stays in place; its button morphs between the menu and back icons at the same spot and toggles the view. Opening runs 440 ms, closing 320 ms (iOS-style deceleration curve); transitions are disabled under reduced motion. The panel must not change the popup's dimensions.
 
 The menu panel is a light surface over the content area. Its content is a list of navigation rows (decision 2026-11-17): each row is a full-width button with a leading accent-colored icon, a title with a muted description, and a trailing chevron in the text color (black in the light theme, white in the dark theme) that turns accent-colored on hover; rows have hover and keyboard-focus states.
-- Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check) and two separate groups, Default source language and Default target language, each a labeled row showing the current value and opening the language picker (disabled languages stay unpickable).
+- Settings — theme preference (System/Light/Dark as three mini-preview cards: each card shows a thumbnail of the popup in that theme, System splits diagonally, the selected card carries an accent ring and a check), an interface-language select (System or one of the seven locales, each named in its own language; System follows the browser's UI language), and two separate groups, Default source language and Default target language, each a labeled row showing the current value and opening the language picker (disabled languages stay unpickable).
 - Dictionary — built-in dictionaries with word overrides and named user dictionaries bound to a pair chosen at creation (see below).
 - Models — management & storage (see below).
 - Privacy — local-processing explanation plus Clear page-translation preferences (including dismissed page offers) and Clear typed text actions, each with a two-step inline confirmation.

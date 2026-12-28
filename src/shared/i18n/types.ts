@@ -23,6 +23,10 @@ export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 export const DEFAULT_LOCALE: Locale = 'en';
 
+export const SYSTEM_INTERFACE_LANGUAGE = 'system' as const;
+
+export type InterfaceLanguagePreference = typeof SYSTEM_INTERFACE_LANGUAGE | Locale;
+
 // `Key` is the union of the default catalog's message names. Narrowing it is what
 // turns a typo in `t('…')` into a compile error instead of a runtime fallback.
 export interface Translator<Key extends string = string> {

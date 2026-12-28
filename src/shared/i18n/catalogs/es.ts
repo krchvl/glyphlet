@@ -44,6 +44,10 @@ export const es = {
 	'settings.chooseSource': 'Elige el idioma de origen predeterminado',
 	'settings.chooseTarget': 'Elige el idioma de destino predeterminado',
 	'settings.theme.aria': 'Tema',
+	'settings.interfaceLanguage.label': 'Idioma de la interfaz',
+	'settings.interfaceLanguage.system': 'Sistema',
+	'settings.interfaceLanguage.descriptionSystem': 'Sigue el idioma de tu navegador',
+	'settings.interfaceLanguage.descriptionExplicit': 'Se usa para la interfaz de la extensión',
 
 	'automatic.title': 'Ofrecer traducción de páginas automáticamente',
 	'automatic.description': 'Abrir Glyphlet una vez por sitio en cada sesión del navegador.',

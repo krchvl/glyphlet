@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveLocale, toLocaleDirectoryName } from './resolve-locale';
+import { resolveInterfaceLocale, resolveLocale, toLocaleDirectoryName } from './resolve-locale';
 
 describe('resolveLocale', () => {
 	it('matches a supported language exactly', () => {
@@ -42,6 +42,19 @@ describe('resolveLocale', () => {
 
 	it('accepts the underscore form used by _locales directories', () => {
 		expect(resolveLocale('zh_CN')).toBe('zh-CN');
+	});
+});
+
+describe('resolveInterfaceLocale', () => {
+	it('uses the browser language while the system option is selected', () => {
+		expect(resolveInterfaceLocale('system', 'de-AT')).toBe('de');
+		expect(resolveInterfaceLocale('system', 'zh-CN')).toBe('zh-CN');
+		expect(resolveInterfaceLocale('system', 'ja')).toBe('en');
+	});
+
+	it('keeps an explicit preference regardless of the browser language', () => {
+		expect(resolveInterfaceLocale('fr', 'de-AT')).toBe('fr');
+		expect(resolveInterfaceLocale('zh-CN', 'en-US')).toBe('zh-CN');
 	});
 });
 

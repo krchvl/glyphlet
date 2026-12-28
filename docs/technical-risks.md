@@ -982,9 +982,9 @@ cross a message boundary to an explicit list.
 
 Wording quality is not machine-verifiable. The tests catch structural drift, not an awkward or
 wrong translation, and they cannot catch a string that is grammatically correct but means the wrong
-thing. Reviewing a locale means reading it in a browser set to that language; no such review has
-been recorded, and the popup has no language override that would let a reviewer switch locales
-without changing browser settings. Locales are also not covered by live browser verification: the
+thing. Reviewing a locale means reading it in a browser set to that language; the Settings
+interface-language selector lets a reviewer switch locales without changing browser settings, but no
+such review has been recorded. Locales are also not covered by live browser verification: the
 recorded Chromium and Firefox smoke runs used an English interface.
 
 **Related documents:** `i18n.md` §8, §10, `ui/design-system.md` §4.1, `protocol.md` §6.8.

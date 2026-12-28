@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { THEME_STORAGE_KEY } from '@/shared/settings';
+import { INTERFACE_LANGUAGE_STORAGE_KEY, THEME_STORAGE_KEY } from '@/shared/settings';
 import { usePopupSettings } from './use-popup-settings';
 
 describe('usePopupSettings', () => {
@@ -123,5 +123,58 @@ describe('usePopupSettings', () => {
 		const stored = await browser.storage.local.get('settings:defaultSourceLanguage');
 
 		expect(stored['settings:defaultSourceLanguage']).toBe('fr');
+	});
+
+	it('reads and persists the interface language', async () => {
+		await browser.storage.local.set({ [INTERFACE_LANGUAGE_STORAGE_KEY]: 'de' });
+
+		const { result } = renderHook(() => usePopupSettings());
+
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(result.current.interfaceLanguage).toBe('de');
+
+		await act(async () => {
+			result.current.setInterfaceLanguage('fr');
+			await Promise.resolve();
+		});
+
+		expect(result.current.interfaceLanguage).toBe('fr');
+
+		const stored = await browser.storage.local.get(INTERFACE_LANGUAGE_STORAGE_KEY);
+
+		expect(stored[INTERFACE_LANGUAGE_STORAGE_KEY]).toBe('fr');
+	});
+
+	it('keeps a user-changed interface language when its read resolves late', async () => {
+		await browser.storage.local.set({ [INTERFACE_LANGUAGE_STORAGE_KEY]: 'de' });
+
+		let releaseGet: () => void = () => {};
+		const getGate = new Promise<void>((resolve) => {
+			releaseGet = resolve;
+		});
+		const baseGet = browser.storage.local.get.bind(browser.storage.local);
+
+		vi.spyOn(browser.storage.local, 'get').mockImplementation(async (keys) => {
+			if (keys === INTERFACE_LANGUAGE_STORAGE_KEY) {
+				await getGate;
+			}
+
+			return baseGet(keys as never);
+		});
+
+		const { result } = renderHook(() => usePopupSettings());
+
+		act(() => {
+			result.current.setInterfaceLanguage('fr');
+		});
+
+		await act(async () => {
+			releaseGet();
+		});
+
+		expect(result.current.interfaceLanguage).toBe('fr');
 	});
 });

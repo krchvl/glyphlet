@@ -109,6 +109,7 @@ Implemented in `docs/dictionaries.md`; one documented MVP limitation: a saved te
 
 The MVP must provide basic settings for:
 
+- Interface language.
 - Preferred source language.
 - Preferred target language.
 - Translation behavior.

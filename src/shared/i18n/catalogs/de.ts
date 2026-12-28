@@ -44,6 +44,11 @@ export const de = {
 	'settings.chooseSource': 'Standard-Ausgangssprache wählen',
 	'settings.chooseTarget': 'Standard-Zielsprache wählen',
 	'settings.theme.aria': 'Design',
+	'settings.interfaceLanguage.label': 'Sprache der Oberfläche',
+	'settings.interfaceLanguage.system': 'System',
+	'settings.interfaceLanguage.descriptionSystem': 'Folgt der Sprache Ihres Browsers',
+	'settings.interfaceLanguage.descriptionExplicit':
+		'Wird für die Oberfläche der Erweiterung verwendet',
 
 	'automatic.title': 'Seitenübersetzung automatisch anbieten',
 	'automatic.description': 'Glyphlet einmal pro Website und Browsersitzung öffnen.',

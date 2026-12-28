@@ -823,6 +823,89 @@ describe('App menu sections', () => {
 		expect(document.documentElement.dataset.theme).toBe('light');
 	});
 
+	it('switches the interface language and persists the choice', async () => {
+		await openSection('Settings');
+
+		const trigger = within(sectionBody()).getByRole('button', { name: /Interface language/ });
+
+		expect(trigger).toHaveTextContent('System');
+
+		fireEvent.click(trigger);
+		fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
+
+		await act(async () => {});
+
+		expect(within(sectionBody()).getByText('Einstellungen')).toBeInTheDocument();
+		expect(document.documentElement.lang).toBe('de');
+		await expect(fakeBrowser.storage.local.get('settings:interfaceLanguage')).resolves.toEqual({
+			'settings:interfaceLanguage': 'de',
+		});
+
+		await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+	});
+
+	it('closes the interface language list before the Settings section on Escape', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByRole('button', { name: /Interface language/ }));
+
+		const listbox = screen.getByRole('listbox', { name: 'Interface language' });
+
+		fireEvent.keyDown(listbox, { key: 'Escape' });
+		await act(async () => {
+			vi.advanceTimersByTime(300);
+		});
+
+		expect(screen.queryByRole('listbox', { name: 'Interface language' })).toBeNull();
+		expect(sectionState().open).toBe(true);
+
+		fireEvent.keyDown(document, { key: 'Escape' });
+
+		expect(sectionState().open).toBe(false);
+	});
+
+	it('follows the browser language while System is selected', async () => {
+		const getUILanguage = vi.spyOn(browser.i18n, 'getUILanguage').mockReturnValue('de');
+
+		try {
+			const { backend } = createBackend();
+
+			render(<App backend={backend} />);
+			await flushEffects();
+
+			act(() => {
+				vi.advanceTimersByTime(250);
+			});
+
+			expect(screen.getByLabelText('Zu übersetzender Text')).toBeInTheDocument();
+			expect(document.documentElement.lang).toBe('de');
+		} finally {
+			getUILanguage.mockRestore();
+		}
+	});
+
+	it('uses a stored interface language instead of the browser language', async () => {
+		await fakeBrowser.storage.local.set({ 'settings:interfaceLanguage': 'fr' });
+		const getUILanguage = vi.spyOn(browser.i18n, 'getUILanguage').mockReturnValue('de');
+
+		try {
+			const { backend } = createBackend();
+
+			render(<App backend={backend} />);
+			await flushEffects();
+
+			act(() => {
+				vi.advanceTimersByTime(250);
+			});
+
+			expect(screen.getByLabelText('Texte à traduire')).toBeInTheDocument();
+			expect(document.documentElement.lang).toBe('fr');
+		} finally {
+			getUILanguage.mockRestore();
+			await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+		}
+	});
+
 	it('clears the typed text across storage and the visible state', async () => {
 		await renderHydratedApp();
 

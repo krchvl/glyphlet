@@ -699,4 +699,23 @@ describe('createElementPicker', () => {
 
 		expect(onConfirm).not.toHaveBeenCalled();
 	});
+
+	it('renders its panel in the requested interface language', () => {
+		const doc = createTestDocument('<main><p>Hello.</p></main>');
+		const view = doc.defaultView as unknown as Window;
+		const picker = createElementPicker({
+			document: doc,
+			view,
+			theme: 'light',
+			locale: 'de',
+			onConfirm: vi.fn(),
+			onCancel: vi.fn(),
+		});
+
+		expect(picker.root.querySelector('.gl-picker__title')?.textContent).toBe(
+			'Element von der Übersetzung ausnehmen',
+		);
+
+		picker.stop();
+	});
 });

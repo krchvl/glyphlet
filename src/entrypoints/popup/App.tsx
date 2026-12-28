@@ -10,7 +10,10 @@ import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
 import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
 import { PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import { resolveThemePreference } from '@/shared/settings';
+import { resolveUiLocale } from '@/shared/i18n/browser-locale';
+import { I18nProvider } from '@/shared/i18n/provider';
 import { useLocale, useT } from '@/shared/i18n/react';
+import { createUiTranslator } from '@/shared/i18n/translator';
 import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
@@ -24,7 +27,7 @@ import { TranslationCards } from '@/widgets/translation-cards';
 import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
-import type { LanguageDefaultSide } from './lib/use-popup-settings';
+import type { LanguageDefaultSide, PopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
@@ -48,10 +51,28 @@ const SECTION_CLOSE_MS = 320;
 type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
 
 function App({ backend }: AppProps) {
+	const settings = usePopupSettings();
+	const locale = useMemo(
+		() => resolveUiLocale(settings.interfaceLanguage),
+		[settings.interfaceLanguage],
+	);
+	const translator = useMemo(() => createUiTranslator(locale), [locale]);
+
+	useEffect(() => {
+		document.documentElement.lang = locale;
+	}, [locale]);
+
+	return (
+		<I18nProvider translator={translator}>
+			<AppContent backend={backend} settings={settings} />
+		</I18nProvider>
+	);
+}
+
+function AppContent({ backend, settings }: AppProps & { settings: PopupSettings }) {
 	const t = useT();
 	const locale = useLocale();
 	const session = usePopupSession(backend);
-	const settings = usePopupSettings();
 	const page = usePageControls(session.backend);
 	const elementRules = useElementRules(session.backend, page.control?.origin ?? null);
 	const modelDownloads = useModelDownloadProgress(session.backend);
@@ -371,6 +392,8 @@ function App({ backend }: AppProps) {
 						version={browser.runtime.getManifest().version}
 						theme={settings.theme}
 						onThemeChange={handleThemeChange}
+						interfaceLanguage={settings.interfaceLanguage}
+						onInterfaceLanguageChange={settings.setInterfaceLanguage}
 						defaults={{
 							sourceLanguage: settings.defaultSourceLanguage,
 							targetLanguage: settings.defaultTargetLanguage,

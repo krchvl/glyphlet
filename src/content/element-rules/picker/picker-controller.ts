@@ -4,7 +4,7 @@ import { parseThemePreference, resolveThemePreference } from '@/shared/settings'
 import { createPickerTranslator } from '@/shared/i18n/picker';
 import { resolveUiLocale } from '@/shared/i18n/browser-locale';
 import type { PickerMessageKey } from '@/shared/i18n/picker/en';
-import type { Translator } from '@/shared/i18n/types';
+import type { Locale, Translator } from '@/shared/i18n/types';
 
 import { generateSelectorCandidates, generateSimilarSelectors } from '../selector-generator';
 import type { SelectorCandidate } from '../selector-generator';
@@ -26,6 +26,8 @@ export type ElementPickerOptions = {
 	// The resolved popup theme, so the panel matches the controls the user
 	// opened it from.
 	theme: 'light' | 'dark';
+	// The resolved interface language; omitted callers fall back to the browser.
+	locale?: Locale;
 };
 
 export type ElementPicker = {
@@ -270,7 +272,7 @@ export function resolvePickerTheme(view: Window, preference: string): 'light' | 
 
 export function createElementPicker(options: ElementPickerOptions): ElementPicker {
 	const { document, view } = options;
-	const translate = defaultPickerTranslator().t;
+	const translate = defaultPickerTranslator(options.locale).t;
 	const host = document.createElement(HOST_TAG);
 	const root = host.attachShadow({ mode: 'open' });
 	// The controller must come from the page's realm: an AbortSignal of another
@@ -858,8 +860,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	};
 }
 
-// The picker runs in the page, so it resolves its own interface language from
-// the browser rather than receiving it over the protocol.
-function defaultPickerTranslator(): Translator<PickerMessageKey> {
-	return createPickerTranslator(resolveUiLocale());
+// The picker runs in the page, so it resolves its interface language locally
+// instead of receiving it over the protocol.
+function defaultPickerTranslator(locale?: Locale): Translator<PickerMessageKey> {
+	return createPickerTranslator(locale ?? resolveUiLocale());
 }

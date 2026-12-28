@@ -44,6 +44,10 @@ export const zhCN = {
 	'settings.chooseSource': '选择默认源语言',
 	'settings.chooseTarget': '选择默认目标语言',
 	'settings.theme.aria': '主题',
+	'settings.interfaceLanguage.label': '界面语言',
+	'settings.interfaceLanguage.system': '跟随系统',
+	'settings.interfaceLanguage.descriptionSystem': '跟随浏览器语言',
+	'settings.interfaceLanguage.descriptionExplicit': '用于扩展界面',
 
 	'automatic.title': '自动提供页面翻译',
 	'automatic.description': '每个浏览器会话中，每个站点只打开一次 Glyphlet。',

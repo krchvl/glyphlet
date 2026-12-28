@@ -1,8 +1,10 @@
 import { AutomaticPageSetting } from './AutomaticPageSetting';
+import { InterfaceLanguageSelect } from './InterfaceLanguageSelect';
 import { Check, ChevronRight } from 'lucide-react';
 
 import { useLocale, useT } from '@/shared/i18n/react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import { cx } from '@/shared/ui';
 import { getLanguageInfo } from '@/shared/languages';
 import { THEME_PREFERENCES } from '@/shared/settings';
@@ -35,6 +37,8 @@ const DEFAULT_SECTIONS: {
 export interface SettingsSectionProps {
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
+	interfaceLanguage: InterfaceLanguagePreference;
+	onInterfaceLanguageChange: (preference: InterfaceLanguagePreference) => void;
 	defaults: DefaultLanguages;
 	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 }
@@ -42,6 +46,8 @@ export interface SettingsSectionProps {
 export function SettingsSection({
 	theme,
 	onThemeChange,
+	interfaceLanguage,
+	onInterfaceLanguageChange,
 	defaults,
 	onOpenDefaultLanguagePicker,
 }: SettingsSectionProps) {
@@ -88,6 +94,10 @@ export function SettingsSection({
 					);
 				})}
 			</div>
+
+			<div className="gl-popup-section__divider" role="separator" />
+
+			<InterfaceLanguageSelect value={interfaceLanguage} onChange={onInterfaceLanguageChange} />
 
 			<div className="gl-popup-section__divider" role="separator" />
 

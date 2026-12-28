@@ -47,6 +47,10 @@ export const en = {
 	'settings.chooseSource': 'Choose default source language',
 	'settings.chooseTarget': 'Choose default target language',
 	'settings.theme.aria': 'Theme',
+	'settings.interfaceLanguage.label': 'Interface language',
+	'settings.interfaceLanguage.system': 'System',
+	'settings.interfaceLanguage.descriptionSystem': 'Follows your browser language',
+	'settings.interfaceLanguage.descriptionExplicit': 'Used for the extension interface',
 
 	'automatic.title': 'Offer page translation automatically',
 	'automatic.description': 'Open Glyphlet once per site each browser session.',

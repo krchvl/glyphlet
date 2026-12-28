@@ -1,5 +1,5 @@
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './types';
-import type { Locale } from './types';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, SYSTEM_INTERFACE_LANGUAGE } from './types';
+import type { InterfaceLanguagePreference, Locale } from './types';
 
 type ParsedTag = {
 	language: string;
@@ -81,6 +81,13 @@ function parseTag(tag: string): ParsedTag | null {
 	} catch {
 		return null;
 	}
+}
+
+export function resolveInterfaceLocale(
+	preference: InterfaceLanguagePreference,
+	browserLanguage: string | null | undefined,
+): Locale {
+	return preference === SYSTEM_INTERFACE_LANGUAGE ? resolveLocale(browserLanguage) : preference;
 }
 
 // Chrome's `_locales` directories use underscores; the app code uses BCP-47 tags.

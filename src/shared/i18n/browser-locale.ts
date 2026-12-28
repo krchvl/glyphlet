@@ -1,12 +1,18 @@
-import { resolveLocale } from './resolve-locale';
-import { DEFAULT_LOCALE } from './types';
-import type { Locale } from './types';
+import { resolveInterfaceLocale } from './resolve-locale';
+import { DEFAULT_LOCALE, SYSTEM_INTERFACE_LANGUAGE } from './types';
+import type { InterfaceLanguagePreference, Locale } from './types';
 
-// The entrypoint owns locale resolution: it is the only place that asks the
-// browser for its interface language, and the result is passed down unchanged.
-export function resolveUiLocale(): Locale {
+// This module is the only place that asks the browser for its interface
+// language; callers pass the resolved locale down unchanged.
+export function resolveUiLocale(
+	preference: InterfaceLanguagePreference = SYSTEM_INTERFACE_LANGUAGE,
+): Locale {
+	if (preference !== SYSTEM_INTERFACE_LANGUAGE) {
+		return preference;
+	}
+
 	try {
-		return resolveLocale(browser.i18n.getUILanguage());
+		return resolveInterfaceLocale(preference, browser.i18n.getUILanguage());
 	} catch {
 		return DEFAULT_LOCALE;
 	}

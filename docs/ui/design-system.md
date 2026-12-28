@@ -108,11 +108,13 @@ Keep popup copy short. Do not use large marketing-style headings inside the exte
 
 ### 4.1. Interface language and localized copy
 
-Every user-visible string in the popup comes from the message catalogs (`../i18n.md`), and the interface language follows the browser (`browser.i18n.getUILanguage()`). There is no in-product language selector: the popup speaks the browser's language, and Settings therefore lists only translation languages.
+Every user-visible string in the popup comes from the message catalogs (`../i18n.md`). The interface language follows the browser (`browser.i18n.getUILanguage()`) by default; Settings offers a compact custom select whose System option keeps that behavior and whose other options name each shipped locale in its own language. Changing it re-renders the popup in place and updates `document.documentElement.lang`.
+
+The interface-language select is not the searchable translation-language picker: it lists System and the seven locales by native name, uses the Settings control surface and focus ring, and closes on selection, outside click, or Escape before the Settings section closes.
 
 Localized copy must not change the composition rules above. Translated strings expand or contract relative to English, so labels stay on one line where the layout allows it, controls keep their hit areas, and truncation is not used as a substitute for shorter copy. `react/jsx-no-literals` fails the build for a string literal in JSX text, so an untranslated string cannot be added silently.
 
-Translation targets are separate from the interface language: a Russian-speaking user with a German browser interface still selects translation pairs in the language pickers.
+Translation targets are separate from the interface language: a Russian-speaking user with a German browser interface still selects translation pairs in the language pickers, and changing the interface language does not change them.
 
 ## 5. Geometry and spacing
 
