@@ -258,12 +258,16 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 
 	useEffect(() => clearSplashTimers, [clearSplashTimers]);
 
-	useEffect(
-		() => () => {
+	useEffect(() => {
+		// StrictMode runs mount -> cleanup -> mount in development; a cleanup
+		// from the simulated unmount must not leave the popup permanently
+		// "unmounted", which would strand a language splash that waits for paint.
+		mountedRef.current = true;
+
+		return () => {
 			mountedRef.current = false;
-		},
-		[],
-	);
+		};
+	}, []);
 
 	// A splash only covers a swap that is synchronous once it commits: the
 	// theme's CSS transitions and the language's full re-render run underneath,

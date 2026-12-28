@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
@@ -968,6 +969,49 @@ describe('App menu sections', () => {
 		} finally {
 			await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
 		}
+	});
+
+	it('ends the language splash when React remounts the tree in StrictMode', async () => {
+		// `main.tsx` renders inside `StrictMode`, which runs every effect as
+		// mount -> cleanup -> mount. A cleanup that left the mounted flag false
+		// stranded the splash, because the frame callback that ends it never ran.
+		const { backend } = createBackend();
+
+		render(
+			<StrictMode>
+				<App backend={backend} />
+			</StrictMode>,
+		);
+		await flushEffects();
+
+		act(() => {
+			vi.advanceTimersByTime(250);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+		fireEvent.click(screen.getByText('Settings'));
+
+		fireEvent.click(within(sectionBody()).getByRole('button', { name: /Interface language/ }));
+		fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
+
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+
+		act(() => {
+			// The swap and the frames that wait for the re-rendered interface.
+			vi.advanceTimersByTime(32 + 32);
+		});
+
+		act(() => {
+			// The settle hold and the splash fade.
+			vi.advanceTimersByTime(80 + 180);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
+		expect(
+			within(sectionBody()).getByRole('button', { name: /Sprache der Oberfläche/ }),
+		).toBeInTheDocument();
+
+		await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
 	});
 
 	it('closes the interface language list before the Settings section on Escape', async () => {
