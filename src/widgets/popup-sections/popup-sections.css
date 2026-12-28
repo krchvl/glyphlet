@@ -461,9 +461,8 @@
 }
 
 .gl-popup-section__select-options {
-	z-index: calc(var(--gl-z-popover) + 1);
-	width: var(--button-width);
-	max-height: 280px;
+	margin: var(--gl-space-2) var(--gl-space-5) var(--gl-space-1);
+	max-height: 320px;
 	overflow-y: auto;
 	padding: var(--gl-space-1);
 	border: 1px solid var(--gl-card-border);
@@ -480,6 +479,11 @@
 		transform var(--gl-duration-base) var(--gl-ease);
 }
 
+.gl-popup-section__select-options:focus-visible {
+	outline: 2px solid var(--gl-accent);
+	outline-offset: 2px;
+}
+
 .gl-popup-section__select-options[data-closed] {
 	opacity: 0;
 	transform: scale(0.97);
@@ -492,7 +496,7 @@
 	justify-content: space-between;
 	gap: var(--gl-space-2);
 	width: 100%;
-	padding: var(--gl-space-2) var(--gl-space-3);
+	padding: var(--gl-space-1) var(--gl-space-3);
 	border-radius: var(--gl-radius-icon-btn);
 	color: var(--gl-content-text);
 	cursor: pointer;
@@ -530,6 +534,7 @@
 .gl-popup-section__theme-card {
 	display: flex;
 	flex-direction: column;
+	align-items: stretch;
 	gap: var(--gl-space-2);
 	padding: 0;
 	background: transparent;

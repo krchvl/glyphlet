@@ -110,7 +110,7 @@ Keep popup copy short. Do not use large marketing-style headings inside the exte
 
 Every user-visible string in the popup comes from the message catalogs (`../i18n.md`). The interface language follows the browser (`browser.i18n.getUILanguage()`) by default; Settings offers a compact custom select whose System option keeps that behavior and whose other options name each shipped locale in its own language. Changing it re-renders the popup in place and updates `document.documentElement.lang`.
 
-The interface-language select is not the searchable translation-language picker: it lists System and the seven locales by native name, uses the Settings control surface and focus ring, and closes on selection, outside click, or Escape before the Settings section closes.
+The interface-language select is not the searchable translation-language picker: it lists System and the seven locales by native name, uses the Settings control surface and focus ring, and closes on selection, outside click, or Escape before the Settings section closes. The options open in flow under the trigger rather than in a portal, so they stay inside the popup's clipped surface; opening scrolls the control to the top of the section and the eight compact rows fit the 420 × 440 popup without an inner scrollbar.
 
 Localized copy must not change the composition rules above. Translated strings expand or contract relative to English, so labels stay on one line where the layout allows it, controls keep their hit areas, and truncation is not used as a substitute for shorter copy. `react/jsx-no-literals` fails the build for a string literal in JSX text, so an untranslated string cannot be added silently.
 
