@@ -10,6 +10,11 @@ import { SITE_AUTO_TRANSLATE_STORAGE_KEY } from '@/shared/site-auto-translate';
 import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
 import { PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import { resolveThemePreference } from '@/shared/settings';
+import { resolveUiLocale } from '@/shared/i18n/browser-locale';
+import { I18nProvider } from '@/shared/i18n/provider';
+import { useLocale, useT } from '@/shared/i18n/react';
+import { createUiTranslator } from '@/shared/i18n/translator';
+import type { InterfaceLanguagePreference, Locale } from '@/shared/i18n/types';
 import type { ThemePreference } from '@/shared/settings';
 import { BrandMark, cx, ProgressBar } from '@/shared/ui';
 import { LanguageBar } from '@/widgets/language-bar';
@@ -23,7 +28,7 @@ import { TranslationCards } from '@/widgets/translation-cards';
 import type { PopupBackend } from './lib/backend';
 import { usePopupSession } from './lib/use-popup-session';
 import { usePopupSettings } from './lib/use-popup-settings';
-import type { LanguageDefaultSide } from './lib/use-popup-settings';
+import type { LanguageDefaultSide, PopupSettings } from './lib/use-popup-settings';
 import { useTextTranslation } from './lib/use-text-translation';
 import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
@@ -40,15 +45,50 @@ export interface AppProps {
 
 const SPLASH_FADE_MS = 180;
 
-const THEME_PROGRESS_KICK_MS = 30;
+// The theme's fill animates from zero to full width, so it needs a painted
+// empty state first. The language swap waits for its own splash frame instead
+// of a fixed delay, see the pending-language effect.
+const SPLASH_PROGRESS_KICK_MS = 30;
+
 const THEME_SPLASH_HOLD_MS = 600;
+// The language splash is anchored to the swap itself rather than to a fixed
+// duration: it fades once the re-rendered interface has painted, so the long
+// commit and whatever the browser queues after it stay behind the overlay. The
+// hold only keeps the fade from starting on that very first painted frame.
+const LANGUAGE_SPLASH_SETTLE_MS = 80;
+
 const SECTION_CLOSE_MS = 320;
 
-type ThemeSplashPhase = 'hidden' | 'visible' | 'fading';
+type SplashPhase = 'hidden' | 'visible' | 'fading';
+
+// The theme swap has a fixed, known duration, so its splash fills a determinate
+// bar. A language change blocks for as long as the full re-render takes, so its
+// splash uses the indeterminate bar the startup splash uses.
+type SplashKind = 'theme' | 'language';
 
 function App({ backend }: AppProps) {
-	const session = usePopupSession(backend);
 	const settings = usePopupSettings();
+	const locale = useMemo(
+		() => resolveUiLocale(settings.interfaceLanguage),
+		[settings.interfaceLanguage],
+	);
+	const translator = useMemo(() => createUiTranslator(locale), [locale]);
+
+	useEffect(() => {
+		document.documentElement.lang = locale;
+	}, [locale]);
+
+	return (
+		<I18nProvider translator={translator}>
+			<AppContent backend={backend} settings={settings} />
+		</I18nProvider>
+	);
+}
+
+function AppContent({ backend, settings }: AppProps & { settings: PopupSettings }) {
+	const t = useT();
+	const locale = useLocale();
+	const session = usePopupSession(backend);
 	const page = usePageControls(session.backend);
 	const elementRules = useElementRules(session.backend, page.control?.origin ?? null);
 	const modelDownloads = useModelDownloadProgress(session.backend);
@@ -57,8 +97,10 @@ function App({ backend }: AppProps) {
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
 	const [renderedSection, setRenderedSection] = useState<PopupSectionId | null>(null);
 	const [defaultPickerSide, setDefaultPickerSide] = useState<LanguageDefaultSide | null>(null);
-	const [themeSplashPhase, setThemeSplashPhase] = useState<ThemeSplashPhase>('hidden');
-	const [themeProgress, setThemeProgress] = useState(0);
+	const [splashPhase, setSplashPhase] = useState<SplashPhase>('hidden');
+	const [splashKind, setSplashKind] = useState<SplashKind>('theme');
+	const [splashProgress, setSplashProgress] = useState(0);
+	const [languageNotice, setLanguageNotice] = useState<Locale | null>(null);
 	const [textDownloadProgress, setTextDownloadProgress] = useState<ModelDownloadProgress | null>(
 		null,
 	);
@@ -68,7 +110,12 @@ function App({ backend }: AppProps) {
 	} | null>(null);
 	const [textError, setTextError] = useState<string | null>(null);
 	const clearDownloadFailure = modelDownloads.clearFailure;
-	const themeSplashTimersRef = useRef<number[]>([]);
+	const splashTimersRef = useRef<number[]>([]);
+	// Bumped by every splash start, so a frame callback left over from an earlier
+	// swap cannot end a newer splash or announce a locale that was replaced.
+	const splashSequenceRef = useRef(0);
+	// A frame callback can outlive the component; this stops it from touching state.
+	const mountedRef = useRef(true);
 	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 	const detailBackRef = useRef<(() => boolean) | null>(null);
 	const sectionCloseTimerRef = useRef<number | null>(null);
@@ -136,8 +183,8 @@ function App({ backend }: AppProps) {
 			codes.add(pair.targetLanguage);
 		}
 
-		return buildLanguageOptions([...codes]);
-	}, [session.languagePairs]);
+		return buildLanguageOptions([...codes], locale);
+	}, [session.languagePairs, locale]);
 
 	useEffect(() => {
 		if (!session.hydrated || splashHidden) {
@@ -201,18 +248,71 @@ function App({ backend }: AppProps) {
 		setMenuOpen((open) => !open);
 	}, [activeSection, closeSection]);
 
-	const clearThemeSplashTimers = useCallback(() => {
-		for (const timer of themeSplashTimersRef.current) {
+	const clearSplashTimers = useCallback(() => {
+		for (const timer of splashTimersRef.current) {
 			window.clearTimeout(timer);
 		}
 
-		themeSplashTimersRef.current = [];
+		splashTimersRef.current = [];
 	}, []);
 
-	useEffect(() => clearThemeSplashTimers, [clearThemeSplashTimers]);
+	useEffect(() => clearSplashTimers, [clearSplashTimers]);
 
-	// The resolved theme swaps instantly and its CSS transitions run under the
-	// splash, so the progress bar is a timed animation rather than real work.
+	useEffect(() => {
+		// StrictMode runs mount -> cleanup -> mount in development; a cleanup
+		// from the simulated unmount must not leave the popup permanently
+		// "unmounted", which would strand a language splash that waits for paint.
+		mountedRef.current = true;
+
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
+
+	// A splash only covers a swap that is synchronous once it commits: the
+	// theme's CSS transitions and the language's full re-render run underneath,
+	// so the bar reports the swap's own duration, not real work.
+	const beginSplash = useCallback(
+		(kind: SplashKind) => {
+			clearSplashTimers();
+			splashSequenceRef.current += 1;
+			setSplashKind(kind);
+			setSplashProgress(0);
+			setSplashPhase('visible');
+
+			if (kind === 'theme') {
+				splashTimersRef.current = [
+					// The fill transitions from zero to full width, so it needs a
+					// painted empty state first.
+					window.setTimeout(() => setSplashProgress(100), SPLASH_PROGRESS_KICK_MS),
+				];
+			}
+		},
+		[clearSplashTimers],
+	);
+
+	// The splash stays up until the work behind it has been painted, so the
+	// hold is counted from here rather than from the start of the swap.
+	const endSplash = useCallback((holdMs: number, onCovered?: () => void) => {
+		splashTimersRef.current.push(
+			window.setTimeout(() => {
+				setSplashPhase('fading');
+				onCovered?.();
+			}, holdMs),
+			window.setTimeout(() => setSplashPhase('hidden'), holdMs + SPLASH_FADE_MS),
+		);
+	}, []);
+
+	// The island owns both the notice's visible time and its leaving
+	// transition, so the popup only has to hold which language was applied.
+	const showLanguageNotice = useCallback((nextLocale: Locale) => {
+		setLanguageNotice(nextLocale);
+	}, []);
+
+	const dismissLanguageNotice = useCallback(() => {
+		setLanguageNotice(null);
+	}, []);
+
 	const setTheme = settings.setTheme;
 	const handleThemeChange = useCallback(
 		(next: ThemePreference) => {
@@ -223,25 +323,81 @@ function App({ backend }: AppProps) {
 
 			setTheme(next);
 
-			if (resolved === document.documentElement.dataset.theme) {
+			// The theme's own CSS transitions are what the splash hides; a
+			// preference that resolves to the current theme has nothing to cover.
+			if (resolved !== document.documentElement.dataset.theme) {
+				beginSplash('theme');
+				endSplash(THEME_SPLASH_HOLD_MS);
+			}
+		},
+		[beginSplash, endSplash, setTheme],
+	);
+
+	const setInterfaceLanguage = settings.setInterfaceLanguage;
+	const [pendingLanguage, setPendingLanguage] = useState<InterfaceLanguagePreference | null>(null);
+	const handleInterfaceLanguageChange = useCallback(
+		(next: InterfaceLanguagePreference) => {
+			// A preference that resolves to the current locale changes nothing on
+			// screen, so it is stored without covering the popup.
+			if (resolveUiLocale(next) === locale) {
+				setInterfaceLanguage(next);
+
 				return;
 			}
 
-			clearThemeSplashTimers();
-			setThemeProgress(0);
-			setThemeSplashPhase('visible');
-
-			themeSplashTimersRef.current = [
-				window.setTimeout(() => setThemeProgress(100), THEME_PROGRESS_KICK_MS),
-				window.setTimeout(() => setThemeSplashPhase('fading'), THEME_SPLASH_HOLD_MS),
-				window.setTimeout(
-					() => setThemeSplashPhase('hidden'),
-					THEME_SPLASH_HOLD_MS + SPLASH_FADE_MS,
-				),
-			];
+			setLanguageNotice(null);
+			beginSplash('language');
+			setPendingLanguage(next);
 		},
-		[clearThemeSplashTimers, setTheme],
+		[beginSplash, locale, setInterfaceLanguage],
 	);
+
+	// The splash renders in one commit and the locale is stored after that commit
+	// has been painted, so the re-render that blocks the main thread happens
+	// behind an overlay that is already on screen. A timer would count from the
+	// commit rather than from the frame, so the swap waits for paint.
+	useEffect(() => {
+		if (pendingLanguage === null) {
+			return;
+		}
+
+		const nextLocale = resolveUiLocale(pendingLanguage);
+		const sequence = splashSequenceRef.current;
+
+		const afterPaint = (callback: () => void) => {
+			window.requestAnimationFrame(() => {
+				window.requestAnimationFrame(() => {
+					if (mountedRef.current) {
+						callback();
+					}
+				});
+			});
+		};
+
+		afterPaint(() => {
+			// A newer change replaced this swap while it waited for its frame: the
+			// effect re-ran with the newer preference, which owns the swap now.
+			if (sequence !== splashSequenceRef.current) {
+				return;
+			}
+
+			setInterfaceLanguage(pendingLanguage);
+			setPendingLanguage(null);
+
+			// The hold starts once the new copy has been painted: the commit
+			// above blocks for a moment, and a timer started next to it would
+			// count that pause against the splash's own visible time.
+			afterPaint(() => {
+				if (sequence !== splashSequenceRef.current) {
+					return;
+				}
+
+				// The notice names the language in the new copy, so it appears as
+				// the splash fades rather than while it still covers the popup.
+				endSplash(LANGUAGE_SPLASH_SETTLE_MS, () => showLanguageNotice(nextLocale));
+			});
+		});
+	}, [endSplash, pendingLanguage, setInterfaceLanguage, showLanguageNotice]);
 
 	const clearBannerPreferences = useCallback(async () => {
 		await browser.storage.local.remove([
@@ -256,19 +412,19 @@ function App({ backend }: AppProps) {
 	const defaultTargetOptions = useMemo(() => {
 		const supportedTargets = new Set(session.languagePairs.map((pair) => pair.targetLanguage));
 
-		return buildLanguageOptions(session.languages).map((option) => ({
+		return buildLanguageOptions(session.languages, locale).map((option) => ({
 			...option,
 			disabled: !supportedTargets.has(option.value),
 		}));
-	}, [session.languages, session.languagePairs]);
+	}, [session.languages, session.languagePairs, locale]);
 	const defaultSourceOptions = useMemo(() => {
 		const supportedSources = new Set(session.languagePairs.map((pair) => pair.sourceLanguage));
 
-		return buildLanguageOptions(session.languages).map((option) => ({
+		return buildLanguageOptions(session.languages, locale).map((option) => ({
 			...option,
 			disabled: !supportedSources.has(option.value),
 		}));
-	}, [session.languages, session.languagePairs]);
+	}, [session.languages, session.languagePairs, locale]);
 	const pageProgress = useMemo(() => {
 		if (
 			!page.control ||
@@ -288,22 +444,11 @@ function App({ backend }: AppProps) {
 
 	return (
 		<>
-			{splashVisible && (
-				<div
-					className={
-						splashFading
-							? 'popup__canvas-dimming popup__canvas-dimming--fading'
-							: 'popup__canvas-dimming'
-					}
-					aria-hidden="true"
-				/>
-			)}
-
-			{themeSplashPhase !== 'hidden' && (
+			{(splashVisible || splashPhase !== 'hidden') && (
 				<div
 					className={cx(
 						'popup__canvas-dimming',
-						themeSplashPhase === 'fading' && 'popup__canvas-dimming--fading',
+						(splashFading || splashPhase === 'fading') && 'popup__canvas-dimming--fading',
 					)}
 					aria-hidden="true"
 				/>
@@ -368,6 +513,8 @@ function App({ backend }: AppProps) {
 						version={browser.runtime.getManifest().version}
 						theme={settings.theme}
 						onThemeChange={handleThemeChange}
+						interfaceLanguage={settings.interfaceLanguage}
+						onInterfaceLanguageChange={handleInterfaceLanguageChange}
 						defaults={{
 							sourceLanguage: settings.defaultSourceLanguage,
 							targetLanguage: settings.defaultTargetLanguage,
@@ -382,7 +529,7 @@ function App({ backend }: AppProps) {
 						downloadModel={session.backend.downloadModel}
 						onModelDownloadsStarted={modelDownloads.track}
 						onModelsAlreadyDownloaded={(sourceLanguage, targetLanguage) =>
-							modelDownloads.report('Models already downloaded', sourceLanguage, targetLanguage)
+							modelDownloads.report('error.modelsAlreadyDownloaded', sourceLanguage, targetLanguage)
 						}
 						dictionaryPair={dictionaryPair}
 						languageOptions={dictionaryLanguageOptions}
@@ -414,7 +561,7 @@ function App({ backend }: AppProps) {
 					options={defaultSourceOptions}
 					onPick={(picked) => pickDefaultLanguage('sourceLanguage', picked)}
 					onClose={closeDefaultLanguagePicker}
-					ariaLabel="Choose default source language"
+					ariaLabel={t('settings.chooseSource')}
 					pairStatuses={session.pairStatuses}
 				/>
 
@@ -424,7 +571,7 @@ function App({ backend }: AppProps) {
 					options={defaultTargetOptions}
 					onPick={(picked) => pickDefaultLanguage('targetLanguage', picked)}
 					onClose={closeDefaultLanguagePicker}
-					ariaLabel="Choose default target language"
+					ariaLabel={t('settings.chooseTarget')}
 					pairStatuses={session.pairStatuses}
 				/>
 
@@ -435,6 +582,8 @@ function App({ backend }: AppProps) {
 					textError={textError}
 					downloadFailure={modelDownloads.failure}
 					onDismissDownloadFailure={clearDownloadFailure}
+					languageNotice={languageNotice}
+					onDismissLanguageNotice={dismissLanguageNotice}
 				/>
 
 				{splashVisible && (
@@ -450,18 +599,20 @@ function App({ backend }: AppProps) {
 					</div>
 				)}
 
-				{themeSplashPhase !== 'hidden' && (
+				{splashPhase !== 'hidden' && (
 					<div
 						className={
-							themeSplashPhase === 'fading'
-								? 'popup__loading popup__loading--fading'
-								: 'popup__loading'
+							splashPhase === 'fading' ? 'popup__loading popup__loading--fading' : 'popup__loading'
 						}
 						aria-hidden="true"
 					>
 						<BrandMark variant="light" size={56} />
 
-						<ProgressBar tone="dark" value={themeProgress} />
+						{splashKind === 'theme' ? (
+							<ProgressBar tone="dark" value={splashProgress} />
+						) : (
+							<ProgressBar tone="dark" />
+						)}
 					</div>
 				)}
 			</div>
@@ -483,6 +634,8 @@ const PopupBody = memo(
 		onTranslatingChange: (pair: { sourceLanguage: string; targetLanguage: string } | null) => void;
 		onTranslationErrorChange: (message: string | null) => void;
 	}) {
+		const t = useT();
+		const locale = useLocale();
 		const pairExists = useMemo(
 			() =>
 				session.languagePairs.some(
@@ -530,12 +683,12 @@ const PopupBody = memo(
 		}, [translation.status, translation.statusMessage, onTranslationErrorChange]);
 
 		const sourceOptions = useMemo(
-			() => buildSourceLanguageOptions(session.languagePairs),
-			[session.languagePairs],
+			() => buildSourceLanguageOptions(session.languagePairs, locale),
+			[session.languagePairs, locale],
 		);
 		const targetOptions = useMemo(
-			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage),
-			[session.languagePairs, session.sourceLanguage],
+			() => buildTargetLanguageOptions(session.languagePairs, session.sourceLanguage, locale),
+			[session.languagePairs, session.sourceLanguage, locale],
 		);
 		const swapLanguages = session.swapLanguages;
 		const seedSwappedText = translation.seedSwappedText;
@@ -591,7 +744,7 @@ const PopupBody = memo(
 					translatedText={translation.translatedText}
 					statusMessage={
 						session.hydrationError && translation.statusMessage === null
-							? 'Couldn’t load your saved session.'
+							? t('error.sessionLoadFailed')
 							: translation.statusMessage
 					}
 					statusTone={

@@ -4,6 +4,7 @@ import type { ElementPickerRuntime } from '@/content/element-rules/picker/picker
 import { createElementRulePolicy } from '@/content/element-rules/policy';
 import { createProtocolError } from '@/shared/messaging/protocol';
 import type { PageStateSnapshot } from '@/shared/messaging';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import {
 	ELEMENT_RULES_STORAGE_KEY,
 	createElementRuleStore,
@@ -56,6 +57,7 @@ export type PageTranslationEnvironment = {
 	readElementRules?: () => Promise<readonly ElementRule[]>;
 	subscribeElementRules?: (listener: (rules: readonly ElementRule[]) => void) => () => void;
 	readThemePreference?: () => Promise<string>;
+	readInterfaceLanguagePreference?: () => Promise<InterfaceLanguagePreference>;
 };
 
 export function readOriginElementRules(origin: string): Promise<readonly ElementRule[]> {
@@ -142,6 +144,9 @@ export function createPageTranslationRuntime(
 		...(environment.readThemePreference === undefined
 			? {}
 			: { readThemePreference: environment.readThemePreference }),
+		...(environment.readInterfaceLanguagePreference === undefined
+			? {}
+			: { readInterfaceLanguagePreference: environment.readInterfaceLanguagePreference }),
 		onConfirm: async (selection) => {
 			await send('elementPicker.capture', {
 				sessionId,

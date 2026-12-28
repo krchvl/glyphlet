@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { ArrowRight, Check, HardDrive, Plus, Trash2 } from 'lucide-react';
 
+import { useLocale, useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
-import { getLanguageInfo, pairKey } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
 import type {
@@ -40,8 +42,8 @@ export interface ModelsSectionProps {
 
 type RowPhase = 'idle' | 'pending' | 'error';
 
-const DELETION_ERROR_MESSAGE = "Couldn't remove all files.";
-const CANCELLATION_ERROR_MESSAGE = "Couldn't cancel the download.";
+const DELETION_ERROR_KEY: MessageKey = 'models.deleteFailed';
+const CANCELLATION_ERROR_KEY: MessageKey = 'models.cancelFailed';
 
 export function ModelsSection({
 	pairStatuses,
@@ -56,6 +58,7 @@ export function ModelsSection({
 	onDownloadsStarted,
 	onAlreadyDownloaded,
 }: ModelsSectionProps) {
+	const t = useT();
 	const [addOpen, setAddOpen] = useState(false);
 	const rows = Object.values(pairStatuses).filter(
 		(status) =>
@@ -66,26 +69,21 @@ export function ModelsSection({
 	const canAddModels = checkModel !== undefined && downloadModel !== undefined;
 
 	return (
-		<section className="gl-popup-section" aria-label="Models">
-			<h2 className="gl-popup-section__title">Models</h2>
+		<section className="gl-popup-section" aria-label={t('models.title')}>
+			<h2 className="gl-popup-section__title">{t('models.title')}</h2>
 
-			<p className="gl-popup-section__text">
-				Translation models stored on this device. Add a language pair to download its models, or let
-				them download when you first translate.
-			</p>
+			<p className="gl-popup-section__text">{t('models.description')}</p>
 
 			{canAddModels && (
 				<div className="gl-keep-words__actions gl-model-actions">
 					<Button variant="secondary" fullWidth onClick={() => setAddOpen(true)}>
 						<Plus size={16} aria-hidden="true" />
-						Add models
+						{t('models.add')}
 					</Button>
 				</div>
 			)}
 
-			{rows.length === 0 && (
-				<p className="gl-popup-section__empty">No languages are downloaded yet.</p>
-			)}
+			{rows.length === 0 && <p className="gl-popup-section__empty">{t('models.empty')}</p>}
 
 			{rows.map((status) => (
 				<ModelRow
@@ -118,23 +116,23 @@ export function ModelsSection({
 	);
 }
 
-function modelRowMeta(status: CatalogPairStatus): string[] {
-	if (status.status === 'downloading') {
-		return ['Downloading…'];
-	}
-
-	const lines = [status.status === 'loaded' ? 'Loaded' : 'Installed'];
+function modelRowMeta(
+	status: CatalogPairStatus,
+	t: ReturnType<typeof useT>,
+	locale: string,
+): string[] {
+	const lines: string[] = [];
 
 	if (status.viaLanguage !== undefined) {
-		lines.push(`via ${getLanguageInfo(status.viaLanguage).name}`);
+		lines.push(t('models.via', { language: getLanguageInfo(status.viaLanguage, locale).name }));
 	}
 
 	if (status.installedBytes !== undefined) {
-		lines.push(formatBytes(status.installedBytes));
+		lines.push(formatBytes(status.installedBytes, locale));
 	}
 
 	if (status.installedAt !== undefined) {
-		lines.push(`Downloaded ${formatInstalledDate(status.installedAt)}`);
+		lines.push(t('models.downloaded', { date: formatInstalledDate(status.installedAt, locale) }));
 	}
 
 	return lines;
@@ -153,11 +151,13 @@ function ModelRow({
 	onRefreshPairStatuses: ModelsSectionProps['onRefreshPairStatuses'];
 	onSelect: ModelsSectionProps['onSelect'];
 }) {
+	const t = useT();
+	const locale = useLocale();
 	const [phase, setPhase] = useState<RowPhase>('idle');
-	const [message, setMessage] = useState<string | null>(null);
+	const [message, setMessage] = useState<MessageKey | null>(null);
 
-	const source = getLanguageInfo(status.sourceLanguage).name;
-	const target = getLanguageInfo(status.targetLanguage).name;
+	const source = capitalizeLanguageName(getLanguageInfo(status.sourceLanguage, locale).name);
+	const target = capitalizeLanguageName(getLanguageInfo(status.targetLanguage, locale).name);
 
 	async function handleDelete() {
 		if (onDeletePair === undefined) {
@@ -175,7 +175,7 @@ function ModelRow({
 			const result = await onDeletePair(status.sourceLanguage, status.targetLanguage, true);
 
 			if (result.failedModelIds.length > 0) {
-				setMessage(DELETION_ERROR_MESSAGE);
+				setMessage(DELETION_ERROR_KEY);
 				setPhase('error');
 
 				return;
@@ -186,7 +186,7 @@ function ModelRow({
 			setMessage(null);
 			setPhase('idle');
 		} catch {
-			setMessage(DELETION_ERROR_MESSAGE);
+			setMessage(DELETION_ERROR_KEY);
 			setPhase('error');
 		}
 	}
@@ -202,7 +202,7 @@ function ModelRow({
 		try {
 			await onCancelPairDownload(status.sourceLanguage, status.targetLanguage);
 		} catch {
-			setMessage(CANCELLATION_ERROR_MESSAGE);
+			setMessage(CANCELLATION_ERROR_KEY);
 			setPhase('error');
 
 			return;
@@ -242,19 +242,17 @@ function ModelRow({
 						<HardDrive size={12} aria-hidden="true" />
 					)}
 					{status.status === 'loaded'
-						? 'Ready'
+						? t('models.ready')
 						: status.status === 'downloading'
-							? 'Downloading'
-							: 'Installed'}
+							? t('models.downloading')
+							: t('models.status.installed')}
 				</span>
 				<div className="gl-model-card__meta">
-					{modelRowMeta(status)
-						.filter((line) => !['Loaded', 'Installed', 'Downloading…'].includes(line))
-						.map((line) => (
-							<span key={line} className="gl-popup-section__row-meta">
-								{line}
-							</span>
-						))}
+					{modelRowMeta(status, t, locale).map((line) => (
+						<span key={line} className="gl-popup-section__row-meta">
+							{line}
+						</span>
+					))}
 				</div>
 
 				{message !== null && (
@@ -263,7 +261,7 @@ function ModelRow({
 							phase === 'error' ? 'gl-popup-section__row-error' : 'gl-popup-section__row-meta'
 						}
 					>
-						{message}
+						{t(message)}
 					</span>
 				)}
 			</button>
@@ -271,7 +269,7 @@ function ModelRow({
 			{(status.status === 'installed' || status.status === 'loaded') &&
 				onDeletePair !== undefined && (
 					<IconButton
-						label={phase === 'error' ? 'Retry deleting model' : 'Delete model'}
+						label={t(phase === 'error' ? 'models.retryDelete' : 'models.deleteModel')}
 						tone="danger"
 						className="gl-model-card__delete"
 						disabled={busy}
@@ -287,7 +285,7 @@ function ModelRow({
 					onClick={handleCancel}
 					disabled={busy}
 				>
-					{phase === 'pending' ? 'Cancelling…' : 'Cancel'}
+					{phase === 'pending' ? t('models.cancelling') : t('common.cancel')}
 				</Button>
 			)}
 		</div>

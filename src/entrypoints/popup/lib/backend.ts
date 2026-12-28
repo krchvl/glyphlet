@@ -197,5 +197,3 @@ export function createPopupBackend(): PopupBackend {
 		destroy: () => transport.destroy(),
 	};
 }
-
-export { describeTranslationError } from '@/shared/translation-errors';

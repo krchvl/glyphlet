@@ -1,4 +1,18 @@
+import { SUPPORTED_LOCALES, SYSTEM_INTERFACE_LANGUAGE } from './i18n/types';
+import type { InterfaceLanguagePreference } from './i18n/types';
+
 export const THEME_STORAGE_KEY = 'settings:theme';
+
+export const INTERFACE_LANGUAGE_STORAGE_KEY = 'settings:interfaceLanguage';
+
+const INTERFACE_LANGUAGE_PREFERENCES = [SYSTEM_INTERFACE_LANGUAGE, ...SUPPORTED_LOCALES] as const;
+
+export function parseInterfaceLanguagePreference(value: unknown): InterfaceLanguagePreference {
+	return typeof value === 'string' &&
+		(INTERFACE_LANGUAGE_PREFERENCES as readonly string[]).includes(value)
+		? (value as InterfaceLanguagePreference)
+		: SYSTEM_INTERFACE_LANGUAGE;
+}
 
 export const DEFAULT_TARGET_LANGUAGE_STORAGE_KEY = 'settings:defaultTargetLanguage';
 

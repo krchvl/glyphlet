@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { IconButton, Switch, cx } from '@/shared/ui';
+import { useT } from '@/shared/i18n/react';
 import type {
 	ElementRuleEntry,
 	ElementRuleListResult,
@@ -25,6 +26,7 @@ function hostOf(origin: string): string {
 }
 
 export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclusionsDetailProps) {
+	const t = useT();
 	const [rules, setRules] = useState<ElementRuleEntry[]>([]);
 	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 			},
 			() => {
 				if (alive) {
-					setLoadError('Couldn’t load the excluded elements. Try again.');
+					setLoadError(t('exclusions.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -53,7 +55,7 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 		return () => {
 			alive = false;
 		};
-	}, [origin, load]);
+	}, [origin, load, t]);
 
 	async function change(id: string, operation: () => Promise<ElementRuleEntry[]>) {
 		if (pendingId !== null) {
@@ -66,7 +68,7 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 		try {
 			setRules(await operation());
 		} catch {
-			setActionError('Couldn’t change this excluded element. Try again.');
+			setActionError(t('exclusions.toggleFailed'));
 		} finally {
 			setPendingId(null);
 		}
@@ -78,7 +80,7 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 				<div>
 					<h2 className="gl-popup-section__title">{hostOf(origin)}</h2>
 					<p className="gl-popup-section__text">
-						{origin} · {rules.length} {rules.length === 1 ? 'element' : 'elements'}
+						{origin} · {t('exclusions.stored', { count: rules.length })}
 					</p>
 				</div>
 			</div>
@@ -88,9 +90,9 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 					{loadError}
 				</p>
 			)}
-			{!loaded && <p className="gl-popup-section__empty">Loading excluded elements…</p>}
+			{!loaded && <p className="gl-popup-section__empty">{t('exclusions.detail.loading')}</p>}
 			{loaded && loadError === null && rules.length === 0 && (
-				<p className="gl-popup-section__empty">This site has no excluded elements.</p>
+				<p className="gl-popup-section__empty">{t('exclusions.empty')}</p>
 			)}
 
 			<div className="gl-site-exclusions__rules">
@@ -101,13 +103,13 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 					>
 						<span className="gl-keep-words__word-text gl-site-exclusions__rule-text">
 							<span className="gl-keep-words__word-copy">
-								<span>{rule.label || 'Element'}</span>
+								<span>{rule.label || t('exclusions.element')}</span>
 								<span className="gl-keep-words__word-meta">{rule.selector}</span>
 							</span>
 						</span>
 						<Switch
 							checked={rule.enabled}
-							label={`Exclude ${rule.label || rule.selector}`}
+							label={t('page.excluded.exclude', { target: rule.label || rule.selector })}
 							disabled={pendingId !== null}
 							busy={pendingId === rule.id}
 							onChange={(enabled) =>
@@ -115,7 +117,7 @@ export function SiteExclusionsDetail({ origin, load, toggle, remove }: SiteExclu
 							}
 						/>
 						<IconButton
-							label={`Delete excluded element ${rule.label || rule.selector}`}
+							label={t('exclusions.remove', { target: rule.label || rule.selector })}
 							tone="danger"
 							disabled={pendingId !== null}
 							icon={<Trash2 size={15} aria-hidden="true" />}

@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import { DICTIONARY_NAME_MAX_LENGTH } from '@/shared/messaging';
 import { resolveLanguagePairDefaults } from '@/shared/languages';
@@ -37,6 +38,7 @@ export type UserDictionariesSectionProps = {
 };
 
 export function UserDictionariesSection(props: UserDictionariesSectionProps) {
+	const t = useT();
 	const { languageOptions, load, refreshToken } = props;
 	const [dictionaries, setDictionaries] = useState<UserDictionaryEntry[]>([]);
 	const [name, setName] = useState('');
@@ -61,7 +63,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 			},
 			() => {
 				if (alive) {
-					setError('Couldn’t load your dictionaries. Try again.');
+					setError(t('dictionary.user.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -70,7 +72,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 		return () => {
 			alive = false;
 		};
-	}, [load, refreshToken]);
+	}, [load, refreshToken, t]);
 
 	const canCreate =
 		name.trim().length > 0 &&
@@ -118,7 +120,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 			setTargetLanguage('');
 			setCreateOpen(false);
 		} catch {
-			setCreateError('Couldn’t create this dictionary.');
+			setCreateError(t('dictionary.create.failed'));
 		} finally {
 			setBusy(false);
 		}
@@ -131,7 +133,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 			await props.remove(id);
 			setDictionaries((current) => current.filter((entry) => entry.id !== id));
 		} catch {
-			setError('Couldn’t delete this dictionary.');
+			setError(t('dictionary.deleteFailed'));
 		} finally {
 			setBusy(false);
 		}
@@ -146,7 +148,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 				current.map((entry) => (entry.id === dictionary.id ? result.dictionary : entry)),
 			);
 		} catch {
-			setError('Couldn’t change this dictionary.');
+			setError(t('dictionary.toggleFailed'));
 		} finally {
 			setBusy(false);
 		}
@@ -182,7 +184,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 			<div className="gl-keep-words__actions">
 				<Button variant="secondary" fullWidth onClick={openCreateDialog}>
 					<Plus size={16} aria-hidden="true" />
-					Create dictionary
+					{t('dictionary.user.open')}
 				</Button>
 			</div>
 			{error !== null && (
@@ -190,11 +192,9 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 					{error}
 				</p>
 			)}
-			{!loaded && <p className="gl-popup-section__empty">Loading your dictionaries…</p>}
+			{!loaded && <p className="gl-popup-section__empty">{t('dictionary.user.loading')}</p>}
 			{loaded && error === null && dictionaries.length === 0 && (
-				<p className="gl-popup-section__empty">
-					Create a dictionary to add your own words and translations.
-				</p>
+				<p className="gl-popup-section__empty">{t('dictionary.user.empty')}</p>
 			)}
 			{dictionaries.map((dictionary) => (
 				<article
@@ -215,20 +215,21 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 							<div>
 								<strong>{dictionary.name}</strong>
 								<span>
-									{dictionary.sourceLanguage.toUpperCase()} →{' '}
-									{dictionary.targetLanguage.toUpperCase()} · {dictionary.words.length}{' '}
-									{dictionary.words.length === 1 ? 'word' : 'words'}
+									{t('dictionary.detail.summary', {
+										pair: `${dictionary.sourceLanguage.toUpperCase()} → ${dictionary.targetLanguage.toUpperCase()}`,
+										words: t('dictionary.words.count', { count: dictionary.words.length }),
+									})}
 								</span>
 							</div>
 						</button>
 						<Switch
 							checked={dictionary.enabled}
-							label={`${dictionary.name} dictionary`}
+							label={t('dictionary.user.toggle', { name: dictionary.name })}
 							disabled={busy}
 							onChange={(enabled) => void toggleDictionary(dictionary, enabled)}
 						/>
 						<IconButton
-							label={`Delete ${dictionary.name}`}
+							label={t('dictionary.delete', { name: dictionary.name })}
 							tone="danger"
 							disabled={busy}
 							onClick={() => void removeDictionary(dictionary.id)}
@@ -246,14 +247,16 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 				/>
 
 				<DialogPanel className="gl-popup-dialog__panel" transition>
-					<DialogTitle className="gl-popup-dialog__title">Create dictionary</DialogTitle>
+					<DialogTitle className="gl-popup-dialog__title">
+						{t('dictionary.create.title')}
+					</DialogTitle>
 
 					<form
 						className="gl-popup-dialog__form"
 						onSubmit={(event) => void createDictionary(event)}
 					>
 						<div className="gl-popup-dialog__field">
-							<span className="gl-popup-dialog__label">Language pair</span>
+							<span className="gl-popup-dialog__label">{t('dictionary.create.pair')}</span>
 							<div className="gl-keep-words__pair">
 								<button
 									type="button"
@@ -261,7 +264,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 									disabled={busy}
 									onClick={() => setPicker('source')}
 								>
-									{sourceLabel ?? 'Source language'}
+									{sourceLabel ?? t('language.source')}
 								</button>
 								<span className="gl-keep-words__pair-arrow" aria-hidden="true">
 									→
@@ -272,14 +275,14 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 									disabled={busy}
 									onClick={() => setPicker('target')}
 								>
-									{targetLabel ?? 'Target language'}
+									{targetLabel ?? t('language.target')}
 								</button>
 							</div>
 						</div>
 
 						<div className="gl-popup-dialog__field">
 							<label className="gl-popup-dialog__label" htmlFor="gl-popup-dialog-name">
-								Dictionary name
+								{t('dictionary.create.nameLabel')}
 							</label>
 							<input
 								id="gl-popup-dialog-name"
@@ -299,10 +302,10 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 
 						<div className="gl-popup-dialog__actions">
 							<Button variant="secondary" type="button" disabled={busy} onClick={closeCreateDialog}>
-								Cancel
+								{t('common.cancel')}
 							</Button>
 							<Button type="submit" disabled={busy || !canCreate}>
-								Create
+								{t('dictionary.create.submit')}
 							</Button>
 						</div>
 					</form>
@@ -318,7 +321,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 						options={languageOptions}
 						onPick={pickSourceLanguage}
 						onClose={() => setPicker(null)}
-						ariaLabel="Choose dictionary source language"
+						ariaLabel={t('dictionary.create.chooseSource')}
 					/>
 					<LanguagePicker
 						open={picker === 'target'}
@@ -326,7 +329,7 @@ export function UserDictionariesSection(props: UserDictionariesSectionProps) {
 						options={languageOptions.filter((option) => option.value !== sourceLanguage)}
 						onPick={pickTargetLanguage}
 						onClose={() => setPicker(null)}
-						ariaLabel="Choose dictionary target language"
+						ariaLabel={t('dictionary.create.chooseTarget')}
 					/>
 				</div>
 			</Dialog>

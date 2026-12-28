@@ -8,7 +8,9 @@ import type {
 	UiPageTeardownResult,
 } from '@/shared/messaging';
 import { createProtocolError } from '@/shared/messaging';
-import { describeTranslationError } from '@/shared/translation-errors';
+import { protocolMessage } from '@/shared/i18n/protocol-messages';
+import type { LocalizedMessage } from '@/shared/i18n/protocol-messages';
+import { translationErrorMessage } from '@/shared/translation-errors';
 import { DEFAULT_URL_CHANGE_EVENT_NAME } from '@/content/page-translation/controller/mutation-handler';
 import { resolveAutoShowPair, resolveManualPair } from './auto-show';
 import { resolveSiteAutoTranslatePair } from '@/shared/site-auto-translate';
@@ -33,7 +35,7 @@ export function createPageCoordinator(deps: {
 	let revoked = false;
 	let generation = 0;
 	let phase: 'preparing' | 'downloading' | null = null;
-	let message: string | null = null;
+	let message: LocalizedMessage | null = null;
 	let failed = false;
 	let sourceLanguage = '';
 	let targetLanguage = '';
@@ -161,7 +163,7 @@ export function createPageCoordinator(deps: {
 			sourceLanguage,
 			targetLanguage,
 			phase: phase ?? (failed ? 'error' : snapshotPhase),
-			message: message ?? (snapshot.error ? describeTranslationError(snapshot.error) : null),
+			message: message ?? (snapshot.error ? translationErrorMessage(snapshot.error) : null),
 			snapshot,
 			autoEligible: automaticPair !== null && !autoTranslate && !revoked,
 			autoTranslate,
@@ -275,7 +277,7 @@ export function createPageCoordinator(deps: {
 		} catch (error) {
 			if (current(token)) {
 				failed = true;
-				message = describeTranslationError(error);
+				message = translationErrorMessage(error);
 			}
 		} finally {
 			if (token === generation) {
@@ -451,7 +453,7 @@ export function createPageCoordinator(deps: {
 
 			if (input.action === 'restore') {
 				const result = await deps.runtime.restore();
-				message = result.restored ? null : 'Some parts of the page could not be restored.';
+				message = result.restored ? null : protocolMessage('page.restore.partial');
 
 				if (result.restored && revoked) {
 					dispose();
@@ -493,10 +495,10 @@ export function createPageCoordinator(deps: {
 				return { disposed: true, restoration: 'restored' };
 			}
 
-			message = 'Some parts of the page could not be restored.';
+			message = protocolMessage('page.restore.partial');
 			return { disposed: false, restoration: 'partial' };
 		} catch {
-			message = 'Some parts of the page could not be restored.';
+			message = protocolMessage('page.restore.partial');
 			return { disposed: false, restoration: 'failed' };
 		}
 	};

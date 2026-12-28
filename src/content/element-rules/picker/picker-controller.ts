@@ -1,6 +1,10 @@
 import { registerOwnedUiElement, unregisterOwnedUiElement } from '@/content/owned-ui';
 import { IGNORE_ATTRIBUTE } from '@/content/page-translation/element-policy';
 import { parseThemePreference, resolveThemePreference } from '@/shared/settings';
+import { createPickerTranslator } from '@/shared/i18n/picker';
+import { resolveUiLocale } from '@/shared/i18n/browser-locale';
+import type { PickerMessageKey } from '@/shared/i18n/picker/en';
+import type { Locale, Translator } from '@/shared/i18n/types';
 
 import { generateSelectorCandidates, generateSimilarSelectors } from '../selector-generator';
 import type { SelectorCandidate } from '../selector-generator';
@@ -22,6 +26,8 @@ export type ElementPickerOptions = {
 	// The resolved popup theme, so the panel matches the controls the user
 	// opened it from.
 	theme: 'light' | 'dark';
+	// The resolved interface language; omitted callers fall back to the browser.
+	locale?: Locale;
 };
 
 export type ElementPicker = {
@@ -266,6 +272,7 @@ export function resolvePickerTheme(view: Window, preference: string): 'light' | 
 
 export function createElementPicker(options: ElementPickerOptions): ElementPicker {
 	const { document, view } = options;
+	const translate = defaultPickerTranslator(options.locale).t;
 	const host = document.createElement(HOST_TAG);
 	const root = host.attachShadow({ mode: 'open' });
 	// The controller must come from the page's realm: an AbortSignal of another
@@ -293,11 +300,11 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const panel = document.createElement('div');
 	panel.className = 'gl-picker__panel';
 	panel.setAttribute('role', 'dialog');
-	panel.setAttribute('aria-label', 'Exclude an element from translation');
+	panel.setAttribute('aria-label', translate('picker.title'));
 
 	const title = document.createElement('div');
 	title.className = 'gl-picker__title';
-	title.textContent = 'Exclude an element from translation';
+	title.textContent = translate('picker.title');
 
 	const selectorText = document.createElement('div');
 	selectorText.className = 'gl-picker__selector';
@@ -313,12 +320,12 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 	const hint = document.createElement('div');
 	hint.className = 'gl-picker__hint';
-	hint.textContent = `Click an element to exclude it, or pick the scope and press Save. Hold ${modifierLabel(view)} to pick what a covering layer hides, and Shift to step up to the containing element. Right-click pins an element in place; right-click anywhere unpins it. Esc or Cancel leaves the page unchanged.`;
+	hint.textContent = translate('picker.hint', { modifier: modifierLabel(view) });
 
 	const singleScope = document.createElement('button');
 	singleScope.type = 'button';
 	singleScope.className = 'gl-picker__button';
-	singleScope.textContent = 'Only this element';
+	singleScope.textContent = translate('picker.scope.single');
 	singleScope.addEventListener(
 		'click',
 		(event) => {
@@ -332,7 +339,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const similarScope = document.createElement('button');
 	similarScope.type = 'button';
 	similarScope.className = 'gl-picker__button';
-	similarScope.textContent = 'Similar elements';
+	similarScope.textContent = translate('picker.scope.similar');
 	similarScope.addEventListener(
 		'click',
 		(event) => {
@@ -346,13 +353,13 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 	const cancelButton = document.createElement('button');
 	cancelButton.type = 'button';
 	cancelButton.className = 'gl-picker__button';
-	cancelButton.textContent = 'Cancel';
+	cancelButton.textContent = translate('picker.cancel');
 	cancelButton.addEventListener('click', handleCancel, { signal });
 
 	const saveButton = document.createElement('button');
 	saveButton.type = 'button';
 	saveButton.className = 'gl-picker__button gl-picker__button--primary';
-	saveButton.textContent = 'Save';
+	saveButton.textContent = translate('picker.save');
 	saveButton.addEventListener('click', handleSave, { signal });
 
 	scopeRow.append(singleScope, similarScope);
@@ -453,12 +460,11 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 
 		const element = selectedElement();
 
-		selectorText.textContent = current?.selector ?? '—';
+		selectorText.textContent = current?.selector ?? translate('picker.empty');
 		saveButton.disabled = selection() === null;
 
 		if (!element) {
-			meta.textContent =
-				pinned === null ? 'Point at an element on the page.' : 'This element cannot be excluded.';
+			meta.textContent = pinned === null ? translate('picker.none') : translate('picker.blocked');
 			meta.dataset.tone = pinned === null ? 'muted' : 'error';
 			renderBoxes([]);
 
@@ -470,10 +476,8 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		meta.dataset.tone = matches === 0 ? 'error' : 'muted';
 		meta.textContent =
 			matches === 0
-				? 'This selector matches no elements.'
-				: `${labelFor(element)} · ${
-						matches === 1 ? 'Matches 1 element.' : `Matches ${matches} elements.`
-					}`;
+				? translate('picker.noMatches')
+				: `${labelFor(element)} · ${translate('picker.matches', { count: matches })}`;
 		renderBoxes(matchElements, element);
 	}
 
@@ -514,7 +518,7 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		}
 
 		if (elements.length > HIGHLIGHT_LIMIT) {
-			meta.textContent = `${meta.textContent} Showing the first ${HIGHLIGHT_LIMIT}.`;
+			meta.textContent = `${meta.textContent} ${translate('picker.truncated', { count: HIGHLIGHT_LIMIT })}`;
 		}
 	}
 
@@ -854,4 +858,10 @@ export function createElementPicker(options: ElementPickerOptions): ElementPicke
 		isActive: () => active,
 		root,
 	};
+}
+
+// The picker runs in the page, so it resolves its interface language locally
+// instead of receiving it over the protocol.
+function defaultPickerTranslator(locale?: Locale): Translator<PickerMessageKey> {
+	return createPickerTranslator(locale ?? resolveUiLocale());
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLanguageOptions, getLanguageInfo, resolveSupportedLanguageTag } from './languages';
+import {
+	buildLanguageOptions,
+	capitalizeLanguageName,
+	getLanguageInfo,
+	resolveSupportedLanguageTag,
+} from './languages';
 
 describe('buildLanguageOptions', () => {
 	it('maps codes to sorted English display names', () => {
@@ -34,6 +39,28 @@ describe('buildLanguageOptions', () => {
 		const options = buildLanguageOptions(['en_US']);
 
 		expect(options).toEqual([{ value: 'en_US', label: 'en_US' }]);
+	});
+
+	it('capitalizes names in the interface language, not in the data', () => {
+		const options = buildLanguageOptions(['ru', 'de', 'es'], 'ru');
+
+		expect(options).toEqual([
+			{ value: 'es', label: 'Испанский' },
+			{ value: 'de', label: 'Немецкий' },
+			{ value: 'ru', label: 'Русский' },
+		]);
+	});
+});
+
+describe('capitalizeLanguageName', () => {
+	it('uppercases the first letter and leaves the rest alone', () => {
+		expect(capitalizeLanguageName('русский')).toBe('Русский');
+		expect(capitalizeLanguageName('français')).toBe('Français');
+		expect(capitalizeLanguageName('中文（中国）')).toBe('中文（中国）');
+	});
+
+	it('returns an empty name unchanged', () => {
+		expect(capitalizeLanguageName('')).toBe('');
 	});
 });
 
@@ -83,7 +110,7 @@ describe('getLanguageInfo', () => {
 		expect(getLanguageInfo('ru')).toEqual({
 			code: 'ru',
 			name: 'Russian',
-			nativeName: 'Русский',
+			nativeName: 'русский',
 			script: 'Cyrillic',
 		});
 	});
@@ -106,6 +133,18 @@ describe('getLanguageInfo', () => {
 			nativeName: '',
 			script: null,
 		});
+	});
+
+	it('keeps sentence-position names lowercase', () => {
+		expect(getLanguageInfo('es', 'ru').name).toBe('испанский');
+	});
+
+	it('capitalizes only the name a list shows, never the one inside a sentence', () => {
+		const listLabel = buildLanguageOptions(['es'], 'ru')[0]?.label;
+		const sentenceName = getLanguageInfo('es', 'ru').name;
+
+		expect(listLabel).toBe('Испанский');
+		expect(sentenceName).toBe('испанский');
 	});
 
 	it('does not throw for structurally invalid tags', () => {

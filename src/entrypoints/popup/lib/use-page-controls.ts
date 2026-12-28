@@ -5,7 +5,9 @@ import type {
 	PageControlState,
 	PageControlStateResult,
 } from '@/shared/messaging';
-import { describeTranslationError } from '@/shared/translation-errors';
+import { sameLocalizedMessage } from '@/shared/i18n/protocol-messages';
+import { useT } from '@/shared/i18n/react';
+import { translationErrorKey } from '@/shared/translation-errors';
 import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
 import type { PopupBackend } from './backend';
 
@@ -22,6 +24,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [loaded, setLoaded] = useState(false);
+	const t = useT();
 	const identity = useRef('');
 	const expansionRevision = useRef(0);
 	const alive = useRef(true);
@@ -96,7 +99,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			} catch {
 				if (alive.current && token === revision.current) {
 					setLoaded(true);
-					setError('Couldn’t read the current page. Try again.');
+					setError(t('page.currentFailed'));
 				}
 			} finally {
 				inFlight = false;
@@ -131,7 +134,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 			browser.tabs.onUpdated.removeListener(onTabChanged);
 			browser.tabs.onRemoved.removeListener(onTabChanged);
 		};
-	}, [backend, apply]);
+	}, [backend, apply, t]);
 
 	const toggle = useCallback((value: boolean, expectedSession?: string) => {
 		if (expectedSession && current.current.control?.sessionId !== expectedSession) {
@@ -144,7 +147,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 		if (!value) {
 			void browser.storage.local.set({ [PAGE_OFFER_DISMISSED_STORAGE_KEY]: true }).catch(() => {
 				if (alive.current) {
-					setError('Couldn’t save the page offer preference.');
+					setError(t('page.offerSaveFailed'));
 				}
 			});
 		}
@@ -179,7 +182,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 				}
 			} catch (error) {
 				if (isCurrent()) {
-					setError(describeTranslationError(error));
+					setError(t(translationErrorKey(error)));
 				}
 			} finally {
 				if (isCurrent()) {
@@ -187,7 +190,7 @@ export function usePageControls(backend: Pick<PopupBackend, 'getPageControl' | '
 				}
 			}
 		},
-		[backend, apply],
+		[backend, apply, t],
 	);
 
 	return useMemo(
@@ -226,7 +229,7 @@ function samePageControl(left: PageControlState, right: PageControlState): boole
 		left.sourceLanguage === right.sourceLanguage &&
 		left.targetLanguage === right.targetLanguage &&
 		left.phase === right.phase &&
-		left.message === right.message &&
+		sameLocalizedMessage(left.message, right.message) &&
 		left.autoEligible === right.autoEligible &&
 		left.autoTranslate === right.autoTranslate &&
 		left.revoked === right.revoked &&

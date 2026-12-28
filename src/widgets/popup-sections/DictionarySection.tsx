@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Switch, cx } from '@/shared/ui';
 import type { LanguagePair } from '@/shared/languages';
 import type {
@@ -24,6 +25,7 @@ export function DictionarySection({
 	toggleSet,
 	onSelectBuiltin,
 }: DictionarySectionProps) {
+	const t = useT();
 	const [sets, setSets] = useState<DictionaryBuiltinSetEntry[]>([]);
 	const [words, setWords] = useState<DictionaryBuiltinWord[]>([]);
 	const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -53,7 +55,7 @@ export function DictionarySection({
 			},
 			() => {
 				if (alive) {
-					setLoadError('Couldn’t load the dictionaries. Try again.');
+					setLoadError(t('dictionary.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -62,7 +64,7 @@ export function DictionarySection({
 		return () => {
 			alive = false;
 		};
-	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules, refreshToken]);
+	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules, refreshToken, t]);
 
 	async function toggleDictionary(set: DictionaryBuiltinSetEntry, enabled: boolean) {
 		if (toggleSet === undefined || pendingId !== null) return;
@@ -73,7 +75,7 @@ export function DictionarySection({
 			const result = await toggleSet(set.id, enabled);
 			setSets(result.sets);
 		} catch {
-			setActionError('Couldn’t change this dictionary. Try again.');
+			setActionError(t('dictionary.toggleFailed'));
 		} finally {
 			setPendingId(null);
 		}
@@ -96,9 +98,9 @@ export function DictionarySection({
 					{loadError}
 				</p>
 			)}
-			{!loaded && <p className="gl-popup-section__empty">Loading dictionaries…</p>}
+			{!loaded && <p className="gl-popup-section__empty">{t('dictionary.builtin.loading')}</p>}
 			{loaded && sets.length === 0 && loadError === null && (
-				<p className="gl-popup-section__empty">No built-in dictionaries for this language pair.</p>
+				<p className="gl-popup-section__empty">{t('dictionary.builtin.none')}</p>
 			)}
 			{sets.map((set) => {
 				const wordCount = visibleWordCount(set);
@@ -120,15 +122,17 @@ export function DictionarySection({
 								<div>
 									<strong>{set.name}</strong>
 									<span>
-										Built-in · {set.sourceLanguage.toUpperCase()} →{' '}
-										{set.targetLanguage.toUpperCase()} · {wordCount}{' '}
-										{wordCount === 1 ? 'word' : 'words'}
+										{t('dictionary.builtin.summary', {
+											source: set.sourceLanguage.toUpperCase(),
+											target: set.targetLanguage.toUpperCase(),
+											words: t('dictionary.words.count', { count: wordCount }),
+										})}
 									</span>
 								</div>
 							</button>
 							<Switch
 								checked={set.enabled}
-								label={`${set.name} built-in dictionary`}
+								label={t('dictionary.builtin.switch', { name: set.name })}
 								disabled={toggleSet === undefined}
 								busy={pendingId === set.id || pendingId !== null}
 								onChange={(enabled) => void toggleDictionary(set, enabled)}
@@ -143,9 +147,7 @@ export function DictionarySection({
 				</p>
 			)}
 			{diagnostics.length > 0 && (
-				<p className="gl-popup-section__text">
-					A built-in dictionary could not be read, so its phrases are not applied.
-				</p>
+				<p className="gl-popup-section__text">{t('dictionary.builtin.unreadable')}</p>
 			)}
 		</>
 	);

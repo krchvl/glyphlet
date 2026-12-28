@@ -12,8 +12,11 @@ export default defineConfig({
 	modules: ['@wxt-dev/module-react'],
 
 	manifest: ({ browser }) => ({
-		name: 'Glyphlet',
-		description: 'A lightweight browser extension for private, local webpage translation.',
+		// The store listing and the browser's extension UI read these from
+		// `_locales`; the popup itself renders from the TypeScript catalogs.
+		name: '__MSG_extName__',
+		description: '__MSG_extDescription__',
+		default_locale: 'en',
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
 		},

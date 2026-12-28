@@ -15,6 +15,7 @@ import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import {
 	buildSourceLanguageOptions,
 	buildTargetLanguageOptions,
+	capitalizeLanguageName,
 	getLanguageInfo,
 } from '@/shared/languages';
 import type { LanguagePair } from '@/shared/languages';
@@ -26,20 +27,22 @@ import { BANNER_PREFERENCES_STORAGE_KEYS, isLanguageSuppressed } from '@/shared/
 import type { BannerPreferences, SiteBannerSnoozeDuration } from '@/shared/banner-preferences';
 import type { usePageControls } from '@/entrypoints/popup/lib/use-page-controls';
 import type { ElementRulesController } from '@/entrypoints/popup/lib/use-element-rules';
+import { useLocale, useMessage, useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { SiteIdentity } from './SiteIdentity';
 import './page-controls.css';
 
 type DisplayPhase = Exclude<PageControlPhase, 'partial'>;
 
-const PHASE_LABELS: Record<DisplayPhase, string> = {
-	ready: 'Translate this page?',
-	preparing: 'Preparing translation…',
-	downloading: 'Downloading translation resources…',
-	translating: 'Translating page…',
-	translated: 'Page translated',
-	restoring: 'Restoring original…',
-	error: 'Translation failed',
-};
+const PHASE_LABEL_KEYS = {
+	ready: 'page.phase.ready',
+	preparing: 'page.phase.preparing',
+	downloading: 'page.phase.downloading',
+	translating: 'page.phase.translating',
+	translated: 'page.phase.translated',
+	restoring: 'page.phase.restoring',
+	error: 'page.phase.error',
+} as const satisfies Record<DisplayPhase, MessageKey>;
 
 const WORKING_PHASES = new Set<PageControlPhase>([
 	'preparing',
@@ -93,6 +96,9 @@ function PageControlsView({
 	const [picker, setPicker] = useState<'source' | 'target' | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
+	const t = useT();
+	const locale = useLocale();
+	const renderMessage = useMessage();
 	const [preferences] = useState(() => createBannerPreferencesStore());
 	const [now, setNow] = useState(() => Date.now());
 	const [savedPreferences, setSavedPreferences] = useState<BannerPreferences | null>(null);
@@ -109,19 +115,22 @@ function PageControlsView({
 
 		return { supported, reverseSupported };
 	}, [pairs, source, target]);
-	const sourceOptions = useMemo(() => buildSourceLanguageOptions(pairs), [pairs]);
-	const targetOptions = useMemo(() => buildTargetLanguageOptions(pairs, source), [pairs, source]);
+	const sourceOptions = useMemo(() => buildSourceLanguageOptions(pairs, locale), [pairs, locale]);
+	const targetOptions = useMemo(
+		() => buildTargetLanguageOptions(pairs, source, locale),
+		[pairs, source, locale],
+	);
 	const snoozeOptions = useMemo(
 		() =>
 			[
-				['allow', 'Allow suggestions'],
-				['1d', 'For 1 day'],
-				['7d', 'For 7 days'],
-				['30d', 'For 30 days'],
-				['forever', 'Never for this site'],
-				['language', `Never for ${getLanguageInfo(source).name}`],
+				['allow', t('page.snooze.allow')],
+				['1d', t('page.snooze.oneDay')],
+				['7d', t('page.snooze.sevenDays')],
+				['30d', t('page.snooze.thirtyDays')],
+				['forever', t('page.snooze.forever')],
+				['language', t('page.snooze.language', { language: getLanguageInfo(source, locale).name })],
 			] as const,
-		[source],
+		[source, t, locale],
 	);
 	const closeLanguagePicker = useCallback(() => setPicker(null), []);
 	const pickLanguage = useCallback(
@@ -132,7 +141,7 @@ function PageControlsView({
 				if (
 					!pairs.some((pair) => pair.sourceLanguage === value && pair.targetLanguage === target)
 				) {
-					setTarget(buildTargetLanguageOptions(pairs, value)[0]?.value ?? target);
+					setTarget(buildTargetLanguageOptions(pairs, value, locale)[0]?.value ?? target);
 				}
 			} else {
 				setTarget(value);
@@ -140,7 +149,7 @@ function PageControlsView({
 
 			setPicker(null);
 		},
-		[picker, pairs, target],
+		[picker, pairs, target, locale],
 	);
 
 	let displayPhase: DisplayPhase | undefined;
@@ -154,7 +163,11 @@ function PageControlsView({
 	}
 
 	const working = control !== null && isWorking(control.phase);
-	const label = displayPhase ? PHASE_LABELS[displayPhase] : 'Page translation unavailable';
+	const label = displayPhase ? t(PHASE_LABEL_KEYS[displayPhase]) : t('page.phase.unavailable');
+
+	// A status that crossed the protocol is a descriptor until it reaches the
+	// popup: the content script never decides the wording.
+	const controlMessage = renderMessage(control?.message ?? null);
 
 	useEffect(() => {
 		if (!page.expanded && wasOpen.current) {
@@ -176,7 +189,7 @@ function PageControlsView({
 				}
 			} catch {
 				if (active) {
-					setSaveError('Couldn’t load this preference. Try again.');
+					setSaveError(t('page.loadFailed'));
 				}
 			}
 		}
@@ -194,7 +207,7 @@ function PageControlsView({
 			active = false;
 			browser.storage.local.onChanged.removeListener(onChanged);
 		};
-	}, [preferences]);
+	}, [preferences, t]);
 
 	const snoozeUntil = control ? savedPreferences?.siteSnoozes[control.origin] : undefined;
 	const activeSnooze = typeof snoozeUntil === 'number' && snoozeUntil > now;
@@ -209,19 +222,23 @@ function PageControlsView({
 		return () => window.clearInterval(timer);
 	}, [activeSnooze]);
 
-	let suggestionLabel = 'Don’t suggest for this site…';
+	let suggestionLabel: string = t('page.snooze.notNow');
 
 	if (savedPreferences && isLanguageSuppressed(savedPreferences, source)) {
-		suggestionLabel = `Never for ${getLanguageInfo(source).name}`;
+		suggestionLabel = t('page.snooze.language', {
+			language: getLanguageInfo(source, locale).name,
+		});
 	} else if (snoozeUntil === null) {
-		suggestionLabel = 'Never for this site';
+		suggestionLabel = t('page.snooze.forever');
 	} else if (snoozeUntil !== undefined && snoozeUntil > now) {
-		suggestionLabel = `Don’t suggest until ${new Date(snoozeUntil).toLocaleString([], {
+		const date = new Intl.DateTimeFormat(locale, {
 			month: 'short',
 			day: 'numeric',
 			hour: 'numeric',
 			minute: '2-digit',
-		})}`;
+		}).format(snoozeUntil);
+
+		suggestionLabel = t('page.snooze.until', { date });
 	}
 
 	async function suppress(value: SiteBannerSnoozeDuration | 'language' | 'allow') {
@@ -243,7 +260,7 @@ function PageControlsView({
 
 			setSavedPreferences(await preferences.load());
 		} catch {
-			setSaveError('Couldn’t save this preference. Try again.');
+			setSaveError(t('page.saveFailed'));
 		} finally {
 			setSaving(false);
 		}
@@ -262,7 +279,7 @@ function PageControlsView({
 						type="button"
 						className="gl-page-controls__launcher"
 						data-phase={displayPhase}
-						aria-label={`Page translation: ${label}`}
+						aria-label={t('page.translationAria', { state: label })}
 						onClick={() => {
 							setPicker(null);
 							page.toggle(true);
@@ -325,11 +342,11 @@ function PageControlsView({
 					<>
 						<div className="gl-page-controls__languages">
 							<div className="gl-page-controls__language">
-								<span>From</span>
+								<span>{t('page.from')}</span>
 								<LanguageChip
 									tone="light"
-									label="Page source language"
-									value={getLanguageInfo(source).name}
+									label={t('page.sourceLanguage')}
+									value={capitalizeLanguageName(getLanguageInfo(source, locale).name)}
 									expanded={picker === 'source'}
 									disabled={working || page.busy || control.revoked}
 									onClick={() => setPicker('source')}
@@ -345,8 +362,8 @@ function PageControlsView({
 										<ArrowRightLeft size={16} aria-hidden="true" />
 									</span>
 								}
-								label="Swap page languages"
-								title="Swap languages"
+								label={t('page.swapLanguages')}
+								title={t('language.swap')}
 								disabled={working || page.busy || control.revoked || !reverseSupported}
 								onClick={() => {
 									setSource(target);
@@ -355,11 +372,11 @@ function PageControlsView({
 								}}
 							/>
 							<div className="gl-page-controls__language">
-								<span>To</span>
+								<span>{t('page.to')}</span>
 								<LanguageChip
 									tone="light"
-									label="Page target language"
-									value={getLanguageInfo(target).name}
+									label={t('page.targetLanguage')}
+									value={capitalizeLanguageName(getLanguageInfo(target, locale).name)}
 									expanded={picker === 'target'}
 									disabled={working || page.busy || control.revoked}
 									onClick={() => setPicker('target')}
@@ -367,15 +384,13 @@ function PageControlsView({
 							</div>
 						</div>
 
-						{control.message && (
+						{controlMessage !== null && (
 							<div className="gl-page-controls__status" role="status" aria-busy={working}>
-								<p>{control.message}</p>
+								<p>{controlMessage}</p>
 							</div>
 						)}
-						{control.snapshot.hasRestorationConflicts && (
-							<p>Some parts of the page could not be restored.</p>
-						)}
-						{!supported && !working && <p>This language pair is not available.</p>}
+						{control.snapshot.hasRestorationConflicts && <p>{t('page.restore.partial')}</p>}
+						{!supported && !working && <p>{t('page.pairUnavailable')}</p>}
 						<div className="gl-page-controls__actions">
 							{working ? (
 								<Button
@@ -383,7 +398,7 @@ function PageControlsView({
 									disabled={page.busy || control.phase === 'restoring'}
 									onClick={() => void page.command({ action: 'cancel' })}
 								>
-									Cancel
+									{t('common.cancel')}
 								</Button>
 							) : (
 								<>
@@ -400,7 +415,7 @@ function PageControlsView({
 													})
 												}
 											>
-												{control.phase === 'error' ? 'Try again' : 'Translate page'}
+												{control.phase === 'error' ? t('page.tryAgain') : t('page.translate')}
 											</Button>
 										)}
 									{control.snapshot.hasAppliedContent && (
@@ -409,7 +424,7 @@ function PageControlsView({
 											disabled={page.busy}
 											onClick={() => void page.command({ action: 'restore' })}
 										>
-											Restore original
+											{t('page.restore')}
 										</Button>
 									)}
 								</>
@@ -417,17 +432,13 @@ function PageControlsView({
 						</div>
 						<label className="gl-page-controls__auto">
 							<span className="gl-page-controls__auto-text">
-								<span className="gl-page-controls__auto-title">
-									Translate pages on this site automatically
-								</span>
+								<span className="gl-page-controls__auto-title">{t('page.auto.title')}</span>
 								<span className="gl-page-controls__auto-meta">
-									{control.autoTranslate
-										? 'New pages in this language start translation on their own.'
-										: 'Only when you press Translate page.'}
+									{control.autoTranslate ? t('page.auto.metaOn') : t('page.auto.metaOff')}
 								</span>
 							</span>
 							<Switch
-								label="Translate pages on this site automatically"
+								label={t('page.auto.title')}
 								checked={control.autoTranslate}
 								disabled={page.busy || control.revoked}
 								onChange={(enabled) =>
@@ -441,11 +452,11 @@ function PageControlsView({
 							/>
 						</label>
 						<div className="gl-page-controls__snooze">
-							<span>Automatic suggestions</span>
+							<span>{t('page.snooze.title')}</span>
 							<Menu as="div" className="gl-page-controls__snooze-menu" key={String(page.expanded)}>
 								<MenuButton
 									className="gl-page-controls__snooze-trigger"
-									aria-label="Don’t suggest translation"
+									aria-label={t('page.snooze.noneAria')}
 									disabled={saving}
 								>
 									<span>{suggestionLabel}</span>
@@ -497,10 +508,7 @@ function PageControlsView({
 						)}
 					</>
 				) : (
-					<p>
-						This page cannot be translated. Browser pages and pages without site access are
-						unavailable.
-					</p>
+					<p>{t('page.unsupported')}</p>
 				)}
 				{(saveError || page.error || elementRules?.error) && (
 					<p role="alert">{saveError ?? page.error ?? elementRules?.error}</p>
@@ -511,9 +519,7 @@ function PageControlsView({
 				open={page.expanded && picker !== null}
 				value={picker === 'source' ? source : target}
 				options={picker === 'source' ? sourceOptions : targetOptions}
-				ariaLabel={
-					picker === 'source' ? 'Choose page source language' : 'Choose page target language'
-				}
+				ariaLabel={picker === 'source' ? t('page.chooseSource') : t('page.chooseTarget')}
 				side={picker ?? undefined}
 				oppositeValue={picker === 'source' ? target : source}
 				pairStatuses={pairStatuses}
@@ -535,6 +541,8 @@ function ElementRulesBlock({
 	onPreview: (selector: string) => void;
 	onSelect: () => Promise<void>;
 }) {
+	const t = useT();
+
 	// The preview belongs to the row under the pointer, so leaving the block or
 	// unmounting it must clear the outline the page is drawing.
 	const previewRef = useRef(onPreview);
@@ -560,10 +568,8 @@ function ElementRulesBlock({
 		<div className="gl-page-controls__rules">
 			<div className="gl-page-controls__rules-head">
 				<span className="gl-page-controls__auto-text">
-					<span className="gl-page-controls__auto-title">Excluded elements</span>
-					<span className="gl-page-controls__auto-meta">
-						Elements you pick stay in the original language on this site.
-					</span>
+					<span className="gl-page-controls__auto-title">{t('page.excluded.title')}</span>
+					<span className="gl-page-controls__auto-meta">{t('page.excluded.hint')}</span>
 				</span>
 				<Button
 					variant="secondary"
@@ -571,13 +577,11 @@ function ElementRulesBlock({
 					onClick={() => void onSelect()}
 				>
 					<MousePointerSquareDashed size={15} aria-hidden="true" />
-					Select element
+					{t('page.excluded.select')}
 				</Button>
 			</div>
 			{rules.rules.length === 0 ? (
-				<p className="gl-page-controls__rules-empty">
-					No excluded elements yet. Use Select element to point at one on the page.
-				</p>
+				<p className="gl-page-controls__rules-empty">{t('page.excluded.emptyHint')}</p>
 			) : (
 				<ul className="gl-page-controls__rules-list">
 					{rules.rules.map((rule) => (
@@ -590,11 +594,13 @@ function ElementRulesBlock({
 							onBlur={() => onPreview('')}
 						>
 							<span className="gl-page-controls__rule-text">
-								<span className="gl-page-controls__rule-title">{rule.label || 'Element'}</span>
+								<span className="gl-page-controls__rule-title">
+									{rule.label || t('page.excluded.element')}
+								</span>
 								<span className="gl-page-controls__rule-selector">{rule.selector}</span>
 							</span>
 							<Switch
-								label={`Exclude ${rule.label || rule.selector}`}
+								label={t('page.excluded.exclude', { target: rule.label || rule.selector })}
 								checked={rule.enabled}
 								disabled={disabled || rules.busy}
 								onChange={(enabled) => void rules.setEnabled(rule.id, enabled)}
@@ -602,7 +608,7 @@ function ElementRulesBlock({
 							<IconButton
 								tone="danger"
 								icon={<Trash2 size={15} aria-hidden="true" />}
-								label={`Delete excluded element ${rule.label || rule.selector}`}
+								label={t('page.excluded.remove', { target: rule.label || rule.selector })}
 								disabled={disabled || rules.busy}
 								onClick={() => void rules.remove(rule.id)}
 							/>

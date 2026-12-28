@@ -106,6 +106,20 @@ The primary typeface is **Inter**, with a system sans-serif fallback.
 
 Keep popup copy short. Do not use large marketing-style headings inside the extension.
 
+### 4.1. Interface language and localized copy
+
+Every user-visible string in the popup comes from the message catalogs (`../i18n.md`). The interface language follows the browser (`browser.i18n.getUILanguage()`) by default; Settings offers a compact custom select whose System option keeps that behavior and whose other options name each shipped locale in its own language. Changing it re-renders the popup in place and updates `document.documentElement.lang`.
+
+That re-render blocks the main thread while the whole popup is rebuilt, so the change is covered by the full-shell splash (§6.10) and confirmed in the progress island once the splash fades. The Settings section stays open underneath; the confirmation is the only island content that rises above a section panel.
+
+The interface-language select is not the searchable translation-language picker: it lists System and the seven locales by native name, uses the Settings control surface and focus ring, and closes on selection, outside click, or Escape before the Settings section closes. The options open in flow under the trigger rather than in a portal, so they stay inside the popup's clipped surface; opening scrolls the control to the top of the section and the eight compact rows fit the 420 × 440 popup without an inner scrollbar.
+
+A language name that stands alone — a picker row, a chip, a list row in Settings, the info pane's heading, the confirmation in the island — starts with a capital letter. Names inside a sentence keep the case `Intl.DisplayNames` gives them, which is lowercase for Russian, Spanish, French, and Italian. The capitalization belongs to the surface, not to the name (`../i18n.md` §3).
+
+Localized copy must not change the composition rules above. Translated strings expand or contract relative to English, so labels stay on one line where the layout allows it, controls keep their hit areas, and truncation is not used as a substitute for shorter copy. `react/jsx-no-literals` fails the build for a string literal in JSX text, so an untranslated string cannot be added silently.
+
+Translation targets are separate from the interface language: a Russian-speaking user with a German browser interface still selects translation pairs in the language pickers, and changing the interface language does not change them.
+
 ## 5. Geometry and spacing
 
 ### 5.1. Radius
@@ -177,14 +191,17 @@ Use a consistent simple line-icon set. Keep stroke widths and optical sizes cons
 - Purely decorative: the component is hidden from assistive tech, and the container owns the status semantics (`role="status"`, `aria-busy`).
 - Under `prefers-reduced-motion` the sliding segment is replaced by a static full-width fill.
 
-Active text-model downloads and page preparation use a shared dark capsule at the popup's top center. It uses the dark progress-bar tone and indigo fill, pairs each task with a small animated activity icon, shows known download percentages, and springs wider when concurrent tasks appear. Startup and theme-change splash progress remains full-shell.
+Active text-model downloads and page preparation use a shared dark capsule at the popup's top center. It uses the dark progress-bar tone and indigo fill, pairs each task with a small animated activity icon, shows known download percentages, and springs wider when concurrent tasks appear. Startup, theme-change and interface-language-change splash progress remains full-shell; the language splash uses the indeterminate bar, because the length of the swap is not known in advance.
+
+The island sits below the menu and section panels, with one exception: while the interface-language confirmation is visible it rises to the raised layer (`--gl-z-island-raised`) so it stays readable over the Settings panel the user changed the language from. It still stays below the full-surface pickers and the splash.
 
 ### 6.7. Language info pane
 
 The picker's right pane is a quiet, structured summary of the highlighted language:
 
-- Header: language name (large) and native name (secondary text).
+- Header: language name (18 px, semibold) and native name (secondary text). The heading starts below the picker's top-right close button rather than beside it, so the full pane width goes to the name.
 - Specification rows (label–value) under the header: Code (the language tag), Script ("Cyrillic", "Latin", …; omitted when unknown), and On device. Rows are separated by subtle 1px dividers in `--gl-card-border`; values are right-aligned.
+- The pane is only ~170 px wide, so translated labels are longer than the space in most locales. A row wraps instead of overflowing: the label keeps the first line when it fits, and a value that does not fit next to it moves to a right-aligned second line. Names and values break inside a word only when a single word is wider than the pane (`Азербайджанский`, `Aserbaidschanisch`).
 - The On device value is a status dot plus text, expressing the model lifecycle (`catalog.pairStatuses`): green success dot with "Loaded" (the pair's models are resident in engine memory), yellow warning token with "Installed" (files on disk, not in memory), neutral dot with "Available" (not installed, downloadable; also used while readiness is unknown) or "Downloading…". The dots communicate lifecycle stages, not warnings or success of a user action — this is a deliberate exception to the §3.2 semantic-color rule.
 - Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
 - List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).
@@ -223,6 +240,8 @@ The page picker is extension-owned UI rendered inside an open Shadow DOM host on
 ### 6.10. Inline Download Progress
 
 Text-translation download progress appears in the shared top-center progress island. It names the language pair and uses the existing ProgressBar, with a percentage only when the operation reports its total. Unknown totals remain indeterminate. A text translation request in flight for longer than 300 ms appears in the same island with an indeterminate bar. Errors appear in the island with the error color on the icon tile, no progress bar, a description that may wrap to two lines, and `role="alert"`. Every error carries a dismiss button and leaves with a short fade before it is dropped.
+
+The island's one completion report is a finished interface-language change. It uses the success token on the icon tile with a check, no progress bar, `role="status"` without `aria-busy`, and the new language named in its own language. Like an error it has a dismiss button, but unlike an error it hides itself after about two seconds and leaves through the same short fade. While the confirmation is visible the island sits above the Settings panel (`--gl-z-island-raised`), because an open section is the state the user changed the language from; otherwise it stays below the menu and section panels and never covers the overlays or the splash.
 
 Page preparation and resource waiting use the shared progress island (§6.8). Neither workflow creates page notifications.
 

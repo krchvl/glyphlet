@@ -11,9 +11,11 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { ChangeEvent } from 'react';
 
 import type { CatalogPairStatus } from '@/shared/messaging';
-import { getLanguageInfo, pairKey } from '@/shared/languages';
-import type { LanguageInfo, LanguageOption } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo, pairKey } from '@/shared/languages';
+import type { LanguageOption } from '@/shared/languages';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
+import { useLocale, useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { IconButton, cx } from '@/shared/ui';
 
 import './language-picker.css';
@@ -43,12 +45,15 @@ export const LanguagePicker = memo(function LanguagePicker({
 	onPick,
 	onClose,
 	ariaLabel,
-	searchPlaceholder = 'Search languages',
-	noResultsLabel = 'No matches',
+	searchPlaceholder,
+	noResultsLabel,
 	side,
 	oppositeValue,
 	pairStatuses,
 }: LanguagePickerProps) {
+	const t = useT();
+	const placeholder = searchPlaceholder ?? t('language.search');
+	const noResults = noResultsLabel ?? t('language.noResults');
 	const [query, setQuery] = useState('');
 	const searchRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
@@ -211,7 +216,7 @@ export const LanguagePicker = memo(function LanguagePicker({
 				<IconButton
 					tone="light"
 					icon={<X size={18} />}
-					label="Close"
+					label={t('common.close')}
 					onClick={onClose}
 					className="gl-language-picker__close"
 				/>
@@ -236,8 +241,8 @@ export const LanguagePicker = memo(function LanguagePicker({
 										<ComboboxInput
 											ref={searchRef}
 											className="gl-language-picker__search-input"
-											placeholder={searchPlaceholder}
-											aria-label={searchPlaceholder}
+											placeholder={placeholder}
+											aria-label={placeholder}
 											displayValue={() => ''}
 											onChange={handleQueryChange}
 										/>
@@ -270,14 +275,14 @@ export const LanguagePicker = memo(function LanguagePicker({
 										))}
 
 										{visibleOptions.length === 0 && (
-											<div className="gl-language-picker__no-results">{noResultsLabel}</div>
+											<div className="gl-language-picker__no-results">{noResults}</div>
 										)}
 									</ComboboxOptions>
 								</div>
 
 								<div className="gl-language-picker__info-pane" aria-live="polite">
 									<LanguageInfoCard
-										info={getLanguageInfo(infoCode)}
+										code={infoCode}
 										pairStatus={readPairStatus(pairStatuses, side, oppositeValue, infoCode)}
 									/>
 								</div>
@@ -325,12 +330,12 @@ function getInstalledLanguageCodes(pairStatuses?: Record<string, CatalogPairStat
 	return languages;
 }
 
-const STATUS_TITLES: Record<CatalogPairStatus['status'], string> = {
-	loaded: 'Loaded',
-	installed: 'Installed',
-	not_installed: 'Available',
-	downloading: 'Downloading…',
-};
+const STATUS_TITLE_KEYS = {
+	loaded: 'models.status.loaded',
+	installed: 'models.status.installed',
+	not_installed: 'models.status.available',
+	downloading: 'models.status.downloading',
+} as const satisfies Record<CatalogPairStatus['status'], MessageKey>;
 
 const STATUS_DOT_CLASSES: Record<CatalogPairStatus['status'], string> = {
 	loaded: 'gl-language-info__dot--loaded',
@@ -339,7 +344,11 @@ const STATUS_DOT_CLASSES: Record<CatalogPairStatus['status'], string> = {
 	downloading: 'gl-language-info__dot--pending',
 };
 
-function statusLines(pair: CatalogPairStatus): string[] {
+function statusLines(
+	pair: CatalogPairStatus,
+	t: (key: MessageKey, params?: Record<string, string | number>) => string,
+	locale: string,
+): string[] {
 	if (pair.status === 'downloading') {
 		return [];
 	}
@@ -348,15 +357,15 @@ function statusLines(pair: CatalogPairStatus): string[] {
 	const lines: string[] = [];
 
 	if (onDevice && pair.installedAt !== undefined) {
-		lines.push(`Downloaded ${formatInstalledDate(pair.installedAt)}`);
+		lines.push(t('models.downloaded', { date: formatInstalledDate(pair.installedAt, locale) }));
 	}
 
 	const size = onDevice
 		? pair.installedBytes !== undefined
-			? `${formatBytes(pair.installedBytes)} on this device`
+			? t('language.info.sizeOnDevice', { size: formatBytes(pair.installedBytes, locale) })
 			: null
 		: pair.downloadBytes !== undefined
-			? `${formatBytes(pair.downloadBytes)} to download`
+			? t('language.info.sizeToDownload', { size: formatBytes(pair.downloadBytes, locale) })
 			: null;
 
 	if (size !== null) {
@@ -366,46 +375,45 @@ function statusLines(pair: CatalogPairStatus): string[] {
 	return lines;
 }
 
-function LanguageInfoCard({
-	info,
-	pairStatus,
-}: {
-	info: LanguageInfo;
-	pairStatus?: CatalogPairStatus;
-}) {
-	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
+function LanguageInfoCard({ code, pairStatus }: { code: string; pairStatus?: CatalogPairStatus }) {
+	const t = useT();
+	const locale = useLocale();
+	const info = getLanguageInfo(code, locale);
+	const name = capitalizeLanguageName(info.name);
+	const nativeName = capitalizeLanguageName(info.nativeName);
+	const nativeNameShown = nativeName !== '' && nativeName.toLowerCase() !== name.toLowerCase();
 	const dotClass =
 		pairStatus === undefined
 			? 'gl-language-info__dot--pending'
 			: STATUS_DOT_CLASSES[pairStatus.status];
-	const metaLines = pairStatus === undefined ? [] : statusLines(pairStatus);
+	const metaLines = pairStatus === undefined ? [] : statusLines(pairStatus, t, locale);
 
 	return (
 		<div className="gl-language-info" data-testid="language-info">
-			<p className="gl-language-info__name">{info.name}</p>
+			<p className="gl-language-info__name">{name}</p>
 
-			{nativeNameShown && <p className="gl-language-info__native-name">{info.nativeName}</p>}
+			{nativeNameShown && <p className="gl-language-info__native-name">{nativeName}</p>}
 
 			<dl className="gl-language-info__list">
 				<div className="gl-language-info__row">
-					<dt className="gl-language-info__term">Code</dt>
+					<dt className="gl-language-info__term">{t('language.info.code')}</dt>
 					<dd className="gl-language-info__value">{info.code}</dd>
 				</div>
 
 				{info.script && (
 					<div className="gl-language-info__row">
-						<dt className="gl-language-info__term">Script</dt>
+						<dt className="gl-language-info__term">{t('language.info.script')}</dt>
 						<dd className="gl-language-info__value">{info.script}</dd>
 					</div>
 				)}
 
 				<div className="gl-language-info__row">
-					<dt className="gl-language-info__term">On device</dt>
+					<dt className="gl-language-info__term">{t('language.info.onDevice')}</dt>
 					<dd className="gl-language-info__value">
 						<span className="gl-language-info__status">
 							<span className={cx('gl-language-info__dot', dotClass)} aria-hidden="true" />
 
-							{pairStatus === undefined ? 'Available' : STATUS_TITLES[pairStatus.status]}
+							{t(STATUS_TITLE_KEYS[pairStatus?.status ?? 'not_installed'])}
 						</span>
 					</dd>
 				</div>

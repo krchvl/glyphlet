@@ -2,6 +2,8 @@
 
 Start with the [product overview and installation](../README.md), the [usage guide](usage.md), and [project state](../PROJECT_STATE.md). Project state distinguishes implemented behavior from planned work and records the limits of browser verification.
 
+The root README is also available in the other six interface locales: [German](../README.de.md), [Spanish](../README.es.md), [French](../README.fr.md), [Italian](../README.it.md), [Russian](../README.ru.md), and [Simplified Chinese](../README.zh-CN.md). They cover the user-facing sections only; this documentation directory stays in English.
+
 ## Product and Interface
 
 | Document                                 | Purpose                                                                             |
@@ -11,6 +13,7 @@ Start with the [product overview and installation](../README.md), the [usage gui
 | [UI overview](ui/README.md)              | Entry point for interface documentation and recorded screenshots                    |
 | [Popup specification](ui/mockup-spec.md) | Layout, interaction, navigation, and translation states                             |
 | [Design system](ui/design-system.md)     | Brand assets, tokens, components, themes, and motion                                |
+| [Localization](i18n.md)                  | Interface catalogs, locale resolution, interface-language preference, protocol descriptors, and manifest strings |
 | [Media inventory](media/README.md)       | Screenshot/GIF provenance, coverage, and refresh instructions                       |
 
 ## Runtime and Data

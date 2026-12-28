@@ -2,7 +2,9 @@ import { ArrowRight, Check, HardDrive, Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { formatBytes, formatInstalledDate } from '@/shared/format';
-import { getLanguageInfo } from '@/shared/languages';
+import { useLocale, useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import type { CatalogModelInfoResult, ModelCheckResult } from '@/shared/messaging';
 
 const MOZILLA_MODELS_URL = 'https://mozilla.github.io/translations/firefox-models/';
@@ -31,6 +33,8 @@ export function ModelDetail({
 	getModelInfo,
 	checkModel,
 }: ModelDetailProps) {
+	const t = useT();
+	const locale = useLocale();
 	const [models, setModels] = useState<ModelMeta[]>([]);
 	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -57,7 +61,7 @@ export function ModelDetail({
 				}
 			} catch {
 				if (alive) {
-					setLoadError('Couldn’t load model details. Try again.');
+					setLoadError(t('models.loadFailed'));
 					setLoaded(true);
 				}
 			}
@@ -68,18 +72,18 @@ export function ModelDetail({
 		return () => {
 			alive = false;
 		};
-	}, [modelIdsKey, getModelInfo, checkModel]);
+	}, [modelIdsKey, getModelInfo, checkModel, t]);
 
-	const sourceName = getLanguageInfo(sourceLanguage).name;
-	const targetName = getLanguageInfo(targetLanguage).name;
+	const sourceName = capitalizeLanguageName(getLanguageInfo(sourceLanguage, locale).name);
+	const targetName = capitalizeLanguageName(getLanguageInfo(targetLanguage, locale).name);
 
 	if (!loaded) {
-		return <p className="gl-popup-section__empty">Loading model details…</p>;
+		return <p className="gl-popup-section__empty">{t('models.detail.loading')}</p>;
 	}
 
 	if (loadError !== null) {
 		return (
-			<section className="gl-popup-section" aria-label="Model detail">
+			<section className="gl-popup-section" aria-label={t('models.detail.aria')}>
 				<p className="gl-popup-section__row-error">{loadError}</p>
 			</section>
 		);
@@ -88,7 +92,7 @@ export function ModelDetail({
 	return (
 		<section
 			className="gl-popup-section gl-model-detail"
-			aria-label={`${sourceName} → ${targetName} models`}
+			aria-label={t('models.detail.title', { source: sourceName, target: targetName })}
 		>
 			<div className="gl-model-detail__heading">
 				<h2 className="gl-popup-section__title gl-model-detail__direction">
@@ -98,7 +102,7 @@ export function ModelDetail({
 				</h2>
 				{routeKind === 'pivot' && viaLanguage !== undefined && (
 					<p className="gl-popup-section__text">
-						Pivot route via {getLanguageInfo(viaLanguage).name}
+						{t('models.detail.pivot', { language: getLanguageInfo(viaLanguage, locale).name })}
 					</p>
 				)}
 			</div>
@@ -110,20 +114,16 @@ export function ModelDetail({
 	);
 }
 
-function modelStatusLabel(status: ModelCheckResult['status']): string {
-	switch (status) {
-		case 'installed':
-			return 'Installed';
-		case 'downloading':
-			return 'Downloading';
-		case 'corrupted':
-			return 'Corrupted';
-		default:
-			return 'Not installed';
-	}
-}
+const MODEL_STATUS_KEYS = {
+	installed: 'models.status.installed',
+	downloading: 'models.status.downloading',
+	corrupted: 'models.status.corrupted',
+	not_installed: 'models.status.notInstalled',
+} as const satisfies Record<ModelCheckResult['status'], MessageKey>;
 
 function ModelCard({ model }: { model: ModelMeta }) {
+	const t = useT();
+	const locale = useLocale();
 	const { info, status } = model;
 	const totalBytes = info.files.reduce((sum, file) => sum + file.sizeBytes, 0);
 	const totalCompressed = info.files.reduce(
@@ -143,29 +143,29 @@ function ModelCard({ model }: { model: ModelMeta }) {
 					) : (
 						<HardDrive size={12} aria-hidden="true" />
 					)}
-					{modelStatusLabel(status.status)}
+					{t(MODEL_STATUS_KEYS[status.status])}
 				</span>
 			</div>
 
 			<div className="gl-model-detail__meta-grid">
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Model ID</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.id')}</span>
 					<span className="gl-model-detail__meta-value">{info.id}</span>
 				</div>
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Revision</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.revision')}</span>
 					<span className="gl-model-detail__meta-value gl-model-detail__mono">{info.revision}</span>
 				</div>
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Architecture</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.architecture')}</span>
 					<span className="gl-model-detail__meta-value">{info.architecture}</span>
 				</div>
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Version</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.version')}</span>
 					<span className="gl-model-detail__meta-value">{info.upstreamVersion}</span>
 				</div>
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Format</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.format')}</span>
 					<span className="gl-model-detail__meta-value">
 						{info.runtimeCompatibility.modelFormatVersion} ·{' '}
 						{info.runtimeCompatibility.gemmPrecision}
@@ -173,37 +173,41 @@ function ModelCard({ model }: { model: ModelMeta }) {
 				</div>
 				{status.installedAt !== undefined && (
 					<div className="gl-model-detail__meta-item">
-						<span className="gl-model-detail__meta-label">Downloaded</span>
+						<span className="gl-model-detail__meta-label">{t('models.detail.downloaded')}</span>
 						<span className="gl-model-detail__meta-value">
-							{formatInstalledDate(status.installedAt)}
+							{formatInstalledDate(status.installedAt, locale)}
 						</span>
 					</div>
 				)}
 				{status.installedBytes !== undefined && (
 					<div className="gl-model-detail__meta-item">
-						<span className="gl-model-detail__meta-label">Installed size</span>
+						<span className="gl-model-detail__meta-label">{t('models.detail.installedSize')}</span>
 						<span className="gl-model-detail__meta-value">
-							{formatBytes(status.installedBytes)}
+							{formatBytes(status.installedBytes, locale)}
 						</span>
 					</div>
 				)}
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Decompressed size</span>
-					<span className="gl-model-detail__meta-value">{formatBytes(totalBytes)}</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.decompressedSize')}</span>
+					<span className="gl-model-detail__meta-value">{formatBytes(totalBytes, locale)}</span>
 				</div>
 				<div className="gl-model-detail__meta-item">
-					<span className="gl-model-detail__meta-label">Download size</span>
-					<span className="gl-model-detail__meta-value">{formatBytes(totalCompressed)}</span>
+					<span className="gl-model-detail__meta-label">{t('models.detail.downloadSize')}</span>
+					<span className="gl-model-detail__meta-value">
+						{formatBytes(totalCompressed, locale)}
+					</span>
 				</div>
 			</div>
 
-			<div className="gl-model-detail__section-label">Files</div>
+			<div className="gl-model-detail__section-label">{t('models.detail.files')}</div>
 			<div className="gl-model-detail__files">
 				{info.files.map((file) => (
 					<div key={file.id} className="gl-model-detail__file">
 						<div className="gl-model-detail__file-header">
 							<span className="gl-model-detail__file-role">{file.role}</span>
-							<span className="gl-model-detail__file-size">{formatBytes(file.sizeBytes)}</span>
+							<span className="gl-model-detail__file-size">
+								{formatBytes(file.sizeBytes, locale)}
+							</span>
 						</div>
 						<div className="gl-model-detail__file-meta gl-model-detail__mono">{file.id}</div>
 						<div className="gl-model-detail__file-meta">
@@ -211,7 +215,9 @@ function ModelCard({ model }: { model: ModelMeta }) {
 						</div>
 						{file.provenance.lastModified > 0 && (
 							<div className="gl-model-detail__file-meta gl-model-detail__file-updated">
-								Source updated {formatInstalledDate(file.provenance.lastModified)}
+								{t('models.detail.sourceUpdated', {
+									date: formatInstalledDate(file.provenance.lastModified, locale),
+								})}
 							</div>
 						)}
 						{file.sources.length > 0 && (
@@ -231,7 +237,7 @@ function ModelCard({ model }: { model: ModelMeta }) {
 											<span className="gl-model-detail__source-provider">{source.provider}</span>
 										)}
 										<span className="gl-model-detail__source-meta">
-											{formatBytes(source.sizeBytes)} · {source.encoding}
+											{formatBytes(source.sizeBytes, locale)} · {source.encoding}
 										</span>
 									</div>
 								))}
@@ -241,7 +247,7 @@ function ModelCard({ model }: { model: ModelMeta }) {
 				))}
 			</div>
 
-			<div className="gl-model-detail__section-label">License</div>
+			<div className="gl-model-detail__section-label">{t('models.detail.license')}</div>
 			<div className="gl-model-detail__license">
 				<a
 					className="gl-model-detail__license-link"

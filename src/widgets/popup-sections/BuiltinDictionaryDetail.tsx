@@ -1,6 +1,7 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import { DICTIONARY_RULE_TEXT_MAX_LENGTH } from '@/shared/messaging';
 import type { LanguagePair } from '@/shared/languages';
@@ -54,6 +55,7 @@ export function BuiltinDictionaryDetail({
 	deleteRule,
 	toggleSet,
 }: BuiltinDictionaryDetailProps) {
+	const t = useT();
 	const [sets, setSets] = useState<DictionaryBuiltinSetEntry[]>([]);
 	const [words, setWords] = useState<DictionaryBuiltinWord[]>([]);
 	const [rules, setRules] = useState<DictionaryRuleEntry[]>([]);
@@ -81,7 +83,7 @@ export function BuiltinDictionaryDetail({
 			},
 			() => {
 				if (alive) {
-					setLoadError('Couldn’t load the dictionaries. Try again.');
+					setLoadError(t('dictionary.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -90,7 +92,7 @@ export function BuiltinDictionaryDetail({
 		return () => {
 			alive = false;
 		};
-	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules]);
+	}, [currentPair.sourceLanguage, currentPair.targetLanguage, loadRules, t]);
 
 	const set = sets.find((s) => s.id === setId) ?? null;
 	const selectedWords = words.filter(
@@ -122,7 +124,7 @@ export function BuiltinDictionaryDetail({
 			setSets(result.sets);
 			await refresh();
 		} catch {
-			setActionError('Couldn’t change this dictionary. Try again.');
+			setActionError(t('dictionary.toggleFailed'));
 		} finally {
 			setPendingId(null);
 		}
@@ -194,7 +196,7 @@ export function BuiltinDictionaryDetail({
 		const target = editing.target.trim();
 
 		if (source.length === 0 || target.length === 0) {
-			setEditError('Enter both the word and its translation.');
+			setEditError(t('dictionary.word.required'));
 			return;
 		}
 
@@ -212,7 +214,7 @@ export function BuiltinDictionaryDetail({
 			setEditorOpen(false);
 			await refresh();
 		} catch {
-			setEditError('Couldn’t save this word.');
+			setEditError(t('dictionary.word.saveFailed'));
 		} finally {
 			setPendingId(null);
 		}
@@ -228,7 +230,7 @@ export function BuiltinDictionaryDetail({
 			await deleteRule(rule.sourceLanguage, rule.targetLanguage, rule.id);
 			await refresh();
 		} catch {
-			setActionError('Couldn’t remove this word.');
+			setActionError(t('dictionary.word.removeFailed'));
 		} finally {
 			setPendingId(null);
 		}
@@ -250,19 +252,19 @@ export function BuiltinDictionaryDetail({
 			});
 			await refresh();
 		} catch {
-			setActionError('Couldn’t remove this word.');
+			setActionError(t('dictionary.word.removeFailed'));
 		} finally {
 			setPendingId(null);
 		}
 	}
 
 	if (!loaded) {
-		return <p className="gl-popup-section__empty">Loading dictionary…</p>;
+		return <p className="gl-popup-section__empty">{t('dictionary.detail.loading')}</p>;
 	}
 
 	if (loadError !== null) {
 		return (
-			<section className="gl-popup-section" aria-label="Dictionary detail">
+			<section className="gl-popup-section" aria-label={t('dictionary.detail.aria')}>
 				<p className="gl-popup-section__row-error">{loadError}</p>
 			</section>
 		);
@@ -270,8 +272,8 @@ export function BuiltinDictionaryDetail({
 
 	if (set === null) {
 		return (
-			<section className="gl-popup-section" aria-label="Dictionary detail">
-				<p className="gl-popup-section__empty">Dictionary not found.</p>
+			<section className="gl-popup-section" aria-label={t('dictionary.detail.aria')}>
+				<p className="gl-popup-section__empty">{t('dictionary.detail.notFound')}</p>
 			</section>
 		);
 	}
@@ -282,13 +284,15 @@ export function BuiltinDictionaryDetail({
 				<div>
 					<h2 className="gl-popup-section__title">{set.name}</h2>
 					<p className="gl-popup-section__text">
-						{set.sourceLanguage.toUpperCase()} → {set.targetLanguage.toUpperCase()} ·{' '}
-						{selectedWords.length} {selectedWords.length === 1 ? 'word' : 'words'}
+						{t('dictionary.detail.summary', {
+							pair: `${set.sourceLanguage.toUpperCase()} → ${set.targetLanguage.toUpperCase()}`,
+							words: t('dictionary.words.count', { count: selectedWords.length }),
+						})}
 					</p>
 				</div>
 				<Switch
 					checked={set.enabled}
-					label={`${set.name} built-in dictionary`}
+					label={t('dictionary.builtin.switch', { name: set.name })}
 					disabled={pendingId !== null}
 					onChange={(enabled) => void toggleDictionary(enabled)}
 				/>
@@ -296,7 +300,7 @@ export function BuiltinDictionaryDetail({
 
 			<div className="gl-keep-words__add-actions">
 				<Button variant="secondary" fullWidth disabled={pendingId !== null} onClick={startAdding}>
-					<Plus size={16} aria-hidden="true" /> Add word
+					<Plus size={16} aria-hidden="true" /> {t('dictionary.word.add')}
 				</Button>
 			</div>
 
@@ -307,7 +311,7 @@ export function BuiltinDictionaryDetail({
 			)}
 
 			{selectedWords.length === 0 && (
-				<p className="gl-popup-section__empty">No built-in words in this dictionary.</p>
+				<p className="gl-popup-section__empty">{t('dictionary.builtin.empty')}</p>
 			)}
 
 			{selectedWords.map((word) => {
@@ -320,7 +324,11 @@ export function BuiltinDictionaryDetail({
 						<button
 							type="button"
 							className="gl-keep-words__word-text"
-							aria-label={override === null ? `Override ${word.source}` : `Edit ${word.source}`}
+							aria-label={
+								override === null
+									? t('dictionary.word.overrideOne', { word: word.source })
+									: t('dictionary.word.editOne', { word: word.source })
+							}
 							disabled={pendingId !== null || isPending}
 							onClick={() => startEditing(word)}
 						>
@@ -329,13 +337,13 @@ export function BuiltinDictionaryDetail({
 								<span className="gl-keep-words__word-meta">
 									{override === null
 										? word.target
-										: `${override.target}${override.enabled ? '' : ' · Turned off'}`}
+										: `${override.target}${override.enabled ? '' : t('dictionary.word.turnedOff')}`}
 								</span>
 							</span>
 							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 						</button>
 						<IconButton
-							label={`Remove ${word.source}`}
+							label={t('dictionary.word.removeOne', { word: word.source })}
 							tone="danger"
 							disabled={pendingId !== null || isPending}
 							onClick={() => void (override === null ? suppressWord(word) : removeEntry(override))}
@@ -345,7 +353,9 @@ export function BuiltinDictionaryDetail({
 				);
 			})}
 
-			{customRules.length > 0 && <p className="gl-popup-section__label">Custom words</p>}
+			{customRules.length > 0 && (
+				<p className="gl-popup-section__label">{t('dictionary.builtin.custom')}</p>
+			)}
 
 			{customRules.map((rule) => {
 				const key = ruleRowKey(rule);
@@ -359,7 +369,7 @@ export function BuiltinDictionaryDetail({
 						<button
 							type="button"
 							className="gl-keep-words__word-text"
-							aria-label={`Edit ${rule.source}`}
+							aria-label={t('dictionary.word.editOne', { word: rule.source })}
 							disabled={pendingId !== null || isPending}
 							onClick={() => startEditingRule(rule)}
 						>
@@ -367,13 +377,13 @@ export function BuiltinDictionaryDetail({
 								<span>{rule.source}</span>
 								<span className="gl-keep-words__word-meta">
 									{rule.target}
-									{rule.enabled ? '' : ' · Turned off'}
+									{rule.enabled ? '' : t('dictionary.word.turnedOff')}
 								</span>
 							</span>
 							<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 						</button>
 						<IconButton
-							label={`Remove ${rule.source}`}
+							label={t('dictionary.word.removeOne', { word: rule.source })}
 							tone="danger"
 							disabled={pendingId !== null || isPending}
 							onClick={() => void removeEntry(rule)}
@@ -385,20 +395,20 @@ export function BuiltinDictionaryDetail({
 
 			<WordEditDialog
 				open={editorOpen}
-				title={
+				title={t(
 					editorMode === 'add'
-						? 'Add word'
+						? 'dictionary.word.add'
 						: editing?.lockedSource === true
-							? 'Override word'
-							: 'Edit word'
-				}
+							? 'dictionary.word.override'
+							: 'dictionary.word.edit',
+				)}
 				fields={
 					editing === null
 						? []
 						: [
 								{
 									id: 'gl-detail-word-edit-source',
-									label: 'Word',
+									label: t('dictionary.word.label'),
 									value: editing.source,
 									maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
 									readOnly: editing.lockedSource,
@@ -407,7 +417,7 @@ export function BuiltinDictionaryDetail({
 								},
 								{
 									id: 'gl-detail-word-edit-target',
-									label: 'Translation',
+									label: t('dictionary.word.translationLabel'),
 									value: editing.target,
 									maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
 									onChange: (value) =>

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { ELEMENT_RULES_STORAGE_KEY } from '@/shared/site-element-rules';
 import type { ElementRuleEntry } from '@/shared/messaging';
 import type { PopupBackend } from './backend';
 
-const LOAD_ERROR = 'Couldn’t load this site’s excluded elements. Try again.';
-const SAVE_ERROR = 'Couldn’t save this excluded element. Try again.';
-const PICKER_ERROR = 'Couldn’t start element selection. Try again.';
+const LOAD_ERROR_KEY = 'exclusions.site.loadFailed';
+const SAVE_ERROR_KEY = 'exclusions.site.saveFailed';
+const PICKER_ERROR_KEY = 'exclusions.site.pickerFailed';
 
 type ElementRuleBackend = Pick<
 	PopupBackend,
@@ -37,6 +38,7 @@ export function useElementRules(
 ): ElementRulesController {
 	const [rules, setRules] = useState<ElementRuleEntry[]>([]);
 	const [busy, setBusy] = useState(false);
+	const t = useT();
 	const [error, setError] = useState<string | null>(null);
 	const alive = useRef(true);
 	const revision = useRef(0);
@@ -51,11 +53,11 @@ export function useElementRules(
 				}
 			} catch {
 				if (alive.current && revision.current === token) {
-					setError(LOAD_ERROR);
+					setError(t(LOAD_ERROR_KEY));
 				}
 			}
 		},
-		[backend],
+		[backend, t],
 	);
 
 	useEffect(() => {
@@ -91,18 +93,21 @@ export function useElementRules(
 		};
 	}, [backend, origin, load]);
 
-	const run = useCallback(async (operation: () => Promise<void>) => {
-		setBusy(true);
-		setError(null);
+	const run = useCallback(
+		async (operation: () => Promise<void>) => {
+			setBusy(true);
+			setError(null);
 
-		try {
-			await operation();
-		} catch {
-			setError(SAVE_ERROR);
-		} finally {
-			setBusy(false);
-		}
-	}, []);
+			try {
+				await operation();
+			} catch {
+				setError(t(SAVE_ERROR_KEY));
+			} finally {
+				setBusy(false);
+			}
+		},
+		[t],
+	);
 
 	const startPicker = useCallback(
 		async (expectedTabId: number, sessionId: string): Promise<boolean> => {
@@ -113,12 +118,12 @@ export function useElementRules(
 
 				return result.started;
 			} catch {
-				setError(PICKER_ERROR);
+				setError(t(PICKER_ERROR_KEY));
 
 				return false;
 			}
 		},
-		[backend],
+		[backend, t],
 	);
 
 	// The preview is best effort: a page that is gone or a selector the page

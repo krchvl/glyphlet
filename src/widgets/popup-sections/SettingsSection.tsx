@@ -1,38 +1,44 @@
 import { AutomaticPageSetting } from './AutomaticPageSetting';
+import { InterfaceLanguageSelect } from './InterfaceLanguageSelect';
 import { Check, ChevronRight } from 'lucide-react';
 
+import { useLocale, useT } from '@/shared/i18n/react';
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import { cx } from '@/shared/ui';
-import { getLanguageInfo } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import { THEME_PREFERENCES } from '@/shared/settings';
 import type { DefaultLanguages, ThemePreference } from '@/shared/settings';
 import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
 
-const THEME_LABELS: Record<ThemePreference, string> = {
-	system: 'System',
-	light: 'Light',
-	dark: 'Dark',
-};
+const THEME_LABEL_KEYS = {
+	system: 'theme.system',
+	light: 'theme.light',
+	dark: 'theme.dark',
+} as const satisfies Record<ThemePreference, MessageKey>;
 
 const DEFAULT_SECTIONS: {
 	side: LanguageDefaultSide;
-	label: string;
-	description: string;
+	label: MessageKey;
+	description: MessageKey;
 }[] = [
 	{
 		side: 'sourceLanguage',
-		label: 'Default source language',
-		description: 'Used when a page does not say which language it is in',
+		label: 'settings.defaultSource.label',
+		description: 'settings.defaultSource.description',
 	},
 	{
 		side: 'targetLanguage',
-		label: 'Default target language',
-		description: 'Used when no language was chosen before',
+		label: 'settings.defaultTarget.label',
+		description: 'settings.defaultTarget.description',
 	},
 ];
 
 export interface SettingsSectionProps {
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
+	interfaceLanguage: InterfaceLanguagePreference;
+	onInterfaceLanguageChange: (preference: InterfaceLanguagePreference) => void;
 	defaults: DefaultLanguages;
 	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 }
@@ -40,16 +46,25 @@ export interface SettingsSectionProps {
 export function SettingsSection({
 	theme,
 	onThemeChange,
+	interfaceLanguage,
+	onInterfaceLanguageChange,
 	defaults,
 	onOpenDefaultLanguagePicker,
 }: SettingsSectionProps) {
+	const t = useT();
+	const locale = useLocale();
+
 	return (
-		<section className="gl-popup-section" aria-label="Settings">
-			<h2 className="gl-popup-section__title">Settings</h2>
+		<section className="gl-popup-section" aria-label={t('settings.title')}>
+			<h2 className="gl-popup-section__title">{t('settings.title')}</h2>
 
-			<p className="gl-popup-section__label">Theme</p>
+			<p className="gl-popup-section__label">{t('settings.theme')}</p>
 
-			<div className="gl-popup-section__theme-cards" role="group" aria-label="Theme">
+			<div
+				className="gl-popup-section__theme-cards"
+				role="group"
+				aria-label={t('settings.theme.aria')}
+			>
 				{THEME_PREFERENCES.map((option) => {
 					const selected = theme === option;
 
@@ -74,7 +89,7 @@ export function SettingsSection({
 								)}
 							</span>
 
-							<span className="gl-popup-section__theme-label">{THEME_LABELS[option]}</span>
+							<span className="gl-popup-section__theme-label">{t(THEME_LABEL_KEYS[option])}</span>
 						</button>
 					);
 				})}
@@ -82,24 +97,34 @@ export function SettingsSection({
 
 			<div className="gl-popup-section__divider" role="separator" />
 
+			<InterfaceLanguageSelect value={interfaceLanguage} onChange={onInterfaceLanguageChange} />
+
+			<div className="gl-popup-section__divider" role="separator" />
+
 			{DEFAULT_SECTIONS.map((section) => {
 				const language = defaults[section.side];
+				const label = t(section.label);
+				const languageName =
+					language === null
+						? t('common.notSet')
+						: capitalizeLanguageName(getLanguageInfo(language, locale).name);
 
 				return (
 					<div key={section.side}>
-						<p className="gl-popup-section__label">{section.label}</p>
+						<p className="gl-popup-section__label">{label}</p>
 
 						<button
 							type="button"
 							className="gl-popup-section__navigate"
-							aria-label={`${section.label}: ${language === null ? 'Not set' : getLanguageInfo(language).name}`}
+							aria-label={t('settings.defaultLanguage.option', {
+								label,
+								language: languageName,
+							})}
 							onClick={() => onOpenDefaultLanguagePicker(section.side)}
 						>
 							<span className="gl-popup-section__row-text">
-								<span className="gl-popup-section__row-title">
-									{language === null ? 'Not set' : getLanguageInfo(language).name}
-								</span>
-								<span className="gl-popup-section__row-meta">{section.description}</span>
+								<span className="gl-popup-section__row-title">{languageName}</span>
+								<span className="gl-popup-section__row-meta">{t(section.description)}</span>
 							</span>
 
 							<ChevronRight

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { cx } from '@/shared/ui';
 import type {
 	CatalogModelInfoResult,
@@ -29,6 +30,7 @@ import type {
 import { pairKey } from '@/shared/languages';
 import type { LanguageOption, LanguagePair } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
 import type { ThemePreference } from '@/shared/settings';
 
@@ -54,6 +56,8 @@ export interface PopupSectionsProps {
 	version: string;
 	theme: ThemePreference;
 	onThemeChange: (theme: ThemePreference) => void;
+	interfaceLanguage: InterfaceLanguagePreference;
+	onInterfaceLanguageChange: (preference: InterfaceLanguagePreference) => void;
 	defaults: DefaultLanguages;
 	onOpenDefaultLanguagePicker: (side: LanguageDefaultSide) => void;
 	pairStatuses: Record<string, CatalogPairStatus>;
@@ -123,6 +127,7 @@ type DictionarySelection = { kind: 'user' | 'builtin'; id: string };
 const DETAIL_CLOSE_MS = 320;
 
 export const PopupSections = function PopupSections(props: PopupSectionsProps) {
+	const t = useT();
 	const open = props.section !== null;
 	const visibleSection = props.section ?? props.renderedSection;
 	const [dictionaryDetail, setDictionaryDetail] = useState<DictionarySelection | null>(null);
@@ -299,6 +304,8 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 					<SettingsSection
 						theme={props.theme}
 						onThemeChange={props.onThemeChange}
+						interfaceLanguage={props.interfaceLanguage}
+						onInterfaceLanguageChange={props.onInterfaceLanguageChange}
 						defaults={props.defaults}
 						onOpenDefaultLanguagePicker={props.onOpenDefaultLanguagePicker}
 					/>
@@ -340,11 +347,9 @@ export const PopupSections = function PopupSections(props: PopupSectionsProps) {
 				{visibleSection === 'exclusions' && (
 					<section className="gl-popup-section gl-keep-words" aria-labelledby="gl-exclusions-title">
 						<h2 className="gl-popup-section__title" id="gl-exclusions-title">
-							Excluded elements
+							{t('exclusions.title')}
 						</h2>
-						<p className="gl-popup-section__text">
-							Regions kept in the original language, grouped by the site that owns them.
-						</p>
+						<p className="gl-popup-section__text">{t('exclusions.description')}</p>
 						<div className="gl-keep-words__list">
 							<ExclusionsSection
 								refreshToken={listRefreshToken}

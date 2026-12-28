@@ -15,7 +15,11 @@ Webpages and text, translated on your device. No account. No translation API key
 
 **[Get started](#install)** · [Popup demo](#translate-in-the-popup) · [Page demo](#read-the-whole-page) · [Documentation](#documentation)
 
+**English** · [Deutsch](README.de.md) · [Español](README.es.md) · [Français](README.fr.md) · [Italiano](README.it.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
+
 </div>
+
+The translated READMEs cover the sections for users. Development, validation commands, and architecture are documented only in this English README and in `docs/`.
 
 ## Translate in the Popup
 
@@ -83,6 +87,8 @@ The compact **Translate this page?** offer sits above the text translator. Open 
 | Bergamot runs on your device. Downloaded language resources are reused for future translations. | Translate in place, preserve supported page structure, and restore the original when you need it. | Save language pairs, translate sites automatically, and control which sites and languages offer translation. |
 
 Built-in dictionaries and your own saved phrases keep supported whole-sentence or whole-segment translations consistent. Language resources download on the first translation request; changing a preference starts no download. Available directions come from the bundled catalog, and some use an intermediate language.
+
+The interface follows your browser's language by default (English, Russian, German, Spanish, French, Italian, or Simplified Chinese) and can be changed in Settings; translation languages are chosen separately in the popup.
 
 ---
 
@@ -201,6 +207,8 @@ Fetched engine files live in `public/engine/` and are not committed. Follow [AGE
 [Documentation guide](docs/README.md) · [Using Glyphlet](docs/usage.md)
 
 [Project state](PROJECT_STATE.md) · [Architecture](docs/architecture.md) · [Browser support](docs/compatibility.md) · [UI design system](docs/ui/design-system.md)
+
+This README is also available in [German](README.de.md), [Spanish](README.es.md), [French](README.fr.md), [Italian](README.it.md), [Russian](README.ru.md), and [Simplified Chinese](README.zh-CN.md). The translated files cover the user-facing sections only; the technical documentation stays in English.
 
 <details>
 <summary>Browse the technical documentation</summary>

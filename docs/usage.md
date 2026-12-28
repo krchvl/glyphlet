@@ -2,6 +2,8 @@
 
 Glyphlet translates supported webpages and text entered in its popup locally. Start with the [installation instructions](../README.md#install). The preview requires desktop Chrome/Chromium or Firefox; see [compatibility](compatibility.md) for configured targets and verification limits.
 
+Glyphlet's own interface follows your browser's language by default (English, Russian, German, Spanish, French, Italian, or Simplified Chinese) and falls back to English for any other language. You can override it in Settings → Interface language; System keeps following the browser. Translation languages are chosen separately in the popup.
+
 ## Translate Text
 
 1. Open Glyphlet and choose the source and target languages.
@@ -59,7 +61,7 @@ Stored rules apply to every translation of that origin, whatever the language pa
 
 ## Appearance, Dictionaries, and Resources
 
-- **Settings:** choose System, Light, or Dark and the Defaults: the source language used when a page does not declare a supported one, and the target language used when no language was chosen before. Both also preselect the pair in the Add models and Create dictionary dialogs. System follows the browser's preferred color scheme.
+- **Settings:** choose System, Light, or Dark; choose the interface language (System follows the browser's UI language, or pick one of the seven shipped locales); and set the Defaults: the source language used when a page does not declare a supported one, and the target language used when no language was chosen before. Both also preselect the pair in the Add models and Create dictionary dialogs. System theme follows the browser's preferred color scheme.
 - **Dictionary:** select a built-in dictionary to review its words and override, add, edit, or remove pair-specific words; removing an override restores the shipped wording, and a shipped phrase can be removed from the list. Built-in dictionaries can also be switched on or off. Create a named user dictionary and choose its source and target languages; the pair is independent of the current translation pair, and the list shows dictionaries of every pair. Select one to view its words, then add, edit, or remove word → translation entries through the dialog. A user dictionary applies only to its own pair and can be switched off or deleted; deleting it removes its entries. Import/export is not implemented.
 - **Models:** inspect installed or downloading language pairs, open a pair's model details, cancel downloads, or remove resources. Files shared by other pairs require a separate confirmation before forced deletion. The Add models button downloads the models of a language pair you choose, so a pair can be prepared before its first translation; translation requests still download missing resources on demand.
 
@@ -75,5 +77,6 @@ Model binaries and dictionary data are stored in extension-owned IndexedDB; pref
 | Some blocks remain original    | Complex or ambiguous DOM structures are skipped when reconstruction cannot be proven safe                                                                                    |
 | Restoration reports a conflict | The page may have changed the translated region; Glyphlet avoids overwriting unrelated site or user edits                                                                    |
 | No suitable language pair      | Choose a supported direction in the language picker; availability is limited by the bundled catalog                                                                          |
+| Interface not in my language   | Open Settings → Interface language and choose one of `en`, `ru`, `de`, `es`, `fr`, `it`, or Simplified Chinese; System follows the browser's UI language. The extension name and description in the browser still follow the browser language |
 
 Report browser version, language direction, and a minimal public or synthetic reproduction through the [issue tracker](https://github.com/krchvl/glyphlet/issues/new/choose). Do not include private page content or saved personal text. See [project state](../PROJECT_STATE.md) for known verification gaps and [media details](media/README.md) for screenshot provenance.

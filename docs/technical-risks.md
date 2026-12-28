@@ -62,6 +62,8 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-26 | Single-word segments translate unstably (transliteration, truncation, wrong meaning) | Medium | Medium | Medium | Accepted MVP limitation; case transformation rejected by probe matrix |
 | R-33 | The pinned bindings expose no word alignment, so a term inside a sentence is not replaced | High | Medium | Medium | Accepted MVP limitation; capability-gated, mechanism tracked in R-34 |
 | R-34 | The mechanism for applying terminology inside a sentence is not chosen | High | Medium | Medium | Open; seam and conformance suite in place, follow-up epic |
+| R-36 | Localized interface copy drifts from the source catalog or reads wrong in an inflected language | Medium | Low | Low | Mitigation implemented; translation quality open |
+| R-37 | Re-rendering the interface language freezes the popup | High | Low | Low | Mitigation implemented; freeze hidden, not removed |
 
 ## 4. Risk Details and Mitigation
 
@@ -945,6 +947,83 @@ and the artifact size and license position it introduces.
 
 **Related documents:** `dictionaries.md` §8, §12, `bergamot.md` §16, `license.md` §8.1; R-18, R-31,
 R-33, Q-10, Q-13.
+
+### R-36: Localized Interface Copy Drifts From the Source Catalog
+
+**Description**
+
+Glyphlet's own interface ships in seven locales (`docs/i18n.md`). Six of them are maintained by
+translators working outside the build: a key can be added to the English catalog without the other
+catalogs following, a plural form can be provided for the wrong categories, a placeholder can be
+renamed or dropped, or an English sentence can be left in place while the rest of the file is
+translated. All four are silent at runtime — the translator falls back to English, to `other`, or to
+a template with a literal `{name}` in it — and no type can express "this locale's plural set
+matches `Intl.PluralRules`" because the set differs per language.
+
+**Impact**
+
+A user on a non-English browser sees a partly English popup, a grammar error such as a Russian
+`many` form after "3", or a sentence with an unresolved placeholder. None of these break a
+translation, so they would survive a functional test and reach users. The failure is uneven: it
+appears only in the locale the reviewer does not read.
+
+**Mitigation**
+
+Implemented as structural assertions rather than translation review. `catalogs.test.ts` and
+`picker.test.ts` assert, per locale, that every key exists, that every plural message provides
+exactly the categories `Intl.PluralRules(locale)` reports, that placeholders match the English
+message, and that no full English sentence survives in a translated catalog;
+`unused-keys.test.ts` fails when a key exists that no surface renders, so the translation surface
+cannot grow dead entries. `react/jsx-no-literals` fails the build for a string literal in JSX text
+and `accessible-names.test.ts` fails for one in an `aria-label`, `label`, `placeholder`, `title`, or
+`alt` prop, so a new string cannot bypass the catalog. The protocol restricts the keys that may
+cross a message boundary to an explicit list.
+
+**Remaining risk**
+
+Wording quality is not machine-verifiable. The tests catch structural drift, not an awkward or
+wrong translation, and they cannot catch a string that is grammatically correct but means the wrong
+thing. Reviewing a locale means reading it in a browser set to that language; the Settings
+interface-language selector lets a reviewer switch locales without changing browser settings, but no
+such review has been recorded. Locales are also not covered by a full live-browser workflow run: the
+recorded Chromium and Firefox smoke runs used an English interface. The interface-language change
+itself was exercised in Chromium MV3 on 2026-12-28 in English → German, Russian, French and Italian
+(the splash, the swapped Settings panel and the confirmation in the island), which is layout and
+mechanism coverage, not a translation review.
+
+**Related documents:** `i18n.md` §8, §10, `ui/design-system.md` §4.1, `protocol.md` §6.8.
+
+### R-37: Re-rendering the Interface Language Freezes the Popup
+
+**Description**
+
+Changing the interface language re-renders every localized string in the popup in one synchronous
+commit: the catalogs are replaced, the provider swaps its translator, and every mounted component
+redraws. Measured in Chromium MV3 (2026-12-28), that commit and the browser work queued with it block
+the main thread for roughly 0.15–0.7 s depending on machine load, and the popup shows nothing while
+it runs.
+
+**Impact**
+
+Without a cover the user sees the old copy freeze mid-interaction and then snap to the new language,
+which reads as a hang rather than as a deliberate change. The popup is a 420 × 440 surface, so a
+stalled frame is the whole visible window.
+
+**Mitigation**
+
+The full-shell splash is committed before the swap and the locale is stored only after that commit
+has painted, so the blocking commit runs behind a painted overlay; the splash then fades only after
+the re-rendered interface has itself painted (`popup/App.tsx`). The splash uses an indeterminate bar
+because the freeze length is not known in advance. A finished change is confirmed in the progress
+island, which is the state that tells the user the switch took effect.
+
+**Remaining risk**
+
+The freeze is hidden, not removed, and it grows with the number of mounted components. Verified in
+Chromium MV3 only; Firefox is covered by unit tests, not by a live timing run. The measurement came
+from ad-hoc Playwright instrumentation outside the repository, so it is not a repeatable benchmark.
+
+**Related documents:** `i18n.md` §3, `ui/mockup-spec.md` §6, `ui/design-system.md` §4.1, §6.10.
 
 ## 5. Unresolved Architectural Questions
 

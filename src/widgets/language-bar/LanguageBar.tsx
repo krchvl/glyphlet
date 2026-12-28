@@ -2,6 +2,7 @@ import { ArrowRightLeft, ChevronDown } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { IconButton } from '@/shared/ui';
 import { cx } from '@/shared/ui';
 import type { CatalogPairStatus } from '@/shared/messaging';
@@ -36,6 +37,7 @@ export const LanguageBar = memo(function LanguageBar({
 	swapDisabled = false,
 	pairStatuses,
 }: LanguageBarProps) {
+	const t = useT();
 	const [pickerSide, setPickerSide] = useState<PickerSide | null>(null);
 	const [lastPickerSide, setLastPickerSide] = useState<PickerSide>('source');
 	const [swapCount, setSwapCount] = useState(0);
@@ -107,7 +109,7 @@ export const LanguageBar = memo(function LanguageBar({
 		<div className="gl-language-bar">
 			<LanguageChip
 				ref={sourceChipRef}
-				label="Source language"
+				label={t('language.source')}
 				value={sourceLabel}
 				expanded={pickerSide === 'source'}
 				onClick={() => togglePicker('source')}
@@ -123,14 +125,14 @@ export const LanguageBar = memo(function LanguageBar({
 						<ArrowRightLeft size={16} />
 					</span>
 				}
-				label="Swap languages"
+				label={t('language.swap')}
 				onClick={handleSwap}
 				disabled={swapDisabled || sourceValue === AUTO_SOURCE}
 			/>
 
 			<LanguageChip
 				ref={targetChipRef}
-				label="Target language"
+				label={t('language.target')}
 				value={targetLabel}
 				expanded={pickerSide === 'target'}
 				onClick={() => togglePicker('target')}
@@ -150,7 +152,7 @@ export const LanguageBar = memo(function LanguageBar({
 					closePicker();
 				}}
 				onClose={closePicker}
-				ariaLabel={side === 'source' ? 'Choose source language' : 'Choose target language'}
+				ariaLabel={side === 'source' ? t('language.chooseSource') : t('language.chooseTarget')}
 				side={side}
 				oppositeValue={side === 'source' ? targetValue : sourceValue}
 				pairStatuses={pairStatuses}

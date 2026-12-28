@@ -2,6 +2,7 @@ import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/re
 import { useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button } from '@/shared/ui';
 import { pairKey, resolveLanguagePairDefaults } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
@@ -49,6 +50,7 @@ export function AddModelsDialog({
 	const [picker, setPicker] = useState<PickerSide | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const t = useT();
 
 	if (open !== wasOpen) {
 		setWasOpen(open);
@@ -119,7 +121,7 @@ export function AddModelsDialog({
 		const status = pairStatuses[pairKey(sourceLanguage, targetLanguage)];
 
 		if (status === undefined) {
-			setError('This language pair is not available.');
+			setError(t('models.dialog.unavailable'));
 
 			return;
 		}
@@ -160,7 +162,7 @@ export function AddModelsDialog({
 			reset();
 			onClose();
 		} catch {
-			setError('Couldn’t start the download. Try again.');
+			setError(t('models.dialog.failed'));
 		} finally {
 			setBusy(false);
 		}
@@ -174,11 +176,11 @@ export function AddModelsDialog({
 			<DialogBackdrop className="gl-popup-dialog__backdrop" transition onClick={closeDialog} />
 
 			<DialogPanel className="gl-popup-dialog__panel" transition>
-				<DialogTitle className="gl-popup-dialog__title">Add models</DialogTitle>
+				<DialogTitle className="gl-popup-dialog__title">{t('models.dialog.title')}</DialogTitle>
 
 				<form className="gl-popup-dialog__form" onSubmit={(event) => void startDownload(event)}>
 					<div className="gl-popup-dialog__field">
-						<span className="gl-popup-dialog__label">Language pair</span>
+						<span className="gl-popup-dialog__label">{t('models.dialog.pair')}</span>
 						<div className="gl-keep-words__pair">
 							<button
 								type="button"
@@ -186,7 +188,7 @@ export function AddModelsDialog({
 								disabled={busy}
 								onClick={() => setPicker('source')}
 							>
-								{sourceLabel ?? 'Source language'}
+								{sourceLabel ?? t('language.source')}
 							</button>
 							<span className="gl-keep-words__pair-arrow" aria-hidden="true">
 								→
@@ -197,7 +199,7 @@ export function AddModelsDialog({
 								disabled={busy}
 								onClick={() => setPicker('target')}
 							>
-								{targetLabel ?? 'Target language'}
+								{targetLabel ?? t('language.target')}
 							</button>
 						</div>
 					</div>
@@ -210,10 +212,10 @@ export function AddModelsDialog({
 
 					<div className="gl-popup-dialog__actions">
 						<Button variant="secondary" type="button" disabled={busy} onClick={closeDialog}>
-							Cancel
+							{t('common.cancel')}
 						</Button>
 						<Button type="submit" disabled={!canDownload}>
-							Download
+							{t('models.dialog.download')}
 						</Button>
 					</div>
 				</form>
@@ -229,7 +231,7 @@ export function AddModelsDialog({
 					options={languageOptions}
 					onPick={pickSourceLanguage}
 					onClose={() => setPicker(null)}
-					ariaLabel="Choose model source language"
+					ariaLabel={t('models.dialog.chooseSource')}
 				/>
 				<LanguagePicker
 					open={picker === 'target'}
@@ -237,7 +239,7 @@ export function AddModelsDialog({
 					options={languageOptions.filter((option) => option.value !== sourceLanguage)}
 					onPick={pickTargetLanguage}
 					onClose={() => setPicker(null)}
-					ariaLabel="Choose model target language"
+					ariaLabel={t('models.dialog.chooseTarget')}
 				/>
 			</div>
 		</Dialog>

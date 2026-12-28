@@ -112,7 +112,7 @@ describe('useModelDownloadProgress', () => {
 
 		await waitFor(() => expect(result.current.failure).not.toBeNull());
 		expect(result.current.failure).toEqual({
-			title: 'Model download failed',
+			title: 'error.downloadFailedTitle',
 			sourceLanguage: 'en',
 			targetLanguage: 'ru',
 		});
@@ -174,11 +174,11 @@ describe('useModelDownloadProgress', () => {
 		const { result } = renderHook(() => useModelDownloadProgress(backend));
 
 		act(() => {
-			result.current.report('Models already downloaded', 'en', 'ru');
+			result.current.report('error.modelsAlreadyDownloaded', 'en', 'ru');
 		});
 
 		expect(result.current.failure).toEqual({
-			title: 'Models already downloaded',
+			title: 'error.modelsAlreadyDownloaded',
 			sourceLanguage: 'en',
 			targetLanguage: 'ru',
 		});

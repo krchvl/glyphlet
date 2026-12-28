@@ -1,6 +1,13 @@
 import { registerOwnedUiElement, unregisterOwnedUiElement } from '@/content/owned-ui';
 import { IGNORE_ATTRIBUTE } from '@/content/page-translation/element-policy';
-import { THEME_STORAGE_KEY } from '@/shared/settings';
+import { resolveUiLocale } from '@/shared/i18n/browser-locale';
+import { SYSTEM_INTERFACE_LANGUAGE } from '@/shared/i18n/types';
+import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
+import {
+	INTERFACE_LANGUAGE_STORAGE_KEY,
+	THEME_STORAGE_KEY,
+	parseInterfaceLanguagePreference,
+} from '@/shared/settings';
 
 import { createElementPicker, resolvePickerTheme } from './picker-controller';
 import type { ElementPicker, ElementPickerSelection } from './picker-controller';
@@ -13,6 +20,7 @@ export type ElementPickerRuntimeOptions = {
 	onConfirm: (selection: ElementPickerSelection) => Promise<void> | void;
 	onCancel?: () => void;
 	readThemePreference?: () => Promise<string>;
+	readInterfaceLanguagePreference?: () => Promise<InterfaceLanguagePreference>;
 };
 
 export type ElementPickerRuntime = {
@@ -125,10 +133,19 @@ function defaultReadThemePreference(): Promise<string> {
 	});
 }
 
+function defaultReadInterfaceLanguagePreference(): Promise<InterfaceLanguagePreference> {
+	return browser.storage.local
+		.get(INTERFACE_LANGUAGE_STORAGE_KEY)
+		.then((stored) => parseInterfaceLanguagePreference(stored[INTERFACE_LANGUAGE_STORAGE_KEY]))
+		.catch(() => SYSTEM_INTERFACE_LANGUAGE);
+}
+
 export function createElementPickerRuntime(
 	options: ElementPickerRuntimeOptions,
 ): ElementPickerRuntime {
 	const readThemePreference = options.readThemePreference ?? defaultReadThemePreference;
+	const readInterfaceLanguagePreference =
+		options.readInterfaceLanguagePreference ?? defaultReadInterfaceLanguagePreference;
 
 	let picker: ElementPicker | null = null;
 	let preview: ElementRulePreview | null = null;
@@ -153,8 +170,8 @@ export function createElementPickerRuntime(
 			stop();
 			active = true;
 
-			void readThemePreference()
-				.then((preference) => {
+			void Promise.all([readThemePreference(), readInterfaceLanguagePreference()])
+				.then(([themePreference, languagePreference]) => {
 					if (!active) {
 						return;
 					}
@@ -162,7 +179,8 @@ export function createElementPickerRuntime(
 					picker = createElementPicker({
 						document: options.document,
 						view: options.view,
-						theme: resolvePickerTheme(options.view, preference),
+						theme: resolvePickerTheme(options.view, themePreference),
+						locale: resolveUiLocale(languagePreference),
 						onConfirm: (selection) => {
 							active = false;
 							picker = null;

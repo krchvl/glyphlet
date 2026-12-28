@@ -1,6 +1,7 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { useT } from '@/shared/i18n/react';
 import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import { DICTIONARY_RULE_TEXT_MAX_LENGTH } from '@/shared/messaging';
 import type {
@@ -33,6 +34,7 @@ export type UserDictionaryDetailProps = {
 };
 
 export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
+	const t = useT();
 	const [dictionary, setDictionary] = useState<UserDictionaryEntry | null>(null);
 	const [loaded, setLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 			},
 			() => {
 				if (alive) {
-					setError('Couldn’t load the dictionary. Try again.');
+					setError(t('dictionary.detail.loadFailed'));
 					setLoaded(true);
 				}
 			},
@@ -68,16 +70,16 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 		return () => {
 			alive = false;
 		};
-	}, [id, load]);
+	}, [id, load, t]);
 
 	if (!loaded) {
-		return <p className="gl-popup-section__empty">Loading dictionary…</p>;
+		return <p className="gl-popup-section__empty">{t('dictionary.detail.loading')}</p>;
 	}
 
 	if (dictionary === null) {
 		return (
-			<section className="gl-popup-section" aria-label="Dictionary detail">
-				<p className="gl-popup-section__empty">Dictionary not found.</p>
+			<section className="gl-popup-section" aria-label={t('dictionary.detail.aria')}>
+				<p className="gl-popup-section__empty">{t('dictionary.detail.notFound')}</p>
 			</section>
 		);
 	}
@@ -91,7 +93,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 			const result = await props.toggle(dict.id, enabled);
 			setDictionary(result.dictionary);
 		} catch {
-			setError('Couldn’t change this dictionary.');
+			setError(t('dictionary.toggleFailed'));
 		} finally {
 			setBusy(false);
 		}
@@ -142,8 +144,8 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 		} catch {
 			setEditError(
 				editingId === null
-					? 'Couldn’t add this word. It may already be translated in this language pair.'
-					: 'Couldn’t update this word. It may already be translated in this language pair.',
+					? t('dictionary.word.addDuplicate')
+					: t('dictionary.word.updateDuplicate'),
 			);
 		} finally {
 			setBusy(false);
@@ -157,7 +159,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 			const result = await props.removeWord(dict.id, id);
 			setDictionary(result.dictionary);
 		} catch {
-			setError('Couldn’t remove this word.');
+			setError(t('dictionary.word.removeFailed'));
 		} finally {
 			setBusy(false);
 		}
@@ -171,12 +173,15 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 				<div>
 					<h2 className="gl-popup-section__title">{dict.name}</h2>
 					<p className="gl-popup-section__text">
-						{pairLabel} · {dict.words.length} {dict.words.length === 1 ? 'word' : 'words'}
+						{t('dictionary.detail.summary', {
+							pair: pairLabel,
+							words: t('dictionary.words.count', { count: dict.words.length }),
+						})}
 					</p>
 				</div>
 				<Switch
 					checked={dict.enabled}
-					label={`${dict.name} dictionary`}
+					label={t('dictionary.user.toggle', { name: dict.name })}
 					disabled={busy}
 					onChange={(enabled) => void handleToggle(enabled)}
 				/>
@@ -184,7 +189,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 
 			<div className="gl-keep-words__add-actions">
 				<Button variant="secondary" fullWidth disabled={busy} onClick={openAddEditor}>
-					<Plus size={16} aria-hidden="true" /> Add word
+					<Plus size={16} aria-hidden="true" /> {t('dictionary.word.add')}
 				</Button>
 			</div>
 
@@ -195,7 +200,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 			)}
 
 			{dict.words.length === 0 && (
-				<p className="gl-popup-section__empty">No words in this dictionary yet.</p>
+				<p className="gl-popup-section__empty">{t('dictionary.word.empty')}</p>
 			)}
 
 			{dict.words.map((entry) => (
@@ -206,7 +211,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 					<button
 						type="button"
 						className="gl-keep-words__word-open"
-						aria-label={`Edit ${entry.source}`}
+						aria-label={t('dictionary.word.editOne', { word: entry.source })}
 						disabled={busy}
 						onClick={() => openEditor(entry)}
 					>
@@ -217,7 +222,7 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 						<Pencil size={16} aria-hidden="true" className="gl-keep-words__word-edit-icon" />
 					</button>
 					<IconButton
-						label={`Remove ${entry.source}`}
+						label={t('dictionary.word.removeOne', { word: entry.source })}
 						tone="danger"
 						disabled={busy}
 						onClick={() => void handleRemoveWord(entry.id)}
@@ -228,18 +233,18 @@ export function UserDictionaryDetail(props: UserDictionaryDetailProps) {
 
 			<WordEditDialog
 				open={editorOpen}
-				title={editorMode === 'add' ? 'Add word' : 'Edit word'}
+				title={t(editorMode === 'add' ? 'dictionary.word.add' : 'dictionary.word.edit')}
 				fields={[
 					{
 						id: 'gl-user-word-source',
-						label: 'Word',
+						label: t('dictionary.word.label'),
 						value: editingSource,
 						maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
 						onChange: setEditingSource,
 					},
 					{
 						id: 'gl-user-word-target',
-						label: 'Translation',
+						label: t('dictionary.word.translationLabel'),
 						value: editingTarget,
 						maxLength: DICTIONARY_RULE_TEXT_MAX_LENGTH,
 						onChange: setEditingTarget,
