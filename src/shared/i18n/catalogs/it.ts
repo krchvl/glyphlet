@@ -203,6 +203,7 @@ export const it = {
 	'progress.downloadingPage': 'Download delle risorse',
 	'progress.restoringPage': 'Ripristino della pagina',
 	'progress.pair': '{source} → {target}',
+	'progress.interfaceLanguageChanged': 'Lingua dell’interfaccia cambiata',
 	'progress.dismissOne': 'Ignora «{title}»',
 
 	'error.translationFailed': 'Traduzione non riuscita',

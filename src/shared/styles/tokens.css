@@ -126,7 +126,19 @@
 
 	/* Z-index */
 
+	/* Stacking ladder inside the popup shell:
+	 *   8  progress island, over the pushed translator
+	 *  10  menu and section panels
+	 *  11  a notification island, which has to stay readable over an open
+	 *      section
+	 *  12  full-surface overlays (the searchable language pickers)
+	 *  13  splashes, which cover everything below the dialogs
+	 * Dialogs keep their own max-value layer. */
+	--gl-z-island: 8;
 	--gl-z-popover: 10;
+	--gl-z-island-raised: 11;
+	--gl-z-overlay: 12;
+	--gl-z-splash: 13;
 }
 
 /* Dark theme: the dark header region is already dark; the light content region

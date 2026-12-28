@@ -833,7 +833,20 @@ describe('App menu sections', () => {
 		fireEvent.click(trigger);
 		fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
 
-		await act(async () => {});
+		// The splash is committed first and the locale is stored only after that
+		// commit has painted, so the blocking re-render happens behind an overlay
+		// that is already on screen.
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(within(sectionBody()).getByText('Settings')).toBeInTheDocument();
+
+		// How long the swap blocks is not known in advance, so the language
+		// splash keeps the indeterminate bar the startup splash uses.
+		expect(document.querySelector('.gl-progress-bar--determinate')).toBeNull();
+
+		act(() => {
+			// Advances the frames the swap waits for before it stores the locale.
+			vi.advanceTimersByTime(32);
+		});
 
 		expect(within(sectionBody()).getByText('Einstellungen')).toBeInTheDocument();
 		expect(document.documentElement.lang).toBe('de');
@@ -842,6 +855,119 @@ describe('App menu sections', () => {
 		});
 
 		await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+	});
+
+	it('confirms the language change in the island once the splash fades', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByRole('button', { name: /Interface language/ }));
+		fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
+
+		act(() => {
+			// The frames the swap waits for before it stores the locale.
+			vi.advanceTimersByTime(32);
+		});
+
+		expect(screen.queryByText('Sprache der Oberfläche geändert')).toBeNull();
+
+		act(() => {
+			// The frames that wait for the swapped interface to paint.
+			vi.advanceTimersByTime(32);
+		});
+
+		expect(screen.queryByText('Sprache der Oberfläche geändert')).toBeNull();
+
+		act(() => {
+			// The settle hold counted from that first paint.
+			vi.advanceTimersByTime(80);
+		});
+
+		const island = document.querySelector('.gl-progress-island');
+
+		// The notice appears as the splash starts fading, not after it is gone.
+		expect(document.querySelector('.popup__loading')).not.toBeNull();
+		expect(screen.getByText('Sprache der Oberfläche geändert')).toBeInTheDocument();
+		expect(within(island as HTMLElement).getByText('Deutsch')).toBeInTheDocument();
+		expect(island).toHaveAttribute('data-notice', 'true');
+		expect(document.querySelector('.gl-progress-island-slot')).toHaveAttribute('data-raised');
+
+		act(() => {
+			vi.advanceTimersByTime(180);
+		});
+
+		expect(document.querySelector('.popup__loading')).toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(2200);
+		});
+
+		// The notice leaves through the same short transition as an error.
+		expect(screen.getByText('Sprache der Oberfläche geändert')).toBeInTheDocument();
+
+		act(() => {
+			vi.advanceTimersByTime(220);
+		});
+
+		expect(screen.queryByText('Sprache der Oberfläche geändert')).toBeNull();
+		expect(document.querySelector('.gl-progress-island-slot')).not.toHaveAttribute('data-raised');
+
+		await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+	});
+
+	it('lets the language confirmation be dismissed', async () => {
+		await openSection('Settings');
+
+		fireEvent.click(within(sectionBody()).getByRole('button', { name: /Interface language/ }));
+		fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
+
+		act(() => {
+			// The swap, its first paint, and the settle hold that ends the splash.
+			vi.advanceTimersByTime(32 + 32 + 80);
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: /ausblenden/ }));
+
+		act(() => {
+			vi.advanceTimersByTime(220);
+		});
+
+		expect(screen.queryByText('Sprache der Oberfläche geändert')).toBeNull();
+		expect(document.querySelector('.gl-progress-island')).toHaveAttribute('data-state', 'hidden');
+
+		await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+	});
+
+	it('skips the splash and the confirmation when the locale stays the same', async () => {
+		await fakeBrowser.storage.local.set({ 'settings:interfaceLanguage': 'de' });
+
+		try {
+			const { backend } = createBackend();
+
+			render(<App backend={backend} />);
+			await flushEffects();
+
+			act(() => {
+				vi.advanceTimersByTime(250);
+			});
+
+			fireEvent.click(screen.getByRole('button', { name: 'Menü' }));
+			fireEvent.click(screen.getByText('Einstellungen'));
+
+			fireEvent.click(
+				within(sectionBody()).getByRole('button', { name: /Sprache der Oberfläche/ }),
+			);
+			fireEvent.click(screen.getByRole('option', { name: 'Deutsch' }));
+
+			expect(document.querySelector('.popup__loading')).toBeNull();
+
+			act(() => {
+				vi.advanceTimersByTime(600);
+			});
+
+			expect(screen.queryByText('Sprache der Oberfläche geändert')).toBeNull();
+		} finally {
+			await fakeBrowser.storage.local.remove('settings:interfaceLanguage');
+		}
 	});
 
 	it('closes the interface language list before the Settings section on Escape', async () => {

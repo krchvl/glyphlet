@@ -63,6 +63,7 @@ Risk assessments are qualitative and should be updated as implementation and tes
 | R-33 | The pinned bindings expose no word alignment, so a term inside a sentence is not replaced | High | Medium | Medium | Accepted MVP limitation; capability-gated, mechanism tracked in R-34 |
 | R-34 | The mechanism for applying terminology inside a sentence is not chosen | High | Medium | Medium | Open; seam and conformance suite in place, follow-up epic |
 | R-36 | Localized interface copy drifts from the source catalog or reads wrong in an inflected language | Medium | Low | Low | Mitigation implemented; translation quality open |
+| R-37 | Re-rendering the interface language freezes the popup | High | Low | Low | Mitigation implemented; freeze hidden, not removed |
 
 ## 4. Risk Details and Mitigation
 
@@ -984,10 +985,45 @@ Wording quality is not machine-verifiable. The tests catch structural drift, not
 wrong translation, and they cannot catch a string that is grammatically correct but means the wrong
 thing. Reviewing a locale means reading it in a browser set to that language; the Settings
 interface-language selector lets a reviewer switch locales without changing browser settings, but no
-such review has been recorded. Locales are also not covered by live browser verification: the
-recorded Chromium and Firefox smoke runs used an English interface.
+such review has been recorded. Locales are also not covered by a full live-browser workflow run: the
+recorded Chromium and Firefox smoke runs used an English interface. The interface-language change
+itself was exercised in Chromium MV3 on 2026-12-28 in English → German, Russian, French and Italian
+(the splash, the swapped Settings panel and the confirmation in the island), which is layout and
+mechanism coverage, not a translation review.
 
 **Related documents:** `i18n.md` §8, §10, `ui/design-system.md` §4.1, `protocol.md` §6.8.
+
+### R-37: Re-rendering the Interface Language Freezes the Popup
+
+**Description**
+
+Changing the interface language re-renders every localized string in the popup in one synchronous
+commit: the catalogs are replaced, the provider swaps its translator, and every mounted component
+redraws. Measured in Chromium MV3 (2026-12-28), that commit and the browser work queued with it block
+the main thread for roughly 0.15–0.7 s depending on machine load, and the popup shows nothing while
+it runs.
+
+**Impact**
+
+Without a cover the user sees the old copy freeze mid-interaction and then snap to the new language,
+which reads as a hang rather than as a deliberate change. The popup is a 420 × 440 surface, so a
+stalled frame is the whole visible window.
+
+**Mitigation**
+
+The full-shell splash is committed before the swap and the locale is stored only after that commit
+has painted, so the blocking commit runs behind a painted overlay; the splash then fades only after
+the re-rendered interface has itself painted (`popup/App.tsx`). The splash uses an indeterminate bar
+because the freeze length is not known in advance. A finished change is confirmed in the progress
+island, which is the state that tells the user the switch took effect.
+
+**Remaining risk**
+
+The freeze is hidden, not removed, and it grows with the number of mounted components. Verified in
+Chromium MV3 only; Firefox is covered by unit tests, not by a live timing run. The measurement came
+from ad-hoc Playwright instrumentation outside the repository, so it is not a repeatable benchmark.
+
+**Related documents:** `i18n.md` §3, `ui/mockup-spec.md` §6, `ui/design-system.md` §4.1, §6.10.
 
 ## 5. Unresolved Architectural Questions
 

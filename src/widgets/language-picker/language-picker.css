@@ -5,7 +5,7 @@
 	grid-template-columns: 1fr 1fr;
 	background: var(--gl-content-bg);
 	border-radius: var(--gl-radius-shell);
-	z-index: var(--gl-z-popover);
+	z-index: var(--gl-z-overlay);
 	user-select: none;
 	opacity: 0;
 	visibility: hidden;
