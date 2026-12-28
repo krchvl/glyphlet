@@ -199,8 +199,9 @@ The island sits below the menu and section panels, with one exception: while the
 
 The picker's right pane is a quiet, structured summary of the highlighted language:
 
-- Header: language name (large) and native name (secondary text).
+- Header: language name (18 px, semibold) and native name (secondary text). The heading starts below the picker's top-right close button rather than beside it, so the full pane width goes to the name.
 - Specification rows (label–value) under the header: Code (the language tag), Script ("Cyrillic", "Latin", …; omitted when unknown), and On device. Rows are separated by subtle 1px dividers in `--gl-card-border`; values are right-aligned.
+- The pane is only ~170 px wide, so translated labels are longer than the space in most locales. A row wraps instead of overflowing: the label keeps the first line when it fits, and a value that does not fit next to it moves to a right-aligned second line. Names and values break inside a word only when a single word is wider than the pane (`Азербайджанский`, `Aserbaidschanisch`).
 - The On device value is a status dot plus text, expressing the model lifecycle (`catalog.pairStatuses`): green success dot with "Loaded" (the pair's models are resident in engine memory), yellow warning token with "Installed" (files on disk, not in memory), neutral dot with "Available" (not installed, downloadable; also used while readiness is unknown) or "Downloading…". The dots communicate lifecycle stages, not warnings or success of a user action — this is a deliberate exception to the §3.2 semantic-color rule.
 - Installed rows repeat the download date and the on-device size as small secondary meta lines under the rows; not-installed rows add the expected download size. The pane never exposes model identifiers, upstream versions, or download progress.
 - List entries: languages whose executable pair is installed carry a small download icon on the right; the icon is decorative (`aria-hidden`).

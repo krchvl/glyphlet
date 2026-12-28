@@ -133,16 +133,22 @@
 	gap: var(--gl-space-2);
 }
 
+/* The picker's close button sits in the pane's top-right corner. The heading
+ * starts below it instead of squeezing next to it, so a long language name
+ * gets the pane's full width and stays on one line where it fits. */
 .gl-language-info__name {
-	font-size: var(--gl-text-xl);
+	margin-top: var(--gl-space-8);
+	font-size: var(--gl-text-lg);
 	font-weight: var(--gl-weight-semibold);
 	line-height: var(--gl-leading-tight);
 	color: var(--gl-content-text);
+	overflow-wrap: break-word;
 }
 
 .gl-language-info__native-name {
 	font-size: var(--gl-text-md);
 	color: var(--gl-content-text-secondary);
+	overflow-wrap: break-word;
 }
 
 .gl-language-info__list {
@@ -153,9 +159,10 @@
 
 .gl-language-info__row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--gl-space-3);
+	gap: var(--gl-space-1) var(--gl-space-3);
 	padding: var(--gl-space-2) 0;
 	border-bottom: 1px solid var(--gl-card-border);
 }
@@ -165,16 +172,20 @@
 }
 
 .gl-language-info__term {
+	flex: 0 0 auto;
 	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
 }
 
 .gl-language-info__value {
+	flex: 1 1 auto;
+	min-width: 0;
 	margin: 0;
 	font-size: var(--gl-text-sm);
 	line-height: var(--gl-leading-tight);
 	text-align: right;
 	color: var(--gl-content-text);
+	overflow-wrap: break-word;
 }
 
 .gl-language-info__status {
