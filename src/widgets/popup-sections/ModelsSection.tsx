@@ -5,7 +5,7 @@ import { useLocale, useT } from '@/shared/i18n/react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { Button, IconButton } from '@/shared/ui';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
-import { getLanguageInfo, pairKey } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
 import type { DefaultLanguages } from '@/shared/settings';
 import type {
@@ -156,8 +156,8 @@ function ModelRow({
 	const [phase, setPhase] = useState<RowPhase>('idle');
 	const [message, setMessage] = useState<MessageKey | null>(null);
 
-	const source = getLanguageInfo(status.sourceLanguage, locale).name;
-	const target = getLanguageInfo(status.targetLanguage, locale).name;
+	const source = capitalizeLanguageName(getLanguageInfo(status.sourceLanguage, locale).name);
+	const target = capitalizeLanguageName(getLanguageInfo(status.targetLanguage, locale).name);
 
 	async function handleDelete() {
 		if (onDeletePair === undefined) {

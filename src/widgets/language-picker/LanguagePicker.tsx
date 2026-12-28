@@ -11,7 +11,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { ChangeEvent } from 'react';
 
 import type { CatalogPairStatus } from '@/shared/messaging';
-import { getLanguageInfo, pairKey } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo, pairKey } from '@/shared/languages';
 import type { LanguageOption } from '@/shared/languages';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { useLocale, useT } from '@/shared/i18n/react';
@@ -379,7 +379,9 @@ function LanguageInfoCard({ code, pairStatus }: { code: string; pairStatus?: Cat
 	const t = useT();
 	const locale = useLocale();
 	const info = getLanguageInfo(code, locale);
-	const nativeNameShown = info.nativeName !== '' && info.nativeName !== info.name;
+	const name = capitalizeLanguageName(info.name);
+	const nativeName = capitalizeLanguageName(info.nativeName);
+	const nativeNameShown = nativeName !== '' && nativeName.toLowerCase() !== name.toLowerCase();
 	const dotClass =
 		pairStatus === undefined
 			? 'gl-language-info__dot--pending'
@@ -388,9 +390,9 @@ function LanguageInfoCard({ code, pairStatus }: { code: string; pairStatus?: Cat
 
 	return (
 		<div className="gl-language-info" data-testid="language-info">
-			<p className="gl-language-info__name">{info.name}</p>
+			<p className="gl-language-info__name">{name}</p>
 
-			{nativeNameShown && <p className="gl-language-info__native-name">{info.nativeName}</p>}
+			{nativeNameShown && <p className="gl-language-info__native-name">{nativeName}</p>}
 
 			<dl className="gl-language-info__list">
 				<div className="gl-language-info__row">

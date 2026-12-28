@@ -2,7 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Download, Languages, RotateCcw, X } from 'lucide-react';
 
-import { getLanguageInfo } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import { useLocale, useT } from '@/shared/i18n/react';
 import type { Locale } from '@/shared/i18n/types';
 import { ProgressBar, cx } from '@/shared/ui';
@@ -58,8 +58,8 @@ export const ProgressIsland = memo(function ProgressIsland({
 	const pairLabel = useCallback(
 		(sourceLanguage: string, targetLanguage: string) =>
 			t('progress.pair', {
-				source: getLanguageInfo(sourceLanguage, locale).name,
-				target: getLanguageInfo(targetLanguage, locale).name,
+				source: capitalizeLanguageName(getLanguageInfo(sourceLanguage, locale).name),
+				target: capitalizeLanguageName(getLanguageInfo(targetLanguage, locale).name),
 			}),
 		[t, locale],
 	);
@@ -213,7 +213,9 @@ export const ProgressIsland = memo(function ProgressIsland({
 				activity="success"
 				icon={<Check size={14} aria-hidden="true" />}
 				title={t('progress.interfaceLanguageChanged')}
-				description={getLanguageInfo(languageNotice, languageNotice).nativeName}
+				description={capitalizeLanguageName(
+					getLanguageInfo(languageNotice, languageNotice).nativeName,
+				)}
 				onDismiss={() => startNoticeLeaving(languageNotice)}
 				leaving={noticeLeaving}
 			/>

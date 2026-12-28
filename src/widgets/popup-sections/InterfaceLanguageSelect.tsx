@@ -13,7 +13,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useLocale, useT } from '@/shared/i18n/react';
 import { SUPPORTED_LOCALES, SYSTEM_INTERFACE_LANGUAGE } from '@/shared/i18n/types';
 import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
-import { getLanguageInfo } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 
 export interface InterfaceLanguageSelectProps {
 	value: InterfaceLanguagePreference;
@@ -34,7 +34,7 @@ export function InterfaceLanguageSelect({ value, onChange }: InterfaceLanguageSe
 
 				return {
 					value: code,
-					label: info.nativeName || info.name,
+					label: capitalizeLanguageName(info.nativeName || info.name),
 				};
 			}),
 		],

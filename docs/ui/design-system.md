@@ -114,6 +114,8 @@ That re-render blocks the main thread while the whole popup is rebuilt, so the c
 
 The interface-language select is not the searchable translation-language picker: it lists System and the seven locales by native name, uses the Settings control surface and focus ring, and closes on selection, outside click, or Escape before the Settings section closes. The options open in flow under the trigger rather than in a portal, so they stay inside the popup's clipped surface; opening scrolls the control to the top of the section and the eight compact rows fit the 420 × 440 popup without an inner scrollbar.
 
+A language name that stands alone — a picker row, a chip, a list row in Settings, the info pane's heading, the confirmation in the island — starts with a capital letter. Names inside a sentence keep the case `Intl.DisplayNames` gives them, which is lowercase for Russian, Spanish, French, and Italian. The capitalization belongs to the surface, not to the name (`../i18n.md` §3).
+
 Localized copy must not change the composition rules above. Translated strings expand or contract relative to English, so labels stay on one line where the layout allows it, controls keep their hit areas, and truncation is not used as a substitute for shorter copy. `react/jsx-no-literals` fails the build for a string literal in JSX text, so an untranslated string cannot be added silently.
 
 Translation targets are separate from the interface language: a Russian-speaking user with a German browser interface still selects translation pairs in the language pickers, and changing the interface language does not change them.

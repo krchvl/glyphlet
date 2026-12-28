@@ -205,7 +205,14 @@ export function buildLanguageOptions(
 	locale: string = DEFAULT_LANGUAGE_LOCALE,
 ): LanguageOption[] {
 	return codes
-		.map((code) => ({ value: code, label: displayName(code, locale) ?? code }))
+		.map((code) => {
+			const name = displayName(code, locale);
+
+			return {
+				value: code,
+				label: name === null || name === code ? code : capitalizeLanguageName(name),
+			};
+		})
 		.sort((a, b) => a.label.localeCompare(b.label, locale));
 }
 
@@ -230,6 +237,13 @@ export function resolveLanguagePairDefaults(
 
 const nativeDisplayNames = new Map<string, Intl.DisplayNames>();
 
+// `Intl.DisplayNames` returns the grammatical form of a language name: ru, es,
+// fr and it are lowercase. That is correct inside a sentence, but a list entry,
+// chip or heading starts with a capital, so those surfaces apply this.
+export function capitalizeLanguageName(name: string): string {
+	return name === '' ? name : name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 function nativeDisplayName(code: string): string {
 	let names = nativeDisplayNames.get(code);
 
@@ -243,15 +257,11 @@ function nativeDisplayName(code: string): string {
 		nativeDisplayNames.set(code, names);
 	}
 
-	let nativeName = '';
-
 	try {
-		nativeName = names.of(code) ?? '';
+		return names.of(code) ?? '';
 	} catch {
 		return '';
 	}
-
-	return nativeName.charAt(0).toUpperCase() + nativeName.slice(1);
 }
 
 export function getLanguageInfo(

@@ -15,6 +15,7 @@ import { Button, IconButton, Switch, cx } from '@/shared/ui';
 import {
 	buildSourceLanguageOptions,
 	buildTargetLanguageOptions,
+	capitalizeLanguageName,
 	getLanguageInfo,
 } from '@/shared/languages';
 import type { LanguagePair } from '@/shared/languages';
@@ -345,7 +346,7 @@ function PageControlsView({
 								<LanguageChip
 									tone="light"
 									label={t('page.sourceLanguage')}
-									value={getLanguageInfo(source, locale).name}
+									value={capitalizeLanguageName(getLanguageInfo(source, locale).name)}
 									expanded={picker === 'source'}
 									disabled={working || page.busy || control.revoked}
 									onClick={() => setPicker('source')}
@@ -375,7 +376,7 @@ function PageControlsView({
 								<LanguageChip
 									tone="light"
 									label={t('page.targetLanguage')}
-									value={getLanguageInfo(target, locale).name}
+									value={capitalizeLanguageName(getLanguageInfo(target, locale).name)}
 									expanded={picker === 'target'}
 									disabled={working || page.busy || control.revoked}
 									onClick={() => setPicker('target')}

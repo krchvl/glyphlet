@@ -6,7 +6,7 @@ import { useLocale, useT } from '@/shared/i18n/react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import { cx } from '@/shared/ui';
-import { getLanguageInfo } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import { THEME_PREFERENCES } from '@/shared/settings';
 import type { DefaultLanguages, ThemePreference } from '@/shared/settings';
 import type { LanguageDefaultSide } from '@/entrypoints/popup/lib/use-popup-settings';
@@ -105,7 +105,9 @@ export function SettingsSection({
 				const language = defaults[section.side];
 				const label = t(section.label);
 				const languageName =
-					language === null ? t('common.notSet') : getLanguageInfo(language, locale).name;
+					language === null
+						? t('common.notSet')
+						: capitalizeLanguageName(getLanguageInfo(language, locale).name);
 
 				return (
 					<div key={section.side}>

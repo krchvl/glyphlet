@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { formatBytes, formatInstalledDate } from '@/shared/format';
 import { useLocale, useT } from '@/shared/i18n/react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
-import { getLanguageInfo } from '@/shared/languages';
+import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import type { CatalogModelInfoResult, ModelCheckResult } from '@/shared/messaging';
 
 const MOZILLA_MODELS_URL = 'https://mozilla.github.io/translations/firefox-models/';
@@ -74,8 +74,8 @@ export function ModelDetail({
 		};
 	}, [modelIdsKey, getModelInfo, checkModel, t]);
 
-	const sourceName = getLanguageInfo(sourceLanguage, locale).name;
-	const targetName = getLanguageInfo(targetLanguage, locale).name;
+	const sourceName = capitalizeLanguageName(getLanguageInfo(sourceLanguage, locale).name);
+	const targetName = capitalizeLanguageName(getLanguageInfo(targetLanguage, locale).name);
 
 	if (!loaded) {
 		return <p className="gl-popup-section__empty">{t('models.detail.loading')}</p>;
