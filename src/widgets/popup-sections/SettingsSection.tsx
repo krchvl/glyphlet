@@ -5,7 +5,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { useLocale, useT } from '@/shared/i18n/react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
-import { cx } from '@/shared/ui';
+import { cx, ThemePreview } from '@/shared/ui';
 import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import { THEME_PREFERENCES } from '@/shared/settings';
 import type { DefaultLanguages, ThemePreference } from '@/shared/settings';
@@ -80,7 +80,7 @@ export function SettingsSection({
 							onClick={() => onThemeChange(option)}
 						>
 							<span className="gl-popup-section__theme-thumb">
-								<ThemeThumbnail variant={option} />
+								<ThemePreview variant={option} />
 
 								{selected && (
 									<span className="gl-popup-section__theme-check">
@@ -140,46 +140,5 @@ export function SettingsSection({
 			})}
 			<AutomaticPageSetting />
 		</section>
-	);
-}
-
-function ThemeThumbnail({ variant }: { variant: ThemePreference }) {
-	const light = <ThemeComposition dark={false} />;
-	const dark = <ThemeComposition dark />;
-
-	if (variant === 'light') {
-		return light;
-	}
-
-	if (variant === 'dark') {
-		return dark;
-	}
-
-	return (
-		<>
-			{light}
-
-			<span className="gl-popup-section__theme-fold">{dark}</span>
-		</>
-	);
-}
-
-function ThemeComposition({ dark }: { dark: boolean }) {
-	return (
-		<span
-			className={cx(
-				'gl-popup-section__theme-composition',
-				dark && 'gl-popup-section__theme-composition--dark',
-			)}
-			aria-hidden="true"
-		>
-			<span className="gl-popup-section__theme-header" />
-
-			<span className="gl-popup-section__theme-body">
-				<span className="gl-popup-section__theme-card-sample" />
-
-				<span className="gl-popup-section__theme-card-sample gl-popup-section__theme-card-sample--secondary" />
-			</span>
-		</span>
 	);
 }

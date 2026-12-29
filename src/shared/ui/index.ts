@@ -16,4 +16,7 @@ export type { ProgressBarProps } from './progress-bar';
 export { Switch } from './switch';
 export type { SwitchProps } from './switch';
 
+export { ThemePreview } from './theme-preview';
+export type { ThemePreviewProps } from './theme-preview';
+
 export { cx } from './utils';

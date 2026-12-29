@@ -1,0 +1,59 @@
+.gl-theme-preview {
+	position: absolute;
+	inset: 0;
+	display: block;
+}
+
+/* The miniatures depict the palettes themselves, so they use the palette
+ * primitives instead of the region tokens that follow the current theme. */
+.gl-theme-preview__composition {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--gl-light-bg);
+}
+
+.gl-theme-preview__composition--dark {
+	background: var(--gl-dark-bg);
+}
+
+.gl-theme-preview__fold {
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.gl-theme-preview__header {
+	height: 14px;
+	background: var(--gl-dark-bg);
+}
+
+.gl-theme-preview__composition--dark .gl-theme-preview__header {
+	background: var(--gl-dark-surface);
+}
+
+.gl-theme-preview__body {
+	display: flex;
+	flex: 1;
+	gap: var(--gl-space-1);
+	padding: 6px;
+}
+
+.gl-theme-preview__sample {
+	flex: 1;
+	border-radius: var(--gl-space-1);
+	background: var(--gl-light-surface);
+}
+
+.gl-theme-preview__sample--secondary {
+	background: var(--gl-light-surface-secondary);
+}
+
+.gl-theme-preview__composition--dark .gl-theme-preview__sample {
+	background: var(--gl-dark-surface);
+}
+
+.gl-theme-preview__composition--dark .gl-theme-preview__sample--secondary {
+	background: var(--gl-dark-surface-secondary);
+}

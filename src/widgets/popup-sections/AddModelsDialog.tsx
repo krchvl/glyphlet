@@ -10,12 +10,9 @@ import type { DefaultLanguages } from '@/shared/settings';
 import type { CatalogPairStatus, ModelCheckResult, ModelDownloadResult } from '@/shared/messaging';
 import { LanguagePicker } from '@/widgets/language-picker';
 import type { PickerSide } from '@/widgets/language-picker';
+import type { ModelDownloadStart } from '@/entrypoints/popup/lib/model-download';
 
-export type ModelDownloadStart = {
-	sourceLanguage: string;
-	targetLanguage: string;
-	operations: { operationId: string; modelId: string }[];
-};
+export type { ModelDownloadStart };
 
 export interface AddModelsDialogProps {
 	open: boolean;
