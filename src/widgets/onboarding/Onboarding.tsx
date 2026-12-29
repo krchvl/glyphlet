@@ -190,7 +190,7 @@ export function Onboarding({
 
 			<div className="gl-onboarding__bar">
 				<span className="gl-onboarding__brand">
-					<BrandMark variant="light" size={22} />
+					<BrandMark variant="light" size={28} />
 
 					<span className="gl-onboarding__brand-name">Glyphlet</span>
 				</span>

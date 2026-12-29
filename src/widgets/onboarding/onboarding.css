@@ -17,31 +17,35 @@
 .gl-onboarding__backdrop {
 	position: absolute;
 	inset: 0 0 auto;
-	height: 60px;
+	height: 64px;
 	background: var(--gl-dark-bg);
 	pointer-events: none;
 }
 
+/* The bar is the popup header in another role: same padding, mark and
+ * wordmark, so the first run reads as the same product. */
 .gl-onboarding__bar {
 	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--gl-space-2);
-	padding: 14px var(--gl-space-5);
+	padding: var(--gl-space-4) var(--gl-space-5);
 }
 
 .gl-onboarding__brand {
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-2);
+	min-width: 0;
 	color: var(--gl-white);
+	user-select: none;
 }
 
 .gl-onboarding__brand-name {
-	font-size: var(--gl-text-sm);
-	font-weight: 600;
-	letter-spacing: 0.01em;
+	font-size: var(--gl-text-lg);
+	font-weight: var(--gl-weight-semibold);
+	white-space: nowrap;
 }
 
 /* The brand and the back button have different widths, so centering the dots
@@ -101,7 +105,7 @@
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	padding: var(--gl-space-3) var(--gl-space-5) 0;
+	padding: var(--gl-space-2) var(--gl-space-5) 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
@@ -366,8 +370,8 @@
 	align-items: flex-start;
 	justify-content: center;
 	gap: 2px;
-	min-height: 44px;
-	padding: 5px var(--gl-space-2);
+	min-height: 42px;
+	padding: 4px var(--gl-space-2);
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-card-bg);
