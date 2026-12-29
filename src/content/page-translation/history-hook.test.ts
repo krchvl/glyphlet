@@ -10,6 +10,14 @@ import type { HistoryStateMethod } from './history-hook';
 
 type HistoryMethodName = 'pushState' | 'replaceState';
 
+// The hook restores whatever it wrapped, so a test that installs over a stub leaves that stub in
+// place for every later suite sharing the worker. The real methods are captured before any test
+// replaces them and put back after each one.
+const realMethods: Record<HistoryMethodName, HistoryStateMethod> = {
+	pushState: history.pushState,
+	replaceState: history.replaceState,
+};
+
 function originals(): Record<HistoryMethodName, HistoryStateMethod> {
 	return {
 		pushState: vi.fn(),
@@ -44,6 +52,13 @@ function urlChangeCount(): number {
 afterEach(() => {
 	uninstallHistoryHook();
 	vi.restoreAllMocks();
+
+	if (window.location.href !== 'http://localhost:3000/') {
+		realMethods.replaceState.call(history, {}, '', '/');
+	}
+
+	history.pushState = realMethods.pushState;
+	history.replaceState = realMethods.replaceState;
 });
 
 describe('history hook', () => {

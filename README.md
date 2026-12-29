@@ -171,7 +171,7 @@ For Firefox, use `pnpm dev:firefox`. Load the generated development extension ma
 | `pnpm compile`                      | TypeScript type check                                                                 |
 | `pnpm lint`                         | ESLint checks                                                                         |
 | `pnpm format:check`                 | Prettier checks                                                                       |
-| `pnpm test`                         | Vitest suite                                                                          |
+| `pnpm test`                         | Vitest suite (see [testing](docs/testing.md))                                          |
 | `pnpm artifacts:fetch`              | Fetch and verify pinned engine artifacts and integration-test resources               |
 | `pnpm build` / `pnpm build:firefox` | Production Chromium / Firefox MV3 builds                                              |
 | `pnpm zip` / `pnpm zip:firefox`     | Build and package each browser target                                                 |

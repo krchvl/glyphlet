@@ -30,6 +30,7 @@ The root README is also available in the other six interface locales: [German](.
 | [Dictionaries](dictionaries.md)         | Matching, overrides, persistence, and supported application limits              |
 | [Protocol](protocol.md)                 | Requests, operations, events, validation, and recovery contracts                |
 | [Transport](transport.md)               | Messaging channels, delivery failures, addressing, and retries                  |
+| [Testing](testing.md)                   | Suite layout, shared-worker isolation guarantees, and order-independence checks |
 
 ## Security and Release
 
