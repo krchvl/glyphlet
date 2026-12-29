@@ -25,7 +25,7 @@ const THEME_LABEL_KEYS = {
 
 interface StepHeadingProps {
 	titleId: string;
-	glyph: ReactNode;
+	glyph?: ReactNode;
 	title: string;
 	text: string;
 }
@@ -33,11 +33,13 @@ interface StepHeadingProps {
 function StepHeading({ titleId, glyph, title, text }: StepHeadingProps) {
 	return (
 		<>
-			<span className="gl-onboarding__art">
-				<span className="gl-onboarding__glyph" aria-hidden="true">
-					{glyph}
+			{glyph !== undefined && (
+				<span className="gl-onboarding__art">
+					<span className="gl-onboarding__glyph" aria-hidden="true">
+						{glyph}
+					</span>
 				</span>
-			</span>
+			)}
 
 			<h2 id={titleId} className="gl-onboarding__title">
 				{title}
@@ -55,7 +57,6 @@ export function WelcomeStep({ titleId }: { titleId: string }) {
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				glyph={<Languages size={19} />}
 				title={t('onboarding.welcome.title')}
 				text={t('onboarding.welcome.text')}
 			/>

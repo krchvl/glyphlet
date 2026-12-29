@@ -169,5 +169,6 @@
 
 	--gl-accent: var(--gl-accent-dark);
 	--gl-accent-hover: var(--gl-accent-hover-on-dark);
+	--gl-accent-subtle: var(--gl-accent-subtle-dark);
 	--gl-focus-ring: 0 0 0 3px rgba(104, 103, 244, 0.36);
 }
