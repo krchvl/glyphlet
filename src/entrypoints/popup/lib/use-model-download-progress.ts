@@ -3,20 +3,31 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import type { PopupBackend } from './backend';
 import type { ModelDownloadProgress } from './use-text-translation';
-import type { ModelDownloadStart } from '@/widgets/popup-sections/AddModelsDialog';
+import type { ModelDownloadStart } from './model-download';
 
 const POLL_INTERVAL_MS = 500;
 
-type TrackedDownload = {
-	sourceLanguage: string;
-	targetLanguage: string;
-	operationIds: string[];
+// What the island should call the download. A single pair names its two
+// languages; the first-run pack installs several at once and has no pair to
+// name, so it reports the set instead.
+export type DownloadLabel =
+	{ pair: { sourceLanguage: string; targetLanguage: string } } | { languages: readonly string[] };
+
+export type ModelDownloadBatch = DownloadLabel & {
+	operations: { operationId: string; modelId: string }[];
 };
 
 export type ModelDownloadFailure = {
 	title: MessageKey;
 	sourceLanguage: string;
 	targetLanguage: string;
+	// A batch that covered several languages names them, because no single pair
+	// describes what failed.
+	languages?: readonly string[];
+};
+
+type TrackedBatch = DownloadLabel & {
+	operationIds: string[];
 };
 
 const DOWNLOAD_FAILED_TITLE: MessageKey = 'error.downloadFailedTitle';
@@ -30,13 +41,32 @@ function isTerminal(status: string): boolean {
 	);
 }
 
+function describe(source: DownloadLabel): {
+	sourceLanguage: string;
+	targetLanguage: string;
+	languages?: readonly string[];
+} {
+	if ('pair' in source) {
+		return {
+			sourceLanguage: source.pair.sourceLanguage,
+			targetLanguage: source.pair.targetLanguage,
+		};
+	}
+
+	return {
+		sourceLanguage: source.languages[0] ?? '',
+		targetLanguage: source.languages[0] ?? '',
+		languages: source.languages,
+	};
+}
+
 export function useModelDownloadProgress(backend: PopupBackend) {
 	const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
 	// A download that ends in failure has no other surface in the popup: the dialog that
 	// started it is closed and the pair's row leaves the list. The failure stays here until
 	// the user dismisses it or starts another download.
 	const [failure, setFailure] = useState<ModelDownloadFailure | null>(null);
-	const trackedRef = useRef<TrackedDownload | null>(null);
+	const trackedRef = useRef<TrackedBatch | null>(null);
 	const timerRef = useRef<number | null>(null);
 
 	const clearTimer = useCallback(() => {
@@ -98,11 +128,7 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 			stop();
 
 			if (failed) {
-				setFailure({
-					title: DOWNLOAD_FAILED_TITLE,
-					sourceLanguage: tracked.sourceLanguage,
-					targetLanguage: tracked.targetLanguage,
-				});
+				setFailure({ title: DOWNLOAD_FAILED_TITLE, ...describe(tracked) });
 			}
 
 			return;
@@ -114,8 +140,7 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 				: undefined;
 
 		setProgress({
-			sourceLanguage: tracked.sourceLanguage,
-			targetLanguage: tracked.targetLanguage,
+			...describe(tracked),
 			downloadedBytes,
 			...(totalKnown && totalBytes > 0 ? { totalBytes } : {}),
 			...(percentage === undefined ? {} : { percentage }),
@@ -124,19 +149,37 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 		timerRef.current = window.setTimeout(() => void poll(), POLL_INTERVAL_MS);
 	}, [backend, stop]);
 
-	const track = useCallback(
-		(download: ModelDownloadStart) => {
+	const trackBatch = useCallback(
+		(batch: ModelDownloadBatch) => {
+			if (batch.operations.length === 0) {
+				return;
+			}
+
 			clearTimer();
 			setFailure(null);
 			trackedRef.current = {
-				sourceLanguage: download.sourceLanguage,
-				targetLanguage: download.targetLanguage,
-				operationIds: download.operations.map((operation) => operation.operationId),
+				...(('pair' in batch
+					? { pair: batch.pair }
+					: { languages: batch.languages }) as DownloadLabel),
+				operationIds: batch.operations.map((operation) => operation.operationId),
 			};
 
 			void poll();
 		},
 		[clearTimer, poll],
+	);
+
+	// The Models dialog starts one pair at a time and reports it as such.
+	const track = useCallback(
+		(download: ModelDownloadStart) =>
+			trackBatch({
+				pair: {
+					sourceLanguage: download.sourceLanguage,
+					targetLanguage: download.targetLanguage,
+				},
+				operations: download.operations,
+			}),
+		[trackBatch],
 	);
 
 	useEffect(() => stop, [stop]);
@@ -151,5 +194,5 @@ export function useModelDownloadProgress(backend: PopupBackend) {
 		[],
 	);
 
-	return { progress, track, failure, clearFailure, report };
+	return { progress, track, trackBatch, failure, clearFailure, report };
 }

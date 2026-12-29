@@ -198,6 +198,9 @@ export const zhCN = {
 	'progress.downloadingPage': '正在下载资源',
 	'progress.restoringPage': '正在恢复页面',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		other: '{count} 种语言',
+	},
 	'progress.interfaceLanguageChanged': '界面语言已更改',
 	'progress.dismissOne': '忽略“{title}”',
 

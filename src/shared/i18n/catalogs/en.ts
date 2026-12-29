@@ -205,6 +205,10 @@ export const en = {
 	'progress.downloadingPage': 'Downloading resources',
 	'progress.restoringPage': 'Restoring page',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		one: '{count} language',
+		other: '{count} languages',
+	},
 	'progress.interfaceLanguageChanged': 'Interface language changed',
 	'progress.dismissOne': 'Dismiss "{title}"',
 

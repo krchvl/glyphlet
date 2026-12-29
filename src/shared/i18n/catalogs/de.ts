@@ -204,6 +204,10 @@ export const de = {
 	'progress.downloadingPage': 'Ressourcen werden geladen',
 	'progress.restoringPage': 'Seite wird wiederhergestellt',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		one: '{count} Sprache',
+		other: '{count} Sprachen',
+	},
 	'progress.interfaceLanguageChanged': 'Sprache der Oberfläche geändert',
 	'progress.dismissOne': '„{title}“ ausblenden',
 

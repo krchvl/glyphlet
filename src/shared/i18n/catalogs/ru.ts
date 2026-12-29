@@ -202,6 +202,12 @@ export const ru = {
 	'progress.downloadingPage': 'Загрузка ресурсов',
 	'progress.restoringPage': 'Восстановление страницы',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		one: '{count} язык',
+		few: '{count} языка',
+		many: '{count} языков',
+		other: '{count} языка',
+	},
 	'progress.interfaceLanguageChanged': 'Язык интерфейса изменён',
 	'progress.dismissOne': 'Скрыть «{title}»',
 
