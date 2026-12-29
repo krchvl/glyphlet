@@ -133,12 +133,14 @@
 	 *      section
 	 *  12  full-surface overlays (the searchable language pickers)
 	 *  13  splashes, which cover everything below the dialogs
+	 *  14  the first-run flow, which replaces the popup for a new user
 	 * Dialogs keep their own max-value layer. */
 	--gl-z-island: 8;
 	--gl-z-popover: 10;
 	--gl-z-island-raised: 11;
 	--gl-z-overlay: 12;
 	--gl-z-splash: 13;
+	--gl-z-onboarding: 14;
 }
 
 /* Dark theme: the dark header region is already dark; the light content region

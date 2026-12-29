@@ -12,6 +12,8 @@ The popup should let a user translate with as few decisions as possible. It must
 
 The interface language follows the browser's UI language by default (`../i18n.md`); Settings lets the user override it with System or one of the shipped locales. The labels quoted in this specification are the English catalog values; every shipped locale renders the same states from its own catalog, and a message that arrives over the protocol carries a descriptor that the popup renders in that locale.
 
+Decision (2026-12-29): a freshly installed extension opens a first-run flow in the popup before the translator (§2.7). It is not dismissible and replaces the popup surface until its last step, so the first thing a new user sees is a setup they can answer in four short steps rather than an empty translator.
+
 ## 2. Popup information architecture
 
 The popup has one primary job: configure the language pair and translate the text the user asks for.
@@ -31,6 +33,8 @@ While the session state is loading, the shell shows a full-shell dark loading st
 The header and language bar use the dark palette tokens; the content area uses the light palette tokens (see `design-system.md` §3). This mixed composition is fixed; see §6 for the theme decision.
 
 The popup window keeps a constant height: the selector menu renders as an overlay above the content and must never change the popup's dimensions.
+
+The first-run flow (§2.7) covers the shell instead of replacing it: it is a full-surface overlay, so it is also bound by the fixed popup size and scrolls its own body.
 
 ### 2.1. Header
 
@@ -103,6 +107,20 @@ While waiting for resources, download progress and the language pair appear in t
 Typing uses a 400 ms debounce. Changing the text or the language pair cancels the superseded request; the visible result never belongs to older text. The source card shows a character counter (`length / 5000`); it switches to the error color in the last 10% of the limit. The source text and its last successful translation persist locally (`storage.local`) across popup sessions: a reopened popup shows the text and result exactly as left, and editing the text triggers a new translation. The model download survives the popup closing; a reopened popup detects it from the translation error/status and keeps waiting without restarting the download.
 
 Restored translations retain the dictionary fingerprint that produced them. A dictionary-version check may refresh a restored or swapped result only while that result still matches the current text and pair and text translation is enabled. Late page-state read failures are discarded after a newer page command or tab change, just like late successful responses.
+
+### 2.7. First-run flow
+
+Decision (2026-12-29): the flow appears only on a fresh installation. `runtime.onInstalled` with reason `install` writes `settings:onboardingPending` to `storage.local` and then tries to open the popup; `update` and `browser_update` leave the flag alone, so an existing installation is never sent through it. The flag — not the open call — is what makes the flow appear: a browser rejects `action.openPopup` when no window is focused, and an installation can also happen while the browser is shutting down, so a user who misses the popup finds the flow the next time they open it. The popup holds its splash until it has read both the session and the flag, so the flow never flashes in front of a returning user. Finishing the last step clears the flag.
+
+The flow is a full-surface overlay above the splash layer (`--gl-z-onboarding`); the translator stays mounted behind it with `inert` set, so its session, catalog and pair statuses survive and are ready the moment the flow closes. It has no close control: every step has a default answer, so **Continue** always advances, and the final button is the only exit. Steps are Welcome → Interface language → Theme → Languages → Done, and the three middle steps carry a three-dot progress indicator and a back arrow in the dark top band. A 60 px dark band at the top keeps the popup header identity while the steps sit on the content surface. Each step is sized to fit the fixed 420×440 popup without scrolling; the step body scrolls only if a locale or many extra chips make it taller than the available space.
+
+- **Welcome** — brand mark, heading, one sentence on local processing, and two checked points: translation runs on the device, popular languages download in one go.
+- **Interface language** — the seven shipped locales plus System, each named in its own language, as large two-column radio cards. The choice applies immediately through the same preference the Settings section writes; the flow is what repaints, so no splash covers it.
+- **Theme** — System, Light and Dark as three cards reusing the Settings mini-preview (`design-system.md` §6.11).
+- **Languages** — the starter pack as selectable tiles in a four-column grid, one per language that is both a shipped interface locale and has catalog models in both directions against English (`de`, `es`, `fr`, `it`, `ru`, `zh-hans`, `zh-hant`), each priced with the download size of its two directions and marked **Included** for the interface language chosen in step 2. The interface language is preselected when the step is first reached. A full-width **Add another language** control below the grid opens the shared language picker for any other catalog language; extras appear as removable chips. Nothing is preselected when the interface language is System.
+- **Done** — closing sentence and the final button.
+
+The pack installs both directions against English, which is also what makes every other pair reachable through the pivot route without further downloads. Finishing re-checks each model with `model.check` and starts the missing ones with `model.download` under the popup consumer id, asking for them together so a multi-language pack starts in one round; the background queues whatever exceeds its concurrency limit. The whole set is reported in the shared progress island as one row naming the number of languages; the downloads continue after the flow closes, and a failed start does not keep the user in the flow. Model availability is re-checked rather than trusted, so a model installed while the flow sat open is not downloaded twice, and a model shared by two selected languages is downloaded once.
 
 ## 3. Popup states
 

@@ -300,6 +300,30 @@ export const en = {
 	'exclusions.storedOfTotal': '{count} of {total}',
 	'exclusions.sites.emptyHint':
 		'No site has excluded elements yet. Open a page, choose Select element in its page controls, and pick the region to keep in the original language.',
+
+	'onboarding.step': 'Step {current} of {total}',
+	'onboarding.next': 'Continue',
+	'onboarding.welcome.title': 'Welcome to Glyphlet',
+	'onboarding.welcome.text':
+		'Translate web pages and your own text on your device. Nothing you read or type is sent anywhere.',
+	'onboarding.welcome.onDevice': 'Translation runs on your device',
+	'onboarding.welcome.languages': 'Popular languages download in one go',
+	'onboarding.language.title': 'Choose your language',
+	'onboarding.language.text':
+		'Sets the language of Glyphlet itself. You can change it later in Settings.',
+	'onboarding.theme.title': 'Choose a theme',
+	'onboarding.theme.text': 'The System theme follows the appearance of your device.',
+	'onboarding.languages.title': 'Add translation languages',
+	'onboarding.languages.text':
+		'Each language is a small model on your device. More can be added later under Models.',
+	'onboarding.languages.included': 'Included',
+	'onboarding.languages.add': 'Add another language',
+	'onboarding.languages.remove': 'Remove {language}',
+	'onboarding.done.title': 'You’re all set',
+	'onboarding.done.text':
+		'Type or paste text into the popup, or open a page and translate it from there.',
+	'onboarding.done.downloading': 'Downloading the selected languages in the background.',
+	'onboarding.done.start': 'Start translating',
 } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof en;

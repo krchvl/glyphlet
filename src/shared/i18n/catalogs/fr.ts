@@ -300,4 +300,28 @@ export const fr = {
 	'exclusions.storedOfTotal': '{count} sur {total}',
 	'exclusions.sites.emptyHint':
 		'Aucun site n’a encore d’éléments exclus. Ouvrez une page, choisissez « Sélectionner un élément » dans ses contrôles de page et désignez la zone à conserver dans la langue d’origine.',
+
+	'onboarding.step': 'Étape {current} sur {total}',
+	'onboarding.next': 'Continuer',
+	'onboarding.welcome.title': 'Bienvenue dans Glyphlet',
+	'onboarding.welcome.text':
+		'Traduisez des pages web et vos propres textes sur votre appareil. Rien de ce que vous lisez ou saisissez n’est envoyé ailleurs.',
+	'onboarding.welcome.onDevice': 'La traduction s’exécute sur votre appareil',
+	'onboarding.welcome.languages': 'Les langues courantes se téléchargent d’un coup',
+	'onboarding.language.title': 'Choisissez votre langue',
+	'onboarding.language.text':
+		'Définit la langue de Glyphlet lui-même. Vous pourrez la changer plus tard dans les paramètres.',
+	'onboarding.theme.title': 'Choisissez un thème',
+	'onboarding.theme.text': 'Le thème Système suit l’apparence de votre appareil.',
+	'onboarding.languages.title': 'Ajoutez des langues de traduction',
+	'onboarding.languages.text':
+		'Chaque langue est un petit modèle sur votre appareil. D’autres peuvent être ajoutées plus tard dans Modèles.',
+	'onboarding.languages.included': 'Inclus',
+	'onboarding.languages.add': 'Ajouter une autre langue',
+	'onboarding.languages.remove': 'Retirer {language}',
+	'onboarding.done.title': 'Tout est prêt',
+	'onboarding.done.text':
+		'Saisissez ou collez du texte dans la fenêtre de l’extension, ou ouvrez une page et traduisez-la depuis là.',
+	'onboarding.done.downloading': 'Les langues choisies se téléchargent en arrière-plan.',
+	'onboarding.done.start': 'Commencer à traduire',
 } satisfies Record<MessageKey, Message>;

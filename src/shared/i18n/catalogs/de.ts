@@ -309,4 +309,28 @@ export const de = {
 	'exclusions.storedOfTotal': '{count} von {total}',
 	'exclusions.sites.emptyHint':
 		'Noch keine Website hat ausgenommene Elemente. Öffnen Sie eine Seite, wählen Sie „Element auswählen“ in ihrer Seitensteuerung und markieren Sie den Bereich, der in der Originalsprache bleiben soll.',
+
+	'onboarding.step': 'Schritt {current} von {total}',
+	'onboarding.next': 'Weiter',
+	'onboarding.welcome.title': 'Willkommen bei Glyphlet',
+	'onboarding.welcome.text':
+		'Übersetzen Sie Webseiten und eigene Texte auf Ihrem Gerät. Nichts, was Sie lesen oder eingeben, wird irgendwohin gesendet.',
+	'onboarding.welcome.onDevice': 'Die Übersetzung läuft auf Ihrem Gerät',
+	'onboarding.welcome.languages': 'Beliebte Sprachen werden in einem Schritt geladen',
+	'onboarding.language.title': 'Sprache wählen',
+	'onboarding.language.text':
+		'Legt die Sprache von Glyphlet selbst fest. Sie lässt sich später in den Einstellungen ändern.',
+	'onboarding.theme.title': 'Design wählen',
+	'onboarding.theme.text': 'Das Design „System“ folgt der Darstellung Ihres Geräts.',
+	'onboarding.languages.title': 'Übersetzungssprachen hinzufügen',
+	'onboarding.languages.text':
+		'Jede Sprache ist ein kleines Modell auf Ihrem Gerät. Weitere lassen sich später unter „Modelle“ hinzufügen.',
+	'onboarding.languages.included': 'Enthalten',
+	'onboarding.languages.add': 'Weitere Sprache hinzufügen',
+	'onboarding.languages.remove': '{language} entfernen',
+	'onboarding.done.title': 'Alles bereit',
+	'onboarding.done.text':
+		'Geben Sie Text im Popup ein oder öffnen Sie eine Seite und übersetzen Sie sie von dort.',
+	'onboarding.done.downloading': 'Die ausgewählten Sprachen werden im Hintergrund geladen.',
+	'onboarding.done.start': 'Übersetzung starten',
 } satisfies Record<MessageKey, Message>;

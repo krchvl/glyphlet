@@ -302,4 +302,27 @@ export const ru = {
 	'exclusions.storedOfTotal': '{count} из {total}',
 	'exclusions.sites.emptyHint':
 		'Пока нет сайтов с исключёнными элементами. Откройте страницу, выберите «Выбрать элемент» в управлении страницей и укажите область, которая должна остаться на языке оригинала.',
+
+	'onboarding.step': 'Шаг {current} из {total}',
+	'onboarding.next': 'Продолжить',
+	'onboarding.welcome.title': 'Добро пожаловать в Glyphlet',
+	'onboarding.welcome.text':
+		'Переводите веб-страницы и собственный текст на своём устройстве. Ничего из того, что вы читаете или печатаете, никуда не отправляется.',
+	'onboarding.welcome.onDevice': 'Перевод выполняется на вашем устройстве',
+	'onboarding.welcome.languages': 'Популярные языки загружаются сразу',
+	'onboarding.language.title': 'Выберите язык',
+	'onboarding.language.text': 'Задаёт язык самого Glyphlet. Позже его можно изменить в настройках.',
+	'onboarding.theme.title': 'Выберите тему',
+	'onboarding.theme.text': 'Системная тема следует оформлению вашего устройства.',
+	'onboarding.languages.title': 'Добавьте языки перевода',
+	'onboarding.languages.text':
+		'Каждый язык — небольшая модель на вашем устройстве. Другие можно добавить позже в разделе «Модели».',
+	'onboarding.languages.included': 'Включено',
+	'onboarding.languages.add': 'Добавить другой язык',
+	'onboarding.languages.remove': 'Убрать язык «{language}»',
+	'onboarding.done.title': 'Всё готово',
+	'onboarding.done.text':
+		'Введите или вставьте текст в окно расширения либо откройте страницу и переведите её оттуда.',
+	'onboarding.done.downloading': 'Выбранные языки загружаются в фоновом режиме.',
+	'onboarding.done.start': 'Начать перевод',
 } satisfies Record<MessageKey, Message>;

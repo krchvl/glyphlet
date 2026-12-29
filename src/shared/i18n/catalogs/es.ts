@@ -302,4 +302,28 @@ export const es = {
 	'exclusions.storedOfTotal': '{count} de {total}',
 	'exclusions.sites.emptyHint':
 		'Ningún sitio tiene aún elementos excluidos. Abre una página, elige «Seleccionar elemento» en sus controles de página y señala la región que debe quedarse en el idioma original.',
+
+	'onboarding.step': 'Paso {current} de {total}',
+	'onboarding.next': 'Continuar',
+	'onboarding.welcome.title': 'Te damos la bienvenida a Glyphlet',
+	'onboarding.welcome.text':
+		'Traduce páginas web y tus propios textos en tu dispositivo. Nada de lo que lees o escribes se envía a ningún sitio.',
+	'onboarding.welcome.onDevice': 'La traducción se ejecuta en tu dispositivo',
+	'onboarding.welcome.languages': 'Los idiomas populares se descargan de una vez',
+	'onboarding.language.title': 'Elige tu idioma',
+	'onboarding.language.text':
+		'Define el idioma de Glyphlet. Puedes cambiarlo más tarde en Ajustes.',
+	'onboarding.theme.title': 'Elige un tema',
+	'onboarding.theme.text': 'El tema Sistema sigue la apariencia de tu dispositivo.',
+	'onboarding.languages.title': 'Añade idiomas de traducción',
+	'onboarding.languages.text':
+		'Cada idioma es un modelo pequeño en tu dispositivo. Puedes añadir más luego en Modelos.',
+	'onboarding.languages.included': 'Incluido',
+	'onboarding.languages.add': 'Añadir otro idioma',
+	'onboarding.languages.remove': 'Quitar {language}',
+	'onboarding.done.title': 'Todo listo',
+	'onboarding.done.text':
+		'Escribe o pega texto en la ventana de la extensión, o abre una página y tradúcela desde ahí.',
+	'onboarding.done.downloading': 'Los idiomas elegidos se descargan en segundo plano.',
+	'onboarding.done.start': 'Empezar a traducir',
 } satisfies Record<MessageKey, Message>;

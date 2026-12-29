@@ -1,0 +1,489 @@
+.gl-onboarding {
+	position: absolute;
+	inset: 0;
+	z-index: var(--gl-z-onboarding);
+	display: flex;
+	flex-direction: column;
+	background: var(--gl-content-bg);
+	color: var(--gl-content-text);
+	border-radius: var(--gl-radius-shell);
+	overflow: hidden;
+	user-select: none;
+}
+
+/* The bar keeps the popup's dark header identity while the flow below sits on
+ * the content surface, so the first run looks like the same product. The band is
+ * exactly as tall as the bar, so no copy ever sits on it. */
+.gl-onboarding__backdrop {
+	position: absolute;
+	inset: 0 0 auto;
+	height: 60px;
+	background: var(--gl-dark-bg);
+	pointer-events: none;
+}
+
+.gl-onboarding__bar {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gl-space-2);
+	padding: 14px var(--gl-space-5);
+}
+
+.gl-onboarding__brand {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	color: var(--gl-white);
+}
+
+.gl-onboarding__brand-name {
+	font-size: var(--gl-text-sm);
+	font-weight: 600;
+	letter-spacing: 0.01em;
+}
+
+.gl-onboarding__steps {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.gl-onboarding__step-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-header-icon-btn-hover);
+	transition:
+		width var(--gl-duration-base) var(--gl-ease),
+		background-color var(--gl-duration-base) var(--gl-ease);
+}
+
+.gl-onboarding__step-dot--done {
+	background: var(--gl-accent-hover-on-dark);
+}
+
+.gl-onboarding__step-dot--current {
+	width: 16px;
+	background: var(--gl-white);
+}
+
+.gl-onboarding__back {
+	position: relative;
+	color: var(--gl-white);
+}
+
+.gl-onboarding__back:hover:not(:disabled),
+.gl-onboarding__back:focus-visible {
+	background: var(--gl-header-icon-btn-hover);
+	color: var(--gl-white);
+}
+
+/* The bar keeps the brand on the left and a single control on the right; the
+ * spacer holds that slot open on the steps without one, so the counter stays
+ * centered. */
+.gl-onboarding__bar-spacer {
+	width: var(--gl-icon-btn-size);
+	height: var(--gl-icon-btn-size);
+}
+
+.gl-onboarding__body {
+	position: relative;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	padding: var(--gl-space-3) var(--gl-space-5) 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--gl-scrollbar-thumb) transparent;
+}
+
+/* The body takes focus when the step changes, which is what makes a keyboard
+ * user land inside the new step; the surface itself is not a control, so it
+ * shows no focus ring of its own. */
+.gl-onboarding__body:focus {
+	outline: none;
+}
+
+/* Each step enters from below as the previous one leaves, which is what gives
+ * the flow its mobile setup feel. The animation only runs on the step that
+ * mounts, so React keying the wrapper by step index is what retriggers it. */
+@keyframes gl-onboarding-step-in {
+	from {
+		opacity: 0;
+		transform: translateY(14px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.gl-onboarding__step {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	animation: gl-onboarding-step-in var(--gl-duration-menu) var(--gl-ease-menu) both;
+}
+
+.gl-onboarding__art {
+	display: grid;
+	place-items: center;
+	width: 100%;
+}
+
+.gl-onboarding__glyph {
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 12px;
+	background: var(--gl-accent-subtle);
+	color: var(--gl-accent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--gl-accent) 12%, transparent);
+}
+
+.gl-onboarding__title {
+	font-size: var(--gl-text-xl);
+	font-weight: 650;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+
+.gl-onboarding__text {
+	font-size: var(--gl-text-sm);
+	line-height: 1.45;
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-onboarding__points {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	margin-top: var(--gl-space-1);
+}
+
+.gl-onboarding__point {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	font-size: var(--gl-text-sm);
+	color: var(--gl-content-text);
+}
+
+.gl-onboarding__point-icon {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent-subtle);
+	color: var(--gl-accent);
+	flex: none;
+}
+
+.gl-onboarding__footer {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: var(--gl-space-2);
+	padding: var(--gl-space-2) var(--gl-space-5) var(--gl-space-3);
+}
+
+.gl-onboarding__hint {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-content-text-secondary);
+	text-align: center;
+}
+
+.gl-onboarding__hint--error {
+	color: var(--gl-error);
+}
+
+/* Choices ------------------------------------------------------------------ */
+
+.gl-onboarding__choice-grid {
+	display: grid;
+	gap: var(--gl-space-2);
+}
+
+.gl-onboarding__choice-grid--languages {
+	grid-template-columns: 1fr 1fr;
+	gap: var(--gl-space-1) var(--gl-space-2);
+}
+
+.gl-onboarding__choice-grid--themes {
+	grid-template-columns: repeat(3, 1fr);
+}
+
+.gl-onboarding__choice {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-2);
+	padding: 6px var(--gl-space-3);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-card-bg);
+	text-align: left;
+	color: var(--gl-content-text);
+	transition:
+		border-color var(--gl-duration-fast) var(--gl-ease),
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		box-shadow var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-onboarding__choice:hover {
+	border-color: color-mix(in srgb, var(--gl-accent) 45%, var(--gl-card-border));
+}
+
+.gl-onboarding__choice--selected {
+	border-color: transparent;
+	background: var(--gl-content-option-bg-selected);
+	box-shadow: 0 0 0 2px var(--gl-accent);
+}
+
+.gl-onboarding__choice-labels {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	gap: 1px;
+}
+
+.gl-onboarding__choice-label {
+	font-size: var(--gl-text-sm);
+	font-weight: 550;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-onboarding__choice-meta {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-content-text-secondary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-onboarding__radio {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	margin-left: auto;
+	border: 1.5px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-full);
+	flex: none;
+	transition: border-color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-onboarding__choice--selected .gl-onboarding__radio {
+	border-color: var(--gl-accent);
+}
+
+.gl-onboarding__radio-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	animation: gl-onboarding-dot-in var(--gl-duration-base) var(--gl-ease) both;
+}
+
+@keyframes gl-onboarding-dot-in {
+	from {
+		transform: scale(0.2);
+		opacity: 0;
+	}
+	to {
+		transform: scale(1);
+		opacity: 1;
+	}
+}
+
+/* Theme -------------------------------------------------------------------- */
+
+.gl-onboarding__theme-card {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--gl-space-2);
+	padding: var(--gl-space-2);
+	border: 1px solid transparent;
+	border-radius: var(--gl-radius-control);
+	background: transparent;
+	transition:
+		background-color var(--gl-duration-fast) var(--gl-ease),
+		box-shadow var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-onboarding__theme-card:hover {
+	background: var(--gl-content-option-bg-hover);
+}
+
+.gl-onboarding__theme-card--selected {
+	background: var(--gl-content-option-bg-selected);
+	box-shadow: 0 0 0 2px var(--gl-accent);
+}
+
+.gl-onboarding__theme-thumb {
+	position: relative;
+	display: block;
+	height: 72px;
+	overflow: hidden;
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-card);
+}
+
+.gl-onboarding__theme-label {
+	font-size: var(--gl-text-xs);
+	font-weight: 550;
+	text-align: center;
+}
+
+/* Languages ---------------------------------------------------------------- */
+
+.gl-onboarding__tiles {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: var(--gl-space-1);
+}
+
+.gl-onboarding__tile {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 2px;
+	min-height: 44px;
+	padding: 5px var(--gl-space-2);
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: var(--gl-card-bg);
+	text-align: left;
+	color: var(--gl-content-text);
+	transition:
+		border-color var(--gl-duration-fast) var(--gl-ease),
+		box-shadow var(--gl-duration-fast) var(--gl-ease),
+		transform var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-onboarding__tile:hover {
+	border-color: color-mix(in srgb, var(--gl-accent) 45%, var(--gl-card-border));
+}
+
+.gl-onboarding__tile--selected {
+	border-color: transparent;
+	box-shadow: 0 0 0 2px var(--gl-accent);
+}
+
+.gl-onboarding__tile:active {
+	transform: scale(0.97);
+}
+
+.gl-onboarding__tile-native {
+	font-size: var(--gl-text-sm);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+}
+
+.gl-onboarding__tile-meta {
+	font-size: var(--gl-text-xs);
+	color: var(--gl-content-text-secondary);
+}
+
+.gl-onboarding__tile-check {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	color: var(--gl-white);
+	animation: gl-onboarding-dot-in var(--gl-duration-base) var(--gl-ease) both;
+}
+
+.gl-onboarding__add {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--gl-space-1);
+	min-height: 32px;
+	border: 1px dashed var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	background: transparent;
+	color: var(--gl-accent);
+	font-size: var(--gl-text-xs);
+	font-weight: 550;
+	transition:
+		border-color var(--gl-duration-fast) var(--gl-ease),
+		background-color var(--gl-duration-fast) var(--gl-ease);
+}
+
+.gl-onboarding__add:hover {
+	border-color: var(--gl-accent);
+	background: var(--gl-accent-subtle);
+}
+
+.gl-onboarding__chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--gl-space-1);
+}
+
+.gl-onboarding__chip {
+	display: flex;
+	align-items: center;
+	gap: var(--gl-space-1);
+	padding: 2px var(--gl-space-1) 2px var(--gl-space-2);
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent-subtle);
+	color: var(--gl-accent);
+	font-size: var(--gl-text-xs);
+}
+
+.gl-onboarding__chip-remove {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	border-radius: var(--gl-radius-full);
+	color: var(--gl-accent);
+}
+
+.gl-onboarding__chip-remove:hover {
+	background: color-mix(in srgb, var(--gl-accent) 18%, transparent);
+}
+
+/* The step counter is announced as one sentence; the dots beside it are the
+ * visual form of the same value. */
+.gl-onboarding__visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gl-onboarding__step,
+	.gl-onboarding__radio-dot,
+	.gl-onboarding__tile-check {
+		animation: none;
+	}
+
+	.gl-onboarding__tile:active {
+		transform: none;
+	}
+}

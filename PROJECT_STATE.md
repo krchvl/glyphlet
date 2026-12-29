@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-28.
+Last updated: 2026-12-29.
 
 ## 1. Current Product
 
@@ -24,13 +24,14 @@ Start with the [README](README.md), [usage guide](docs/usage.md), and [documenta
 | Dictionaries        | Built-in pair sets, pair-specific replacement rules, named user dictionaries bound to one pair, snapshot fingerprints                          | [Dictionaries](docs/dictionaries.md)                               |
 | Element exclusions  | Per-origin CSS-selector rules in `storage.local`, a Shadow-DOM element picker with selector generation, and a policy merged into discovery and rescans | [Page translation](docs/page-translation.md), [content](docs/content.md) |
 | Localization        | Typed message catalogs for seven locales, browser-resolved interface language with a Settings override, and message descriptors on the wire | [Localization](docs/i18n.md)                                      |
-| Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, and menu sections                                | [UI](docs/ui/README.md)                                            |
+| Popup               | Text translation, compact page offer, full-surface page controls, language pickers, themes, menu sections, and a first-run flow            | [UI](docs/ui/README.md)                                            |
 | Security controls   | Message and sender validation, sanitizer allowlist, marker validation, DOM identity checks, pinned dependency and resource verification      | [Security](docs/security.md)                                       |
 
 Chromium retains the lazy pool of up to two EngineHost Workers introduced on 2026-12-08; Firefox retains a single Worker. Pool behavior does not remove the sequential queue constraint within each Worker. TranslationService executes a pivot as two sequential model translations under one usage lease.
 
 ## 3. User-Facing Behavior
 
+- A fresh installation opens a first-run flow in the popup: Welcome, interface language (System or one of the seven locales, each named in its own language), theme (System/Light/Dark with the shared mini-preview), starter languages, and Done. The flow is not dismissible and replaces the popup until its last step; the translator stays mounted and inert behind it. The starter step preselects the chosen interface language, offers the seven languages that have models in both directions against English as priced tiles, and allows any other catalog language to be added through the shared picker. Finishing clears `settings:onboardingPending` and, if languages were selected, starts the missing models in both directions against English, reported as one island row naming the number of languages; a failed start does not keep the user in the flow. `runtime.onInstalled` sets the flag only for reason `install`, so updates never show it, and the popup shows the flow the next time it opens if the browser refused to open it on install.
 - Popup text translation accepts up to 5,000 UTF-16 code units and uses a 400 ms typing debounce. The source and last successful result persist locally.
 - Page controls live entirely in the extension popup. A compact launcher above the text translator opens a full-surface page screen with an independent language pair, Translate, Cancel, Restore, and site preferences; reopening the popup always starts on that launcher. Text translations that run longer than 300 ms, model downloads, page preparation, and translation or download failures appear in a shared top-center progress island that shows progress and errors only; startup, theme-change and interface-language-change splashes retain their progress bars. A finished interface-language change is the island's one completion report: it names the new language, then hides itself.
 - Closing or hiding the popup does not cancel accepted page work. The nonvisual content coordinator owns pending preparation/download/start intent; document controllers own DOM state.
@@ -75,6 +76,7 @@ Detailed evidence and dated limitations belong in [compatibility](docs/compatibi
 - Pair-specific dictionary replacement inside partially matching sentences, HTML dictionary application, and dictionary import/export remain unimplemented.
 - Element exclusion rules are picked in the top document only; excluding content inside a same-origin frame needs a rule created on that frame document's own origin. No live-browser verification of the picker has been recorded yet.
 - Localized catalogs are structurally enforced, but their wording is not reviewed by native speakers, and no locale other than English has been exercised in a live browser (R-36). The interface-language override is stored locally and read by the popup and element picker; the extension name and description still follow the browser language, and no shipped locale is right-to-left.
+- The first-run flow was walked in headless Chromium with the built extension: `runtime.onInstalled` wrote the pending flag, every step fit the fixed 420×440 popup without scrolling in all six non-English locales plus English, extras were added through the picker, and finishing cleared the flag and started the pack, which the progress island reported as one row naming the language count. Not exercised live: the `action.openPopup` call itself (headless has no focused window), the real model download beyond its start, Firefox (which rejects `action.openPopup` without a focused window more often than Chrome, so the pending-flag fallback matters most there), and the flow under a screen reader.
 - Chromium depends on a CDN-specific User-Agent request-header rule for Mozilla resource downloads; the distribution risk remains documented in R-17.
 - Glyphlet's own application code is MIT-licensed, except where a file states otherwise. Third-party license obligations and bundled notices remain mandatory.
 

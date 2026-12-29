@@ -17,6 +17,7 @@ import { TEXT_TRANSLATION_DEBOUNCE_MS } from './lib/use-text-translation';
 
 import type { ModelStatusChangedEvent, TranslationResult } from '@/shared/messaging';
 import { PAGE_CARD_STORAGE_KEY, PAGE_OFFER_DISMISSED_STORAGE_KEY } from '@/shared/page-controls';
+import { ONBOARDING_PENDING_STORAGE_KEY } from '@/shared/onboarding';
 
 type Deferred<T> = {
 	promise: Promise<T>;
@@ -1409,6 +1410,61 @@ describe('App menu sections', () => {
 		);
 
 		expect(document.activeElement).toBe(menuItem.closest('button'));
+	});
+});
+
+describe('App first run', () => {
+	it('replaces the popup with the onboarding flow while the first run is pending', async () => {
+		await browser.storage.local.set({ [ONBOARDING_PENDING_STORAGE_KEY]: true });
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		const flow = screen.getByRole('dialog', { name: 'Welcome to Glyphlet' });
+
+		expect(flow).toBeInTheDocument();
+		// The translator stays mounted behind the flow so its session survives, but
+		// it is taken out of the accessibility tree and out of reach.
+		expect(screen.getByRole('banner').closest('.popup')).toHaveAttribute('inert');
+
+		await browser.storage.local.remove(ONBOARDING_PENDING_STORAGE_KEY);
+	});
+
+	it('clears the pending flag and returns to the translator when the flow finishes', async () => {
+		await browser.storage.local.set({ [ONBOARDING_PENDING_STORAGE_KEY]: true });
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		for (let step = 0; step < 4; step += 1) {
+			act(() => {
+				fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+			});
+		}
+
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', { name: 'Start translating' }));
+		});
+		await flushEffects();
+
+		expect(screen.queryByRole('heading', { name: 'Welcome to Glyphlet' })).toBeNull();
+		expect(screen.getByRole('banner')).toBeInTheDocument();
+		await expect(browser.storage.local.get(ONBOARDING_PENDING_STORAGE_KEY)).resolves.toEqual({});
+	});
+
+	it('leaves a returning user in the translator', async () => {
+		const { backend } = createBackend();
+
+		render(<App backend={backend} />);
+		await flushEffects();
+		act(() => vi.advanceTimersByTime(250));
+
+		expect(screen.queryByRole('heading', { name: 'Welcome to Glyphlet' })).toBeNull();
+		expect(screen.getByRole('banner')).toBeInTheDocument();
 	});
 });
 
