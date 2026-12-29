@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
 import { createTestDocument } from '../testing';
@@ -13,6 +13,27 @@ import {
 } from './content-wiring';
 
 const SESSION_ID = 'session-1';
+
+// A runtime keeps a MutationObserver on `document`. It lives as long as the document does, so a
+// test that creates one and never disposes it leaves an observer behind that keeps translating
+// whatever the next file renders into the same document.
+const runtimes: Array<() => void> = [];
+
+function startRuntime(
+	...args: Parameters<typeof createPageTranslationRuntime>
+): ReturnType<typeof createPageTranslationRuntime> {
+	const runtime = createPageTranslationRuntime(...args);
+
+	runtimes.push(runtime.dispose);
+
+	return runtime;
+}
+
+afterEach(() => {
+	for (const dispose of runtimes.splice(0)) {
+		dispose();
+	}
+});
 
 function createFakeContent() {
 	const handlers = new Map<string, (payload: unknown) => unknown>();
@@ -49,7 +70,7 @@ describe('createPageTranslationRuntime', () => {
 	it('registers the content-side page handlers', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
-		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
+		startRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
 		expect(handlers.has('translation.restore')).toBe(true);
 		expect(handlers.has('translation.resolveSource')).toBe(true);
@@ -62,7 +83,7 @@ describe('createPageTranslationRuntime', () => {
 	it('maps a full restoration to restored:true', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
-		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
+		startRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
 		const handler = handlers.get('translation.restore')!;
 
@@ -72,7 +93,7 @@ describe('createPageTranslationRuntime', () => {
 	it('rejects a request from a different document session', () => {
 		const { typedRegistration, handlers } = createFakeContent();
 
-		createPageTranslationRuntime(typedRegistration, vi.fn(), SESSION_ID);
+		startRuntime(typedRegistration, vi.fn(), SESSION_ID);
 
 		const handler = handlers.get('translation.startPage')!;
 
@@ -88,7 +109,7 @@ describe('createPageTranslationRuntime', () => {
 	it('wires the requestId through to translation.start sends', () => {
 		document.body.innerHTML = '<p id="wired">Hello world.</p>';
 		const { send, typedRegistration, sends } = createFakeContent();
-		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID);
+		const runtime = startRuntime(typedRegistration, send, SESSION_ID);
 
 		runtime.start('en', 'es');
 
@@ -128,7 +149,7 @@ describe('createPageTranslationRuntime', () => {
 			};
 		});
 
-		createPageTranslationRuntime(typedRegistration, send as never, SESSION_ID);
+		startRuntime(typedRegistration, send as never, SESSION_ID);
 
 		const start = handlers.get('translation.startPage')!;
 		const restore = handlers.get('translation.restore')!;
@@ -168,7 +189,7 @@ describe('document command generations', () => {
 	it('rejects old restore/start commands after a newer cancel without overwriting new DOM', async () => {
 		document.body.innerHTML = '<p>Hello world.</p>';
 		const { typedRegistration, handlers, send } = createFakeContent();
-		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID);
+		const runtime = startRuntime(typedRegistration, send, SESSION_ID);
 		const base = { tabId: 7, sessionId: SESSION_ID, sourceLanguage: 'en', targetLanguage: 'es' };
 		handlers.get('translation.startPage')!({ ...base, translationGeneration: 1 });
 		handlers.get('translation.stopPage')!({ ...base, translationGeneration: 2 });
@@ -189,7 +210,7 @@ describe('document command generations', () => {
 	it('coalesces iframe changes and stops observing after cancellation', async () => {
 		document.body.innerHTML = '<p>Hello world.</p>';
 		const { typedRegistration, send } = createFakeContent();
-		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID);
+		const runtime = startRuntime(typedRegistration, send, SESSION_ID);
 		runtime.start('en', 'es');
 		const frame = document.createElement('iframe');
 		document.body.append(frame);
@@ -236,7 +257,7 @@ describe('element rules in the document runtime', () => {
 		const { typedRegistration, send } = createFakeContent();
 		let listener: ((rules: unknown) => void) | null = null;
 		const unlink = vi.fn();
-		const runtime = createPageTranslationRuntime(typedRegistration, send, SESSION_ID, {
+		const runtime = startRuntime(typedRegistration, send, SESSION_ID, {
 			view,
 			document: doc,
 			MutationObserver: (view as unknown as { MutationObserver: never }).MutationObserver,
