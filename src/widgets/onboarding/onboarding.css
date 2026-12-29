@@ -44,10 +44,17 @@
 	letter-spacing: 0.01em;
 }
 
+/* The brand and the back button have different widths, so centering the dots
+ * with the bar's flex layout would shift them off the popup's middle. They are
+ * placed against the bar itself instead, which keeps the step indicator on the
+ * popup's center line whatever the controls beside it are. */
 .gl-onboarding__steps {
+	position: absolute;
+	left: 50%;
 	display: flex;
 	align-items: center;
 	gap: 5px;
+	transform: translateX(-50%);
 }
 
 .gl-onboarding__step-dot {
@@ -61,12 +68,12 @@
 }
 
 .gl-onboarding__step-dot--done {
-	background: var(--gl-accent-hover-on-dark);
+	background: var(--gl-accent-dark);
 }
 
 .gl-onboarding__step-dot--current {
 	width: 16px;
-	background: var(--gl-white);
+	background: var(--gl-accent-hover-on-dark);
 }
 
 .gl-onboarding__back {
