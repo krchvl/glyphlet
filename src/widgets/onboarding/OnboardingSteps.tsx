@@ -93,14 +93,12 @@ export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLan
 			{
 				value: SYSTEM_INTERFACE_LANGUAGE as InterfaceLanguagePreference,
 				label: t('settings.interfaceLanguage.system'),
-				meta: t('settings.interfaceLanguage.descriptionSystem'),
 			},
 			...SUPPORTED_LOCALES.map((code) => ({
 				value: code as InterfaceLanguagePreference,
 				// Each language is named in itself here: a user who cannot read the
 				// current copy still finds their own language in the list.
 				label: capitalizeLanguageName(getLanguageInfo(code, code).nativeName),
-				meta: '',
 			})),
 		],
 		[t],
@@ -132,13 +130,7 @@ export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLan
 							className={cx('gl-onboarding__choice', selected && 'gl-onboarding__choice--selected')}
 							onClick={() => onChange(option.value)}
 						>
-							<span className="gl-onboarding__choice-labels">
-								<span className="gl-onboarding__choice-label">{option.label}</span>
-
-								{option.meta !== '' && (
-									<span className="gl-onboarding__choice-meta">{option.meta}</span>
-								)}
-							</span>
+							<span className="gl-onboarding__choice-label">{option.label}</span>
 
 							<span className="gl-onboarding__radio" aria-hidden="true">
 								{selected && <span className="gl-onboarding__radio-dot" />}
