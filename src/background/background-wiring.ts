@@ -20,6 +20,7 @@ import type { ContentScriptInjector } from './inject-content-scripts';
 import { createContentScriptInjector, supportsDocumentAddressing } from './inject-content-scripts';
 import { createPageControls } from './ui/page-controls';
 import type { PageControls } from './ui/page-controls';
+import { registerFirstRunOpener } from './ui/first-run';
 import { createPageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import type { NavigationLifecycleApi, PageRuntimeLifecycle } from './ui/page-runtime-lifecycle';
 import { createDocumentSessionRegistry } from './ui/document-session-registry';
@@ -53,6 +54,7 @@ type ActiveBackgroundServices = {
 	pageControls: PageControls;
 	dictionaryService: DictionaryService;
 	frameCoordinator?: FrameCoordinator;
+	stopFirstRunOpener?: () => void;
 };
 
 export type BackgroundServicesDependencies = {
@@ -115,6 +117,7 @@ function createTabRequestSender(
 export function createBackgroundServices(deps: BackgroundServicesDependencies): BackgroundServices {
 	const usageCoordinator = createModelUsageCoordinator();
 	let activeServices: ActiveBackgroundServices | null = null;
+	let stopFirstRunOpener: (() => void) | undefined;
 
 	const registerHandlers = (router: MessageRouter): void => {
 		const contentScriptInjector =
@@ -439,9 +442,11 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			// unpublished service generation, not leak the router's dependencies.
 			pageControls.start();
 			pageRuntimeLifecycle.start();
+			stopFirstRunOpener = registerFirstRunOpener();
 		} catch (error) {
 			pageRuntimeLifecycle.stop();
 			pageControls.stop();
+			stopFirstRunOpener?.();
 			frameCoordinator?.destroy();
 			void rollbackServices(modelManager, engineAdapter, dictionaryService);
 			throw error;
@@ -454,6 +459,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			pageControls,
 			dictionaryService,
 			frameCoordinator,
+			stopFirstRunOpener,
 		};
 	};
 
@@ -465,6 +471,7 @@ export function createBackgroundServices(deps: BackgroundServicesDependencies): 
 			return;
 		}
 
+		current.stopFirstRunOpener?.();
 		current.pageRuntimeLifecycle.stop();
 		current.pageControls.stop();
 		current.frameCoordinator?.destroy();
