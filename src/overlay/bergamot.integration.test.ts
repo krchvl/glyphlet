@@ -179,10 +179,11 @@ describe.skipIf(!artifactsAvailable)('Dictionary layer against the pinned Bergam
 	// The case the layer exists for: a short interface phrase whose wording must not depend on what
 	// the model happens to produce, settled before the model is involved at all.
 	it('answers a phrase the segment consists of without reaching the engine', async () => {
+		const callsBefore = engineCalls;
 		const rule = findExactSegmentRule({ text: 'Skip', snapshot: builtinsSnapshot(), pair: PAIR });
 
 		expect(rule?.target).toBe('Пропустить');
-		expect(engineCalls).toBe(0);
+		expect(engineCalls).toBe(callsBefore);
 	});
 
 	// Everything the post-translation branch decides on is built on the ranges the build does
