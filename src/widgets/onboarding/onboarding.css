@@ -236,9 +236,18 @@
 	animation-delay: 14.4s;
 }
 
+/* The welcome title sits on the step's left edge like the heading it replaces,
+ * so the accent glow and the entries start there too. */
+.gl-onboarding__ticker--welcome::before {
+	left: 0;
+	transform: none;
+}
+
 /* The welcome title in every language, sized like the heading below it, with
  * the product name in the accent and the rest in the step's text color. */
 .gl-onboarding__ticker--welcome .gl-onboarding__ticker-item {
+	right: auto;
+	left: 0;
 	color: var(--gl-content-text);
 	font-size: var(--gl-text-xl);
 	font-weight: 650;
