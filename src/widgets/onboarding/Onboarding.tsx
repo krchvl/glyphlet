@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { resolveUiLocale } from '@/shared/i18n/browser-locale';
@@ -263,8 +263,6 @@ export function Onboarding({
 			<div className="gl-onboarding__footer">
 				<Button fullWidth loading={finishing} onClick={isLast ? () => void finish() : goNext}>
 					{isLast ? t('onboarding.done.start') : t('onboarding.next')}
-
-					{!isLast && <ChevronRight size={16} aria-hidden="true" />}
 				</Button>
 			</div>
 
