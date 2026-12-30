@@ -319,7 +319,6 @@ export const es = {
 	'onboarding.languages.title': 'Añade idiomas de traducción',
 	'onboarding.languages.text':
 		'Cada idioma es un modelo pequeño en tu dispositivo. Puedes añadir más luego en Modelos.',
-	'onboarding.languages.included': 'Incluido',
 	'onboarding.languages.add': 'Añadir otro idioma',
 	'onboarding.done.title': 'Todo listo',
 	'onboarding.done.text':

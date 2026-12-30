@@ -317,7 +317,6 @@ export const fr = {
 	'onboarding.languages.title': 'Ajoutez des langues de traduction',
 	'onboarding.languages.text':
 		'Chaque langue est un petit modèle sur votre appareil. D’autres peuvent être ajoutées plus tard dans Modèles.',
-	'onboarding.languages.included': 'Inclus',
 	'onboarding.languages.add': 'Ajouter une autre langue',
 	'onboarding.done.title': 'Tout est prêt',
 	'onboarding.done.text':

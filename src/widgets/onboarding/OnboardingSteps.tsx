@@ -10,7 +10,6 @@ import type { InterfaceLanguagePreference } from '@/shared/i18n/types';
 import { capitalizeLanguageName, getLanguageInfo } from '@/shared/languages';
 import type { CatalogPairStatus } from '@/shared/messaging';
 import { STARTER_PACK_LANGUAGES } from '@/shared/onboarding';
-import type { StarterPackLanguage } from '@/shared/onboarding';
 import { THEME_PREFERENCES } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
 import { cx, ThemePreview } from '@/shared/ui';
@@ -197,7 +196,6 @@ export function ThemeStep({ titleId, value, onChange }: ThemeStepProps) {
 interface LanguagesStepProps {
 	titleId: string;
 	selected: readonly string[];
-	included: StarterPackLanguage | null;
 	onToggle: (language: string) => void;
 	onAddLanguage: () => void;
 	pairStatuses: Record<string, CatalogPairStatus>;
@@ -206,7 +204,6 @@ interface LanguagesStepProps {
 export function LanguagesStep({
 	titleId,
 	selected,
-	included,
 	onToggle,
 	onAddLanguage,
 	pairStatuses,
@@ -250,11 +247,7 @@ export function LanguagesStep({
 
 							<span className="gl-onboarding__tile-meta">
 								<span className="gl-onboarding__tile-meta-text">
-									{included === language && isSelected
-										? t('onboarding.languages.included')
-										: bytes === undefined
-											? ''
-											: formatBytes(bytes, locale)}
+									{bytes === undefined ? '' : formatBytes(bytes, locale)}
 								</span>
 
 								{isSelected && (

@@ -121,10 +121,6 @@ export function Onboarding({
 		() => [...starterSelection, ...extraSelection],
 		[starterSelection, extraSelection],
 	);
-	const included = useMemo(
-		() => starterLanguageForLocale(resolveUiLocale(interfaceLanguage)),
-		[interfaceLanguage],
-	);
 	const pickerOptions = useMemo(
 		() =>
 			buildLanguageOptions(languageCodes).filter(
@@ -265,7 +261,6 @@ export function Onboarding({
 					<LanguagesStep
 						titleId={TITLE_ID}
 						selected={selectedLanguages}
-						included={included}
 						onToggle={toggleLanguage}
 						onAddLanguage={() => setPickerOpen(true)}
 						pairStatuses={pairStatuses}

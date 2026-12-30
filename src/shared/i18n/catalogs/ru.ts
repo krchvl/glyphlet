@@ -318,7 +318,6 @@ export const ru = {
 	'onboarding.languages.title': 'Добавьте языки перевода',
 	'onboarding.languages.text':
 		'Каждый язык — небольшая модель на вашем устройстве. Другие можно добавить позже в разделе «Модели».',
-	'onboarding.languages.included': 'Включено',
 	'onboarding.languages.add': 'Добавить другой язык',
 	'onboarding.done.title': 'Всё готово',
 	'onboarding.done.text':

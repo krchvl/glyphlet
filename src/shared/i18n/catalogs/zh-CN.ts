@@ -299,7 +299,6 @@ export const zhCN = {
 	'onboarding.theme.text': '“跟随系统”主题会随设备外观变化。',
 	'onboarding.languages.title': '添加翻译语言',
 	'onboarding.languages.text': '每种语言都是设备上的一个小模型。之后可以在“模型”中添加更多语言。',
-	'onboarding.languages.included': '已包含',
 	'onboarding.languages.add': '添加其他语言',
 	'onboarding.done.title': '一切就绪',
 	'onboarding.done.text': '在扩展窗口中输入或粘贴文本，或打开网页并从那里开始翻译。',
