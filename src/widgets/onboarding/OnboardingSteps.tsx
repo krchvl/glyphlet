@@ -49,12 +49,18 @@ export function WelcomeStep({ titleId }: { titleId: string }) {
 
 	return (
 		<div className="gl-onboarding__step">
-			<StepHeading
-				titleId={titleId}
-				art={<WelcomeArt />}
-				title={t('onboarding.welcome.title')}
-				text={t('onboarding.welcome.text')}
-			/>
+			{/* The welcome sentence is the illustration itself, so the heading is
+			 * kept for assistive technology only and the animated title takes its
+			 * place on screen. */}
+			<h2 id={titleId} className="gl-onboarding__visually-hidden">
+				{t('onboarding.welcome.title')}
+			</h2>
+
+			<span className="gl-onboarding__art">
+				<WelcomeArt />
+			</span>
+
+			<p className="gl-onboarding__text">{t('onboarding.welcome.text')}</p>
 
 			<div className="gl-onboarding__points">
 				<span className="gl-onboarding__point">

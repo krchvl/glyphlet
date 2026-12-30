@@ -236,6 +236,21 @@
 	animation-delay: 14.4s;
 }
 
+/* The welcome title in every language, sized like the heading below it, with
+ * the product name in the accent and the rest in the step's text color. */
+.gl-onboarding__ticker--welcome .gl-onboarding__ticker-item {
+	color: var(--gl-content-text);
+	font-size: var(--gl-text-xl);
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	line-height: 1.2;
+	white-space: nowrap;
+}
+
+.gl-onboarding__ticker-brand {
+	color: var(--gl-accent);
+}
+
 /* The greeting is the word alone, in the brand gradient, the way a setup screen
  * welcomes in the language it is about to speak. */
 .gl-onboarding__ticker--greeting .gl-onboarding__ticker-item {
@@ -250,17 +265,6 @@
 	font-weight: 650;
 	letter-spacing: -0.02em;
 	line-height: 1.2;
-}
-
-/* The language name sits in a chip that rides along the same list as the cards
- * below, so the step shows the choice it asks for. */
-.gl-onboarding__ticker--names .gl-onboarding__ticker-item {
-	padding: 1px var(--gl-space-3);
-	border-radius: var(--gl-radius-full);
-	background: var(--gl-accent-subtle);
-	color: var(--gl-accent);
-	font-size: var(--gl-text-xs);
-	font-weight: 600;
 	white-space: nowrap;
 }
 

@@ -1,12 +1,15 @@
+import type { ReactNode } from 'react';
+
+import { createUiTranslator } from '@/shared/i18n/translator';
 import { SUPPORTED_LOCALES } from '@/shared/i18n/types';
 import type { Locale } from '@/shared/i18n/types';
 import { cx, ThemePreview } from '@/shared/ui';
 
-import { languageDisplayName } from './onboarding-languages';
-
 // Each step opens with a short loop of what it sets instead of a static glyph.
 // The loops are decorative: they are hidden from assistive technology, the copy
 // alone carries the meaning, and reduced motion settles them on one frame.
+const PRODUCT_NAME = 'Glyphlet';
+
 const GREETINGS: Record<Locale, string> = {
 	en: 'Hello',
 	ru: 'Привет',
@@ -19,11 +22,19 @@ const GREETINGS: Record<Locale, string> = {
 
 const GREETING_CYCLE = SUPPORTED_LOCALES.map((locale) => GREETINGS[locale]);
 
-const LANGUAGE_CYCLE = SUPPORTED_LOCALES.map((locale) => languageDisplayName(locale));
+const WELCOME_CYCLE = SUPPORTED_LOCALES.map((locale) => ({
+	key: locale,
+	title: createUiTranslator(locale).t('onboarding.welcome.title'),
+}));
+
+interface TickerItem {
+	key: string;
+	content: ReactNode;
+}
 
 interface TickerProps {
-	items: readonly string[];
-	tone: 'greeting' | 'names';
+	items: readonly TickerItem[];
+	tone: 'welcome' | 'greeting';
 }
 
 // Every entry sits in the same spot and takes its turn; the positions come from
@@ -35,21 +46,60 @@ function Ticker({ items, tone }: TickerProps) {
 			aria-hidden="true"
 		>
 			{items.map((item) => (
-				<span key={item} className="gl-onboarding__ticker-item">
-					{item}
+				<span key={item.key} className="gl-onboarding__ticker-item">
+					{item.content}
 				</span>
 			))}
 		</span>
 	);
 }
 
-export function WelcomeArt() {
-	return <Ticker items={GREETING_CYCLE} tone="greeting" />;
+// The product name is the same in every catalog, so the welcome title splits
+// around it and the brand part takes the accent while the rest keeps the text
+// color of the step.
+function splitProductName(title: string): ReactNode {
+	const index = title.indexOf(PRODUCT_NAME);
+
+	if (index < 0) {
+		return title;
+	}
+
+	const before = title.slice(0, index);
+	const brand = title.slice(index, index + PRODUCT_NAME.length);
+	const after = title.slice(index + PRODUCT_NAME.length);
+
+	return (
+		<>
+			{before}
+			<span className="gl-onboarding__ticker-brand">{brand}</span>
+			{after}
+		</>
+	);
 }
 
-// The names travel through the same list the cards below offer, one at a time.
+// The welcome sentence travels through the shipped languages, the way a setup
+// screen greets in every language it is about to offer.
+export function WelcomeArt() {
+	return (
+		<Ticker
+			tone="welcome"
+			items={WELCOME_CYCLE.map(({ key, title }) => ({
+				key,
+				content: splitProductName(title),
+			}))}
+		/>
+	);
+}
+
+// The greeting travels through the same list, one at a time, the way a setup
+// screen says hello before asking which language to speak.
 export function InterfaceLanguageArt() {
-	return <Ticker items={LANGUAGE_CYCLE} tone="names" />;
+	return (
+		<Ticker
+			tone="greeting"
+			items={GREETING_CYCLE.map((greeting) => ({ key: greeting, content: greeting }))}
+		/>
+	);
 }
 
 // The miniature the theme cards use, wiping from light to dark and back.
