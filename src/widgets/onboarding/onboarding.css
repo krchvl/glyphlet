@@ -147,21 +147,272 @@
 	animation: gl-onboarding-step-in var(--gl-duration-menu) var(--gl-ease-menu) both;
 }
 
+/* Every step opens with the same 36px band, so the illustration a step brings
+ * does not move the copy below it when the flow advances. */
 .gl-onboarding__art {
 	display: grid;
 	place-items: center;
 	width: 100%;
+	height: 36px;
 }
 
-.gl-onboarding__glyph {
+/* Illustrations ------------------------------------------------------------ */
+
+/* A shared 16.8 s cycle: each of the seven entries holds the spot for 2.4 s,
+ * fading out as the next one fades in, so the loop never shows two at once. */
+.gl-onboarding__ticker {
+	position: relative;
 	display: grid;
 	place-items: center;
-	width: 36px;
-	height: 36px;
-	border-radius: 12px;
+	width: 100%;
+	height: 100%;
+}
+
+.gl-onboarding__ticker::before {
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: 190px;
+	height: 100%;
+	background: radial-gradient(
+		50% 100% at 50% 50%,
+		color-mix(in srgb, var(--gl-accent) 12%, transparent),
+		transparent 72%
+	);
+	content: '';
+	transform: translateX(-50%);
+}
+
+.gl-onboarding__ticker-item {
+	position: absolute;
+	opacity: 0;
+	animation: gl-onboarding-ticker 16.8s linear infinite;
+}
+
+@keyframes gl-onboarding-ticker {
+	0% {
+		opacity: 0;
+		transform: translateY(-8px);
+	}
+	2.5% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	11.5% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	14.28% {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+	100% {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+
+.gl-onboarding__ticker-item:nth-child(2) {
+	animation-delay: 2.4s;
+}
+
+.gl-onboarding__ticker-item:nth-child(3) {
+	animation-delay: 4.8s;
+}
+
+.gl-onboarding__ticker-item:nth-child(4) {
+	animation-delay: 7.2s;
+}
+
+.gl-onboarding__ticker-item:nth-child(5) {
+	animation-delay: 9.6s;
+}
+
+.gl-onboarding__ticker-item:nth-child(6) {
+	animation-delay: 12s;
+}
+
+.gl-onboarding__ticker-item:nth-child(7) {
+	animation-delay: 14.4s;
+}
+
+/* The greeting is the word alone, in the brand gradient, the way a setup screen
+ * welcomes in the language it is about to speak. */
+.gl-onboarding__ticker--greeting .gl-onboarding__ticker-item {
+	background: linear-gradient(
+		100deg,
+		var(--gl-accent) 0%,
+		color-mix(in srgb, var(--gl-accent) 62%, var(--gl-white)) 100%
+	);
+	background-clip: text;
+	color: transparent;
+	font-size: var(--gl-text-xl);
+	font-weight: 650;
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+
+/* The language name sits in a chip that rides along the same list as the cards
+ * below, so the step shows the choice it asks for. */
+.gl-onboarding__ticker--names .gl-onboarding__ticker-item {
+	padding: 1px var(--gl-space-3);
+	border-radius: var(--gl-radius-full);
 	background: var(--gl-accent-subtle);
 	color: var(--gl-accent);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--gl-accent) 12%, transparent);
+	font-size: var(--gl-text-xs);
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+/* The theme miniature wipes from light to dark and back, using the same preview
+ * the theme cards carry. */
+.gl-onboarding__theme-cycle {
+	position: relative;
+	width: 88px;
+	height: 36px;
+	overflow: hidden;
+	border: 1px solid var(--gl-card-border);
+	border-radius: var(--gl-radius-control);
+	box-shadow: var(--gl-shadow-card);
+}
+
+.gl-onboarding__theme-cycle-layer {
+	position: absolute;
+	inset: 0;
+}
+
+.gl-onboarding__theme-cycle-layer--dark {
+	clip-path: inset(0 0 0 0);
+	animation: gl-onboarding-theme-wipe 7s var(--gl-ease-menu) infinite;
+}
+
+@keyframes gl-onboarding-theme-wipe {
+	0%,
+	15% {
+		clip-path: inset(0 0 0 100%);
+	}
+	40%,
+	60% {
+		clip-path: inset(0 0 0 0);
+	}
+	85%,
+	100% {
+		clip-path: inset(0 0 0 100%);
+	}
+}
+
+/* One bar per shipped language, filling in turn: the pack downloading as the
+ * step describes it. */
+.gl-onboarding__segments {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.gl-onboarding__segment {
+	width: 14px;
+	height: 6px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	opacity: 0.28;
+	transform: scaleX(0.6);
+	transform-origin: left center;
+	animation: gl-onboarding-segment 2.8s var(--gl-ease) infinite;
+}
+
+@keyframes gl-onboarding-segment {
+	0% {
+		opacity: 0.28;
+		transform: scaleX(0.6);
+	}
+	16% {
+		opacity: 1;
+		transform: scaleX(1);
+	}
+	58% {
+		opacity: 1;
+		transform: scaleX(1);
+	}
+	86%,
+	100% {
+		opacity: 0.28;
+		transform: scaleX(0.6);
+	}
+}
+
+.gl-onboarding__segment:nth-child(2) {
+	animation-delay: 0.16s;
+}
+
+.gl-onboarding__segment:nth-child(3) {
+	animation-delay: 0.32s;
+}
+
+.gl-onboarding__segment:nth-child(4) {
+	animation-delay: 0.48s;
+}
+
+.gl-onboarding__segment:nth-child(5) {
+	animation-delay: 0.64s;
+}
+
+.gl-onboarding__segment:nth-child(6) {
+	animation-delay: 0.8s;
+}
+
+.gl-onboarding__segment:nth-child(7) {
+	animation-delay: 0.96s;
+}
+
+/* The closing check draws itself once, and a ring leaves it as it lands. */
+.gl-onboarding__done-mark {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: var(--gl-radius-full);
+	background: var(--gl-accent);
+	color: var(--gl-white);
+}
+
+.gl-onboarding__done-mark::after {
+	position: absolute;
+	inset: -1px;
+	border: 1px solid var(--gl-accent);
+	border-radius: var(--gl-radius-full);
+	content: '';
+	animation: gl-onboarding-ring 1.4s var(--gl-ease) 0.35s both;
+}
+
+@keyframes gl-onboarding-ring {
+	from {
+		opacity: 0.55;
+		transform: scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: scale(2.1);
+	}
+}
+
+.gl-onboarding__done-mark svg {
+	width: 15px;
+	height: 15px;
+	fill: none;
+	stroke: currentColor;
+	stroke-dasharray: 22;
+	stroke-dashoffset: 22;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2.6;
+	animation: gl-onboarding-check 520ms var(--gl-ease) 120ms both;
+}
+
+@keyframes gl-onboarding-check {
+	to {
+		stroke-dashoffset: 0;
+	}
 }
 
 .gl-onboarding__title {
@@ -468,8 +719,36 @@
 @media (prefers-reduced-motion: reduce) {
 	.gl-onboarding__step,
 	.gl-onboarding__radio-dot,
-	.gl-onboarding__tile-check {
+	.gl-onboarding__tile-check,
+	.gl-onboarding__ticker-item,
+	.gl-onboarding__segment,
+	.gl-onboarding__theme-cycle-layer--dark,
+	.gl-onboarding__done-mark::after,
+	.gl-onboarding__done-mark svg {
 		animation: none;
+	}
+
+	/* A ticker whose entries all rest at opacity 0 would vanish, so the first
+	 * entry stands in for the whole loop. */
+	.gl-onboarding__ticker-item:first-child {
+		opacity: 1;
+	}
+
+	.gl-onboarding__segment {
+		opacity: 1;
+		transform: none;
+	}
+
+	.gl-onboarding__theme-cycle-layer--dark {
+		display: none;
+	}
+
+	.gl-onboarding__done-mark::after {
+		opacity: 0;
+	}
+
+	.gl-onboarding__done-mark svg {
+		stroke-dashoffset: 0;
 	}
 
 	.gl-onboarding__tile:active {

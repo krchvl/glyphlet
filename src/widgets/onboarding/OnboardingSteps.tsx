@@ -1,4 +1,4 @@
-import { Check, CloudDownload, Languages, Palette } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 
@@ -14,6 +14,7 @@ import { THEME_PREFERENCES } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
 import { cx, ThemePreview } from '@/shared/ui';
 
+import { DoneArt, InterfaceLanguageArt, LanguagesArt, ThemeArt, WelcomeArt } from './OnboardingArt';
 import { languageBytes, languageDisplayName } from './onboarding-languages';
 
 const THEME_LABEL_KEYS = {
@@ -24,21 +25,15 @@ const THEME_LABEL_KEYS = {
 
 interface StepHeadingProps {
 	titleId: string;
-	glyph?: ReactNode;
+	art?: ReactNode;
 	title: string;
 	text: string;
 }
 
-function StepHeading({ titleId, glyph, title, text }: StepHeadingProps) {
+function StepHeading({ titleId, art, title, text }: StepHeadingProps) {
 	return (
 		<>
-			{glyph !== undefined && (
-				<span className="gl-onboarding__art">
-					<span className="gl-onboarding__glyph" aria-hidden="true">
-						{glyph}
-					</span>
-				</span>
-			)}
+			{art !== undefined && <span className="gl-onboarding__art">{art}</span>}
 
 			<h2 id={titleId} className="gl-onboarding__title">
 				{title}
@@ -56,6 +51,7 @@ export function WelcomeStep({ titleId }: { titleId: string }) {
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
+				art={<WelcomeArt />}
 				title={t('onboarding.welcome.title')}
 				text={t('onboarding.welcome.text')}
 			/>
@@ -107,7 +103,7 @@ export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLan
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				glyph={<Languages size={19} />}
+				art={<InterfaceLanguageArt />}
 				title={t('onboarding.language.title')}
 				text={t('onboarding.language.text')}
 			/>
@@ -155,7 +151,7 @@ export function ThemeStep({ titleId, value, onChange }: ThemeStepProps) {
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				glyph={<Palette size={19} />}
+				art={<ThemeArt />}
 				title={t('onboarding.theme.title')}
 				text={t('onboarding.theme.text')}
 			/>
@@ -221,7 +217,7 @@ export function LanguagesStep({
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				glyph={<CloudDownload size={19} />}
+				art={<LanguagesArt />}
 				title={t('onboarding.languages.title')}
 				text={t('onboarding.languages.text')}
 			/>
@@ -275,7 +271,7 @@ export function DoneStep({ titleId, selected }: { titleId: string; selected: rea
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				glyph={<Check size={19} />}
+				art={<DoneArt />}
 				title={t('onboarding.done.title')}
 				text={t('onboarding.done.text')}
 			/>
