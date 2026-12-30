@@ -87,22 +87,37 @@ interface InterfaceLanguageStepProps {
 	onChange: (preference: InterfaceLanguagePreference) => void;
 }
 
+interface InterfaceLanguageOption {
+	value: InterfaceLanguagePreference;
+	label: string;
+	detail: string;
+}
+
 export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLanguageStepProps) {
 	const t = useT();
-	const options = useMemo(
+	const locale = useLocale();
+	const options = useMemo<InterfaceLanguageOption[]>(
 		() => [
 			{
-				value: SYSTEM_INTERFACE_LANGUAGE as InterfaceLanguagePreference,
+				value: SYSTEM_INTERFACE_LANGUAGE,
 				label: t('settings.interfaceLanguage.system'),
+				// System has no name of its own, so the second line names the
+				// language the preference currently resolves to.
+				detail: capitalizeLanguageName(getLanguageInfo(locale, locale).name),
 			},
-			...SUPPORTED_LOCALES.map((code) => ({
-				value: code as InterfaceLanguagePreference,
+			...SUPPORTED_LOCALES.map((code) => {
 				// Each language is named in itself here: a user who cannot read the
-				// current copy still finds their own language in the list.
-				label: capitalizeLanguageName(getLanguageInfo(code, code).nativeName),
-			})),
+				// current copy still finds their own language in the list. The second
+				// line gives that name in the interface language, the way the picker
+				// pairs the two, and stays empty when both names are the same.
+				const label = capitalizeLanguageName(getLanguageInfo(code, code).nativeName);
+				const name = capitalizeLanguageName(getLanguageInfo(code, locale).name);
+				const detail = name.toLowerCase() === label.toLowerCase() ? '' : name;
+
+				return { value: code, label, detail };
+			}),
 		],
-		[t],
+		[t, locale],
 	);
 
 	return (
@@ -131,7 +146,15 @@ export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLan
 							className={cx('gl-onboarding__choice', selected && 'gl-onboarding__choice--selected')}
 							onClick={() => onChange(option.value)}
 						>
-							<span className="gl-onboarding__choice-label">{option.label}</span>
+							<span className="gl-onboarding__choice-text">
+								<span className="gl-onboarding__choice-label">{option.label}</span>
+
+								{option.detail !== '' && (
+									<span className="gl-onboarding__choice-detail" aria-hidden="true">
+										{option.detail}
+									</span>
+								)}
+							</span>
 
 							<span className="gl-onboarding__radio" aria-hidden="true">
 								{selected && <span className="gl-onboarding__radio-dot" />}

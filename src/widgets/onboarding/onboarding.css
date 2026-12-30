@@ -510,7 +510,8 @@
 	display: flex;
 	align-items: center;
 	gap: var(--gl-space-2);
-	padding: 6px var(--gl-space-3);
+	min-height: 42px;
+	padding: 3px 26px 3px var(--gl-space-2);
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-card-bg);
@@ -532,24 +533,47 @@
 	box-shadow: 0 0 0 2px var(--gl-accent);
 }
 
+/* Two lines per card: the name in its own language on top, the same language
+ * in the interface language below it, the way the picker pairs the two. */
+.gl-onboarding__choice-text {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
 .gl-onboarding__choice-label {
 	min-width: 0;
 	font-size: var(--gl-text-sm);
-	font-weight: 550;
+	font-weight: 600;
+	line-height: 1.2;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-onboarding__choice-detail {
+	min-width: 0;
+	font-size: var(--gl-text-2xs);
+	line-height: 1.25;
+	color: var(--gl-content-text-secondary);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .gl-onboarding__radio {
+	position: absolute;
+	top: 50%;
+	right: var(--gl-space-2);
 	display: grid;
 	place-items: center;
 	width: 16px;
 	height: 16px;
-	margin-left: auto;
 	border: 1.5px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-full);
 	flex: none;
+	transform: translateY(-50%);
 	transition: border-color var(--gl-duration-fast) var(--gl-ease);
 }
 
