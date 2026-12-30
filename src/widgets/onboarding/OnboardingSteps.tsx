@@ -40,7 +40,11 @@ function StepHeading({ titleId, art, title, titleAccent, text, artAsTitle }: Ste
 
 	return (
 		<>
-			{art !== undefined && <span className="gl-onboarding__art">{art}</span>}
+			{art !== undefined && (
+				<span className={cx('gl-onboarding__art', !artAsTitle && 'gl-onboarding__art--spaced')}>
+					{art}
+				</span>
+			)}
 
 			<h2
 				id={titleId}
@@ -269,7 +273,7 @@ export function LanguagesStep({
 		<div className="gl-onboarding__step">
 			<StepHeading
 				titleId={titleId}
-				art={<LanguagesArt />}
+				art={<LanguagesArt languages={languages} selected={selected} />}
 				title={t('onboarding.languages.title')}
 				titleAccent={t('onboarding.languages.titleAccent')}
 				text={t('onboarding.languages.text')}

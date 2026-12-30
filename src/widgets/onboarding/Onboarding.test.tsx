@@ -245,6 +245,42 @@ describe('Onboarding', () => {
 		expect(screen.queryByRole('button', { name: /Українська/ })).not.toBeInTheDocument();
 	});
 
+	it('lights the illustration bars of the selected languages only', async () => {
+		const user = userEvent.setup();
+		renderOnboarding();
+
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+
+		const bars = () => document.querySelectorAll('.gl-onboarding__segment');
+		const activeBars = () => document.querySelectorAll('.gl-onboarding__segment--active');
+
+		expect(bars()).toHaveLength(7);
+		expect(activeBars()).toHaveLength(0);
+
+		await user.click(screen.getByRole('button', { name: /Deutsch/ }));
+		await user.click(screen.getByRole('button', { name: /Français/ }));
+
+		expect(activeBars()).toHaveLength(2);
+
+		await user.click(screen.getByRole('button', { name: /Deutsch/ }));
+
+		expect(activeBars()).toHaveLength(1);
+
+		await user.click(screen.getByRole('button', { name: 'Add another language' }));
+		await user.click(screen.getByRole('option', { name: 'Ukrainian' }));
+
+		expect(bars()).toHaveLength(8);
+		expect(activeBars()).toHaveLength(2);
+	});
+
 	it('skips the flow from the welcome step with no downloads', async () => {
 		const props = renderOnboarding();
 

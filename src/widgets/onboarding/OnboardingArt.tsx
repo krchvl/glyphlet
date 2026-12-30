@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { createUiTranslator } from '@/shared/i18n/translator';
 import { SUPPORTED_LOCALES } from '@/shared/i18n/types';
-import { ThemePreview } from '@/shared/ui';
+import { cx, ThemePreview } from '@/shared/ui';
 
 // Each step opens with a short loop of what it sets instead of a static glyph.
 // The loops are decorative: they are hidden from assistive technology, the copy
@@ -91,12 +91,26 @@ export function ThemeArt() {
 	);
 }
 
-// One segment per starter language, filling in turn and clearing again.
-export function LanguagesArt() {
+// One bar per language the step offers; a bar lights up while its language is
+// part of the selection, so the band mirrors the tiles below it and grows as
+// more languages join the grid.
+export function LanguagesArt({
+	languages,
+	selected,
+}: {
+	languages: readonly string[];
+	selected: readonly string[];
+}) {
 	return (
 		<span className="gl-onboarding__segments" aria-hidden="true">
-			{SUPPORTED_LOCALES.map((locale) => (
-				<span key={locale} className="gl-onboarding__segment" />
+			{languages.map((language) => (
+				<span
+					key={language}
+					className={cx(
+						'gl-onboarding__segment',
+						selected.includes(language) && 'gl-onboarding__segment--active',
+					)}
+				/>
 			))}
 		</span>
 	);

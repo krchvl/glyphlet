@@ -149,11 +149,18 @@
 
 /* Every step opens with the same 36px band, so the illustration a step brings
  * does not move the copy below it when the flow advances. */
+/* The band keeps its height on every step; a step whose illustration sits
+ * above a static heading gives the heading a little more room than the step
+ * gap alone, so the loop does not crowd the line below it. */
 .gl-onboarding__art {
 	display: grid;
 	place-items: center;
 	width: 100%;
 	height: 36px;
+}
+
+.gl-onboarding__art--spaced {
+	margin-bottom: 6px;
 }
 
 /* Illustrations ------------------------------------------------------------ */
@@ -297,8 +304,8 @@
 	}
 }
 
-/* One bar per shipped language, filling in turn: the pack downloading as the
- * step describes it. */
+/* One bar per language the step offers; the selected ones light up and fade
+ * back down as the tiles are toggled, so the band follows the selection. */
 .gl-onboarding__segments {
 	display: flex;
 	align-items: center;
@@ -310,54 +317,12 @@
 	height: 6px;
 	border-radius: var(--gl-radius-full);
 	background: var(--gl-accent);
-	opacity: 0.28;
-	transform: scaleX(0.6);
-	transform-origin: left center;
-	animation: gl-onboarding-segment 2.8s var(--gl-ease) infinite;
+	opacity: 0.22;
+	transition: opacity var(--gl-duration-menu) var(--gl-ease-menu);
 }
 
-@keyframes gl-onboarding-segment {
-	0% {
-		opacity: 0.28;
-		transform: scaleX(0.6);
-	}
-	16% {
-		opacity: 1;
-		transform: scaleX(1);
-	}
-	58% {
-		opacity: 1;
-		transform: scaleX(1);
-	}
-	86%,
-	100% {
-		opacity: 0.28;
-		transform: scaleX(0.6);
-	}
-}
-
-.gl-onboarding__segment:nth-child(2) {
-	animation-delay: 0.16s;
-}
-
-.gl-onboarding__segment:nth-child(3) {
-	animation-delay: 0.32s;
-}
-
-.gl-onboarding__segment:nth-child(4) {
-	animation-delay: 0.48s;
-}
-
-.gl-onboarding__segment:nth-child(5) {
-	animation-delay: 0.64s;
-}
-
-.gl-onboarding__segment:nth-child(6) {
-	animation-delay: 0.8s;
-}
-
-.gl-onboarding__segment:nth-child(7) {
-	animation-delay: 0.96s;
+.gl-onboarding__segment--active {
+	opacity: 1;
 }
 
 /* The closing check draws itself once, and a ring leaves it as it lands. */
@@ -747,7 +712,6 @@
 	.gl-onboarding__radio-dot,
 	.gl-onboarding__tile-check,
 	.gl-onboarding__ticker-item,
-	.gl-onboarding__segment,
 	.gl-onboarding__theme-cycle-layer--dark,
 	.gl-onboarding__done-mark::after,
 	.gl-onboarding__done-mark svg {
@@ -758,11 +722,6 @@
 	 * entry stands in for the whole loop. */
 	.gl-onboarding__ticker-item:first-child {
 		opacity: 1;
-	}
-
-	.gl-onboarding__segment {
-		opacity: 1;
-		transform: none;
 	}
 
 	.gl-onboarding__theme-cycle-layer--dark {
