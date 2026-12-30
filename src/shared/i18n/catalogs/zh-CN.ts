@@ -287,6 +287,7 @@ export const zhCN = {
 
 	'onboarding.step': '第 {current} 步，共 {total} 步',
 	'onboarding.next': '继续',
+	'onboarding.skip': '跳过',
 	'onboarding.welcome.title': '欢迎使用 Glyphlet',
 	'onboarding.welcome.text':
 		'在您的设备上翻译网页和自己的文本。您阅读或输入的内容不会发送到任何地方。',

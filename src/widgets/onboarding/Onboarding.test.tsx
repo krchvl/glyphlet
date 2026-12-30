@@ -245,6 +245,20 @@ describe('Onboarding', () => {
 		expect(screen.queryByRole('button', { name: /Українська/ })).not.toBeInTheDocument();
 	});
 
+	it('skips the flow from the welcome step with no downloads', async () => {
+		const props = renderOnboarding();
+
+		act(() => {
+			fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+		});
+
+		expect(props.onComplete).toHaveBeenCalledTimes(1);
+		expect(props.downloadLanguages).not.toHaveBeenCalled();
+		expect(props.onDownloadStarted).not.toHaveBeenCalled();
+		expect(props.onInterfaceLanguageChange).not.toHaveBeenCalled();
+		expect(props.onThemeChange).not.toHaveBeenCalled();
+	});
+
 	it('goes back to a previous step without losing the answer', async () => {
 		const props = renderOnboarding();
 

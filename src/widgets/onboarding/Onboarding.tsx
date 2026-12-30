@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, SkipForward } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { resolveUiLocale } from '@/shared/i18n/browser-locale';
@@ -42,9 +42,10 @@ export interface OnboardingProps {
 	onComplete: () => void;
 }
 
-// A full-surface replacement for the popup until the last step. It has no close
-// control: every step has a default answer, so Continue always advances, and the
-// final button is the only exit.
+// A full-surface replacement for the popup until the last step. Every step has a
+// default answer, so Continue always advances; the final button finishes, and the
+// welcome step can skip straight to the defaults (system language, system theme,
+// no language pack).
 export function Onboarding({
 	interfaceLanguage,
 	theme,
@@ -109,6 +110,12 @@ export function Onboarding({
 			setStep(previous);
 		}
 	}, [stepIndex]);
+
+	// Skipping keeps every default: the system interface language, the system
+	// theme, and no language pack, so nothing is downloaded.
+	const skip = useCallback(() => {
+		onComplete();
+	}, [onComplete]);
 
 	const selectedLanguages = useMemo(
 		() => [...starterSelection, ...extraSelection],
@@ -218,7 +225,15 @@ export function Onboarding({
 					</span>
 				)}
 
-				{isFirst || isLast ? (
+				{isFirst ? (
+					<IconButton
+						tone="dark"
+						icon={<SkipForward size={18} />}
+						label={t('onboarding.skip')}
+						className="gl-onboarding__skip"
+						onClick={skip}
+					/>
+				) : isLast ? (
 					<span className="gl-onboarding__bar-spacer" aria-hidden="true" />
 				) : (
 					<IconButton

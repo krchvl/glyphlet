@@ -305,6 +305,7 @@ export const it = {
 
 	'onboarding.step': 'Passo {current} di {total}',
 	'onboarding.next': 'Continua',
+	'onboarding.skip': 'Salta',
 	'onboarding.welcome.title': 'Ti diamo il benvenuto in Glyphlet',
 	'onboarding.welcome.text':
 		'Traduci pagine web e testi tuoi sul tuo dispositivo. Nulla di ciò che leggi o digiti viene inviato altrove.',

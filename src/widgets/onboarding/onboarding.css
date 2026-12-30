@@ -80,13 +80,16 @@
 	background: var(--gl-accent-hover-on-dark);
 }
 
-.gl-onboarding__back {
+.gl-onboarding__back,
+.gl-onboarding__skip {
 	position: relative;
 	color: var(--gl-white);
 }
 
 .gl-onboarding__back:hover:not(:disabled),
-.gl-onboarding__back:focus-visible {
+.gl-onboarding__back:focus-visible,
+.gl-onboarding__skip:hover:not(:disabled),
+.gl-onboarding__skip:focus-visible {
 	background: var(--gl-header-icon-btn-hover);
 	color: var(--gl-white);
 }

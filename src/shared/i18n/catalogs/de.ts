@@ -312,6 +312,7 @@ export const de = {
 
 	'onboarding.step': 'Schritt {current} von {total}',
 	'onboarding.next': 'Weiter',
+	'onboarding.skip': 'Überspringen',
 	'onboarding.welcome.title': 'Willkommen bei Glyphlet',
 	'onboarding.welcome.text':
 		'Übersetzen Sie Webseiten und eigene Texte auf Ihrem Gerät. Nichts, was Sie lesen oder eingeben, wird irgendwohin gesendet.',

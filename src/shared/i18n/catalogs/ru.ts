@@ -305,6 +305,7 @@ export const ru = {
 
 	'onboarding.step': 'Шаг {current} из {total}',
 	'onboarding.next': 'Продолжить',
+	'onboarding.skip': 'Пропустить',
 	'onboarding.welcome.title': 'Добро пожаловать в Glyphlet',
 	'onboarding.welcome.text':
 		'Переводите веб-страницы и собственный текст на своём устройстве. Ничего из того, что вы читаете или печатаете, никуда не отправляется.',

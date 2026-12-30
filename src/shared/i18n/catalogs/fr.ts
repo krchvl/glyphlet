@@ -303,6 +303,7 @@ export const fr = {
 
 	'onboarding.step': 'Étape {current} sur {total}',
 	'onboarding.next': 'Continuer',
+	'onboarding.skip': 'Passer',
 	'onboarding.welcome.title': 'Bienvenue dans Glyphlet',
 	'onboarding.welcome.text':
 		'Traduisez des pages web et vos propres textes sur votre appareil. Rien de ce que vous lisez ou saisissez n’est envoyé ailleurs.',
