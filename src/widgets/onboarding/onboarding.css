@@ -437,7 +437,6 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: var(--gl-space-1);
 	min-height: 32px;
 	border: 1px dashed var(--gl-card-border);
 	border-radius: var(--gl-radius-control);

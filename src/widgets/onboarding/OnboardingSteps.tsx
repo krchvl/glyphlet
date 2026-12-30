@@ -1,4 +1,4 @@
-import { Check, CloudDownload, Languages, Palette, Plus } from 'lucide-react';
+import { Check, CloudDownload, Languages, Palette } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 
@@ -262,8 +262,6 @@ export function LanguagesStep({
 			</div>
 
 			<button type="button" className="gl-onboarding__add" onClick={onAddLanguage}>
-				<Plus size={14} aria-hidden="true" />
-
 				{t('onboarding.languages.add')}
 			</button>
 		</div>
