@@ -319,7 +319,6 @@ export const ru = {
 		'Каждый язык — небольшая модель на вашем устройстве. Другие можно добавить позже в разделе «Модели».',
 	'onboarding.languages.included': 'Включено',
 	'onboarding.languages.add': 'Добавить другой язык',
-	'onboarding.languages.remove': 'Убрать язык «{language}»',
 	'onboarding.done.title': 'Всё готово',
 	'onboarding.done.text':
 		'Введите или вставьте текст в окно расширения либо откройте страницу и переведите её оттуда.',

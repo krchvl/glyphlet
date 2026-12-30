@@ -318,7 +318,6 @@ export const en = {
 		'Each language is a small model on your device. More can be added later under Models.',
 	'onboarding.languages.included': 'Included',
 	'onboarding.languages.add': 'Add another language',
-	'onboarding.languages.remove': 'Remove {language}',
 	'onboarding.done.title': 'You’re all set',
 	'onboarding.done.text':
 		'Type or paste text into the popup, or open a page and translate it from there.',

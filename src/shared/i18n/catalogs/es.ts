@@ -320,7 +320,6 @@ export const es = {
 		'Cada idioma es un modelo pequeño en tu dispositivo. Puedes añadir más luego en Modelos.',
 	'onboarding.languages.included': 'Incluido',
 	'onboarding.languages.add': 'Añadir otro idioma',
-	'onboarding.languages.remove': 'Quitar {language}',
 	'onboarding.done.title': 'Todo listo',
 	'onboarding.done.text':
 		'Escribe o pega texto en la ventana de la extensión, o abre una página y tradúcela desde ahí.',

@@ -320,7 +320,6 @@ export const it = {
 		'Ogni lingua è un piccolo modello sul tuo dispositivo. Altre si possono aggiungere più tardi in Modelli.',
 	'onboarding.languages.included': 'Inclusa',
 	'onboarding.languages.add': 'Aggiungi un’altra lingua',
-	'onboarding.languages.remove': 'Rimuovi {language}',
 	'onboarding.done.title': 'Tutto pronto',
 	'onboarding.done.text':
 		'Digita o incolla del testo nella finestra dell’estensione, oppure apri una pagina e traducila da lì.',

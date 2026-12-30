@@ -126,13 +126,23 @@ export function Onboarding({
 		[languageCodes, selectedLanguages],
 	);
 
-	const toggleStarter = useCallback((language: string) => {
-		const starter = language as StarterPackLanguage;
+	const toggleLanguage = useCallback((language: string) => {
+		if (STARTER_PACK_LANGUAGES.includes(language as StarterPackLanguage)) {
+			const starter = language as StarterPackLanguage;
 
-		setStarterSelection((current) =>
-			current.includes(starter)
-				? current.filter((entry) => entry !== starter)
-				: [...current, starter],
+			setStarterSelection((current) =>
+				current.includes(starter)
+					? current.filter((entry) => entry !== starter)
+					: [...current, starter],
+			);
+
+			return;
+		}
+
+		// An extra language has no permanent tile: turning its card off removes it
+		// from the grid and the picker can offer it again.
+		setExtraSelection((current) =>
+			current.includes(language) ? current.filter((entry) => entry !== language) : current,
 		);
 	}, []);
 
@@ -150,13 +160,6 @@ export function Onboarding({
 		}
 
 		setExtraSelection((current) => (current.includes(language) ? current : [...current, language]));
-	}, []);
-
-	const removeLanguage = useCallback((language: string) => {
-		setExtraSelection((current) => current.filter((entry) => entry !== language));
-		setStarterSelection((current) =>
-			current.filter((entry) => entry !== (language as StarterPackLanguage)),
-		);
 	}, []);
 
 	const finish = useCallback(async () => {
@@ -248,9 +251,8 @@ export function Onboarding({
 						titleId={TITLE_ID}
 						selected={selectedLanguages}
 						included={included}
-						onToggle={toggleStarter}
+						onToggle={toggleLanguage}
 						onAddLanguage={() => setPickerOpen(true)}
-						onRemoveLanguage={removeLanguage}
 						pairStatuses={pairStatuses}
 					/>
 				)}

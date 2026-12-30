@@ -1,7 +1,6 @@
 import { capitalizeLanguageName, getLanguageInfo, pairKey } from '@/shared/languages';
 import type { CatalogPairStatus } from '@/shared/messaging';
-import { starterPackPairs } from '@/shared/onboarding';
-import type { StarterPackLanguage } from '@/shared/onboarding';
+import { languagePairs } from '@/shared/onboarding';
 
 // Every language the flow offers is named in itself, so the list reads the same
 // whatever interface language the user just picked.
@@ -9,13 +8,13 @@ export function languageDisplayName(language: string): string {
 	return capitalizeLanguageName(getLanguageInfo(language, language).nativeName);
 }
 
-// What one starter language costs: both directions against English, which is
-// exactly what its tile installs.
-export function starterLanguageBytes(
-	language: StarterPackLanguage,
+// What one language costs: both directions against English, which is exactly
+// what its tile installs.
+export function languageBytes(
+	language: string,
 	pairStatuses: Record<string, CatalogPairStatus>,
 ): number | undefined {
-	const sizes = starterPackPairs(language).map(
+	const sizes = languagePairs(language).map(
 		(pair) => pairStatuses[pairKey(pair.sourceLanguage, pair.targetLanguage)]?.downloadBytes,
 	);
 

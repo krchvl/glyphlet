@@ -349,7 +349,7 @@
 
 .gl-onboarding__tiles {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
+	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: var(--gl-space-1);
 }
 
@@ -361,7 +361,7 @@
 	justify-content: center;
 	gap: 2px;
 	min-height: 42px;
-	padding: 4px var(--gl-space-2);
+	padding: 4px 5px;
 	border: 1px solid var(--gl-card-border);
 	border-radius: var(--gl-radius-control);
 	background: var(--gl-card-bg);
@@ -387,27 +387,39 @@
 }
 
 .gl-onboarding__tile-native {
+	max-width: 100%;
 	font-size: var(--gl-text-sm);
 	font-weight: 600;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	max-width: 100%;
 }
 
+/* The check shares the meta line so it never covers the language name. */
 .gl-onboarding__tile-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1px;
+	width: 100%;
+	min-height: 14px;
 	font-size: var(--gl-text-xs);
 	color: var(--gl-content-text-secondary);
 }
 
+.gl-onboarding__tile-meta-text {
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .gl-onboarding__tile-check {
-	position: absolute;
-	top: 6px;
-	right: 6px;
 	display: grid;
 	place-items: center;
-	width: 16px;
-	height: 16px;
+	flex: none;
+	width: 14px;
+	height: 14px;
 	border-radius: var(--gl-radius-full);
 	background: var(--gl-accent);
 	color: var(--gl-white);
@@ -434,36 +446,6 @@
 .gl-onboarding__add:hover {
 	border-color: var(--gl-accent);
 	background: var(--gl-accent-subtle);
-}
-
-.gl-onboarding__chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--gl-space-1);
-}
-
-.gl-onboarding__chip {
-	display: flex;
-	align-items: center;
-	gap: var(--gl-space-1);
-	padding: 2px var(--gl-space-1) 2px var(--gl-space-2);
-	border-radius: var(--gl-radius-full);
-	background: var(--gl-accent-subtle);
-	color: var(--gl-accent);
-	font-size: var(--gl-text-xs);
-}
-
-.gl-onboarding__chip-remove {
-	display: grid;
-	place-items: center;
-	width: 16px;
-	height: 16px;
-	border-radius: var(--gl-radius-full);
-	color: var(--gl-accent);
-}
-
-.gl-onboarding__chip-remove:hover {
-	background: color-mix(in srgb, var(--gl-accent) 18%, transparent);
 }
 
 /* The step counter is announced as one sentence; the dots beside it are the

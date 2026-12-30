@@ -318,7 +318,6 @@ export const fr = {
 		'Chaque langue est un petit modèle sur votre appareil. D’autres peuvent être ajoutées plus tard dans Modèles.',
 	'onboarding.languages.included': 'Inclus',
 	'onboarding.languages.add': 'Ajouter une autre langue',
-	'onboarding.languages.remove': 'Retirer {language}',
 	'onboarding.done.title': 'Tout est prêt',
 	'onboarding.done.text':
 		'Saisissez ou collez du texte dans la fenêtre de l’extension, ou ouvrez une page et traduisez-la depuis là.',

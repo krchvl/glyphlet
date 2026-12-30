@@ -300,7 +300,6 @@ export const zhCN = {
 	'onboarding.languages.text': '每种语言都是设备上的一个小模型。之后可以在“模型”中添加更多语言。',
 	'onboarding.languages.included': '已包含',
 	'onboarding.languages.add': '添加其他语言',
-	'onboarding.languages.remove': '移除{language}',
 	'onboarding.done.title': '一切就绪',
 	'onboarding.done.text': '在扩展窗口中输入或粘贴文本，或打开网页并从那里开始翻译。',
 	'onboarding.done.downloading': '所选语言正在后台下载。',

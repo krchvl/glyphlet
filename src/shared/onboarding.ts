@@ -26,7 +26,7 @@ export function starterLanguageForLocale(locale: Locale): StarterPackLanguage | 
 	return INTERFACE_LOCALE_STARTERS[locale] ?? null;
 }
 
-export function starterPackPairs(language: StarterPackLanguage): {
+export function languagePairs(language: string): {
 	sourceLanguage: string;
 	targetLanguage: string;
 }[] {

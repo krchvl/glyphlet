@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/shared/i18n/provider';
@@ -215,6 +216,33 @@ describe('Onboarding', () => {
 		// the models stay reachable from the Models section.
 		await waitFor(() => expect(props.onComplete).toHaveBeenCalledTimes(1));
 		expect(props.onDownloadStarted).not.toHaveBeenCalled();
+	});
+
+	it('adds a picked language as a selected tile in the same grid', async () => {
+		const user = userEvent.setup();
+		renderOnboarding();
+
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+		act(() => {
+			fireEvent.click(continueButton());
+		});
+
+		await user.click(screen.getByRole('button', { name: 'Add another language' }));
+		await user.click(screen.getByRole('option', { name: 'Ukrainian' }));
+
+		expect(screen.getByRole('button', { name: /Українська/ })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+
+		await user.click(screen.getByRole('button', { name: /Українська/ }));
+
+		expect(screen.queryByRole('button', { name: /Українська/ })).not.toBeInTheDocument();
 	});
 
 	it('goes back to a previous step without losing the answer', async () => {

@@ -1,4 +1,4 @@
-import { Check, CloudDownload, Languages, Palette, Plus, X } from 'lucide-react';
+import { Check, CloudDownload, Languages, Palette, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 
@@ -15,7 +15,7 @@ import { THEME_PREFERENCES } from '@/shared/settings';
 import type { ThemePreference } from '@/shared/settings';
 import { cx, ThemePreview } from '@/shared/ui';
 
-import { languageDisplayName, starterLanguageBytes } from './onboarding-languages';
+import { languageBytes, languageDisplayName } from './onboarding-languages';
 
 const THEME_LABEL_KEYS = {
 	system: 'theme.system',
@@ -200,7 +200,6 @@ interface LanguagesStepProps {
 	included: StarterPackLanguage | null;
 	onToggle: (language: string) => void;
 	onAddLanguage: () => void;
-	onRemoveLanguage: (language: string) => void;
 	pairStatuses: Record<string, CatalogPairStatus>;
 }
 
@@ -210,7 +209,6 @@ export function LanguagesStep({
 	included,
 	onToggle,
 	onAddLanguage,
-	onRemoveLanguage,
 	pairStatuses,
 }: LanguagesStepProps) {
 	const t = useT();
@@ -218,6 +216,9 @@ export function LanguagesStep({
 	const extras = selected.filter(
 		(language) => !(STARTER_PACK_LANGUAGES as readonly string[]).includes(language),
 	);
+	// A starter language always has a tile; an extra joins the same grid once
+	// picked, so every chosen language reads as one kind of card.
+	const languages = [...STARTER_PACK_LANGUAGES, ...extras];
 
 	return (
 		<div className="gl-onboarding__step">
@@ -233,9 +234,9 @@ export function LanguagesStep({
 				role="group"
 				aria-label={t('onboarding.languages.title')}
 			>
-				{STARTER_PACK_LANGUAGES.map((language) => {
+				{languages.map((language) => {
 					const isSelected = selected.includes(language);
-					const bytes = starterLanguageBytes(language, pairStatuses);
+					const bytes = languageBytes(language, pairStatuses);
 
 					return (
 						<button
@@ -248,18 +249,20 @@ export function LanguagesStep({
 							<span className="gl-onboarding__tile-native">{languageDisplayName(language)}</span>
 
 							<span className="gl-onboarding__tile-meta">
-								{included === language && isSelected
-									? t('onboarding.languages.included')
-									: bytes === undefined
-										? ''
-										: formatBytes(bytes, locale)}
-							</span>
-
-							{isSelected && (
-								<span className="gl-onboarding__tile-check" aria-hidden="true">
-									<Check size={11} />
+								<span className="gl-onboarding__tile-meta-text">
+									{included === language && isSelected
+										? t('onboarding.languages.included')
+										: bytes === undefined
+											? ''
+											: formatBytes(bytes, locale)}
 								</span>
-							)}
+
+								{isSelected && (
+									<span className="gl-onboarding__tile-check" aria-hidden="true">
+										<Check size={11} />
+									</span>
+								)}
+							</span>
 						</button>
 					);
 				})}
@@ -270,27 +273,6 @@ export function LanguagesStep({
 
 				{t('onboarding.languages.add')}
 			</button>
-
-			{extras.length > 0 && (
-				<div className="gl-onboarding__chips">
-					{extras.map((language) => (
-						<span key={language} className="gl-onboarding__chip">
-							{languageDisplayName(language)}
-
-							<button
-								type="button"
-								className="gl-onboarding__chip-remove"
-								aria-label={t('onboarding.languages.remove', {
-									language: languageDisplayName(language),
-								})}
-								onClick={() => onRemoveLanguage(language)}
-							>
-								<X size={11} aria-hidden="true" />
-							</button>
-						</span>
-					))}
-				</div>
-			)}
 		</div>
 	);
 }

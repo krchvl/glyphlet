@@ -327,7 +327,6 @@ export const de = {
 		'Jede Sprache ist ein kleines Modell auf Ihrem Gerät. Weitere lassen sich später unter „Modelle“ hinzufügen.',
 	'onboarding.languages.included': 'Enthalten',
 	'onboarding.languages.add': 'Weitere Sprache hinzufügen',
-	'onboarding.languages.remove': '{language} entfernen',
 	'onboarding.done.title': 'Alles bereit',
 	'onboarding.done.text':
 		'Geben Sie Text im Popup ein oder öffnen Sie eine Seite und übersetzen Sie sie von dort.',
