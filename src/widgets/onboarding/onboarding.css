@@ -114,9 +114,13 @@
 
 /* The body takes focus when the step changes, which is what makes a keyboard
  * user land inside the new step; the surface itself is not a control, so it
- * shows no focus ring of its own. */
-.gl-onboarding__body:focus {
+ * shows no focus ring of its own. The shared focus ring is a box-shadow, and a
+ * programmatic focus with no prior pointer input counts as keyboard-visible,
+ * which would otherwise paint a purple edge across the header boundary. */
+.gl-onboarding__body:focus,
+.gl-onboarding__body:focus-visible {
 	outline: none;
+	box-shadow: none;
 }
 
 /* Each step enters from below as the previous one leaves, which is what gives
