@@ -168,7 +168,11 @@
 	letter-spacing: -0.01em;
 }
 
+/* The description keeps the room of two lines so a locale whose copy fits on
+ * one line — or the language step re-rendered in a shorter locale — does not
+ * shift the choices below it. */
 .gl-onboarding__text {
+	min-height: calc(var(--gl-text-sm) * 1.45 * 2);
 	font-size: var(--gl-text-sm);
 	line-height: 1.45;
 	color: var(--gl-content-text-secondary);
