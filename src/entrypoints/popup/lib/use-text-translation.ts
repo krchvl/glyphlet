@@ -33,6 +33,9 @@ export type ModelDownloadProgress = {
 	downloadedBytes: number;
 	totalBytes?: number;
 	percentage?: number;
+	// A batch that installs several languages at once names them as a set: one
+	// pair would describe only one of the downloads it reports.
+	languages?: readonly string[];
 };
 
 export type UseTextTranslationOptions = {

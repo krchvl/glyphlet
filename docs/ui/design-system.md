@@ -193,7 +193,7 @@ Use a consistent simple line-icon set. Keep stroke widths and optical sizes cons
 
 Active text-model downloads and page preparation use a shared dark capsule at the popup's top center. It uses the dark progress-bar tone and indigo fill, pairs each task with a small animated activity icon, shows known download percentages, and springs wider when concurrent tasks appear. Startup, theme-change and interface-language-change splash progress remains full-shell; the language splash uses the indeterminate bar, because the length of the swap is not known in advance.
 
-The island sits below the menu and section panels, with one exception: while the interface-language confirmation is visible it rises to the raised layer (`--gl-z-island-raised`) so it stays readable over the Settings panel the user changed the language from. It still stays below the full-surface pickers and the splash.
+The island sits below the menu and section panels, with one exception: while the interface-language confirmation is visible it rises to the raised layer (`--gl-z-island-raised`) so it stays readable over the Settings panel the user changed the language from. It still stays below the full-surface pickers and the splash. The first-run flow sits above the splash layer (`--gl-z-onboarding`), because it covers the popup at a point where the startup splash is still on screen.
 
 ### 6.7. Language info pane
 
@@ -245,6 +245,12 @@ The island's one completion report is a finished interface-language change. It u
 
 Page preparation and resource waiting use the shared progress island (§6.8). Neither workflow creates page notifications.
 
+### 6.11. Theme preview
+
+`ThemePreview` (`src/shared/ui/theme-preview/`) renders a miniature of the popup for one theme preference: the dark header region over the content region with two sample cards. The System variant paints the light composition and folds a dark one over it along the diagonal, so both palettes are visible at once. It is `aria-hidden` and purely presentational; the control around it carries the label.
+
+It is used twice: by the Settings theme cards (`mockup-spec.md` §5) and by the first-run theme step (`mockup-spec.md` §2.7). Both places previously carried their own copy of the same markup; the miniature lives in one place so the two surfaces cannot drift.
+
 ## 7. Motion
 
 Motion must communicate a state change or ongoing work.
@@ -253,6 +259,7 @@ Motion must communicate a state change or ongoing work.
 - During Translating, use the matching animated Glyphlet icon asset from `src/assets/brand/`.
 - Stop the animation when the operation ends or is cancelled.
 - Screen-level views swap with a push: the incoming view slides over the outgoing one, which shifts aside and dims, while shared chrome (such as the popup header) stays put and its triggering control morphs in place (see `mockup-spec.md` §5 for the popup menu).
+- The first-run flow animates each step in from below (opacity and a 14px rise, `--gl-duration-menu` with the menu easing) as it replaces the previous one; the selected radio dot and the tile check pop in. The step animation is keyed to the step, so it runs on arrival only. A step whose illustration sits above a static heading adds 6px under the 36px band, so the loop does not crowd the heading below it. Each step also opens with a small loop illustrating what it sets (the welcome sentence in every shipped language on Welcome, the interface-language question in every shipped language, a light-to-dark wipe, selection bars on Languages, a drawing check); the loops are decorative, run only while their step is mounted, are hidden from assistive technology, and settle on a still frame under reduced motion.
 - Respect `prefers-reduced-motion`; do not rely on animation to communicate status.
 - Avoid unrelated perpetual motion, bouncing controls, or decorative loops.
 
@@ -265,7 +272,7 @@ Glyphlet supports:
 
 System is the default. Both themes use the same component geometry, spacing, and hierarchy. Theme changes must not alter interaction behavior.
 
-The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, and the semantic status colors) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
+The popup ships with the fixed regional composition recorded in `mockup-spec.md` §6: the dark header region is used as-is in every theme, while the light content region is remapped. The resolved preference is applied as a `data-theme="dark"` attribute on the popup document root, and a token-remapping block in `tokens.css` points the content-region tokens (`--gl-content-*`, `--gl-card-*`, `--gl-content-chip-*`, `--gl-content-popover-*`, option hover/selected, search background, the semantic status colors, and the accent itself along with its hover and subtle tones) at the dark primitives. `light` is the token default and needs no attribute; `system` resolves through `prefers-color-scheme` before the attribute is set. Theme switching lives in the popup's Settings section; live verification of the full remap is tracked by `docs/technical-risks.md` Q-12.
 
 
 ## 9. Accessibility

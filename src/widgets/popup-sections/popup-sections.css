@@ -595,60 +595,6 @@
 	color: var(--gl-white);
 }
 
-/* The miniatures depict the palettes themselves, so they use the palette
- * primitives instead of the region tokens that follow the current theme. */
-.gl-popup-section__theme-composition {
-	position: absolute;
-	inset: 0;
-	display: flex;
-	flex-direction: column;
-	background: var(--gl-light-bg);
-}
-
-.gl-popup-section__theme-composition--dark {
-	background: var(--gl-dark-bg);
-}
-
-.gl-popup-section__theme-fold {
-	position: absolute;
-	inset: 0;
-	clip-path: polygon(100% 0, 100% 100%, 0 100%);
-}
-
-.gl-popup-section__theme-header {
-	height: 14px;
-	background: var(--gl-dark-bg);
-}
-
-.gl-popup-section__theme-composition--dark .gl-popup-section__theme-header {
-	background: var(--gl-dark-surface);
-}
-
-.gl-popup-section__theme-body {
-	display: flex;
-	flex: 1;
-	gap: var(--gl-space-1);
-	padding: 6px;
-}
-
-.gl-popup-section__theme-card-sample {
-	flex: 1;
-	border-radius: var(--gl-space-1);
-	background: var(--gl-light-surface);
-}
-
-.gl-popup-section__theme-card-sample--secondary {
-	background: var(--gl-light-surface-secondary);
-}
-
-.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample {
-	background: var(--gl-dark-surface);
-}
-
-.gl-popup-section__theme-composition--dark .gl-popup-section__theme-card-sample--secondary {
-	background: var(--gl-dark-surface-secondary);
-}
-
 /* The plate is inset from the section by a margin rather than by its own padding,
  * so the hover fill never touches the popup border. Margin and padding together
  * add up to the 20 px the neighbouring rows use, which keeps the text on the

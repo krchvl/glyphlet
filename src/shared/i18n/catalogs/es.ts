@@ -202,6 +202,11 @@ export const es = {
 	'progress.downloadingPage': 'Descargando recursos',
 	'progress.restoringPage': 'Restaurando la página',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		one: '{count} idioma',
+		other: '{count} idiomas',
+		many: '{count} idiomas',
+	},
 	'progress.interfaceLanguageChanged': 'Idioma de la interfaz cambiado',
 	'progress.dismissOne': 'Descartar «{title}»',
 
@@ -297,4 +302,30 @@ export const es = {
 	'exclusions.storedOfTotal': '{count} de {total}',
 	'exclusions.sites.emptyHint':
 		'Ningún sitio tiene aún elementos excluidos. Abre una página, elige «Seleccionar elemento» en sus controles de página y señala la región que debe quedarse en el idioma original.',
+
+	'onboarding.step': 'Paso {current} de {total}',
+	'onboarding.next': 'Continuar',
+	'onboarding.skip': 'Omitir',
+	'onboarding.welcome.title': 'Te damos la bienvenida a Glyphlet',
+	'onboarding.welcome.text':
+		'Traduce páginas web y tus propios textos en tu dispositivo. Nada de lo que lees o escribes se envía a ningún sitio.',
+	'onboarding.welcome.onDevice': 'La traducción se ejecuta en tu dispositivo',
+	'onboarding.welcome.languages': 'Los idiomas populares se descargan de una vez',
+	'onboarding.language.title': 'Elige tu idioma',
+	'onboarding.language.titleAccent': 'idioma',
+	'onboarding.language.text':
+		'Define el idioma de Glyphlet. Puedes cambiarlo más tarde en Ajustes.',
+	'onboarding.theme.title': 'Elige un tema',
+	'onboarding.theme.titleAccent': 'tema',
+	'onboarding.theme.text': 'El tema Sistema sigue la apariencia de tu dispositivo.',
+	'onboarding.languages.title': 'Añade idiomas de traducción',
+	'onboarding.languages.titleAccent': 'idiomas',
+	'onboarding.languages.text':
+		'Cada idioma es un modelo pequeño en tu dispositivo. Puedes añadir más luego en Modelos.',
+	'onboarding.languages.add': 'Añadir otro idioma',
+	'onboarding.done.title': 'Todo listo',
+	'onboarding.done.text':
+		'Escribe o pega texto en la ventana de la extensión, o abre una página y tradúcela desde ahí.',
+	'onboarding.done.downloading': 'Los idiomas elegidos se descargan en segundo plano.',
+	'onboarding.done.start': 'Empezar a traducir',
 } satisfies Record<MessageKey, Message>;

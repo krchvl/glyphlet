@@ -96,6 +96,79 @@ describe('useModelDownloadProgress', () => {
 		});
 	});
 
+	it('reports a batch of languages as one set instead of a pair', async () => {
+		const statuses: Record<string, ModelOperationStatusResult> = {
+			'op-1': operationStatus({
+				operationId: 'op-1',
+				modelId: 'en-ru',
+				downloadedBytes: 25,
+				totalBytes: 100,
+			}),
+			'op-2': operationStatus({
+				operationId: 'op-2',
+				modelId: 'en-de',
+				downloadedBytes: 75,
+				totalBytes: 100,
+			}),
+		};
+		const backend = backendWith(async (operationId) => statuses[operationId]!);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.trackBatch({
+				languages: ['ru', 'de'],
+				operations: [
+					{ operationId: 'op-1', modelId: 'en-ru' },
+					{ operationId: 'op-2', modelId: 'en-de' },
+				],
+			});
+		});
+
+		await waitFor(() => expect(result.current.progress?.percentage).toBe(50));
+		expect(result.current.progress).toMatchObject({
+			languages: ['ru', 'de'],
+			downloadedBytes: 100,
+			totalBytes: 200,
+		});
+	});
+
+	it('names the whole batch when one of its downloads fails', async () => {
+		const statuses: Record<string, ModelOperationStatusResult> = {
+			'op-1': operationStatus({ operationId: 'op-1', status: 'failed', downloadedBytes: 0 }),
+			'op-2': operationStatus({ operationId: 'op-2', status: 'completed' }),
+		};
+		const backend = backendWith(async (operationId) => statuses[operationId]!);
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.trackBatch({
+				languages: ['ru', 'de'],
+				operations: [
+					{ operationId: 'op-1', modelId: 'en-ru' },
+					{ operationId: 'op-2', modelId: 'en-de' },
+				],
+			});
+		});
+
+		await waitFor(() => expect(result.current.failure).not.toBeNull());
+		expect(result.current.failure).toMatchObject({
+			title: 'error.downloadFailedTitle',
+			languages: ['ru', 'de'],
+		});
+	});
+
+	it('ignores a batch with nothing to download', async () => {
+		const backend = backendWith(async () => operationStatus());
+		const { result } = renderHook(() => useModelDownloadProgress(backend));
+
+		act(() => {
+			result.current.trackBatch({ languages: ['ru'], operations: [] });
+		});
+
+		expect(result.current.progress).toBeNull();
+		expect(backend.getOperationStatus).not.toHaveBeenCalled();
+	});
+
 	it('reports a failed download and keeps the report until it is cleared', async () => {
 		const backend = backendWith(async () =>
 			operationStatus({ status: 'failed', downloadedBytes: 0 }),

@@ -198,6 +198,9 @@ export const zhCN = {
 	'progress.downloadingPage': '正在下载资源',
 	'progress.restoringPage': '正在恢复页面',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		other: '{count} 种语言',
+	},
 	'progress.interfaceLanguageChanged': '界面语言已更改',
 	'progress.dismissOne': '忽略“{title}”',
 
@@ -281,4 +284,27 @@ export const zhCN = {
 	'exclusions.storedOfTotal': '{count}/{total}',
 	'exclusions.sites.emptyHint':
 		'尚无站点排除元素。打开一个页面，在页面控制中选择“选择元素”，然后指定要保持原文语言的区域。',
+
+	'onboarding.step': '第 {current} 步，共 {total} 步',
+	'onboarding.next': '继续',
+	'onboarding.skip': '跳过',
+	'onboarding.welcome.title': '欢迎使用 Glyphlet',
+	'onboarding.welcome.text':
+		'在您的设备上翻译网页和自己的文本。您阅读或输入的内容不会发送到任何地方。',
+	'onboarding.welcome.onDevice': '翻译在您的设备上运行',
+	'onboarding.welcome.languages': '常用语言可一次下载完成',
+	'onboarding.language.title': '选择您的语言',
+	'onboarding.language.titleAccent': '语言',
+	'onboarding.language.text': '设置 Glyphlet 界面本身的语言。之后可以在设置中更改。',
+	'onboarding.theme.title': '选择主题',
+	'onboarding.theme.titleAccent': '主题',
+	'onboarding.theme.text': '“跟随系统”主题会随设备外观变化。',
+	'onboarding.languages.title': '添加翻译语言',
+	'onboarding.languages.titleAccent': '语言',
+	'onboarding.languages.text': '每种语言都是设备上的一个小模型。之后可以在“模型”中添加更多语言。',
+	'onboarding.languages.add': '添加其他语言',
+	'onboarding.done.title': '一切就绪',
+	'onboarding.done.text': '在扩展窗口中输入或粘贴文本，或打开网页并从那里开始翻译。',
+	'onboarding.done.downloading': '所选语言正在后台下载。',
+	'onboarding.done.start': '开始翻译',
 } satisfies Record<MessageKey, Message>;

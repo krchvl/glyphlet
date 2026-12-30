@@ -63,6 +63,12 @@ export const ProgressIsland = memo(function ProgressIsland({
 			}),
 		[t, locale],
 	);
+	// A batch download has no single pair to name; it reports how many languages
+	// it installs instead.
+	const batchLabel = useCallback(
+		(languages: readonly string[]) => t('progress.languages', { count: languages.length }),
+		[t],
+	);
 	const [textPending, setTextPending] = useState(textProgress !== null);
 	const [textRequestSequence, setTextRequestSequence] = useState(0);
 	const [textProgressVisible, setTextProgressVisible] = useState(false);
@@ -237,7 +243,11 @@ export const ProgressIsland = memo(function ProgressIsland({
 				activity="error"
 				icon={<CircleAlert size={14} aria-hidden="true" />}
 				title={t(downloadFailure.title)}
-				description={pairLabel(downloadFailure.sourceLanguage, downloadFailure.targetLanguage)}
+				description={
+					downloadFailure.languages !== undefined
+						? batchLabel(downloadFailure.languages)
+						: pairLabel(downloadFailure.sourceLanguage, downloadFailure.targetLanguage)
+				}
 				onDismiss={dismissDownloadFailure}
 				leaving={downloadFailureLeaving}
 			/>
@@ -257,7 +267,11 @@ export const ProgressIsland = memo(function ProgressIsland({
 				activity="download"
 				icon={<Download size={14} aria-hidden="true" />}
 				title={t('progress.downloadingModels')}
-				description={pairLabel(textDownload.sourceLanguage, textDownload.targetLanguage)}
+				description={
+					textDownload.languages !== undefined
+						? batchLabel(textDownload.languages)
+						: pairLabel(textDownload.sourceLanguage, textDownload.targetLanguage)
+				}
 				value={textDownload.percentage}
 			/>
 		),

@@ -34,6 +34,9 @@ import { PageControls } from '@/widgets/page-controls/PageControls';
 import { usePageControls } from './lib/use-page-controls';
 import { useElementRules } from './lib/use-element-rules';
 import { useModelDownloadProgress } from './lib/use-model-download-progress';
+import { useOnboardingStatus } from './lib/use-onboarding-status';
+import { downloadLanguages } from './lib/onboarding-downloads';
+import { Onboarding } from '@/widgets/onboarding';
 import { ProgressIsland } from '@/widgets/progress-island';
 import type { ModelDownloadProgress } from './lib/use-text-translation';
 
@@ -92,6 +95,11 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 	const page = usePageControls(session.backend);
 	const elementRules = useElementRules(session.backend, page.control?.origin ?? null);
 	const modelDownloads = useModelDownloadProgress(session.backend);
+	const onboarding = useOnboardingStatus();
+	// The flow prices its language tiles from the catalog, so it waits for the
+	// session as well: the splash covers that, and the flow appears complete.
+	const onboardingReady = session.hydrated && onboarding.pending !== null;
+	const onboardingVisible = onboardingReady && onboarding.pending === true;
 	const [splashHidden, setSplashHidden] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [activeSection, setActiveSection] = useState<PopupSectionId | null>(null);
@@ -121,7 +129,7 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 	const sectionCloseTimerRef = useRef<number | null>(null);
 	const sectionOpen = activeSection !== null;
 	const splashVisible = !splashHidden;
-	const splashFading = session.hydrated && !splashHidden;
+	const splashFading = onboardingReady && !splashHidden;
 	const setDefaultTargetLanguage = settings.setDefaultTargetLanguage;
 	const togglePageControls = page.toggle;
 	const setDefaultSourceLanguage = settings.setDefaultSourceLanguage;
@@ -187,14 +195,14 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 	}, [session.languagePairs, locale]);
 
 	useEffect(() => {
-		if (!session.hydrated || splashHidden) {
+		if (!onboardingReady || splashHidden) {
 			return;
 		}
 
 		const timer = window.setTimeout(() => setSplashHidden(true), SPLASH_FADE_MS);
 
 		return () => window.clearTimeout(timer);
-	}, [session.hydrated, splashHidden]);
+	}, [onboardingReady, splashHidden]);
 
 	// Escape closes exactly one layer, topmost first: the default-language
 	// picker, then the section, then the menu.
@@ -454,7 +462,7 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 				/>
 			)}
 
-			<div className="popup">
+			<div className="popup" inert={onboardingVisible || undefined}>
 				<PopupHeader
 					menuOpen={menuOpen}
 					sectionOpen={sectionOpen}
@@ -616,6 +624,24 @@ function AppContent({ backend, settings }: AppProps & { settings: PopupSettings 
 					</div>
 				)}
 			</div>
+
+			{onboardingVisible && (
+				<Onboarding
+					interfaceLanguage={settings.interfaceLanguage}
+					theme={settings.theme}
+					// The splash covers a repaint of the normal popup; here the flow
+					// itself is what changes, so the preferences apply immediately.
+					onInterfaceLanguageChange={settings.setInterfaceLanguage}
+					onThemeChange={settings.setTheme}
+					pairStatuses={session.pairStatuses}
+					languageCodes={session.languages}
+					downloadLanguages={(languages) =>
+						downloadLanguages(session.backend, languages, session.pairStatuses)
+					}
+					onDownloadStarted={modelDownloads.trackBatch}
+					onComplete={onboarding.complete}
+				/>
+			)}
 		</>
 	);
 }

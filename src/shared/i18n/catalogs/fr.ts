@@ -202,6 +202,11 @@ export const fr = {
 	'progress.downloadingPage': 'Téléchargement des ressources',
 	'progress.restoringPage': 'Restauration de la page',
 	'progress.pair': '{source} → {target}',
+	'progress.languages': {
+		one: '{count} langue',
+		other: '{count} langues',
+		many: '{count} langues',
+	},
 	'progress.interfaceLanguageChanged': 'Langue de l’interface modifiée',
 	'progress.dismissOne': 'Masquer « {title} »',
 
@@ -295,4 +300,30 @@ export const fr = {
 	'exclusions.storedOfTotal': '{count} sur {total}',
 	'exclusions.sites.emptyHint':
 		'Aucun site n’a encore d’éléments exclus. Ouvrez une page, choisissez « Sélectionner un élément » dans ses contrôles de page et désignez la zone à conserver dans la langue d’origine.',
+
+	'onboarding.step': 'Étape {current} sur {total}',
+	'onboarding.next': 'Continuer',
+	'onboarding.skip': 'Passer',
+	'onboarding.welcome.title': 'Bienvenue dans Glyphlet',
+	'onboarding.welcome.text':
+		'Traduisez des pages web et vos propres textes sur votre appareil. Rien de ce que vous lisez ou saisissez n’est envoyé ailleurs.',
+	'onboarding.welcome.onDevice': 'La traduction s’exécute sur votre appareil',
+	'onboarding.welcome.languages': 'Les langues courantes se téléchargent d’un coup',
+	'onboarding.language.title': 'Choisissez votre langue',
+	'onboarding.language.titleAccent': 'langue',
+	'onboarding.language.text':
+		'Définit la langue de Glyphlet lui-même. Vous pourrez la changer plus tard dans les paramètres.',
+	'onboarding.theme.title': 'Choisissez un thème',
+	'onboarding.theme.titleAccent': 'thème',
+	'onboarding.theme.text': 'Le thème Système suit l’apparence de votre appareil.',
+	'onboarding.languages.title': 'Ajoutez des langues de traduction',
+	'onboarding.languages.titleAccent': 'langues',
+	'onboarding.languages.text':
+		'Chaque langue est un petit modèle sur votre appareil. D’autres peuvent être ajoutées plus tard dans Modèles.',
+	'onboarding.languages.add': 'Ajouter une autre langue',
+	'onboarding.done.title': 'Tout est prêt',
+	'onboarding.done.text':
+		'Saisissez ou collez du texte dans la fenêtre de l’extension, ou ouvrez une page et traduisez-la depuis là.',
+	'onboarding.done.downloading': 'Les langues choisies se téléchargent en arrière-plan.',
+	'onboarding.done.start': 'Commencer à traduire',
 } satisfies Record<MessageKey, Message>;
