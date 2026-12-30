@@ -58,20 +58,23 @@ function Ticker({ items, tone }: TickerProps) {
 // around it and the brand part takes the accent while the rest keeps the text
 // color of the step.
 function splitProductName(title: string): ReactNode {
-	const index = title.indexOf(PRODUCT_NAME);
+	return splitAround(title, PRODUCT_NAME, 'gl-onboarding__ticker-brand');
+}
+
+function splitAround(text: string, part: string, className: string): ReactNode {
+	const index = text.indexOf(part);
 
 	if (index < 0) {
-		return title;
+		return text;
 	}
 
-	const before = title.slice(0, index);
-	const brand = title.slice(index, index + PRODUCT_NAME.length);
-	const after = title.slice(index + PRODUCT_NAME.length);
+	const before = text.slice(0, index);
+	const after = text.slice(index + part.length);
 
 	return (
 		<>
 			{before}
-			<span className="gl-onboarding__ticker-brand">{brand}</span>
+			<span className={className}>{part}</span>
 			{after}
 		</>
 	);

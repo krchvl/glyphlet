@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
-
 import { formatBytes } from '@/shared/format';
 import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { useLocale, useT } from '@/shared/i18n/react';
@@ -27,16 +26,33 @@ interface StepHeadingProps {
 	titleId: string;
 	art?: ReactNode;
 	title: string;
+	titleAccent?: string;
 	text: string;
 }
 
-function StepHeading({ titleId, art, title, text }: StepHeadingProps) {
+// The accented part of a heading is a separate catalog key rather than markup
+// inside the title: the title stays one translatable sentence, and a locale
+// whose grammar changes the word (Russian "язык" → "тему") says which form it
+// highlights.
+function StepHeading({ titleId, art, title, titleAccent, text }: StepHeadingProps) {
+	const index = titleAccent === undefined ? -1 : title.indexOf(titleAccent);
+
 	return (
 		<>
 			{art !== undefined && <span className="gl-onboarding__art">{art}</span>}
 
 			<h2 id={titleId} className="gl-onboarding__title">
-				{title}
+				{titleAccent === undefined || index < 0 ? (
+					title
+				) : (
+					<>
+						{title.slice(0, index)}
+						<span className="gl-onboarding__title-accent">
+							{title.slice(index, index + titleAccent.length)}
+						</span>
+						{title.slice(index + titleAccent.length)}
+					</>
+				)}
 			</h2>
 
 			<p className="gl-onboarding__text">{text}</p>
@@ -126,6 +142,7 @@ export function InterfaceLanguageStep({ titleId, value, onChange }: InterfaceLan
 				titleId={titleId}
 				art={<InterfaceLanguageArt />}
 				title={t('onboarding.language.title')}
+				titleAccent={t('onboarding.language.titleAccent')}
 				text={t('onboarding.language.text')}
 			/>
 
@@ -182,6 +199,7 @@ export function ThemeStep({ titleId, value, onChange }: ThemeStepProps) {
 				titleId={titleId}
 				art={<ThemeArt />}
 				title={t('onboarding.theme.title')}
+				titleAccent={t('onboarding.theme.titleAccent')}
 				text={t('onboarding.theme.text')}
 			/>
 
@@ -248,6 +266,7 @@ export function LanguagesStep({
 				titleId={titleId}
 				art={<LanguagesArt />}
 				title={t('onboarding.languages.title')}
+				titleAccent={t('onboarding.languages.titleAccent')}
 				text={t('onboarding.languages.text')}
 			/>
 

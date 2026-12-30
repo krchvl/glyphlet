@@ -312,10 +312,13 @@ export const ru = {
 	'onboarding.welcome.onDevice': 'Перевод выполняется на вашем устройстве',
 	'onboarding.welcome.languages': 'Популярные языки загружаются сразу',
 	'onboarding.language.title': 'Выберите язык',
+	'onboarding.language.titleAccent': 'язык',
 	'onboarding.language.text': 'Задаёт язык самого Glyphlet. Позже его можно изменить в настройках.',
 	'onboarding.theme.title': 'Выберите тему',
+	'onboarding.theme.titleAccent': 'тему',
 	'onboarding.theme.text': 'Системная тема следует оформлению вашего устройства.',
 	'onboarding.languages.title': 'Добавьте языки перевода',
+	'onboarding.languages.titleAccent': 'языки',
 	'onboarding.languages.text':
 		'Каждый язык — небольшая модель на вашем устройстве. Другие можно добавить позже в разделе «Модели».',
 	'onboarding.languages.add': 'Добавить другой язык',

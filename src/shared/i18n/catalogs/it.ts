@@ -312,11 +312,14 @@ export const it = {
 	'onboarding.welcome.onDevice': 'La traduzione avviene sul tuo dispositivo',
 	'onboarding.welcome.languages': 'Le lingue più diffuse si scaricano in una volta',
 	'onboarding.language.title': 'Scegli la tua lingua',
+	'onboarding.language.titleAccent': 'lingua',
 	'onboarding.language.text':
 		'Imposta la lingua di Glyphlet stesso. Puoi cambiarla più tardi nelle impostazioni.',
 	'onboarding.theme.title': 'Scegli un tema',
+	'onboarding.theme.titleAccent': 'tema',
 	'onboarding.theme.text': 'Il tema Sistema segue l’aspetto del tuo dispositivo.',
 	'onboarding.languages.title': 'Aggiungi lingue di traduzione',
+	'onboarding.languages.titleAccent': 'lingue',
 	'onboarding.languages.text':
 		'Ogni lingua è un piccolo modello sul tuo dispositivo. Altre si possono aggiungere più tardi in Modelli.',
 	'onboarding.languages.add': 'Aggiungi un’altra lingua',
