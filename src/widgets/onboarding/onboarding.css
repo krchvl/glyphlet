@@ -236,16 +236,16 @@
 	animation-delay: 14.4s;
 }
 
-/* The welcome title sits on the step's left edge like the heading it replaces,
+/* The title ticker sits on the step's left edge like the heading it replaces,
  * so the accent glow and the entries start there too. */
-.gl-onboarding__ticker--welcome::before {
+.gl-onboarding__ticker--title::before {
 	left: 0;
 	transform: none;
 }
 
-/* The welcome title in every language, sized like the heading below it, with
- * the product name in the accent and the rest in the step's text color. */
-.gl-onboarding__ticker--welcome .gl-onboarding__ticker-item {
+/* The heading in every language, sized like the static heading below it, with
+ * the accented word in the accent and the rest in the step's text color. */
+.gl-onboarding__ticker--title .gl-onboarding__ticker-item {
 	right: auto;
 	left: 0;
 	color: var(--gl-content-text);
@@ -258,23 +258,6 @@
 
 .gl-onboarding__ticker-brand {
 	color: var(--gl-accent);
-}
-
-/* The greeting is the word alone, in the brand gradient, the way a setup screen
- * welcomes in the language it is about to speak. */
-.gl-onboarding__ticker--greeting .gl-onboarding__ticker-item {
-	background: linear-gradient(
-		100deg,
-		var(--gl-accent) 0%,
-		color-mix(in srgb, var(--gl-accent) 62%, var(--gl-white)) 100%
-	);
-	background-clip: text;
-	color: transparent;
-	font-size: var(--gl-text-xl);
-	font-weight: 650;
-	letter-spacing: -0.02em;
-	line-height: 1.2;
-	white-space: nowrap;
 }
 
 /* The theme miniature wipes from light to dark and back, using the same preview

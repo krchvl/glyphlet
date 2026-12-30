@@ -1,50 +1,25 @@
 import type { ReactNode } from 'react';
 
+import type { MessageKey } from '@/shared/i18n/catalogs/en';
 import { createUiTranslator } from '@/shared/i18n/translator';
 import { SUPPORTED_LOCALES } from '@/shared/i18n/types';
-import type { Locale } from '@/shared/i18n/types';
-import { cx, ThemePreview } from '@/shared/ui';
+import { ThemePreview } from '@/shared/ui';
 
 // Each step opens with a short loop of what it sets instead of a static glyph.
 // The loops are decorative: they are hidden from assistive technology, the copy
 // alone carries the meaning, and reduced motion settles them on one frame.
 const PRODUCT_NAME = 'Glyphlet';
 
-const GREETINGS: Record<Locale, string> = {
-	en: 'Hello',
-	ru: 'Привет',
-	de: 'Hallo',
-	es: 'Hola',
-	fr: 'Bonjour',
-	it: 'Ciao',
-	'zh-CN': '你好',
-};
-
-const GREETING_CYCLE = SUPPORTED_LOCALES.map((locale) => GREETINGS[locale]);
-
-const WELCOME_CYCLE = SUPPORTED_LOCALES.map((locale) => ({
-	key: locale,
-	title: createUiTranslator(locale).t('onboarding.welcome.title'),
-}));
-
 interface TickerItem {
 	key: string;
 	content: ReactNode;
 }
 
-interface TickerProps {
-	items: readonly TickerItem[];
-	tone: 'welcome' | 'greeting';
-}
-
 // Every entry sits in the same spot and takes its turn; the positions come from
 // the item order, so the delays live in the stylesheet next to the keyframes.
-function Ticker({ items, tone }: TickerProps) {
+function TitleTicker({ items }: { items: readonly TickerItem[] }) {
 	return (
-		<span
-			className={cx('gl-onboarding__ticker', `gl-onboarding__ticker--${tone}`)}
-			aria-hidden="true"
-		>
+		<span className="gl-onboarding__ticker gl-onboarding__ticker--title" aria-hidden="true">
 			{items.map((item) => (
 				<span key={item.key} className="gl-onboarding__ticker-item">
 					{item.content}
@@ -54,15 +29,8 @@ function Ticker({ items, tone }: TickerProps) {
 	);
 }
 
-// The product name is the same in every catalog, so the welcome title splits
-// around it and the brand part takes the accent while the rest keeps the text
-// color of the step.
-function splitProductName(title: string): ReactNode {
-	return splitAround(title, PRODUCT_NAME, 'gl-onboarding__ticker-brand');
-}
-
-function splitAround(text: string, part: string, className: string): ReactNode {
-	const index = text.indexOf(part);
+function splitAround(text: string, part: string): ReactNode {
+	const index = part === '' ? -1 : text.indexOf(part);
 
 	if (index < 0) {
 		return text;
@@ -74,33 +42,36 @@ function splitAround(text: string, part: string, className: string): ReactNode {
 	return (
 		<>
 			{before}
-			<span className={className}>{part}</span>
+			<span className="gl-onboarding__ticker-brand">{part}</span>
 			{after}
 		</>
 	);
 }
 
+// The same heading sentence in every shipped language, with the word the step
+// sets — the product name on Welcome, the noun of the step — taking the accent.
+function titleCycle(titleKey: MessageKey, accentKey?: MessageKey): TickerItem[] {
+	return SUPPORTED_LOCALES.map((locale) => {
+		const translator = createUiTranslator(locale);
+		const title = translator.t(titleKey);
+		const accent = accentKey === undefined ? PRODUCT_NAME : translator.t(accentKey);
+
+		return { key: locale, content: splitAround(title, accent) };
+	});
+}
+
 // The welcome sentence travels through the shipped languages, the way a setup
 // screen greets in every language it is about to offer.
 export function WelcomeArt() {
-	return (
-		<Ticker
-			tone="welcome"
-			items={WELCOME_CYCLE.map(({ key, title }) => ({
-				key,
-				content: splitProductName(title),
-			}))}
-		/>
-	);
+	return <TitleTicker items={titleCycle('onboarding.welcome.title')} />;
 }
 
-// The greeting travels through the same list, one at a time, the way a setup
-// screen says hello before asking which language to speak.
-export function InterfaceLanguageArt() {
+// The language step asks its own question in every language, so the same loop
+// shows the heading the user is about to choose it in.
+export function LanguageTitleArt() {
 	return (
-		<Ticker
-			tone="greeting"
-			items={GREETING_CYCLE.map((greeting) => ({ key: greeting, content: greeting }))}
+		<TitleTicker
+			items={titleCycle('onboarding.language.title', 'onboarding.language.titleAccent')}
 		/>
 	);
 }
